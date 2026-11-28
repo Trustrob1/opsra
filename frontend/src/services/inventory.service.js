@@ -74,3 +74,4 @@ export const deliveryOut      = (id) => api.post(`/api/v1/inventory/trips/${id}/
 export const deliveryDone     = (id, body = {}) => api.post(`/api/v1/inventory/trips/${id}/delivered`, body).then(d)
 export const deliveryFailed   = (id, reason) => api.post(`/api/v1/inventory/trips/${id}/failed`, { reason }).then(d)
 export const deliveryCancel   = (id) => api.post(`/api/v1/inventory/trips/${id}/cancel`).then(d)
+export const getHolds         = (params = {}) => api.get('/api/v1/inventory/holds', { params }).then(d)   // HOLDS-1

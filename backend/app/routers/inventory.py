@@ -496,6 +496,18 @@ async def post_delivery(invoice_id: UUID, body: DeliverNowIn, org: dict = Depend
     return ok(data={"id": doc.get("id"), "number": doc.get("number"), "status": doc.get("status")})
 
 
+@router.get("/inventory/holds")
+async def get_holds(location_id: Optional[UUID] = None, product_id: Optional[UUID] = None, variant: Optional[str] = None,
+                    reason: Optional[Literal["to_deliver", "unpaid", "move", "on_the_way"]] = None,
+                    org: dict = Depends(get_current_org), db=Depends(get_supabase)):
+    """HOLDS-1: everything holding stock (paid to deliver, unpaid invoices, moves waiting, on the way) and the check."""
+    from app.services import holds_service
+    data = holds_service.holds(db, _org_id(org), str(location_id) if location_id else None,
+                               str(product_id) if product_id else None, variant, reason)
+    data["can_open_invoices"] = not stock.is_inventory_manager(org)
+    return ok(data=data)
+
+
 # ───────────────────────────── DELIVERY-1: deliveries board ─────────────────────────────
 
 @router.get("/inventory/trips")

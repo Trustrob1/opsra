@@ -13,7 +13,7 @@ import { Boxes, PackagePlus, Search, SlidersHorizontal, Truck } from 'lucide-rea
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import useAuthStore from '../../store/authStore'
-import { getStock, stockError, isPlanBlocked } from '../../services/inventory.service'
+import { getStock, getHolds, stockError, isPlanBlocked } from '../../services/inventory.service'
 import { card, inp, btnP, btnG, units, nairaShort, sizeText, th, td } from './stockUi'
 import { ReceiveStock, AdjustStock } from './StockForms'
 import StockItemPanel from './StockItemPanel'
@@ -25,6 +25,8 @@ import StockTransfers, { MoveStock } from './StockTransfers'   // STOCK-3
 import InventoryReport from './InventoryReport'                 // REPORT-1
 import StockRequests from './StockRequests'                     // STOCK-4
 import MoveRecords from './MoveRecords'                         // STOCK-4
+import OnHold, { CheckLine } from './OnHold'                    // HOLDS-1
+import StockModal from './StockModal'
 
 export default function InventoryModule() {
   const isMobile = useIsMobile()
@@ -41,10 +43,15 @@ export default function InventoryModule() {
   const [form, setForm] = useState(null)          // { kind: 'receive' | 'adjust', preset }
   const [note, setNote] = useState('')
   const [moved, setMoved] = useState(0)           // bumps the Moves list after Move stock
+  const [check, setCheck] = useState(null)        // HOLDS-1: on hand = available + held + to deliver
+  const [holdOf, setHoldOf] = useState(null)      // HOLDS-1: { filter, reason } behind a Held / To deliver number
 
   useEffect(() => { const t = setTimeout(() => setDq(q.trim()), 300); return () => clearTimeout(t) }, [q])
   const load = useCallback(() => getStock({ ...(dq ? { q: dq } : {}), ...(locationId ? { location_id: locationId } : {}), ...(low ? { low: true } : {}) })
-    .then((r) => { setData(r); setErr('') })
+    .then((r) => {
+      setData(r); setErr('')
+      if (r?.settings?.enabled) getHolds(locationId ? { location_id: locationId } : {}).then((h) => setCheck(h?.check || null)).catch(() => setCheck(null))
+    })
     .catch((e) => {
       if (isPlanBlocked(e)) setBlocked(true)
       setErr(stockError(e, 'Could not load your stock. Please refresh.'))
@@ -85,6 +92,12 @@ export default function InventoryModule() {
   const lowBadge = <span style={{ marginLeft: 8, padding: '2px 8px', borderRadius: 999, background: '#FFF3E0', color: '#C05A00', fontSize: 12, fontWeight: 700 }}>Low</span>
   const done = (text) => { setForm(null); setPanel(null); setNote(text); setMoved((n) => n + 1); load() }
   const filtered = !!(dq || locationId || low)
+  const holdLink = (r, reason, n) => (   // HOLDS-1: the number opens what is holding it
+    <button type="button" aria-label={`See what is holding ${n} of ${r.title} ${sizeText(r.variant)}`}
+      onClick={(e) => { e.stopPropagation(); setHoldOf({ filter: { product_id: r.product_id, variant: r.variant, title: `${r.title} · ${sizeText(r.variant)}` }, reason: reason === 'held' ? '' : reason }) }}
+      onKeyDown={(e) => e.stopPropagation()}
+      style={{ border: 'none', background: 'none', padding: 0, color: ds.teal, fontWeight: 700, fontSize: 14, cursor: 'pointer', textDecoration: 'underline', fontFamily: ds.fontDm }}>{units(n)}</button>
+  )
 
   return (
     <div style={{ padding: isMobile ? 16 : 28, fontFamily: ds.fontDm }}>
@@ -101,6 +114,7 @@ export default function InventoryModule() {
         {chip(tab === 'stock', 'Stock', () => setTab('stock'))}
         {enabled && chip(tab === 'deliver', 'To deliver', () => setTab('deliver'))}
         {enabled && chip(tab === 'held', 'Held', () => setTab('held'))}
+        {enabled && chip(tab === 'hold', 'On hold', () => setTab('hold'))}
         {enabled && (canManage || isOwner) && chip(tab === 'requests', `Requests${(isOwner ? waiting : toSend) ? ` (${isOwner ? waiting : toSend})` : ''}`, () => setTab('requests'))}
         {enabled && canSettings && chip(tab === 'approvals', 'Approvals', () => setTab('approvals'))}
         {enabled && locations.length > 1 && chip(tab === 'moves', 'Moves', () => setTab('moves'))}
@@ -125,6 +139,7 @@ export default function InventoryModule() {
         : tab === 'report' && enabled && isAdmin ? <InventoryReport locations={locations} />
         : tab === 'approvals' && enabled && canSettings ? <StockApprovals onChanged={load} />
         : tab === 'moves' && enabled ? <StockTransfers canManage={canManage} onChanged={load} reloadKey={moved} />
+        : tab === 'hold' && enabled ? <OnHold locations={locations} onChanged={load} />
         : (tab === 'deliver' || tab === 'held') && enabled ? <InvoiceStockList key={tab} kind={tab} locations={locations} onChanged={load} />
         : data && !enabled ? (
           <div style={{ ...card, maxWidth: 620 }}>
@@ -136,6 +151,7 @@ export default function InventoryModule() {
           </div>
         ) : (
         <>
+          {data && <CheckLine check={check} onShow={() => setTab('hold')} />}
           {data && (
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 18 }}>
               {tile('Available to sell', units(s.units_available), `${units(s.units_on_hand)} on hand`)}
@@ -195,8 +211,8 @@ export default function InventoryModule() {
                       <td style={td}>{sizeText(r.variant)}{r.old_size && <span style={{ color: ds.gray }}> (old size)</span>}</td>
                       <td style={{ ...td, color: ds.gray }}>{r.sku || '—'}</td>
                       <td style={{ ...td, textAlign: 'right' }}>{units(r.on_hand)}{r.in_transit_in ? <div style={{ color: ds.gray, fontSize: 12 }}>+{units(r.in_transit_in)} on the way</div> : null}</td>
-                      <td style={{ ...td, textAlign: 'right', color: r.held ? ds.dark : ds.gray }}>{units(r.held)}</td>
-                      <td style={{ ...td, textAlign: 'right', color: r.sold_pending ? ds.dark : ds.gray }}>{units(r.sold_pending)}</td>
+                      <td style={{ ...td, textAlign: 'right', color: r.held ? ds.dark : ds.gray }}>{r.held ? holdLink(r, 'held', r.held) : units(r.held)}</td>
+                      <td style={{ ...td, textAlign: 'right', color: r.sold_pending ? ds.dark : ds.gray }}>{r.sold_pending ? holdLink(r, 'to_deliver', r.sold_pending) : units(r.sold_pending)}</td>
                       <td style={{ ...td, textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>{units(r.available)}{r.low && lowBadge}</td>
                       <td style={{ ...td, textAlign: 'right', color: ds.gray }}>{units(r.reorder_level)}</td>
                     </tr>
@@ -208,6 +224,11 @@ export default function InventoryModule() {
         </>
       )}
 
+      {holdOf && (
+        <StockModal title={`On hold · ${holdOf.filter.title}`} onClose={() => setHoldOf(null)} width={760}>
+          <OnHold locations={locations} filter={holdOf.filter} reason={holdOf.reason} compact onChanged={load} />
+        </StockModal>
+      )}
       {panel && <StockItemPanel row={panel} locations={locations} canManage={canManage && enabled} onClose={() => setPanel(null)} onChanged={load}
         onReceive={(preset) => { setPanel(null); setForm({ kind: 'receive', preset }) }}
         onAdjust={(preset) => { setPanel(null); setForm({ kind: 'adjust', preset }) }} />}
