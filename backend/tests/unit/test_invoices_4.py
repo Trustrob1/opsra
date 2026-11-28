@@ -242,7 +242,7 @@ def test_pay_now_only_when_connected_and_linked(monkeypatch):
     assert pay.can_pay(db, d)
     q = _issued(db, doc_type="quote")
     assert not pay.can_pay(db, q)
-    walk_in = _issued(db, lead_id=None, customer_name="Walk in")
+    walk_in = _issued(db, lead_id=None, customer_name="Walk in", customer_phone="0801 234 5678")
     assert not pay.can_pay(db, walk_in)
     view = delivery.public_view(db, d["public_token"])
     assert view["can_pay"] is True and view["receipts"] == []

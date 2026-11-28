@@ -127,7 +127,8 @@ def test_no_channel_makes_one_task_and_stops(mail):
     db = _db()
     _org_active(db)
     _turn_on(db)
-    d = _overdue(db, lead_id=None, customer_name="Walk in")
+    d = _overdue(db, lead_id=None, customer_name="Walk in", customer_phone="0801 234 5678")
+    _row(db, "invoices", d["id"])["customer_phone"] = None    # an invoice issued before the phone was required (PHONE-REQ-1)
     out = fu.run(db, on=TODAY)
     assert out["no_channel"] == 1 and out["reminders_sent"] == 0 and not mail
     (task,) = db.rows("tasks")
@@ -358,3 +359,14 @@ def test_ai_route_validates_and_rate_limits(monkeypatch):
     assert r.status_code == 200 and r.json()["data"]["lines"] == []
     monkeypatch.setattr("app.services.webchat_service.rate_limited", lambda *a, **k: True)
     assert c.post("/api/v1/invoices/ai-draft", json={"lead_id": LEAD}).status_code == 429
+
+
+def test_invoice_needs_a_phone_to_issue():   # PHONE-REQ-1
+    db = _db()
+    with pytest.raises(inv.InvoiceError) as e:
+        _issued(db, lead_id=None, customer_name="Walk in")
+    assert e.value.field == "customer_phone"
+    with pytest.raises(inv.InvoiceError):
+        _issued(db, lead_id=None, customer_name="Walk in", customer_phone="12-34")
+    assert _issued(db, lead_id=None, customer_name="Walk in", doc_type="quote")["status"]   # quotes don't need one
+    assert _issued(db, lead_id=None, customer_name="Walk in", customer_phone="+234 801 234 5678")["number"]

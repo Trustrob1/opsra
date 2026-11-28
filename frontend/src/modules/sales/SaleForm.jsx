@@ -66,6 +66,7 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
 
   const problem = () => {
     if (!f.customer_name.trim()) return "Add the customer's name."
+    if (f.customer_phone.replace(/\D/g, '').length < 7) return "Add the customer's phone number."
     if (!f.items.length) return 'Add at least one product.'
     const noSize = f.items.find((l) => l.sizes?.length && !l.variant)
     if (noSize) return `Choose the size for ${noSize.description}.`
@@ -93,7 +94,7 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
     try {
       finished(await makeSale({
         ...(f.lead_id ? { lead_id: f.lead_id } : {}), customer_name: f.customer_name.trim(),
-        ...(f.customer_phone.trim() ? { customer_phone: f.customer_phone.trim() } : {}),
+        customer_phone: f.customer_phone.trim(),
         location_id: f.location_id, ...(f.region ? { region: f.region } : {}),
         ...(num(f.discount) > 0 ? { discount: String(num(f.discount)) } : {}),
         items: f.items.map((l) => ({ product_id: l.product_id, quantity: String(num(l.quantity)),
@@ -153,7 +154,7 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
           <div><label style={lab} htmlFor="sale-name">Name</label>
             <input id="sale-name" style={inp} maxLength={200} value={f.customer_name} onChange={(e) => set({ customer_name: e.target.value, lead_id: null })} /></div>
-          <div><label style={lab} htmlFor="sale-phone">Phone (optional)</label>
+          <div><label style={lab} htmlFor="sale-phone">Phone</label>
             <input id="sale-phone" style={inp} maxLength={30} inputMode="tel" value={f.customer_phone} onChange={(e) => set({ customer_phone: e.target.value })} /></div>
           <RegionSelect id="sale-region" regions={regions} value={f.region} onChange={(v) => set({ region: v })} />
           <div><label style={lab} htmlFor="sale-loc">Goods come from</label>

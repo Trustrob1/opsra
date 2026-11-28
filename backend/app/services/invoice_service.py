@@ -674,6 +674,8 @@ def issue_checks(db, org_id: str, doc_id: str) -> dict:
         raise InvoiceError("VALIDATION_ERROR", "The total must be more than 0.", 422, "total")
     if not (doc.get("customer_name") or "").strip():
         raise InvoiceError("VALIDATION_ERROR", "Add the customer's name before issuing.", 422, "customer_name")
+    if doc.get("doc_type") == "invoice" and len(re.sub(r"\D", "", doc.get("customer_phone") or "")) < 7:   # PHONE-REQ-1
+        raise InvoiceError("VALIDATION_ERROR", "Add the customer's phone number before issuing.", 422, "customer_phone")
     from app.services import invoice_sales_service as sales   # INV-SALES-1
     if not doc.get("region") and sales.region_required(db, org_id):
         raise InvoiceError("VALIDATION_ERROR", "Choose the region before issuing.", 422, "region")

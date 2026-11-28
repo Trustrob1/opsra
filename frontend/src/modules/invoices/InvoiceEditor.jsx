@@ -106,6 +106,12 @@ export default function InvoiceEditor({ docId: startId = null, initial = null, o
   const [reviseReason, setReviseReason] = useState('')
   const [short, setShort] = useState(null)   // STOCK-2b: stock check when the location is short
   const autoMade = useRef(false)
+  const bodyRef = useRef(null)
+  useEffect(() => {   // the message sits at the top of the form; bring it into view when the Issue button is far below
+    if (!err || !bodyRef.current) return
+    bodyRef.current.scrollTo({ top: 0, behavior: 'smooth' })
+    if (/phone number/i.test(err)) document.getElementById('inv-cp')?.focus({ preventScroll: true })
+  }, [err])
   const dirty = useRef(false)
   const regions = useRegions()   // INV-SALES-2
   const stock = useStock()         // STOCK-2
@@ -208,6 +214,7 @@ export default function InvoiceEditor({ docId: startId = null, initial = null, o
   const onSave = () => run('save', async () => { await saveDraft(); dirty.current = false; autoMade.current = false; onChanged?.() })
   const onIssue = () => {
     if (!form.customer_name.trim()) { setErr("Add the customer's name first."); return }
+    if (kind === 'invoice' && form.customer_phone.replace(/\D/g, '').length < 7) { setErr("Add the customer's phone number first."); return }
     if (!form.items.some((l) => l.description.trim() && num(l.quantity) > 0)) { setErr('Add at least one line first.'); return }
     if (preview.total <= 0) { setErr('The total must be more than ₦0.'); return }
     if (regions.length && !form.region) { setErr('Choose the region first.'); return }
@@ -292,7 +299,7 @@ export default function InvoiceEditor({ docId: startId = null, initial = null, o
           <button type="button" onClick={close} disabled={!!busy} aria-label="Close" style={{ ...btnG, minHeight: 40, padding: '0 10px' }}><X size={18} /></button>
         </div>
 
-        <div style={{ flex: 1, overflowY: 'auto', padding: isMobile ? 16 : 22 }}>
+        <div ref={bodyRef} style={{ flex: 1, overflowY: 'auto', padding: isMobile ? 16 : 22 }}>
           {err && <div role="alert" style={{ background: '#FFF5F5', border: '1px solid #F5C2C2', color: '#9B2C2C', borderRadius: 10, padding: '10px 14px', marginBottom: 14, fontSize: 14 }}>{err}</div>}
           {!form && !err && <p style={{ color: ds.gray }}>Loading…</p>}
           {form && editable && doc?.stock_approval === 'rejected' && (
@@ -433,7 +440,7 @@ function DraftForm({ form, set, settings, preview, isNew, isMobile, regions, sto
         )}
         <div style={{ ...grid2, marginTop: 10 }}>
           <div><label style={lab} htmlFor="inv-cn">Name</label><input id="inv-cn" style={inp} maxLength={200} value={form.customer_name} onChange={(e) => set({ customer_name: e.target.value })} /></div>
-          <div><label style={lab} htmlFor="inv-cp">Phone</label><input id="inv-cp" style={inp} maxLength={30} inputMode="tel" value={form.customer_phone} onChange={(e) => set({ customer_phone: e.target.value })} /></div>
+          <div><label style={lab} htmlFor="inv-cp">{kind0 === 'invoice' ? 'Phone (required)' : 'Phone'}</label><input id="inv-cp" style={inp} maxLength={30} inputMode="tel" value={form.customer_phone} onChange={(e) => set({ customer_phone: e.target.value })} /></div>
           <div><label style={lab} htmlFor="inv-ce">Email</label><input id="inv-ce" style={inp} maxLength={254} type="email" value={form.customer_email} onChange={(e) => set({ customer_email: e.target.value })} /></div>
           <div><label style={lab} htmlFor="inv-ca">Address</label><input id="inv-ca" style={inp} maxLength={500} value={form.customer_address} onChange={(e) => set({ customer_address: e.target.value })} /></div>
         </div>
