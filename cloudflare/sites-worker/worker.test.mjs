@@ -142,3 +142,30 @@ test('showcase: a Range request gets 206 with Content-Range (video playback)', a
   assert.equal(r.headers.get('Content-Range'), 'bytes 100-299/1000');
   assert.equal(r.headers.get('Accept-Ranges'), 'bytes');
 });
+
+test('OG-RANGE-1: a page is sent whole (200) even when a link reader asks for a range', async () => {
+  let asked;
+  const e = { SITES: { async get(key, opts = {}) {
+    asked = opts;
+    if (key !== 'shop.com.ng/index.html') return null;
+    const ranged = opts.range && opts.range.get && opts.range.get('Range');
+    return { httpEtag: '"p"', size: 5000, body: '<html>', range: ranged ? { offset: 0, length: 100 } : undefined,
+      writeHttpMetadata(h) { h.set('Content-Type', 'text/html'); } };
+  } } };
+  const r = await worker.fetch(new Request('https://shop.com.ng/?v=2', { headers: { Range: 'bytes=0-99' } }), e);
+  assert.equal(r.status, 200);
+  assert.equal(asked.range, undefined);
+  assert.equal(r.headers.get('Content-Range'), null);
+});
+
+test('OG-RANGE-1: other files still answer a range with 206 and Content-Range', async () => {
+  const e = { SITES: { async get(key, opts = {}) {
+    const ranged = opts.range && opts.range.get && opts.range.get('Range');
+    return { httpEtag: '"i"', size: 1000, body: 'x', range: ranged ? { offset: 0, length: 100 } : undefined,
+      writeHttpMetadata(h) { h.set('Content-Type', 'image/jpeg'); } };
+  } } };
+  const r = await worker.fetch(new Request('https://shop.com.ng/photo-hero.jpg', { headers: { Range: 'bytes=0-99' } }), e);
+  assert.equal(r.status, 206);
+  assert.equal(r.headers.get('Content-Range'), 'bytes 0-99/1000');
+  assert.equal(r.headers.get('Content-Length'), '100');
+});

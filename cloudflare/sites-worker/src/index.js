@@ -81,7 +81,10 @@ export default {
     // SITE_PREFIX is set only on the standby copy in the backup account ("live/"); the main Worker has none.
     const root = env.SITE_PREFIX || '';
     const key = `${root}${folder}/${path}`;
-    const object = await env.SITES.get(key, {
+    // OG-RANGE-1: a page (.html) is always sent whole. Link-preview readers (WhatsApp, Facebook) ask for the first bytes
+    // with a Range header; a partial answer stopped WhatsApp showing the card. Other files keep ranges (video, big images).
+    const isPage = /\.html?$/i.test(path);
+    const object = await env.SITES.get(key, isPage ? { onlyIf: request.headers } : {
       onlyIf: request.headers,
       range: request.headers,
     });
@@ -103,7 +106,14 @@ export default {
     // Conditional request satisfied: R2 returns the object without a body.
     if (!object.body) return new Response(null, { status: 304, headers });
 
-    const partial = object.range && request.headers.has('Range');
+    const partial = !isPage && object.range && request.headers.has('Range');
+    if (!isPage) headers.set('Accept-Ranges', 'bytes');
+    if (partial) {                     // OG-RANGE-1: a 206 must say which bytes it carries
+      const off = object.range.offset || 0;
+      const len = object.range.length != null ? object.range.length : (object.size || 0) - off;
+      if (object.size != null) headers.set('Content-Range', `bytes ${off}-${off + len - 1}/${object.size}`);
+      headers.set('Content-Length', String(len));
+    }
     return new Response(request.method === 'HEAD' ? null : object.body, { status: partial ? 206 : 200, headers });
   },
 };
