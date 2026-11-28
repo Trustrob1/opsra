@@ -11,6 +11,11 @@ answered). Rules that keep it safe:
   - tapping a menu option abandons the script (the visitor moved on);
   - consent needs an explicit Yes; anything else is asked again, and No ends it politely.
 State lives in session.state: contact_step ('name' | 'phone' | 'consent'), contact_tries, contact_tmp.
+
+TEAM-ASK-1: when the chat is handed to the team (contact_mode 'team') the order is WhatsApp number first (tied to what they
+asked), then the name, then a confirmation of when the team will message them. Giving the number after being told it is so the
+team can message them on WhatsApp is the consent; no email or Yes/No step. A visitor who gives no usable name still gets the
+hand-over (the lead is named from the number).
 """
 from __future__ import annotations
 
@@ -41,6 +46,57 @@ INTROS = {
 }
 DEFAULT_INTRO = ("", "")
 
+# TEAM-ASK-1
+TEAM_NAME_Q = "Thanks! And what's your name, so they know who they're messaging?"
+TEAM_PHONE_AGAIN = "That number doesn't look complete. Could you check it? For example: 0803 123 4567"
+TEAM_REFUSED = ("No problem. Just so you know, without a number the team can't reach you once you leave this page. "
+                "If you'd like a reply, type your WhatsApp number here anytime.")
+_PHONE_IN_TEXT = re.compile(r"\+?\d[\d\s().-]{8,}\d")
+_TOPICS = [   # (words in the question, what the team can do)
+    (re.compile(r"\b(how much|price|prices|cost|costs|discount|promo|offer)\b", re.I), "confirm the price{of} for you"),
+    (re.compile(r"\b(available|availability|in stock|still have|stock)\b", re.I), "check if {it} is available for you"),
+    (re.compile(r"\b(size|sizes|dimension|dimensions|how big|thick|thickness|inches)\b", re.I), "confirm the sizes{of} for you"),
+    (re.compile(r"\b(deliver|delivery|shipping|ship|dispatch)\b", re.I), "sort out delivery{of} for you"),
+    (re.compile(r"\b(warranty|guarantee|return|returns|refund)\b", re.I), "explain the warranty and returns{of} for you"),
+    (re.compile(r"\b(pay|payment|instal(l)?ment|transfer|account number)\b", re.I), "help you with payment"),
+]
+
+
+def team_phone_q(text: str = "", product: str = "") -> str:
+    """'Our team can confirm the price of the Elite Cool for you. What's your WhatsApp number, so they can send it to you there?'"""
+    product = (product or "").strip()[:60]
+    for rx, does in _TOPICS:
+        if rx.search(text or ""):
+            what = does.replace("{of}", f" of the {product}" if product else "").replace("{it}", f"the {product}" if product else "it")
+            return f"Our team can {what}. What's your WhatsApp number, so they can send it to you there?"
+    if product:
+        return f"Our team can help you with the {product}. What's your WhatsApp number, so they can message you there?"
+    return "Our team can help with that. What's your WhatsApp number, so they can message you there?"
+
+
+def _split_name_phone(text: str) -> tuple[Optional[str], Optional[str]]:
+    """A reply that may hold a number, a name, or both ('Ada, 0803 123 4567')."""
+    t = (text or "").strip()
+    m = _PHONE_IN_TEXT.search(t)
+    phone = wc.normalise_phone(m.group(0)) if m else None
+    rest = (t[:m.start()] + " " + t[m.end():]) if (m and phone) else t
+    rest = re.sub(r"\b(?:my\s+)?(?:whatsapp\s+)?(?:number|no|num)\b\s*(?:is|:)?", " ", rest, flags=re.I)
+    rest = re.sub(r"\s+", " ", rest.strip(" ,.;:-\n\t"))
+    name = _clean_name(rest) if rest else None
+    return name, phone
+
+
+def is_team(s: dict) -> bool:
+    return (s.get("state") or {}).get("contact_mode") == "team"
+
+
+def start_team(db, s: dict, cfg: dict, text: str = "") -> dict:
+    """TEAM-ASK-1: the chat was handed to the team and we have no details: ask for the WhatsApp number first."""
+    product = (s.get("state") or {}).get("viewing_title") or ""
+    wc.set_state(db, s, contact_step="phone", contact_tries=0, contact_tmp={}, contact_optional=False, contact_mode="team",
+                 contact_refused=0)
+    return wc.append_message(db, s, "bot", team_phone_q(text, product))
+
 
 _YES_LEAD = re.compile(r"^(?:y|yes|yeah|yea|yep|yup|ya|ok|okay|sure|alright|please|pls|abeg|definitely|absolutely|of course|go ahead|why not|i would|i do|i agree|agreed|fine)\b")
 _NO_LEAD = re.compile(r"^(?:n|no|nope|nah|not now|no thanks|no thank you|maybe later|later|dont|do not)\b")
@@ -69,7 +125,8 @@ def step_of(s: dict) -> Optional[str]:
 
 
 def _clear(db, s: dict) -> None:
-    wc.set_state(db, s, contact_step=None, contact_tries=0, contact_tmp={}, contact_optional=False, contact_after="", contact_resume="", contact_deflected=0)
+    wc.set_state(db, s, contact_step=None, contact_tries=0, contact_tmp={}, contact_optional=False, contact_after="", contact_resume="", contact_deflected=0,
+                 contact_mode="", contact_refused=0)
 
 
 def start_for(db, s: dict, cfg: dict, why: str) -> dict:
@@ -166,6 +223,8 @@ def can_deflect(s: dict, text: str) -> bool:
     if cur == "name":
         return _clean_name(text) is None and looks_like_question(text)
     if cur == "phone":
+        if is_team(s) and any(_split_name_phone(text)):
+            return False
         return wc.normalise_phone((text or "").strip()) is None and looks_like_question(text)
     if cur == "email":
         return _email_ok(text) is None and not is_skip(text) and looks_like_question(text)
@@ -180,6 +239,10 @@ def reask(db, s: dict, cfg: dict) -> Optional[dict]:
     wc.set_state(db, s, contact_deflected=1, contact_tries=0)
     if cur == "name":
         q = "Now, " + NAME_Q[0].lower() + NAME_Q[1:]
+    elif cur == "phone" and is_team(s):
+        q = "Now, so the team can reply: what's your WhatsApp number?"
+    elif cur == "name" and is_team(s):
+        q = "Now, " + TEAM_NAME_Q[len("Thanks! And "):]
     elif cur == "phone":
         q = "Now, " + PHONE_Q[0].lower() + PHONE_Q[1:]
     elif cur == "email":
@@ -223,6 +286,56 @@ def _first(name: str) -> str:
     return (name or "").split(" ")[0][:30]
 
 
+def _team_finish(db, s, cfg, tmp, finish, say, reply):
+    phone = tmp.get("phone") or ""
+    name = tmp.get("name") or f"Web visitor {phone[-4:]}"
+    res = finish(db, s, cfg, name=name, phone=phone, email=None, consent=True)
+    if res.get("error"):
+        _clear(db, s)
+        say("Let us finish this with a short form instead.")
+        return reply(ask_contact=True, contact_step=None)
+    _clear(db, s)
+    return reply(messages=(res.get("messages") or []), form=res.get("form"), cards=res.get("cards") or [], contact_step=None)
+
+
+def _team_step(db, s, cfg, t, cur, tmp, tries, finish, say, reply, fail):
+    """TEAM-ASK-1: number first, then name, then finish (the confirmation comes from finish)."""
+    name, phone = _split_name_phone(t)
+    if cur == "phone":
+        if phone:
+            tmp["phone"] = phone
+            if name or tmp.get("name"):
+                tmp["name"] = tmp.get("name") or name
+                return _team_finish(db, s, cfg, tmp, finish, say, reply)
+            wc.set_state(db, s, contact_step="name", contact_tmp=tmp, contact_tries=0)
+            say(TEAM_NAME_Q)
+            return reply()
+        if is_no(t) or is_skip(t):
+            refused = int((s.get("state") or {}).get("contact_refused") or 0)
+            if refused >= 1:
+                _clear(db, s)
+                say("Okay. If you change your mind, type your WhatsApp number here anytime.")
+                return reply(contact_step=None)
+            wc.set_state(db, s, contact_refused=1)
+            say(TEAM_REFUSED)
+            return reply()
+        if name and not tmp.get("name"):      # they gave their name first: keep it, ask for the number (not a failed try)
+            tmp["name"] = name
+            wc.set_state(db, s, contact_tmp=tmp)
+            say(f"Thanks, {_first(name)}! What's your WhatsApp number, so the team can message you there?")
+            return reply()
+        return fail(TEAM_PHONE_AGAIN)
+    # cur == "name"
+    if name:
+        tmp["name"] = name
+        return _team_finish(db, s, cfg, tmp, finish, say, reply)
+    if tries + 1 >= MAX_TRIES or is_no(t) or is_skip(t):
+        return _team_finish(db, s, cfg, tmp, finish, say, reply)   # the number is what matters: hand over without a name
+    wc.set_state(db, s, contact_tries=tries + 1)
+    say("Sorry, I didn't catch your name. What should the team call you?")
+    return reply()
+
+
 def step(db, s: dict, cfg: dict, text: str, finish: Callable[..., dict]) -> dict:
     """Handle one typed reply while the script is open. Returns {'messages', 'ask_contact', 'form', 'cards', 'contact_step'}."""
     st = s.get("state") or {}
@@ -250,6 +363,8 @@ def step(db, s: dict, cfg: dict, text: str, finish: Callable[..., dict]) -> dict
         return reply()
 
     t = (text or "").strip()
+    if is_team(s) and cur in ("phone", "name"):
+        return _team_step(db, s, cfg, t, cur, tmp, tries, finish, say, reply, fail)
     if cur == "name":
         name = _clean_name(t)
         if not name:

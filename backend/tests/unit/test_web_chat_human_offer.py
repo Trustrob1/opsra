@@ -96,12 +96,12 @@ def test_question_typed_while_asked_for_a_name_is_answered_when_team_is_away():
     db = _db(ai=False); s = _session(db, contact=False); cfg = _cfg(db)
     with patch.object(ho, "is_away", return_value=True), patch.object(wc, "notify_managers"):
         r = _tap(db, s, cfg, _hid(cfg))
-        assert r["contact_step"] == "name"
+        assert r["contact_step"] == "phone"                     # TEAM-ASK-1: number first
         r = flow.handle_message(db, s, cfg, kind="text", menu_id=None, text="When do you open and what are your hours?", reply_to=None)
     bot = [m["text"] for m in r["messages"] if m["role"] == "bot"]
     assert any("We open 9 to 6" in x for x in bot)
     assert not any(x.startswith("Got it") or "saved this for the team" in x.lower() for x in bot)
-    assert bot[-1].startswith("Now, so the team knows") and r["contact_step"] == "name"
+    assert bot[-1].startswith("Now, so the team can reply") and r["contact_step"] == "phone"
 
 
 def test_ai_reply_with_one_bad_sentence_is_patched_and_long_replies_are_cut():

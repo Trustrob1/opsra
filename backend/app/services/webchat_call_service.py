@@ -67,10 +67,12 @@ def hours_text(bh: Optional[dict]) -> str:
             groups[-1][1] = i
         else:
             groups.append([i, i, rules[i]])
+    if len(groups) == 1 and groups[0][:2] == [0, 6] and groups[0][2] == ((0, 0), (24, 0)):
+        return "Open 24 hours, every day"   # HOURS-24
     parts = []
     for a, b, (s, e) in groups:
         days = _DAY_LABEL[a] if a == b else (f"{_DAY_LABEL[a]} and {_DAY_LABEL[b]}" if b == a + 1 else f"{_DAY_LABEL[a]} to {_DAY_LABEL[b]}")
-        parts.append(f"{days} {clock(*s)} to {clock(*e)}")
+        parts.append(f"{days} open 24 hours" if (s, e) == ((0, 0), (24, 0)) else f"{days} {clock(*s)} to {clock(*e)}")
     return ", ".join(parts)
 
 

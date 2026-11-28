@@ -129,8 +129,8 @@ def test_handoff_before_details_asks_for_them():
     s, cfg = _session(db, contact=False), _cfg(db)
     with _claude('{"reply": "A team member will reply.", "handoff": true}'), patch.object(wc, "notify_managers"):
         r = f.handle_message(db, s, cfg, kind="text", text="can I get a discount on 10 wigs?")
-    assert r["human"] is True and r.get("contact_step") == "name"
-    assert "first name" in r["messages"][-1]["text"]
+    assert r["human"] is True and r.get("contact_step") == "phone"       # TEAM-ASK-1: number first, tied to the question
+    assert r["messages"][-1]["text"].startswith("Our team can confirm the price for you.")
 
 
 def test_known_contact_greeting_still_gets_a_greeting_not_ai():

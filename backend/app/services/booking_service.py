@@ -157,7 +157,8 @@ def hours_from_business_hours(bh: Optional[dict]) -> list[dict]:
     for i, key in enumerate(_WEEKDAYS):
         d = (bh or {}).get(key)
         if isinstance(d, dict) and d.get("start") and d.get("end"):
-            rules.append({"weekday": i, "start_time": d["start"], "end_time": d["end"]})
+            end = "23:59" if str(d["end"]).startswith("24") else d["end"]   # HOURS-24: open until midnight
+            rules.append({"weekday": i, "start_time": d["start"], "end_time": end})
     return rules
 
 

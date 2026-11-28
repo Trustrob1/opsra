@@ -2929,7 +2929,9 @@ class SLADayConfig(BaseModel):
                 raise ValueError("open time must be HH:MM when day is enabled")
             if not self.close or not _time_re.match(self.close):
                 raise ValueError("close time must be HH:MM when day is enabled")
-            # open must be before close
+            # open must be before close; HOURS-24: "24:00" closes at midnight (00:00 to 24:00 = open 24 hours)
+            if self.open >= "24:00" or self.close > "24:00":
+                raise ValueError("times must be between 00:00 and 24:00")
             if self.open >= self.close:
                 raise ValueError("open time must be before close time")
         return self
@@ -2969,6 +2971,22 @@ class SLABusinessHoursUpdate(BaseModel):
             # Validate each day's config via the SLADayConfig model
             SLADayConfig(**day_cfg)
         return v
+
+
+_SLA_TO_SHORT = {"monday": "mon", "tuesday": "tue", "wednesday": "wed", "thursday": "thu",
+                 "friday": "fri", "saturday": "sat", "sunday": "sun"}
+
+
+def sla_to_business_hours(cfg: Optional[dict]) -> dict:
+    """HOURS-24: the Business Hours page's shape ({days: {monday: {enabled, open, close}}}) in
+    organisations.business_hours' shape ({mon: {start, end}}); a day that is off is {start: None, end: None}."""
+    days = (cfg or {}).get("days") or {}
+    out = {}
+    for long, short in _SLA_TO_SHORT.items():
+        d = days.get(long) or {}
+        on = bool(d.get("enabled")) and d.get("open") and d.get("close")
+        out[short] = {"start": d.get("open"), "end": d.get("close")} if on else {"start": None, "end": None}
+    return out
 
 
 @router.get("/sla-business-hours")
@@ -3031,6 +3049,8 @@ def update_sla_business_hours(
 
     updates = {
         "sla_business_hours": merged,
+        # HOURS-24: one set of hours. The web chat, call button and bookings read business_hours, so keep it the same.
+        "business_hours": sla_to_business_hours(merged),
         "updated_at": datetime.utcnow().isoformat(),
     }
     result = (

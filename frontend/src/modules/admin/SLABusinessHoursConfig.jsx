@@ -8,7 +8,8 @@
  *
  * GET/PATCH /api/v1/admin/sla-business-hours
  *
- * Matches dark styling of LeadSLASettings.jsx (same module, same palette).
+ * HOURS-24: one set of hours. Saving also sets the hours the web chat, call button and bookings use; a day can be
+ * open 24 hours (00:00 to 24:00), with an Open 24/7 shortcut.
  * Pattern 51: full rewrite required for any edit — never sed.
  */
 
@@ -35,6 +36,8 @@ const DEFAULT_HOURS = {
   saturday:  { enabled: false, open: '09:00', close: '14:00' },
   sunday:    { enabled: false, open: null,    close: null     },
 }
+
+const ALL_DAY = (d) => !!d?.enabled && d.open === '00:00' && d.close === '24:00'   // HOURS-24
 
 function pad(val) {
   // Ensure time value stays as HH:MM string
@@ -78,6 +81,17 @@ export default function SLABusinessHoursConfig() {
         close: prev[key].close || '18:00',
       },
     }))
+  }
+
+  function setAllDay(key, on) {
+    setDays(prev => ({
+      ...prev,
+      [key]: on ? { enabled: true, open: '00:00', close: '24:00' } : { enabled: true, open: '08:00', close: '18:00' },
+    }))
+  }
+
+  function openAllWeek() {
+    setDays(Object.fromEntries(DAYS.map(({ key }) => [key, { enabled: true, open: '00:00', close: '24:00' }])))
   }
 
   function updateTime(key, field, value) {
@@ -141,12 +155,12 @@ export default function SLABusinessHoursConfig() {
           fontFamily: ds.fontSyne, fontWeight: 700, fontSize: 17,
           color: '#1B1F28', margin: '0 0 6px',
         }}>
-          🕐 SLA Business Hours
+          🕐 Business Hours
         </h2>
         <p style={{ fontSize: 13, color: '#5B6270', margin: 0, lineHeight: 1.6 }}>
-          The SLA clock only ticks during your configured business hours.
-          Leads that arrive outside these windows won't trigger breach alerts
-          until the next working period begins.
+          When your team is working. The web chat uses these hours to tell visitors when the team will message them,
+          the call button takes calls only inside them, and response-time alerts only count time inside them.
+          If you work round the clock (for example with a night shift), choose Open 24/7.
         </p>
       </div>
 
@@ -161,8 +175,7 @@ export default function SLABusinessHoursConfig() {
           <strong style={{ color: '#6a9aaa' }}>How it works:</strong> When checking SLA
           targets, the system counts only hours that fall within your enabled windows.
           A lead created at 5pm Friday won't appear overdue until enough business hours
-          have elapsed on Monday morning. Orgs without business hours configured fall
-          back to 24/7 wall-clock timing.
+          have elapsed on Monday morning. A day set to Open 24 hours counts every hour.
         </div>
       </div>
 
@@ -195,6 +208,14 @@ export default function SLABusinessHoursConfig() {
         </p>
       </div>
 
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
+        <button type="button" onClick={openAllWeek} style={{
+          background: 'white', color: ds.teal, border: `1px solid ${ds.teal}`, borderRadius: 8,
+          padding: '8px 16px', fontFamily: ds.fontDm, fontWeight: 600, fontSize: 13, cursor: 'pointer',
+        }}>Open 24/7</button>
+        <span style={{ fontSize: 12, color: '#5B6270', fontFamily: ds.fontDm }}>Sets every day to Open 24 hours. Remember to save.</span>
+      </div>
+
       {/* Day schedule */}
       <div style={{
         background: '#F1F3F8', border: '1px solid #1a3545',
@@ -203,11 +224,11 @@ export default function SLABusinessHoursConfig() {
         {/* Header */}
         <div style={{
           display: 'grid',
-          gridTemplateColumns: '110px 64px 1fr 16px 1fr',
+          gridTemplateColumns: '110px 64px 90px 1fr 16px 1fr',
           gap: 10, padding: '10px 16px',
           background: '#F6F7FA', alignItems: 'center',
         }}>
-          {['Day', 'Active', 'Opens', '', 'Closes'].map((h, i) => (
+          {['Day', 'Open', '24 hours', 'Opens', '', 'Closes'].map((h, i) => (
             <div key={i} style={{
               fontSize: 10, color: '#3a6a7a', fontWeight: 600,
               textTransform: 'uppercase', letterSpacing: '0.5px',
@@ -220,6 +241,7 @@ export default function SLABusinessHoursConfig() {
         {DAYS.map(({ key, label }, idx) => {
           const d       = days[key] || { enabled: false, open: '08:00', close: '18:00' }
           const isOn    = !!d.enabled
+          const allDay  = ALL_DAY(d)
           const isLast  = idx === DAYS.length - 1
 
           return (
@@ -227,7 +249,7 @@ export default function SLABusinessHoursConfig() {
               key={key}
               style={{
                 display: 'grid',
-                gridTemplateColumns: '110px 64px 1fr 16px 1fr',
+                gridTemplateColumns: '110px 64px 90px 1fr 16px 1fr',
                 gap: 10, padding: '12px 16px',
                 borderBottom: isLast ? 'none' : '1px solid #0f2535',
                 alignItems: 'center',
@@ -238,7 +260,7 @@ export default function SLABusinessHoursConfig() {
               {/* Day label */}
               <div style={{
                 fontFamily: ds.fontDm, fontSize: 13,
-                color: isOn ? 'white' : '#3a5a6a', fontWeight: isOn ? 600 : 400,
+                color: ds.dark, fontWeight: isOn ? 600 : 400,
               }}>
                 {label}
               </div>
@@ -246,6 +268,9 @@ export default function SLABusinessHoursConfig() {
               {/* Toggle */}
               <div>
                 <button
+                  type="button"
+                  aria-label={`${label} open`}
+                  aria-pressed={isOn}
                   onClick={() => toggleDay(key)}
                   style={{
                     width: 44, height: 24, borderRadius: 12,
@@ -265,16 +290,26 @@ export default function SLABusinessHoursConfig() {
                 </button>
               </div>
 
+              {/* HOURS-24: open all day */}
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, color: ds.dark, fontFamily: ds.fontDm, cursor: isOn ? 'pointer' : 'not-allowed' }}>
+                <input type="checkbox" checked={allDay} disabled={!isOn} onChange={e => setAllDay(key, e.target.checked)} aria-label={`${label} open 24 hours`} />
+                24h
+              </label>
+
+              {allDay ? (
+                <div style={{ gridColumn: 'span 3', fontSize: 13, color: ds.dark, fontFamily: ds.fontDm }}>Open 24 hours</div>
+              ) : (<>
               {/* Open time */}
               <input
                 type="time"
+                aria-label={`${label} opens`}
                 value={pad(d.open)}
                 disabled={!isOn}
                 onChange={e => updateTime(key, 'open', e.target.value)}
                 style={{
                   padding: '7px 10px', background: '#F6F7FA',
                   border: '1px solid #1a3545', borderRadius: 6,
-                  color: isOn ? 'white' : '#3a5a6a',
+                  color: ds.dark,
                   fontFamily: ds.fontDm, fontSize: 13,
                   outline: 'none', width: '100%',
                   boxSizing: 'border-box',
@@ -291,19 +326,21 @@ export default function SLABusinessHoursConfig() {
               {/* Close time */}
               <input
                 type="time"
-                value={pad(d.close)}
+                aria-label={`${label} closes`}
+                value={pad(d.close === '24:00' ? '23:59' : d.close)}
                 disabled={!isOn}
                 onChange={e => updateTime(key, 'close', e.target.value)}
                 style={{
                   padding: '7px 10px', background: '#F6F7FA',
                   border: '1px solid #1a3545', borderRadius: 6,
-                  color: isOn ? 'white' : '#3a5a6a',
+                  color: ds.dark,
                   fontFamily: ds.fontDm, fontSize: 13,
                   outline: 'none', width: '100%',
                   boxSizing: 'border-box',
                   cursor: isOn ? 'auto' : 'not-allowed',
                 }}
               />
+              </>)}
             </div>
           )
         })}
@@ -316,10 +353,10 @@ export default function SLABusinessHoursConfig() {
         fontSize: 12, color: '#5B6270', fontFamily: ds.fontDm,
       }}>
         <strong style={{ color: '#6a9aaa' }}>Active schedule:</strong>
-        {' '}{enabledCount} working day{enabledCount !== 1 ? 's' : ''} configured.
+        {' '}{DAYS.every(x => ALL_DAY(days[x.key])) ? 'Open 24 hours, every day.' : `${enabledCount} working day${enabledCount !== 1 ? 's' : ''} configured.`}
         {enabledCount === 0 && (
           <span style={{ color: '#e05252', marginLeft: 6 }}>
-            ⚠ No active days — SLA worker will fall back to 24/7 wall-clock timing.
+            ⚠ No open days. Response-time alerts will count every hour, and the web chat will not know when the team is in.
           </span>
         )}
       </div>

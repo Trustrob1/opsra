@@ -254,6 +254,9 @@ export default function WebChatSettings() {
         <p style={{ fontSize: 12, color: ds.gray, margin: '4px 0 0' }}>
           When a visitor asks for a person, or your team replies, the bot stays quiet. If nobody from your team writes for this long, the bot answers the visitor's next message again. A visitor tapping a menu option also brings it back straight away.
         </p>
+        <p style={{ fontSize: 12, color: ds.gray, margin: '8px 0 0' }}>
+          When a visitor with no details is handed to the team, Chioma asks for their WhatsApp number, then their name, and tells them when the team will message them: within 15 minutes inside your working hours, or from your next opening time. Set your working hours (or Open 24/7) under Admin, Business Hours.
+        </p>
       </div>
 
       <div style={card}>
@@ -261,7 +264,7 @@ export default function WebChatSettings() {
           <input type="checkbox" checked={!!cfg.call_enabled} onChange={(e) => set('call_enabled', e.target.checked)} /> Show a call button in the chat
         </label>
         <p style={{ fontSize: 12, color: ds.gray, margin: '4px 0 8px' }}>
-          Visitors can phone you during your business hours (set under Settings, Business hours). Outside those hours the button explains that calls are closed, and offers a voice note, the chat, or a call back: a task for your team is created for when you open. Chat support is never switched off.
+          Visitors can phone you during your business hours (set under Admin, Business Hours). Outside those hours the button explains that calls are closed, and offers a voice note, the chat, or a call back: a task for your team is created for when you open. Chat support is never switched off.
         </p>
         <label style={label} htmlFor="wc-callnum">Number visitors call (leave empty to use your business contact or WhatsApp number)</label>
         <input id="wc-callnum" type="tel" inputMode="tel" maxLength={20} style={{ ...input, width: 240 }} value={cfg.call_number || ''}

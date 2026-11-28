@@ -148,8 +148,8 @@ def _business_hours_elapsed(
                 )
                 day_close = datetime(
                     current_date.year, current_date.month, current_date.day,
-                    ch, cm, 0, tzinfo=timezone.utc
-                )
+                    min(ch, 23), cm, 0, tzinfo=timezone.utc
+                ) + (timedelta(hours=1) if ch >= 24 else timedelta(0))   # HOURS-24: "24:00" = midnight
                 # Clip the window to [created_at, now]
                 clipped_start = max(day_open,  created_at)
                 clipped_end   = min(day_close, now)

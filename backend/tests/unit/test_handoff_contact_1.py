@@ -26,8 +26,8 @@ def _run(contact, away=False, ai=False):
 def test_new_visitor_is_handed_over_and_asked_for_details_in_the_chat():
     r, s, told = _run(contact=False)
     texts = [m["text"] for m in r["messages"] if m["role"] == "bot"]
-    assert texts[0] == flow._REPLY_TO_TEAM
-    assert r["human"] is True and r.get("contact_step") == "name" and len(texts) >= 2      # the name question follows
+    assert "WhatsApp number" in texts[-1] and flow._REPLY_TO_TEAM not in texts        # TEAM-ASK-1: one clear ask, number first
+    assert r["human"] is True and r.get("contact_step") == "phone"
     assert told and "Both sides and for 2 person" in told[0]                               # the team is told
 
 
@@ -41,7 +41,7 @@ def test_known_visitor_is_handed_over_without_asking_again():
 def test_team_away_uses_the_away_wording():
     r, s, told = _run(contact=False, away=True)
     bot = [m["text"] for m in r["messages"] if m["role"] == "bot"]
-    assert bot[0] != flow._REPLY_TO_TEAM and "first name" in bot[1] and r["human"] is True and r.get("contact_step") == "name"
+    assert "WhatsApp number" in bot[-1] and r["human"] is True and r.get("contact_step") == "phone"   # TEAM-ASK-1
 
 
 def test_no_question_asked_keeps_the_normal_fallback():

@@ -51,8 +51,8 @@ def test_talk_to_the_team_asks_in_the_chat_not_with_the_form():
     cfg["menu"] = [{"id": "team", "label": "Talk to the team", "action": "human"}]
     with patch.object(wc, "notify_managers"):
         r = f.handle_message(db, s, cfg, kind="menu", menu_id="team")
-    assert r["contact_step"] == "name" and r["ask_contact"] is False and r["human"] is True
-    assert "first name" in r["messages"][-1]["text"]
+    assert r["contact_step"] == "phone" and r["ask_contact"] is False and r["human"] is True   # TEAM-ASK-1: number first
+    assert "WhatsApp number" in r["messages"][-1]["text"]
 
 
 def test_talk_to_the_team_falls_back_to_the_form_when_in_chat_details_are_off():
@@ -72,7 +72,7 @@ def test_the_name_typed_while_a_person_is_looking_after_the_chat_goes_to_the_scr
     with patch.object(wc, "notify_managers") as nm:
         f.handle_message(db, s, cfg, kind="menu", menu_id="team")
         r = f.handle_message(db, s, cfg, kind="text", text="Ada Obi")
-    assert r["contact_step"] == "phone" and "Nice to meet you, Ada" in r["messages"][-1]["text"]
+    assert r["contact_step"] == "phone" and "Thanks, Ada! What's your WhatsApp number" in r["messages"][-1]["text"]   # TEAM-ASK-1
     assert r["human"] is True                                   # the hand-over stays on
     assert nm.call_count == 1                                   # the name was not forwarded to the team as a message
 

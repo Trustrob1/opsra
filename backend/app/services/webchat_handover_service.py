@@ -163,6 +163,32 @@ def human_reply(cfg: dict, has_contact: bool = True) -> str:
     return stock
 
 
+TEAM_REPLY_MINUTES = 15   # TEAM-ASK-1: what we promise inside working hours
+
+
+def team_confirm(cfg: dict, first_name: str, phone_digits: str) -> str:
+    """TEAM-ASK-1: after the number (and name) are in: who has it and when they will hear back, from the business hours."""
+    from app.services import webchat_call_service as call
+    who = f"Thanks, {first_name}." if first_name else "Thanks."
+    num = call.display_number(phone_digits) if phone_digits else ""
+    on = f"on WhatsApp at {num}" if num else "on WhatsApp"
+    state, reopens = team_state(cfg)
+    if state == TEAM_CLOSED and reopens:
+        when = reopens.replace(" at ", " from ", 1)          # 'tomorrow at 8:00 am' -> 'tomorrow from 8:00 am'
+        if when.startswith("today"):
+            closed = "We're closed right now"
+        elif when.startswith("tomorrow"):
+            closed = "We're closed for today"
+        else:
+            closed, when = "We're closed now", "on " + when
+        return f"{who} I've passed your question to the team. {closed}, so they'll message you {on} {when}."
+    if state == TEAM_CLOSED:
+        return f"{who} I've passed your question to the team. We're closed now, so they'll message you {on} as soon as they're back."
+    if state == TEAM_OPEN:
+        return f"{who} I've passed your question to the team. They'll message you {on} within the next {TEAM_REPLY_MINUTES} minutes."
+    return f"{who} I've passed your question to the team. They'll message you {on} as soon as they can."
+
+
 def message_saved(cfg: dict) -> str:
     """The confirmation once the visitor has actually written their message while the team is away."""
     _, reopens = team_state(cfg)

@@ -99,7 +99,7 @@ def test_tap_when_away_without_details_does_not_ask_for_a_message_before_the_nam
     with patch.object(ho, "team_state", return_value=CLOSED):
         r = flow.handle_message(db, s, cfg, kind="menu", menu_id=_human_menu_id(cfg))
     texts = [m["text"] for m in r["messages"]]
-    assert "Type your message" not in texts[1] and r.get("contact_step") == "name"
+    assert "Type your message" not in texts[1] and r.get("contact_step") == "phone"    # TEAM-ASK-1: number first
 
 
 # ── after the tap ───────────────────────────────────────────────────────────

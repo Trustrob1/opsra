@@ -157,16 +157,19 @@ def _record_gap(db, s: dict, text: str) -> None:
         logger.warning("webchat gap record failed: %s", exc)
 
 
-def _to_team(db, s: dict, cfg: dict, out: list, note: str, reply_text: Optional[str] = None) -> dict:
-    """Hand the chat to the team: the bot goes quiet, the team is told, and details are asked in the chat if the visitor is new."""
+def _to_team(db, s: dict, cfg: dict, out: list, note: str, reply_text: Optional[str] = None, asked: str = "") -> dict:
+    """Hand the chat to the team: the bot goes quiet, the team is told, and details are asked in the chat if the visitor is new.
+    TEAM-ASK-1: a new visitor is asked for their WhatsApp number first (tied to what they asked), then their name, then told when
+    the team will message them; the usual hand-over line is not sent, so they get one clear ask."""
     wc.set_human(db, s)
+    if not _has_contact(s) and contact.enabled(cfg):
+        _notify_human(db, s, cfg, note)
+        out.append(contact.start_team(db, s, cfg, asked))
+        return {"messages": out, "ask_contact": False, "ask_email": False, "form": None, "human": True, "contact_step": "phone"}
     out.append(wc.append_message(db, s, "bot", reply_text or handover.human_reply(cfg, has_contact=_has_contact(s))))
     if handover.is_away(cfg):
         wc.set_state(db, s, awaiting_message=True)        # the visitor has not written anything yet: their next typed message is the one to save
     _notify_human(db, s, cfg, note)
-    if not _has_contact(s) and contact.enabled(cfg):          # ask in the chat, not with the pop-up form
-        out.append(contact.start(db, s, cfg, ""))
-        return {"messages": out, "ask_contact": False, "ask_email": False, "form": None, "human": True, "contact_step": "name"}
     return {"messages": out, "ask_contact": not _has_contact(s), "ask_email": False, "form": None, "human": True}
 
 
@@ -489,7 +492,7 @@ def handle_message(db, s: dict, cfg: dict, *, kind: str, menu_id: Optional[str] 
             # asked for a name and number in the chat, so the promised team member can reach them.
             _record_gap(db, s, visitor_text)
             return _to_team(db, s, cfg, out, "The assistant could not answer: " + visitor_text,
-                            reply_text=None if handover.is_away(cfg) else _REPLY_TO_TEAM)
+                            reply_text=None if handover.is_away(cfg) else _REPLY_TO_TEAM, asked=visitor_text)
         elif not ai and loose_item and loose_item.get("action") not in ("human", "booking"):
             out.append(wc.append_message(db, s, "bot", _answer_text(loose_item)))        # no AI answer: the old keyword answer beats "I cannot answer"
             wc.set_state(db, s, answers=int(state.get("answers") or 0) + 1)
@@ -515,8 +518,8 @@ def handle_message(db, s: dict, cfg: dict, *, kind: str, menu_id: Optional[str] 
                 _notify_human(db, s, cfg, "The assistant could not answer: " + visitor_text)
                 if not _has_contact(s):          # answer_first: the team cannot reach a visitor with no details, so ask for them now
                     if contact.enabled(cfg):
-                        out.append(contact.start(db, s, cfg, ""))
-                        return {"messages": out, "ask_contact": False, "ask_email": False, "form": None, "human": True, "cards": cards, "contact_step": "name"}
+                        out.append(contact.start_team(db, s, cfg, visitor_text))     # TEAM-ASK-1: number first, then name
+                        return {"messages": out, "ask_contact": False, "ask_email": False, "form": None, "human": True, "cards": cards, "contact_step": "phone"}
                     return {"messages": out, "ask_contact": True, "ask_email": False, "form": None, "human": True, "cards": cards}
                 return {"messages": out, "ask_contact": False, "ask_email": False, "form": None, "human": True, "cards": cards}
         elif kind == "text" and not junk and cfg.get("shop_enabled") and (pm := webchat_shop_service.text_matches(db, s["org_id"], visitor_text)):
@@ -572,12 +575,17 @@ def handle_contact(db, s: dict, cfg: dict, *, name, phone, email, consent: bool)
                                      email, consent, require_name=not verified)
     if err:
         return {"error": err}
+    team_ask = contact.is_team(s)                # TEAM-ASK-1: read before the step state is cleared
     s = wc.save_contact(db, s, clean)
     after_note = (s.get("state") or {}).get("contact_after")      # read before the step state is cleared
     resume = (s.get("state") or {}).get("contact_resume")
     contact._clear(db, s)                      # WEBCHAT-CONTACT-1: the form (or the in-chat steps) is done, so no step stays open
     out, form, cards = [], None, []
     pending = (s.get("state") or {}).get("pending")
+    if team_ask:                                 # TEAM-ASK-1: handed to the team: say who has it and when they will hear back
+        first = (clean.get("name") or "").split(" ")[0] if not (clean.get("name") or "").startswith("Web visitor") else ""
+        out.append(wc.append_message(db, s, "bot", handover.team_confirm(cfg, first, clean.get("phone") or "")))
+        return {"messages": out, "form": None, "cards": []}
     if resume == "checkout" and webchat_shop_service._cart(s):       # ORDER-CONFIRM-1: they pressed Pay first: carry on to checkout now
         res = webchat_shop_service.checkout(db, s, cfg)
         if not res.get("error"):

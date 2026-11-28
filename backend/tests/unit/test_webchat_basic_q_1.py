@@ -29,7 +29,7 @@ def test_handoff_without_a_product_text_still_calls_the_team():
     db, s, cfg = _setup()
     with patch.object(ai, "answer", return_value=HANDOFF), patch.object(shop, "product_answer", return_value=None):
         r = f.handle_message(db, s, cfg, kind="text", text="do you deliver to Abuja?")
-    assert r["human"] is True and r.get("contact_step") == "name"
+    assert r["human"] is True and r.get("contact_step") == "phone"       # TEAM-ASK-1
 
 
 def test_no_shop_and_no_products_read_keeps_the_old_hand_over():
