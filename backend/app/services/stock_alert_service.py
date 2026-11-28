@@ -75,7 +75,8 @@ def _org_name(db, org_id: str) -> str:
 
 def _email(db, org_id: str, lines: list, more: int) -> int:
     api_key = os.environ.get("RESEND_API_KEY", "")
-    to = _owner_emails(db, org_id)
+    from app.services import report_email_service as mail   # REPORT-NIGHT-1: the report emails, else owner logins
+    to = mail.recipients(db, org_id)
     if not api_key or not to:
         return 0
     business = _org_name(db, org_id)

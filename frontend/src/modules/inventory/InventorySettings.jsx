@@ -154,9 +154,9 @@ export default function InventorySettings({ onChanged }) {
           <input type="checkbox" checked={settings.delivery_summary !== false} disabled={!!busy}
             onChange={(e) => save({ delivery_summary: e.target.checked }, e.target.checked ? 'The morning delivery email is on.' : 'The morning delivery email is off.')}
             style={{ width: 18, height: 18, accentColor: ds.teal }} />
-          Email the owner a delivery summary every morning
+          Email a delivery summary every morning
         </label>
-        <p style={{ color: ds.gray, fontSize: 12.5, margin: '4px 0 0 28px' }}>Sent at 8am: orders waiting too long, late or failed deliveries, cash still to collect, and what goes out today. Nothing is sent on a quiet day.</p>
+        <p style={{ color: ds.gray, fontSize: 12.5, margin: '4px 0 0 28px' }}>Sent at 8am to the report emails in Invoice settings: orders waiting too long, late or failed deliveries, cash still to collect, and what goes out today. Nothing is sent on a quiet day.</p>
       </section>
 
       {settings.enabled && (

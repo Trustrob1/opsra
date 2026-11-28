@@ -2,7 +2,7 @@
 app/workers/report_worker.py
 ----------------------------
 REPORT-1.
-  daily_sales_report   daily 07:00 WAT (06:00 UTC): yesterday's sales report to each business that turned it on
+  daily_sales_report   daily 19:00 WAT (18:00 UTC): today's sales by region + opening/closing stock (REPORT-NIGHT-1)
   weekly_reports       Mondays 07:05 WAT: last week's sales report, plus the inventory report when stock is on
 
 Manual run:

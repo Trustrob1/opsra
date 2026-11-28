@@ -590,7 +590,8 @@ def summary_org(db, org_id: str) -> dict:
         from app.services import stock_alert_service as alerts
         import html, os
         api_key = os.environ.get("RESEND_API_KEY", "")
-        to = alerts._owner_emails(db, org_id)
+        from app.services import report_email_service as mail
+        to = mail.recipients(db, org_id)   # the report emails (Invoice settings), else owner logins
         if not api_key or not to:
             return out
         business = alerts._org_name(db, org_id)

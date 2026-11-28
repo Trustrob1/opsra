@@ -208,9 +208,18 @@ class _Sent(list):
         return len(to)
 
 
+class _SentRaw(list):   # REPORT-NIGHT-1: the daily report builds its own HTML
+    def __call__(self, to, business, subject, body, text, files):
+        self.append({"to": to, "subject": subject, "body": body, "lines": text.split("\n"), "files": [n for n, d in files if d]})
+        return len(to)
+
+
 def _mail_setup(monkeypatch, db, **settings):
     sent = _Sent()
     monkeypatch.setattr(mail, "_send", sent)
+    raw = _SentRaw()
+    monkeypatch.setattr(mail, "_send_raw", raw)
+    sent.raw = raw
     monkeypatch.setattr(biz, "_render", lambda h, n: (b"%PDF", n))
     org = next(o for o in db.rows("organisations") if o["id"] == ORG)
     org["subscription_status"] = "active"
@@ -222,14 +231,13 @@ def test_daily_report_goes_once_to_the_report_email(monkeypatch):
     db, main, lagos = _db()
     sent = _mail_setup(monkeypatch, db, daily_sales_report=True, report_emails=["info.royalrest@gmail.com"])
     _today_sales(db, main, lagos)
-    tomorrow_7am = datetime.combine(inv.today() + timedelta(days=1), datetime.min.time(), tzinfo=inv.LAGOS) \
-        + timedelta(hours=7)
-    assert mail.daily_all(db, tomorrow_7am) == {"orgs": 1, "sent": 1, "failed": 0}
-    s = sent[0]
-    assert s["to"] == ["info.royalrest@gmail.com"] and "sales for" in s["subject"]
-    assert any("Sales: 3" in l for l in s["lines"]) and s["files"][0].endswith(".pdf") and s["files"][1].endswith(".csv")
-    assert mail.daily_all(db, tomorrow_7am)["orgs"] == 0 and len(sent) == 1        # never twice
-    assert mail.daily_all(db, tomorrow_7am + timedelta(days=1))["sent"] == 1       # next day goes
+    tonight_7pm = datetime.combine(inv.today(), datetime.min.time(), tzinfo=inv.LAGOS) + timedelta(hours=19)
+    assert mail.daily_all(db, tonight_7pm) == {"orgs": 1, "sent": 1, "failed": 0}
+    s = sent.raw[0]
+    assert s["to"] == ["info.royalrest@gmail.com"] and "sales and stock for" in s["subject"]
+    assert "Sales by region" in s["body"] and any(f.endswith(".pdf") for f in s["files"])
+    assert mail.daily_all(db, tonight_7pm)["orgs"] == 0 and len(sent.raw) == 1        # never twice
+    assert mail.daily_all(db, tonight_7pm + timedelta(days=1))["sent"] == 1            # next day goes
 
 
 def test_daily_off_or_lapsed_sends_nothing(monkeypatch):

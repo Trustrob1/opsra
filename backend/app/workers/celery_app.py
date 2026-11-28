@@ -812,9 +812,9 @@ celery_app.conf.beat_schedule = {
     # inventory. Each business is claimed first, so a retry never        #
     # sends twice.                                                       #
     # ------------------------------------------------------------------ #
-    "report-daily-sales": {
+    "report-daily-sales": {                              # REPORT-NIGHT-1: 7pm WAT, today's report
         "task": "app.workers.report_worker.daily_sales_report",
-        "schedule": crontab(hour=6, minute=0),
+        "schedule": crontab(hour=18, minute=0),
     },
     "report-weekly": {
         "task": "app.workers.report_worker.weekly_reports",

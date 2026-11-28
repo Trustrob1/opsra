@@ -468,7 +468,7 @@ async def send_test_report(body: ReportTestIn, org: dict = Depends(require_admin
         return _fail(inv.InvoiceError("VALIDATION_ERROR", "Add an email address to send reports to first.", 422,
                                       "report_emails"))
     today = mail.lagos_today()
-    sent = mail.send_daily(db, org_id, today - timedelta(days=1)) if body.kind == "daily" \
+    sent = mail.send_daily(db, org_id, today) if body.kind == "daily" \
         else mail.send_weekly(db, org_id, today - timedelta(days=today.isoweekday() % 7 or 7))
     if not sent:
         return _fail(inv.InvoiceError("INTEGRATION_ERROR", "The email did not go out. Please try again.", 503))

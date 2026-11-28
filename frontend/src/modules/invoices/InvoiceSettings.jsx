@@ -270,7 +270,7 @@ export default function InvoiceSettings() {
         </label>
         <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer', color: ds.dark, marginBottom: 10 }}>
           <input type="checkbox" checked={!!form.daily_sales_report} onChange={set('daily_sales_report')} style={{ width: 18, height: 18, marginTop: 2 }} />
-          <span>Daily sales report<small style={{ display: 'block', color: ds.gray, marginTop: 4 }}>Every morning at 7am, yesterday's sales report as a PDF and a CSV.</small></span>
+          <span>Daily sales report<small style={{ display: 'block', color: ds.gray, marginTop: 4 }}>Every evening at 7pm: today's sales by region, and opening and closing stock for each product by region.</small></span>
         </label>
         <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10, cursor: 'pointer', color: ds.dark }}>
           <input type="checkbox" checked={!!form.weekly_reports} onChange={set('weekly_reports')} style={{ width: 18, height: 18, marginTop: 2 }} />
