@@ -7,9 +7,11 @@
  *   Problems     couldn't deliver, late, or delivered with the cash still to collect
  *   Delivered    by date range
  *   Mine         DELIVERY-2: the deliveries this staff member drives (MyDeliveries), shown when they have any
+ * DELIVERY-MENU-1: the sections are a tab bar with line icons (same style as the Opsra menu): fixed above the
+ *   main menu on phones, one row at the top on computers. A driver who doesn't manage deliveries sees no bar.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Truck, CalendarPlus, AlertTriangle, PackageCheck, Image as ImageIcon } from 'lucide-react'
+import { Truck, CalendarPlus, CalendarCheck, AlertTriangle, PackageCheck, UserRound, Image as ImageIcon } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { card, inp, btnP, btnG, btnDanger, errBox, units, nairaShort, dateTime } from '../inventory/stockUi'
@@ -71,12 +73,40 @@ export default function DeliveriesModule() {
   const counts = lists.counts || {}
   const canManage = !!data?.can_manage   // SCOPE-1: reps only look
 
-  const chip = (key, text, n) => (
-    <button key={key} type="button" onClick={() => setTab(key)} aria-pressed={tab === key}
-      style={{ padding: '0 14px', minHeight: 36, borderRadius: 999, border: `1.5px solid ${tab === key ? ds.teal : ds.border}`, background: tab === key ? ds.mint : '#fff', color: ds.dark, fontWeight: 600, fontSize: 13.5, cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: ds.fontDm }}>
-      {text}{n ? ` (${n})` : ''}
-    </button>
-  )
+  const TABS = [
+    { key: 'mine', label: 'Mine', long: 'My deliveries', Icon: UserRound, n: mine?.today.length || 0, show: mineCount > 0 },
+    { key: 'waiting', label: 'To book', long: 'To schedule', Icon: CalendarPlus, n: lists.waiting.length, warn: !!counts.overdue },
+    { key: 'scheduled', label: 'Booked', long: 'Scheduled', Icon: CalendarCheck, n: lists.scheduled.length },
+    { key: 'out', label: 'Out', long: 'Out now', Icon: Truck, n: lists.out.length },
+    { key: 'problems', label: 'Problems', long: 'Problems', Icon: AlertTriangle, n: lists.problems.length, warn: lists.problems.length > 0 },
+    { key: 'delivered', label: 'Done', long: 'Delivered', Icon: PackageCheck, n: 0 },
+  ].filter((t) => t.show !== false)
+  const showBar = !(data && !canManage && mineCount > 0)   // a driver who only drives gets just their list
+  const countDot = (t) => (t.n > 0 ? (
+    <span style={{ position: 'absolute', top: -4, right: -6, minWidth: 18, height: 18, padding: '0 5px', boxSizing: 'border-box', borderRadius: 999, background: t.warn ? '#C53030' : ds.teal, color: '#fff', fontSize: 11, fontWeight: 700, lineHeight: '18px', textAlign: 'center', border: '2px solid #fff' }}>{t.n > 99 ? '99+' : t.n}</span>
+  ) : null)
+  const phoneTab = (t) => {
+    const on = tab === t.key
+    return (
+      <button key={t.key} type="button" onClick={() => setTab(t.key)} aria-current={on ? 'page' : undefined} aria-label={`${t.long}${t.n ? `, ${t.n}` : ''}`}
+        style={{ flex: 1, minWidth: 0, minHeight: 54, border: 'none', background: 'transparent', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3, fontFamily: ds.fontDm, fontSize: 11.5, fontWeight: on ? 700 : 600, color: on ? ds.tealDark : ds.gray, padding: 0 }}>
+        <span style={{ position: 'relative', width: 46, height: 28, borderRadius: 999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: on ? ds.mint : 'transparent' }}>
+          <t.Icon size={21} strokeWidth={on ? 2.2 : 1.8} />{countDot(t)}
+        </span>
+        <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '100%' }}>{t.label}</span>
+      </button>
+    )
+  }
+  const deskTab = (t) => {
+    const on = tab === t.key
+    return (
+      <button key={t.key} type="button" onClick={() => setTab(t.key)} aria-current={on ? 'page' : undefined}
+        style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 40, padding: '0 14px', borderRadius: 10, border: 'none', background: on ? ds.mint : 'transparent', color: on ? ds.tealDark : ds.gray, fontFamily: ds.fontDm, fontSize: 14, fontWeight: on ? 700 : 600, cursor: 'pointer', whiteSpace: 'nowrap' }}>
+        <t.Icon size={19} strokeWidth={on ? 2.2 : 1.8} />{t.long}
+        {t.n > 0 && <span style={{ minWidth: 20, height: 20, padding: '0 6px', boxSizing: 'border-box', borderRadius: 999, background: t.warn ? '#FDECEC' : on ? '#fff' : '#EEF0F3', color: t.warn ? '#9B2C2C' : ds.dark, fontSize: 12, fontWeight: 700, lineHeight: '20px', textAlign: 'center' }}>{t.n}</span>}
+      </button>
+    )
+  }
   const tile = (label, value, sub, tone, go) => (
     <button type="button" onClick={go} style={{ ...card, padding: '14px 16px', flex: '1 1 150px', textAlign: 'left', cursor: 'pointer', fontFamily: ds.fontDm }}>
       <div style={{ fontSize: 12.5, color: ds.gray, fontWeight: 600 }}>{label}</div>
@@ -154,7 +184,9 @@ export default function DeliveriesModule() {
   const body = () => {
     if (tab === 'mine') return <MyDeliveries data={mine} isOwner={!!data?.is_owner} onChanged={changed} />
     if (!data) return <p style={{ color: ds.gray }}>Loading…</p>
-    if (tab === 'waiting') return lists.waiting.length ? lists.waiting.map(waitingCard) : empty('Nothing is waiting to be scheduled.')
+    if (tab === 'waiting') return lists.waiting.length ? [
+      counts.overdue ? <div key="od" style={{ color: '#C05A00', fontSize: 13.5, fontWeight: 600 }}>{counts.overdue} paid and waiting {data?.overdue_days || 3}+ days</div> : null,
+      ...lists.waiting.map(waitingCard)] : empty('Nothing is waiting to be scheduled.')
     if (tab === 'scheduled') { const rows = byDriver(lists.scheduled); return rows.length ? grouped(rows) : empty('No deliveries are booked.') }
     if (tab === 'out') { const rows = byDriver(lists.out); return rows.length ? rows.map(tripCard) : empty('Nothing is out for delivery.') }
     if (tab === 'problems') return lists.problems.length ? lists.problems.map(tripCard) : empty('No problems. Nice.')
@@ -172,24 +204,29 @@ export default function DeliveriesModule() {
   }
 
   return (
-    <div style={{ padding: isMobile ? 16 : 28, fontFamily: ds.fontDm }}>
+    <div style={{ padding: isMobile ? 16 : 28, paddingBottom: isMobile && showBar ? 80 : undefined, fontFamily: ds.fontDm }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
         <h1 style={{ margin: 0, fontSize: 22, color: ds.dark, flex: 1 }}>Deliveries</h1>
       </div>
-      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
+      {!isMobile && showBar && <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
         {tile('To schedule', units(counts.waiting), counts.overdue ? `${counts.overdue} paid and waiting ${data?.overdue_days || 3}+ days` : 'orders with goods to go', counts.overdue ? '#C05A00' : undefined, () => setTab('waiting'))}
         {tile('Today', units(counts.today), 'booked for today', undefined, () => setTab('scheduled'))}
         {tile('Out now', units(lists.out.length), 'on the road', undefined, () => setTab('out'))}
         {tile('Problems', units(lists.problems.length), 'need attention', lists.problems.length ? '#9B2C2C' : undefined, () => setTab('problems'))}
-      </div>
-      <div style={{ display: 'flex', gap: 8, marginBottom: 12, overflowX: 'auto' }}>
-        {mineCount > 0 && chip('mine', 'My deliveries', mine.today.length)}
-        {chip('waiting', 'To schedule', lists.waiting.length)}
-        {chip('scheduled', 'Scheduled', lists.scheduled.length)}
-        {chip('out', 'Out', lists.out.length)}
-        {chip('problems', 'Problems', lists.problems.length)}
-        {chip('delivered', 'Delivered', 0)}
-      </div>
+      </div>}
+      {showBar && !isMobile && (
+        <nav aria-label="Delivery sections" style={{ display: 'flex', gap: 4, marginBottom: 14, padding: 4, background: '#fff', border: `1px solid ${ds.border}`, borderRadius: 12, flexWrap: 'wrap' }}>
+          {TABS.map(deskTab)}
+        </nav>
+      )}
+      {showBar && isMobile && (
+        <nav aria-label="Delivery sections" style={{
+          position: 'fixed', left: 0, right: 0, bottom: 'calc(69px + env(safe-area-inset-bottom))', zIndex: ds.z.mobileDrawer - 2,
+          background: '#fff', borderTop: `1px solid ${ds.border}`, boxShadow: '0 -2px 8px rgba(20,24,31,0.06)', display: 'flex', padding: '4px 2px', boxSizing: 'border-box',
+        }}>
+          {TABS.map(phoneTab)}
+        </nav>
+      )}
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 14 }}>
         {locations.length > 1 && (
           <select style={{ ...inp, width: 'auto', minWidth: 170 }} aria-label="Location" value={locationId} onChange={(e) => setLocationId(e.target.value)}>
