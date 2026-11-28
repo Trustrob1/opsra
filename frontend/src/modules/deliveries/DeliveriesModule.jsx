@@ -61,6 +61,7 @@ export default function DeliveriesModule() {
   const driverNames = useMemo(() => [...new Set([...lists.scheduled, ...lists.out, ...lists.delivered].map((r) => r.driver).filter(Boolean))].sort(), [lists])
   const byDriver = (rows) => (driver ? rows.filter((r) => (driver === '__none' ? !r.driver : r.driver === driver)) : rows)
   const counts = lists.counts || {}
+  const canManage = !!data?.can_manage   // SCOPE-1: reps only look
 
   const chip = (key, text, n) => (
     <button key={key} type="button" onClick={() => setTab(key)} aria-pressed={tab === key}
@@ -91,13 +92,13 @@ export default function DeliveriesModule() {
       </div>
       <div style={{ color: ds.dark, fontSize: 14 }}>{goods(r)}</div>
       <div style={{ color: ds.gray, fontSize: 13 }}>{[r.address, r.phone, r.location, r.rep_name, niceDate(r.issue_date)].filter(Boolean).join(' · ')}</div>
-      <div><button type="button" style={{ ...btnP, ...small }} onClick={() => setForm({ kind: 'schedule', row: r })}><CalendarPlus size={15} />Schedule</button></div>
+      {canManage && <div><button type="button" style={{ ...btnP, ...small }} onClick={() => setForm({ kind: 'schedule', row: r })}><CalendarPlus size={15} />Schedule</button></div>}
     </div>
   )
 
   const tripCard = (r) => {
     const [st, bg, fg] = STATUS[r.status] || ['', '#eee', '#333']
-    const open = ['scheduled', 'out', 'failed'].includes(r.status)
+    const open = canManage && ['scheduled', 'out', 'failed'].includes(r.status)
     return (
       <div key={r.id} style={{ ...card, display: 'grid', gap: 6, padding: '14px 16px' }}>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -197,6 +198,7 @@ export default function DeliveriesModule() {
           <input type="date" aria-label="To" style={{ ...inp, width: 'auto' }} value={range.end} min={range.start} onChange={(e) => e.target.value && setRange((x) => ({ ...x, end: e.target.value }))} />
         </>}
       </div>
+      {data?.scope === 'own' && <p style={{ margin: '0 0 12px', color: ds.gray, fontSize: 13.5 }}>You're seeing deliveries for your own sales. The operations team books and updates them.</p>}
       {err && <div role="alert" style={errBox}>{err}</div>}
       {note && <div role="status" style={{ ...errBox, background: '#EEF9F1', borderColor: '#BFE5CB', color: '#1A7A40', display: 'flex', gap: 10 }}>
         <span style={{ flex: 1 }}>{note}</span><button type="button" onClick={() => setNote('')} style={{ border: 'none', background: 'none', color: '#1A7A40', cursor: 'pointer', fontWeight: 600 }}>Close</button></div>}

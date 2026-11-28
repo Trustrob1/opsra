@@ -11,11 +11,12 @@ from tests.unit.test_stock_2 import (  # noqa: F401
 )
 from tests.unit.test_stock_4 import IM, RITA, _setup
 from app.services import delivery_service as dl
+from app.services import inventory_service as stock
 from app.services import invoice_service as inv
 from app.services import stock_request_service as req
 
 
-def _db(warehouse=False):
+def _db(warehouse=False, pod=True):
     if warehouse:
         db, main, lagos = _setup()
     else:
@@ -23,6 +24,7 @@ def _db(warehouse=False):
         for t in ("notifications", "stock_move_requests"):
             db.tables.setdefault(t, [])
     db.tables.setdefault("deliveries", [])
+    stock.save_settings(db, ORG, USER, {"pay_on_delivery": pod})
     return db, main
 
 
@@ -169,4 +171,27 @@ def test_routes():
     assert c.post(f"/api/v1/inventory/trips/{t['id']}/cancel").json()["data"]["status"] == "cancelled"
     bad = c.post("/api/v1/inventory/trips", json={"invoice_id": d["id"], "scheduled_date": _day(-9)})
     assert bad.status_code == 422
-    assert _client(db, RITA).get("/api/v1/inventory/trips").status_code == 403
+    assert _client(db, RITA).get("/api/v1/inventory/trips").json()["data"]["scope"] == "own"   # SCOPE-1: reps see their own
+    assert _client(db, RITA).post(f"/api/v1/inventory/trips/{t['id']}/out").status_code == 403
+
+
+def test_pay_on_delivery_off_shows_only_paid():
+    db, main = _db(pod=False)
+    assert stock.get_settings(db, ORG)["pay_on_delivery"] is False
+    d = _issued(db)
+    assert dl.waiting(db, ORG) == []                                          # unpaid waits in Inventory > Held
+    with pytest.raises(dl.StockError):
+        dl.schedule(db, OWNER, {"invoice_id": d["id"], "scheduled_date": _day()})
+    _pay(db, d, d["total"])
+    w = dl.waiting(db, ORG)
+    assert len(w) == 1 and w[0]["paid"]
+
+
+def test_turning_pay_on_delivery_off_blocks_unpaid_delivered():
+    db, main = _db()
+    d = _issued(db)
+    t = dl.schedule(db, OWNER, {"invoice_id": d["id"], "scheduled_date": _day()})
+    stock.save_settings(db, ORG, USER, {"pay_on_delivery": False})
+    with pytest.raises(dl.StockError) as e:
+        dl.mark_delivered(db, OWNER, t["id"])
+    assert "Record the payment first" in e.value.message

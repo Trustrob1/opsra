@@ -297,7 +297,12 @@ async def get_locations(org: dict = Depends(get_current_org), db=Depends(get_sup
 async def get_held(location_id: Optional[UUID] = None, org: dict = Depends(get_current_org), db=Depends(get_supabase)):
     """STOCK-2: unpaid issued invoices holding stock, oldest first."""
     from app.services import invoice_stock_service as inv_stock
-    return ok(data={"items": inv_stock.held_list(db, _org_id(org), str(location_id) if location_id else None)})
+    from app.services import stock_scope
+    items = inv_stock.held_list(db, _org_id(org), str(location_id) if location_id else None)
+    own = stock_scope.own_uid(db, org)   # SCOPE-1: reps see only their own sales
+    if own:
+        items = [i for i in items if i.get("created_by") == own]
+    return ok(data={"items": items, "scope": "own" if own else "all"})
 
 
 @router.get("/inventory/to-deliver")
@@ -305,6 +310,10 @@ async def get_to_deliver(location_id: Optional[UUID] = None, org: dict = Depends
     """STOCK-2: paid invoices with goods still to deliver, oldest first."""
     from app.services import invoice_stock_service as inv_stock
     items = inv_stock.to_deliver_list(db, _org_id(org), str(location_id) if location_id else None)
+    from app.services import stock_scope
+    own = stock_scope.own_uid(db, org)   # SCOPE-1
+    if own:
+        items = [i for i in items if i.get("created_by") == own]
     state = move_requests.delivery_state(db, _org_id(org), [i["id"] for i in items])   # STOCK-4
     kinds = {l["id"]: l.get("kind") or "showroom" for l in stock.list_locations(db, _org_id(org))}
     for i in items:
@@ -312,7 +321,8 @@ async def get_to_deliver(location_id: Optional[UUID] = None, org: dict = Depends
         for ln in i.get("lines") or []:
             ln["warehouse"] = kinds.get(ln.get("location_id")) == "warehouse"
         i["warehouse_units"] = sum(ln["units"] for ln in i.get("lines") or [] if ln["warehouse"])
-    return ok(data={"items": items, "can_deliver": stock.can_handle(org), "is_owner": stock.is_owner(org)})
+    return ok(data={"items": items, "can_deliver": stock.can_handle(org), "is_owner": stock.is_owner(org),
+                    "scope": "own" if own else "all"})
 
 
 @router.get("/inventory/approvals")
@@ -501,9 +511,9 @@ async def get_holds(location_id: Optional[UUID] = None, product_id: Optional[UUI
                     reason: Optional[Literal["to_deliver", "unpaid", "move", "on_the_way"]] = None,
                     org: dict = Depends(get_current_org), db=Depends(get_supabase)):
     """HOLDS-1: everything holding stock (paid to deliver, unpaid invoices, moves waiting, on the way) and the check."""
-    from app.services import holds_service
+    from app.services import holds_service, stock_scope
     data = holds_service.holds(db, _org_id(org), str(location_id) if location_id else None,
-                               str(product_id) if product_id else None, variant, reason)
+                               str(product_id) if product_id else None, variant, reason, own=stock_scope.own_uid(db, org))
     data["can_open_invoices"] = not stock.is_inventory_manager(org)
     return ok(data=data)
 
@@ -512,11 +522,16 @@ async def get_holds(location_id: Optional[UUID] = None, product_id: Optional[UUI
 
 @router.get("/inventory/trips")
 async def get_trips(location_id: Optional[UUID] = None, start: Optional[date] = None, end: Optional[date] = None,
-                    org: dict = Depends(_handler), db=Depends(get_supabase)):
-    """Waiting to schedule, scheduled, out, problems and delivered (start..end, default the last 7 days)."""
-    from app.services import delivery_service as deliveries
-    data = deliveries.board(db, _org_id(org), str(location_id) if location_id else None, start, end)
+                    org: dict = Depends(get_current_org), db=Depends(get_supabase)):
+    """Waiting to schedule, scheduled, out, problems and delivered (start..end, default the last 7 days).
+    SCOPE-1: reps see only their own sales (read only); managers, the Inventory Manager and anyone given
+    view_all_deliveries see everything. Only managers and the Inventory Manager change deliveries."""
+    from app.services import delivery_service as deliveries, stock_scope
+    own = stock_scope.own_uid(db, org)
+    data = deliveries.board(db, _org_id(org), str(location_id) if location_id else None, start, end, own=own)
     data["is_owner"] = stock.is_owner(org)
+    data["can_manage"] = stock.can_handle(org)
+    data["scope"] = "own" if own else "all"
     return ok(data=data)
 
 

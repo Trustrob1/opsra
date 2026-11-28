@@ -368,6 +368,7 @@ def _open_list(db, org_id: str, statuses: tuple, field: str, location_id: Option
                     "web": bool(d.get("web_state")), "customer_name": d.get("customer_name"),
                     "status": d.get("status"), "issue_date": d.get("issue_date"), "updated_at": d.get("updated_at"),
                     "location": locs.get(d.get("location_id")), "rep_name": users.get(d.get("created_by")),
+                    "created_by": d.get("created_by"),
                     "balance": inv._f(inv._money(d.get("total") or 0) - inv._money(d.get("amount_paid") or 0)),
                     "units": sum(_int(i.get(field)) for i in lines),
                     "location_id": d.get("location_id"),

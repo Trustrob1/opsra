@@ -26,6 +26,7 @@ const PERMISSION_KEYS = [
   { key: 'manage_integrations',    label: 'Manage Integrations',        group: 'Admin' },
   { key: 'force_logout_users',     label: 'Force Logout Users',         group: 'Admin' },
   { key: 'view_revenue',           label: 'View Revenue & MRR',         group: 'Operations' },
+  { key: 'view_all_deliveries',    label: 'See All Deliveries & Held Stock', group: 'Operations' },   // SCOPE-1
   { key: 'manage_tasks',           label: 'Manage All Tasks (Team)',     group: 'Tasks' },
 ]
 

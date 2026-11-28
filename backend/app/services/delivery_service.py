@@ -153,9 +153,9 @@ def _days(d: dict) -> int:
         return 0
 
 
-def waiting(db, org_id: str, location_id: Optional[str] = None) -> list:
-    """Invoices with goods to deliver that are not on a delivery yet, oldest first."""
-    docs = _docs(db, org_id)
+def waiting(db, org_id: str, location_id: Optional[str] = None, own: Optional[str] = None) -> list:
+    """Invoices with goods to deliver that are not on a delivery yet, oldest first. own: only this rep's sales."""
+    docs = [d for d in _docs(db, org_id) if not own or d.get("created_by") == own]
     if not docs:
         return []
     ids = [d["id"] for d in docs]
@@ -212,12 +212,14 @@ def _enrich(db, org_id: str, rows: list) -> list:
                     "invoice_status": d.get("status"), "paid": paid, "balance": 0 if paid else _balance(d),
                     "location": locs.get(d.get("location_id")), "region": d.get("region"),
                     "driver": u.get("full_name") or r.get("driver_name"), "driver_contact": u.get("phone") or r.get("driver_phone"),
+                    "created_by": d.get("created_by"),
                     "late": r.get("status") in ("scheduled", "out") and bool(r.get("scheduled_date")) and str(r["scheduled_date"]) < today,
                     "awaiting_payment": r.get("status") == "delivered" and not r.get("stock_done")})
     return out
 
 
-def board(db, org_id: str, location_id: Optional[str] = None, start: Optional[date] = None, end: Optional[date] = None) -> dict:
+def board(db, org_id: str, location_id: Optional[str] = None, start: Optional[date] = None, end: Optional[date] = None,
+          own: Optional[str] = None) -> dict:
     end = end or _today()
     start = start or (end - timedelta(days=6))
     q = db.table("deliveries").select("*").eq("org_id", org_id)
@@ -231,7 +233,9 @@ def board(db, org_id: str, location_id: Optional[str] = None, start: Optional[da
     if location_id:
         names = {l["id"]: l.get("name") for l in stock.list_locations(db, org_id)}
         rows = [r for r in rows if r.get("location") == names.get(str(location_id))]
-    wait = waiting(db, org_id, location_id)
+    if own:   # SCOPE-1: a rep sees only their own sales
+        rows = [r for r in rows if r.get("created_by") == own]
+    wait = waiting(db, org_id, location_id, own)
     sched = [r for r in rows if r["status"] == "scheduled"]
     return {
         "waiting": wait,

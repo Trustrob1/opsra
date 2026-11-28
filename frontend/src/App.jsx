@@ -796,8 +796,8 @@ function AppShell() {
   const visibleNav = NAV.filter(item => {
     // STOCK-4: the Inventory Manager sees Inventory and nothing else (the server answers 403 everywhere else)
     if (_userTemplate === 'inventory_manager') return item.id === 'inventory' || item.id === 'deliveries'
-    // DELIVERY-1: Deliveries for the owner, operations manager, admin and the Inventory Manager
-    if (item.id === 'deliveries') return ['owner', 'ops_manager', 'admin'].includes(_userTemplate) || useAuthStore.getState().hasPermission('is_admin')
+    // SCOPE-1: everyone but affiliates; reps see only their own sales there
+    if (item.id === 'deliveries') return _userTemplate !== 'affiliate_partner'
     // WEBCHAT-RESULTS-1: Web chat results for the owner, operations manager and admin of a business whose website chat is switched on
     if (item.id === 'webchat') return webchatOn && ['owner', 'ops_manager', 'admin'].includes(_userTemplate) && !isWaOnly
     // INV-2: Invoices for every product mode, but not for affiliate partners

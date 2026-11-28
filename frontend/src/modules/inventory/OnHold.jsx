@@ -120,6 +120,7 @@ export default function OnHold({ locations = [], filter = null, reason: startRea
         )}
         {rows.length > 0 && <button type="button" style={btnG} onClick={csv}><Download size={16} />CSV</button>}
       </div>
+      {data?.scope === 'own' && <p style={{ margin: 0, color: ds.gray, fontSize: 13.5 }}>Showing your own sales only.</p>}
       {err && <div role="alert" style={errBox}>{err}</div>}
       {data === null ? <p style={{ color: ds.gray }}>Loading…</p>
         : rows.length === 0 ? (

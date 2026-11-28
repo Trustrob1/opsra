@@ -78,7 +78,7 @@ def _invoice_rows(db, org_id: str, pod_trips: dict) -> list:
         base = {"product_id": i["product_id"], "variant": i.get("variant") or "", "description": i.get("description"),
                 "location_id": i.get("stock_location_id") or d.get("location_id"), "ref_type": "invoice", "ref_id": d["id"],
                 "ref": d.get("number") or "Website order", "customer": d.get("customer_name"),
-                "by": reps.get(d.get("created_by")), "since": d.get("issue_date"), "days": _days(d.get("issue_date"))}
+                "by": reps.get(d.get("created_by")), "rep_id": d.get("created_by"), "since": d.get("issue_date"), "days": _days(d.get("issue_date"))}
         if _int(i.get("stock_sold")) > 0:
             trip = pod_trips.get(i["id"])
             out.append({**base, "reason": "to_deliver", "units": _int(i["stock_sold"]), "delivery": trip,
@@ -124,7 +124,7 @@ def _move_rows(db, org_id: str, locs: dict) -> list:
                             "description": l.get("title"), "location_id": r.get("from_location_id"), "units": q,
                             "ref_type": "move", "ref_id": r["id"],
                             "ref": f"Move to {(locs.get(r.get('to_location_id')) or {}).get('name') or 'another location'}",
-                            "by": who.get(r.get("requested_by")), "since": since, "days": _days(since),
+                            "by": who.get(r.get("requested_by")), "rep_id": r.get("requested_by"), "since": since, "days": _days(since),
                             "move_status": r["status"], "stale": False})
     return out
 
@@ -150,12 +150,15 @@ def _transit_rows(db, org_id: str, locs: dict) -> list:
 
 
 def holds(db, org_id: str, location_id: Optional[str] = None, product_id: Optional[str] = None,
-          variant: Optional[str] = None, reason: Optional[str] = None) -> dict:
+          variant: Optional[str] = None, reason: Optional[str] = None, own: Optional[str] = None) -> dict:
+    """own: a rep's id - only their invoices and the moves they asked for, nothing on the way, no check (SCOPE-1)."""
     locs = {l["id"]: l for l in stock.list_locations(db, org_id)}
     rows = _invoice_rows(db, org_id, _trips(db, org_id)) + _move_rows(db, org_id, locs) + _transit_rows(db, org_id, locs)
     titles = {p["id"]: p.get("title") for p in _rows(db.table("products").select("id, title").eq("org_id", org_id)
                                                       .in_("id", list({r["product_id"] for r in rows})[:500]).execute())} if rows else {}
-    check = _check(db, org_id, rows, location_id)
+    check = None if own else _check(db, org_id, rows, location_id)
+    if own:
+        rows = [r for r in rows if r.get("rep_id") == own]
     out = []
     for r in rows:
         if location_id and r["location_id"] != str(location_id):
@@ -173,7 +176,7 @@ def holds(db, org_id: str, location_id: Optional[str] = None, product_id: Option
     order = {k: n for n, k in enumerate(REASONS)}
     out.sort(key=lambda r: (order[r["reason"]], -r["days"], str(r["product"]).lower()))
     totals = {k: sum(r["units"] for r in out if r["reason"] == k) for k in REASONS}
-    return {"items": out, "totals": totals, "stale": sum(1 for r in out if r.get("stale")), "check": check,
+    return {"items": out, "totals": totals, "scope": "own" if own else "all", "stale": sum(1 for r in out if r.get("stale")), "check": check,
             "stale_unpaid_days": STALE_UNPAID_DAYS, "stale_deliver_days": STALE_DELIVER_DAYS}
 
 
