@@ -158,7 +158,8 @@ def public_link(token: str, request: Request, response: Response, db=Depends(get
         "cancel_cutoff_hours": cfg["cancel_cutoff_hours"], "timezone": org.get("timezone") or "Africa/Lagos",
         "service": {k: service.get(k) for k in ("id", "name", "description", "duration_minutes", "medium", "location_text", "requires_approval")},
         "booking": _public_booking(cur),
-        "deposit": ({"amount": service.get("deposit_amount"), "currency": service.get("deposit_currency") or "NGN"}
+        "deposit": ({"amount": service.get("deposit_amount"), "currency": service.get("deposit_currency") or "NGN",
+                     "refund_rule": service.get("deposit_refund_rule") or "before_cutoff"}
                     if dep.has_deposit(service) else None),
         "payment": dep.public_payment(dep.payment_for_demo(db, org["id"], cur["id"])) if cur else None,
     })

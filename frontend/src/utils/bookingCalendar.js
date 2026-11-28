@@ -39,3 +39,38 @@ export const dayTitle = (key) =>
 
 export const dayLong = (key) =>
   new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' }).format(utcDate(key))
+
+/** BOOKING-UI-C — the Monday-to-Sunday week that holds `key`, with each day's count of open times. */
+export function weekOf(key, byDay) {
+  const d = utcDate(key)
+  const mon = new Date(d.getTime() - ((d.getUTCDay() + 6) % 7) * 86400000)
+  return Array.from({ length: 7 }, (_, i) => {
+    const day = new Date(mon.getTime() + i * 86400000)
+    const k = day.toISOString().slice(0, 10)
+    return {
+      key: k, n: day.getUTCDate(),
+      wd: new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short' }).format(day),
+      count: (byDay.get(k) || []).length,
+    }
+  })
+}
+
+/** Move a day key by `days` (negative to go back). */
+export const shiftDay = (key, days) => new Date(utcDate(key).getTime() + days * 86400000).toISOString().slice(0, 10)
+
+/** BOOKING-UI-C — split one day's times into Morning / Afternoon / Evening, in the visitor's zone. Empty parts are dropped. */
+export function groupTimes(times, tz) {
+  const hourOf = (iso) => Number(new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', hourCycle: 'h23' }).format(new Date(iso)))
+  const parts = [{ label: 'Morning', items: [] }, { label: 'Afternoon', items: [] }, { label: 'Evening', items: [] }]
+  ;(times || []).forEach((t) => { const h = hourOf(t); parts[h < 12 ? 0 : h < 17 ? 1 : 2].items.push(t) })
+  return parts.filter((p) => p.items.length)
+}
+
+/** "1 hour", "40 min", "1 hr 30 min" */
+export function fmtDuration(min) {
+  const m = Number(min) || 0
+  if (!m) return ''
+  if (m < 60) return `${m} min`
+  const h = Math.floor(m / 60), r = m % 60
+  return r ? `${h} hr ${r} min` : `${h} ${h === 1 ? 'hour' : 'hours'}`
+}

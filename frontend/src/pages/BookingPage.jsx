@@ -2,16 +2,25 @@
  * frontend/src/pages/BookingPage.jsx
  * BOOKING-1 — public booking page at /b/:token (no login). The token names one lead and one business.
  * Times show in the visitor's own timezone.
+ * BOOKING-UI-C — Opsra blue look: blue band with the service and price, week strip / month calendar, dark summary card.
  */
 import { useEffect, useState, useCallback } from 'react'
 import { fmtFull } from '../modules/booking/SlotPicker'
 import CalendarPicker from '../modules/booking/CalendarPicker'
+import { fmtDuration } from '../utils/bookingCalendar'
 import { getLink, getLinkSlots, linkBook, linkReschedule, linkCancel, linkVerifyPayment, apiError } from '../services/booking.service'
 import '../modules/booking/booking.css'
 
 const MEDIUM = { virtual: 'Online', in_person: 'In person', phone: 'Phone call' }
 const ymd = (d) => d.toISOString().slice(0, 10)
-const money = (amt, cur) => { try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: cur || 'NGN' }).format(Number(amt) || 0) } catch { return `${cur || ''} ${amt}` } }
+const money = (amt, cur) => { try { return new Intl.NumberFormat('en-NG', { style: 'currency', currency: cur || 'NGN', minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(Number(amt) || 0) } catch { return `${cur || ''} ${amt}` } }
+// BOOKING-UI-C: the line under the price, from the service's refund rule
+const payNote = (dep, cutoff) => {
+  if (!dep) return ''
+  if (dep.refund_rule === 'never') return 'Paid when you book. No refunds.'
+  if (dep.refund_rule === 'always') return 'Paid when you book. Refunded if you cancel.'
+  return cutoff > 0 ? `Paid when you book. Refunded if you cancel at least ${cutoff} hours before.` : 'Paid when you book.'
+}
 
 export default function BookingPage({ token }) {
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
@@ -81,7 +90,7 @@ export default function BookingPage({ token }) {
   const payPending = !!payment && payment.status === 'pending' && booking?.status === 'pending_assignment'
   const payBox = payPending && (
     <div role="status" style={{ background: '#FFF8E6', border: '1px solid #F6D58A', borderRadius: 10, padding: 14, margin: '0 0 16px' }}>
-      <p style={{ margin: '0 0 6px', fontWeight: 700 }}>Pay the {money(payment.amount, payment.currency)} deposit to secure this time</p>
+      <p style={{ margin: '0 0 6px', fontWeight: 700 }}>Pay <span className="bk-money">{money(payment.amount, payment.currency)}</span> to secure this time</p>
       <p className="bk-tz" style={{ margin: '0 0 10px' }}>We are holding it until {fmtFull(payment.hold_expires_at, tz)}.</p>
       <div className="bk-actions">
         <a className="bk-btn" href={payment.pay_url} target={payment.method === 'external' ? '_blank' : '_self'} rel="noopener noreferrer">Pay now</a>
@@ -98,17 +107,20 @@ export default function BookingPage({ token }) {
     finally { setBusy(false); setConfirmCancel(false) }
   }
 
-  const head = (
-    <>
-      <h1>{info.first_name ? `Hi ${info.first_name}, ` : ''}{hasBooking && mode !== 'reschedule' ? `your ${label}` : `book your ${label}`}</h1>
-      <p className="bk-sub">{info.business}</p>
-      <div className="bk-meta">
-        {svc.name && <span className="bk-chip">{svc.name}</span>}
-        {svc.duration_minutes && <span className="bk-chip">{svc.duration_minutes} min</span>}
-        {svc.medium && <span className="bk-chip">{MEDIUM[svc.medium] || svc.medium}</span>}
-      </div>
-      {svc.location_text && <p className="bk-sub">{svc.location_text}</p>}
-    </>
+  const dur = fmtDuration(svc.duration_minutes)
+  // skip the length when the service name already says it, e.g. "Strategy consultation (1 hour)"
+  const meta = [svc.name, dur && !(svc.name || '').toLowerCase().includes(dur) && dur, svc.medium && (MEDIUM[svc.medium] || svc.medium)].filter(Boolean)
+  const title = hasBooking && mode !== 'reschedule' ? `your ${label}` : `book your ${label}`
+  const band = (
+    <header className="bk-band">
+      <div className="bk-brand"><span className="bk-mark" aria-hidden="true">{(info.business || 'B').trim().charAt(0).toUpperCase()}</span>{info.business}</div>
+      <h1>{info.first_name ? `Hi ${info.first_name}, ${title}` : title.charAt(0).toUpperCase() + title.slice(1)}</h1>
+      <p className="bk-band-meta">
+        {meta.join(' · ')}
+        {info.deposit && <>{meta.length ? ' · ' : ''}<b className="bk-money">{money(info.deposit.amount, info.deposit.currency)}</b></>}
+      </p>
+      {svc.location_text && <p className="bk-band-loc">{svc.location_text}</p>}
+    </header>
   )
 
   if (mode === 'done' && booking) {
@@ -137,8 +149,7 @@ export default function BookingPage({ token }) {
 
   if (hasBooking && mode === 'pick') {
     return (
-      <Shell>
-        {head}
+      <Shell band={band}>
         {payBox}
         <p className="bk-sec">Your time</p>
         <p style={{ fontSize: 18, fontWeight: 700, margin: '0 0 4px' }}>{fmtFull(booking.scheduled_at, tz)}</p>
@@ -160,44 +171,40 @@ export default function BookingPage({ token }) {
     )
   }
 
-  const side = (
-    <aside className="bk-side">
-      {head}
+  const deposit = mode !== 'reschedule' ? info.deposit : null
+  return (
+    <Shell wide band={band}>
       {mode !== 'reschedule' && (info.staff || []).length > 0 && (
-        <div style={{ marginBottom: 12 }}>
-          <label className="bk-tz" htmlFor="bk-who" style={{ display: 'block', marginBottom: 4 }}>Who would you like to see?</label>
-          <select id="bk-who" value={staffId} style={{ padding: '9px 12px', fontSize: 14, borderRadius: 8, border: '1.5px solid #cbd5e0', maxWidth: '100%' }}
+        <div className="bk-who">
+          <label htmlFor="bk-who">Who would you like to see?</label>
+          <select id="bk-who" value={staffId}
             onChange={(e) => { setStaffId(e.target.value); setPicked(null); loadSlots(e.target.value) }}>
             <option value="">Anyone available</option>
             {info.staff.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
           </select>
         </div>
       )}
-      <p className="bk-tz">Times are shown in your timezone ({tz}).</p>
-    </aside>
-  )
-
-  return (
-    <Shell wide>
-      <div className="bk-split">
-        {side}
-        <section>
-          <CalendarPicker slots={slots} tz={tz} value={picked} onChange={setPicked} />
-          {info.deposit && mode !== 'reschedule' && <p className="bk-tz" style={{ fontWeight: 600 }}>A {money(info.deposit.amount, info.deposit.currency)} deposit secures your time. You will pay on the next step.</p>}
-          {err && <p className="bk-err" role="alert">{err}</p>}
-          <div className="bk-bar">
-            <div className="bk-bar-sum"><small>YOUR BOOKING</small><b>{picked ? fmtFull(picked, tz) : 'Choose a time'}</b></div>
-            {mode === 'reschedule' && <button className="bk-btn bk-btn-ghost" onClick={() => { setMode('pick'); setPicked(null) }}>Back</button>}
-            <button className="bk-btn" disabled={!picked || busy} onClick={doBook}>
-              {busy ? 'Saving…' : picked ? (info.deposit && mode !== 'reschedule' ? 'Continue' : 'Confirm') : 'Choose a time'}
-            </button>
-          </div>
-        </section>
+      <CalendarPicker slots={slots} tz={tz} value={picked} onChange={setPicked} />
+      {err && <p className="bk-err" role="alert">{err}</p>}
+      <div className="bk-bar">
+        <div className="bk-bar-sum">
+          <small>{mode === 'reschedule' ? 'YOUR NEW TIME' : 'YOUR BOOKING'}</small>
+          <b>{picked ? fmtFull(picked, tz) : 'Choose a day and time'}</b>
+          {deposit && <span className="bk-bar-note">{payNote(deposit, info.cancel_cutoff_hours)}</span>}
+        </div>
+        {deposit && <div className="bk-bar-price bk-money">{money(deposit.amount, deposit.currency)}</div>}
+        <div className="bk-bar-acts">
+          {mode === 'reschedule' && <button className="bk-btn bk-btn-ghost" onClick={() => { setMode('pick'); setPicked(null) }}>Back</button>}
+          <button className="bk-btn" disabled={!picked || busy} onClick={doBook}>
+            {busy ? 'Saving…' : !picked ? 'Choose a time' : deposit ? 'Continue to payment' : mode === 'reschedule' ? 'Confirm new time' : 'Confirm booking'}
+          </button>
+        </div>
       </div>
+      <p className="bk-tz-line">Times are shown in your timezone ({tz}).</p>
     </Shell>
   )
 }
 
-function Shell({ children, wide }) {
-  return <main className="bk-page"><div className={`bk-card${wide ? ' bk-wide' : ''}`}>{children}</div></main>
+function Shell({ children, wide, band }) {
+  return <main className="bk-page"><div className={`bk-card${wide ? ' bk-wide' : ''}`}>{band}<div className="bk-body">{children}</div></div></main>
 }
