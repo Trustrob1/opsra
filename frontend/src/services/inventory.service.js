@@ -21,7 +21,7 @@ export const saveStockSettings = (body) => api.put('/api/v1/inventory/settings',
 export const getLocations      = () => api.get('/api/v1/inventory/locations').then(d)
 export const createLocation    = (body) => api.post('/api/v1/inventory/locations', body).then(d)
 export const updateLocation    = (id, body) => api.patch(`/api/v1/inventory/locations/${id}`, body).then(d)
-export const pickStockProducts = (q) => api.get('/api/v1/inventory/products', { params: q ? { q } : {} }).then(d)
+export const pickStockProducts = (q, limit, tracked) => api.get('/api/v1/inventory/products', { params: { ...(q ? { q } : {}), ...(limit ? { limit } : {}), ...(tracked ? { tracked: true } : {}) } }).then(d)
 export const getStockHistory   = (params = {}) => api.get('/api/v1/inventory/history', { params }).then(d)
 export const receiveStock      = (body) => api.post('/api/v1/inventory/receive', body).then(d)
 export const adjustStock       = (body) => api.post('/api/v1/inventory/adjust', body).then(d)

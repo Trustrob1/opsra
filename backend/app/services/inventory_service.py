@@ -454,12 +454,18 @@ def _variant_meta(prod: dict) -> dict:
     return out
 
 
-def search_products(db, org_id: str, q: Optional[str] = None, limit: int = 25) -> list:
-    """Active products with their sizes, for the Receive / Adjust pickers."""
+def search_products(db, org_id: str, q: Optional[str] = None, limit: int = 25, tracked_only: bool = False) -> list:
+    """Active products with their sizes, for the Receive / Adjust pickers. tracked_only (MOVE-FORM-1): only products that
+    have stock rows, i.e. something that can be moved."""
     needle = (q or "").strip().lower()
+    tracked = None
+    if tracked_only:
+        tracked = {r["product_id"] for r in _rows(db.table("stock_items").select("product_id").eq("org_id", org_id).execute())}
     out = []
     for p in _products(db, org_id):
         if p.get("is_active") is False or str(p.get("status") or "active") == "archived":
+            continue
+        if tracked is not None and p["id"] not in tracked:
             continue
         if needle and needle not in str(p.get("title") or "").lower():
             continue

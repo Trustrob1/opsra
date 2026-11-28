@@ -5,17 +5,19 @@
  * sent back (cancel). Everyone can see the list; only managers act (the server checks again).
  * STOCK-4 — out of a warehouse (anyone but the owner) Move stock asks the owner first: the goods are held at the
  * warehouse and the request shows in Requests; it is sent from there once approved.
+ * MOVE-FORM-1 — each line picks the product from a dropdown (then size and units), shows what the From location has
+ *   available for it, and blocks sending more than that; Add another product adds a line.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowRight, Trash2, Truck } from 'lucide-react'
+import { ArrowRight, Plus, Trash2, Truck } from 'lucide-react'
 import { ds } from '../../utils/ds'
-import { getTransfers, sendTransfer, receiveTransfer, cancelTransfer, stockError } from '../../services/inventory.service'
+import { getTransfers, sendTransfer, receiveTransfer, cancelTransfer, stockError, pickStockProducts, getAvailability } from '../../services/inventory.service'
 import StockModal from './StockModal'
-import { ProductSearch } from './StockForms'
 import { card, lab, inp, btnP, btnG, disabled, errBox, units, sizeText, dateTime } from './stockUi'
 
 let keySeq = 0
 const newKey = () => `t${++keySeq}`
+const emptyLine = () => ({ key: newKey(), product_id: '', title: '', sizes: [], variant: '', quantity: '' })   // MOVE-FORM-1
 const STATUS = { in_transit: 'On the way', done: 'Arrived', cancelled: 'Cancelled' }
 const TONE = { in_transit: ['#FFF3E0', '#C05A00'], done: ['#EEF9F1', '#1A7A40'], cancelled: [ds.light, ds.gray] }
 
@@ -23,23 +25,62 @@ export function MoveStock({ locations, isOwner = false, onClose, onDone }) {
   const act = (locations || []).filter((l) => l.is_active)
   const [from, setFrom] = useState(() => act.find((l) => l.is_default)?.id || act[0]?.id || '')
   const [to, setTo] = useState(() => act.find((l) => !l.is_default)?.id || '')
-  const [lines, setLines] = useState([])
+  const [products, setProducts] = useState(null)      // MOVE-FORM-1: every product, for the dropdown
+  const [lines, setLines] = useState(() => [emptyLine()])
+  const [avail, setAvail] = useState({})               // {product_id: {variant: available}} at the From location
+  const [availFor, setAvailFor] = useState('')         // which From location avail belongs to
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
 
+  useEffect(() => {
+    let live = true
+    pickStockProducts('', 500, true).then((r) => { if (live) setProducts(r?.items || []) }).catch(() => { if (live) setProducts([]) })
+    return () => { live = false }
+  }, [])
+
+  const picked = lines.map((l) => l.product_id).filter(Boolean)
+  const pickedKey = [...new Set(picked)].sort().join(',')
+  useEffect(() => {
+    if (!from || !pickedKey) return undefined
+    let live = true
+    getAvailability(from, pickedKey.split(','))
+      .then((r) => { if (live) { setAvail(r?.products || {}); setAvailFor(from) } })
+      .catch(() => { if (live) { setAvail({}); setAvailFor('') } })
+    return () => { live = false }
+  }, [from, pickedKey])
+
   const setLine = (key, patch) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)))
-  const add = (p) => setLines((ls) => [...ls, { key: newKey(), product_id: p.id, title: p.title, sizes: p.sizes, variant: p.sizes.length === 1 ? p.sizes[0] : '', quantity: '' }])
+  const chooseProduct = (key, id) => {
+    const p = (products || []).find((x) => x.id === id)
+    setLine(key, p ? { product_id: p.id, title: p.title, sizes: p.sizes, variant: p.sizes.length === 1 ? p.sizes[0] : '' }
+      : { product_id: '', title: '', sizes: [], variant: '' })
+  }
+  const availableOf = (l) => {
+    if (!l.product_id || availFor !== from) return null
+    if (l.sizes.length && !l.variant) return null
+    const row = avail[l.product_id] || {}
+    return Number(row[l.variant || ''] ?? 0)
+  }
   const fromLoc = act.find((l) => l.id === from)
   const needsOk = !isOwner && fromLoc?.kind === 'warehouse'   // STOCK-4
-  const total = lines.reduce((s, l) => s + (parseInt(l.quantity, 10) || 0), 0)
-  const ready = from && to && from !== to && lines.length > 0
-    && lines.every((l) => /^\d+$/.test(l.quantity) && Number(l.quantity) > 0 && (!l.sizes.length || l.variant))
+  const filled = lines.filter((l) => l.product_id)
+  const total = filled.reduce((s, l) => s + (parseInt(l.quantity, 10) || 0), 0)
+  const dupe = (() => {
+    const seen = new Set()
+    for (const l of filled) { const k = `${l.product_id}|${l.variant}`; if (l.variant || !l.sizes.length) { if (seen.has(k)) return l; seen.add(k) } }
+    return null
+  })()
+  const tooMany = filled.find((l) => { const a = availableOf(l); return a !== null && /^\d+$/.test(l.quantity) && Number(l.quantity) > a })
+  const ready = from && to && from !== to && filled.length > 0 && !dupe && !tooMany
+    && filled.every((l) => /^\d+$/.test(l.quantity) && Number(l.quantity) > 0 && (!l.sizes.length || l.variant))
   const why = !from || !to ? 'Choose where the stock leaves from and where it goes.'   // HINT-1
     : from === to ? 'Choose two different locations.'
-    : !lines.length ? 'Add at least one product to send.'
-    : lines.some((l) => l.sizes.length && !l.variant) ? 'Choose the size for every product.'
-    : lines.some((l) => !/^\d+$/.test(l.quantity) || Number(l.quantity) <= 0) ? 'Enter how many units to send for every product.'
+    : !filled.length ? 'Choose at least one product to send.'
+    : filled.some((l) => l.sizes.length && !l.variant) ? 'Choose the size for every product.'
+    : filled.some((l) => !/^\d+$/.test(l.quantity) || Number(l.quantity) <= 0) ? 'Enter how many units to send for every product.'
+    : dupe ? `${dupe.title}${dupe.variant ? ` (${dupe.variant})` : ''} is listed twice. Put it on one line.`
+    : tooMany ? `Only ${units(availableOf(tooMany))} ${tooMany.title}${tooMany.variant ? ` (${tooMany.variant})` : ''} available at ${fromLoc?.name || 'the sending location'}.`
     : ''
 
   const save = async () => {
@@ -48,7 +89,7 @@ export function MoveStock({ locations, isOwner = false, onClose, onDone }) {
     try {
       const out = await sendTransfer({
         from_location_id: from, to_location_id: to, note: note.trim() || null,
-        lines: lines.map((l) => ({ product_id: l.product_id, variant: l.variant || null, quantity: Number(l.quantity) })),
+        lines: filled.map((l) => ({ product_id: l.product_id, variant: l.variant || null, quantity: Number(l.quantity) })),
       })
       if (out?.request) {
         const r = out.request
@@ -71,9 +112,9 @@ export function MoveStock({ locations, isOwner = false, onClose, onDone }) {
   )
 
   return (
-    <StockModal title="Move stock" icon={Truck} onClose={onClose} busy={busy} width={720}
+    <StockModal title="Move stock" icon={Truck} onClose={onClose} busy={busy} width={760}
       footer={<>
-        <span style={{ color: ds.gray, fontSize: 13.5, marginRight: 'auto' }}>{why && (lines.length || from === to) ? why : total ? `${units(total)} unit${total === 1 ? '' : 's'} to move` : 'Add what you are sending'}</span>
+        <span style={{ color: why && (filled.length || from === to) ? '#C05A00' : ds.gray, fontSize: 13.5, marginRight: 'auto' }}>{why && (filled.length || from === to) ? why : total ? `${units(total)} unit${total === 1 ? '' : 's'} to move` : 'Choose what you are sending'}</span>
         <button type="button" style={btnG} onClick={onClose} disabled={busy}>Cancel</button>
         <button type="button" style={disabled(btnP, !ready || busy)} disabled={!ready || busy} onClick={save}>{busy ? 'Sending…' : needsOk ? 'Ask for approval' : 'Send stock'}</button>
       </>}>
@@ -88,25 +129,47 @@ export function MoveStock({ locations, isOwner = false, onClose, onDone }) {
           ? `${fromLoc.name} is a warehouse, so the owner approves this first. The goods are held there (nobody can sell them) until it is approved and sent.`
           : `The stock leaves ${fromLoc?.name || 'the sending location'} now and shows as on the way until it is received.`}</p>
         <div style={{ display: 'grid', gap: 10, marginBottom: 12 }}>
-          {lines.map((l, i) => (
-            <div key={l.key} style={{ border: `1px solid ${ds.border}`, borderRadius: 12, padding: 12, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 10, alignItems: 'end' }}>
-              <b style={{ color: ds.dark, fontSize: 14.5, alignSelf: 'center' }}>{l.title}</b>
-              {l.sizes.length > 0 && (
-                <div><label style={lab} htmlFor={`mv-size-${i}`}>Size</label>
-                  <select id={`mv-size-${i}`} style={{ ...inp, borderColor: l.variant ? ds.border : ds.accent }} value={l.variant} onChange={(e) => setLine(l.key, { variant: e.target.value })}>
-                    <option value="">Choose the size</option>
-                    {l.sizes.map((s) => <option key={s} value={s}>{s}</option>)}
-                  </select></div>
-              )}
-              <div><label style={lab} htmlFor={`mv-qty-${i}`}>Units</label>
-                <input id={`mv-qty-${i}`} style={inp} inputMode="numeric" value={l.quantity} maxLength={7}
-                  onChange={(e) => setLine(l.key, { quantity: e.target.value.replace(/\D/g, '') })} /></div>
-              <button type="button" aria-label={`Remove ${l.title}`} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
-                style={{ ...btnG, minHeight: 42, padding: '0 12px', justifySelf: 'start' }}><Trash2 size={16} /></button>
-            </div>
-          ))}
+          {lines.map((l, i) => {
+            const a = availableOf(l)
+            const over = a !== null && /^\d+$/.test(l.quantity) && Number(l.quantity) > a
+            return (
+              <div key={l.key} style={{ border: `1px solid ${ds.border}`, borderRadius: 12, padding: 12 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
+                  <div style={{ flex: '2 1 220px', minWidth: 0 }}><label style={lab} htmlFor={`mv-prod-${i}`}>Product</label>
+                    <select id={`mv-prod-${i}`} style={inp} value={l.product_id} disabled={products === null} onChange={(e) => chooseProduct(l.key, e.target.value)}>
+                      <option value="">{products === null ? 'Loading products…' : 'Choose a product'}</option>
+                      {(products || []).map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+                    </select></div>
+                  <div style={{ flex: '1.5 1 180px', minWidth: 0 }}><label style={lab} htmlFor={`mv-size-${i}`}>Size</label>
+                    {l.sizes.length > 0 ? (
+                      <select id={`mv-size-${i}`} style={{ ...inp, borderColor: l.variant ? ds.border : ds.accent }} value={l.variant} onChange={(e) => setLine(l.key, { variant: e.target.value })}>
+                        <option value="">Choose the size</option>
+                        {l.sizes.map((sz) => {
+                          const n = availFor === from ? Number((avail[l.product_id] || {})[sz] ?? 0) : null
+                          return <option key={sz} value={sz}>{sz}{n !== null ? ` (${units(n)} available)` : ''}</option>
+                        })}
+                      </select>
+                    ) : <div id={`mv-size-${i}`} style={{ ...inp, display: 'flex', alignItems: 'center', color: ds.gray, background: '#F7F8FA' }}>{l.product_id ? 'One size' : '—'}</div>}
+                  </div>
+                  <div style={{ flex: '0 1 100px', minWidth: 80 }}><label style={lab} htmlFor={`mv-qty-${i}`}>Units</label>
+                    <input id={`mv-qty-${i}`} style={{ ...inp, borderColor: over ? ds.red : ds.border }} inputMode="numeric" value={l.quantity} maxLength={7}
+                      aria-invalid={over} aria-describedby={`mv-av-${i}`}
+                      onChange={(e) => setLine(l.key, { quantity: e.target.value.replace(/\D/g, '') })} /></div>
+                  <button type="button" aria-label={`Remove line ${i + 1}`} disabled={lines.length === 1 && !l.product_id}
+                    onClick={() => setLines((ls) => (ls.length === 1 ? [emptyLine()] : ls.filter((x) => x.key !== l.key)))}
+                    style={{ ...btnG, minHeight: 42, padding: '0 12px' }}><Trash2 size={16} /></button>
+                </div>
+                <div id={`mv-av-${i}`} aria-live="polite" style={{ fontSize: 13, marginTop: 8, color: over ? ds.red : a === 0 ? '#C05A00' : ds.gray }}>
+                  {a === null ? (l.product_id && l.sizes.length && !l.variant ? `Choose a size to see what ${fromLoc?.name || 'the sending location'} has.` : '')
+                    : over ? `Only ${units(a)} available at ${fromLoc?.name}. Lower the units.`
+                    : `${units(a)} available at ${fromLoc?.name}.`}
+                </div>
+              </div>
+            )
+          })}
         </div>
-        <ProductSearch onPick={add} autoFocus={!lines.length} />
+        <button type="button" style={{ ...btnG, justifySelf: 'start' }} onClick={() => setLines((ls) => [...ls, emptyLine()])}>
+          <Plus size={16} />Add another product</button>
         <div style={{ marginTop: 14 }}><label style={lab} htmlFor="mv-note">Note (optional)</label>
           <input id="mv-note" style={inp} maxLength={300} placeholder="e.g. driver's name or waybill" value={note} onChange={(e) => setNote(e.target.value)} /></div>
       </>}

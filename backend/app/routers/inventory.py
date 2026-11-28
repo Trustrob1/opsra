@@ -313,9 +313,10 @@ async def patch_location(location_id: UUID, body: LocationPatch, org: dict = Dep
 
 
 @router.get("/inventory/products")
-async def get_products(q: Optional[str] = Query(None, max_length=100), org: dict = Depends(get_current_org),
-                       db=Depends(get_supabase)):
-    return ok(data={"items": stock.search_products(db, _org_id(org), q)})
+async def get_products(q: Optional[str] = Query(None, max_length=100), limit: int = Query(25, ge=1, le=500),
+                       tracked: bool = Query(False), org: dict = Depends(get_current_org), db=Depends(get_supabase)):
+    # MOVE-FORM-1: the Move stock dropdown asks for the whole list (limit up to 500), only products that have stock rows
+    return ok(data={"items": stock.search_products(db, _org_id(org), q, limit=limit, tracked_only=tracked)})
 
 
 @router.get("/inventory/history")
