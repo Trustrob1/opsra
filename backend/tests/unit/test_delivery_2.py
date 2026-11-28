@@ -48,7 +48,7 @@ def _db(pod=True):
     db, main, lagos = _sdb()
     for t in ("notifications", "stock_move_requests", "deliveries"):
         db.tables.setdefault(t, [])
-    db.tables["users"].append({"id": DRV_ID, "org_id": ORG, "full_name": "Dayo Rider", "phone": "0801", "is_active": True})
+    db.tables["users"].append({"id": DRV_ID, "org_id": ORG, "full_name": "Dayo Rider", "whatsapp_number": "0801", "is_active": True})
     db.storage = Storage()
     for lv in db.tables.get("stock_levels", []):   # room for several orders
         lv["on_hand"] = 100

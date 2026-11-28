@@ -215,7 +215,7 @@ def _enrich(db, org_id: str, rows: list) -> list:
     docs = {d["id"]: d for d in _docs(db, org_id, list({r["invoice_id"] for r in rows}))}
     locs = {l["id"]: l.get("name") for l in stock.list_locations(db, org_id)}
     duids = list({r["driver_user_id"] for r in rows if r.get("driver_user_id")})
-    staff = {u["id"]: u for u in _rows(db.table("users").select("id, full_name, phone").eq("org_id", org_id)
+    staff = {u["id"]: u for u in _rows(db.table("users").select("id, full_name, whatsapp_number").eq("org_id", org_id)
                                        .in_("id", duids).execute())} if duids else {}
     today = _today().isoformat()
     out = []
@@ -227,7 +227,7 @@ def _enrich(db, org_id: str, rows: list) -> list:
                     "number": d.get("number") or "Website order", "customer_name": d.get("customer_name"),
                     "invoice_status": d.get("status"), "paid": paid, "balance": 0 if paid else _balance(d),
                     "location": locs.get(d.get("location_id")), "region": d.get("region"),
-                    "driver": u.get("full_name") or r.get("driver_name"), "driver_contact": u.get("phone") or r.get("driver_phone"),
+                    "driver": u.get("full_name") or r.get("driver_name"), "driver_contact": u.get("whatsapp_number") or r.get("driver_phone"),
                     "created_by": d.get("created_by"),
                     "late": r.get("status") in ("scheduled", "out") and bool(r.get("scheduled_date")) and str(r["scheduled_date"]) < today,
                     "awaiting_payment": r.get("status") == "delivered" and not r.get("stock_done")})
@@ -267,9 +267,10 @@ def board(db, org_id: str, location_id: Optional[str] = None, start: Optional[da
 
 
 def drivers(db, org_id: str) -> list:
-    rows = _rows(db.table("users").select("id, full_name, phone, is_active").eq("org_id", org_id).execute())
-    return sorted([{"id": u["id"], "name": u.get("full_name") or "Staff member", "phone": u.get("phone")}
-                   for u in rows if u.get("is_active") is not False], key=lambda u: u["name"].lower())
+    # DRIVERS-FIX-1: users has whatsapp_number, not phone (asking for phone made the list come back empty)
+    rows = _rows(db.table("users").select("id, full_name, whatsapp_number, is_active, is_system_user").eq("org_id", org_id).execute())
+    return sorted([{"id": u["id"], "name": u.get("full_name") or "Staff member", "phone": u.get("whatsapp_number")}
+                   for u in rows if u.get("is_active") is not False and not u.get("is_system_user")], key=lambda u: u["name"].lower())
 
 
 # ───────────────────────────── changes ─────────────────────────────
