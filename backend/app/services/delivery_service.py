@@ -82,6 +82,14 @@ def _label(item: dict) -> str:
 
 # ───────────────────────────── what is still to go ─────────────────────────────
 
+def _pod(db, org_id: str) -> bool:
+    """The business lets customers pay on delivery (Inventory > Settings). Off: only paid orders are delivered."""
+    try:
+        return bool(stock.get_settings(db, org_id).get("pay_on_delivery"))
+    except Exception:
+        return False
+
+
 def _docs(db, org_id: str, ids: Optional[list] = None) -> list:
     q = db.table("invoices").select("id, number, status, lead_id, customer_name, customer_phone, customer_address, region, "
                                     "location_id, total, amount_paid, issue_date, created_by, web_state, stock_tracked") \
@@ -91,7 +99,7 @@ def _docs(db, org_id: str, ids: Optional[list] = None) -> list:
             return []
         q = q.in_("id", list(ids)[:500])
     else:
-        q = q.eq("stock_tracked", True).in_("status", list(UNPAID) + ["paid"])
+        q = q.eq("stock_tracked", True).in_("status", (list(UNPAID) if _pod(db, org_id) else []) + ["paid"])
     return [d for d in _rows(q.limit(1000).execute()) if d.get("stock_tracked")]
 
 
@@ -408,6 +416,9 @@ def mark_delivered(db, org_ctx: dict, delivery_id: str, received_by: Optional[st
         inv_stock.deliver(db, org_ctx, doc["id"], lines, note or "Delivery")      # same rules as before (warehouse approval)
         patch["stock_done"] = True
     elif doc.get("status") in UNPAID:
+        if not _pod(db, org_id):
+            raise StockError("INVALID_TRANSITION", "This invoice isn't fully paid yet. Record the payment first, "
+                                                   "or turn on pay on delivery in Inventory settings.", 400)
         items = {i["id"]: i for i in _items_for(db, org_id, [doc["id"]]).get(doc["id"], [])}
         locs = {l["id"]: l for l in stock.list_locations(db, org_id)}
         for n, ln in enumerate(lines):

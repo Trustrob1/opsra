@@ -141,6 +141,17 @@ export default function InventorySettings({ onChanged }) {
         <p style={{ color: ds.gray, fontSize: 12.5, margin: '4px 0 0 28px' }}>Owners, operations managers and admins get an Opsra notification each morning; owners also get an email. An item is only repeated when its stock changes.</p>
       </section>
 
+      <section style={card}>
+        <h3 style={h}>Deliveries</h3>
+        <label style={{ display: 'flex', gap: 10, alignItems: 'center', color: ds.dark, cursor: busy ? 'default' : 'pointer', minHeight: 32 }}>
+          <input type="checkbox" checked={settings.pay_on_delivery === true} disabled={!!busy}
+            onChange={(e) => save({ pay_on_delivery: e.target.checked }, e.target.checked ? 'Pay on delivery is on.' : 'Pay on delivery is off.')}
+            style={{ width: 18, height: 18, accentColor: ds.teal }} />
+          Customers can pay on delivery
+        </label>
+        <p style={{ color: ds.gray, fontSize: 12.5, margin: '4px 0 0 28px' }}>On: unpaid and part-paid orders can be scheduled, marked "Collect" so the driver takes the money. Off: only fully paid orders show in Deliveries; unpaid ones wait in Inventory, Held.</p>
+      </section>
+
       {settings.enabled && (
         <section style={card}>
           <h3 style={{ ...h, display: 'flex', alignItems: 'center', gap: 8 }}><Globe size={17} color={ds.teal} />Website orders</h3>

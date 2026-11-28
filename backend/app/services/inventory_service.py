@@ -126,7 +126,8 @@ def _money(value: Any, field: str) -> Optional[Decimal]:
 
 DEFAULTS = {"enabled": False, "enabled_at": None, "imported_at": None, "default_reorder_level": 5,
             "online_location_id": None, "low_stock_alerts": True, "low_stock_alerted_at": None,   # STOCK-3
-            "online_all": True}   # ONLINE-ALL: the website sells from every location
+            "online_all": True,   # ONLINE-ALL: the website sells from every location
+            "pay_on_delivery": False}   # DELIVERY-1: unpaid orders can go out, the driver collects
 
 
 def get_settings(db, org_id: str) -> dict:
@@ -135,6 +136,7 @@ def get_settings(db, org_id: str) -> dict:
     s["enabled"] = bool(s["enabled"])
     s["low_stock_alerts"] = s["low_stock_alerts"] is not False
     s["online_all"] = s["online_all"] is not False
+    s["pay_on_delivery"] = s["pay_on_delivery"] is True
     return s
 
 
@@ -166,6 +168,8 @@ def save_settings(db, org_id: str, user_id: Optional[str], body: dict) -> dict:
         patch["online_location_id"] = loc_id or None
     if "online_all" in body and body["online_all"] is not None:   # ONLINE-ALL
         patch["online_all"] = bool(body["online_all"])
+    if "pay_on_delivery" in body and body["pay_on_delivery"] is not None:   # DELIVERY-1
+        patch["pay_on_delivery"] = bool(body["pay_on_delivery"])
     if "low_stock_alerts" in body and body["low_stock_alerts"] is not None:
         patch["low_stock_alerts"] = bool(body["low_stock_alerts"])
     if "enabled" in body and body["enabled"] is not None:

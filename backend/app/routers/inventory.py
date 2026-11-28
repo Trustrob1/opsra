@@ -70,6 +70,7 @@ class SettingsIn(_Strict):
     online_location_id: Optional[UUID] = None     # STOCK-3: where website orders take stock from
     online_all: Optional[bool] = None             # ONLINE-ALL: the website sells from every location
     low_stock_alerts: Optional[bool] = None
+    pay_on_delivery: Optional[bool] = None        # DELIVERY-1
 
 
 class TransferLine(_Strict):
