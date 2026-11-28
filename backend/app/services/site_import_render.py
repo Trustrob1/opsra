@@ -68,22 +68,50 @@ def _hosts(allowed_hosts) -> list:
     return out
 
 
+WIDGET_API = "https://api.opsra.com.ng"       # widget.js's default data-api (frontend/public/widget.js)
+_WIDGET_RX = re.compile(r"""<script\b[^>]*?\bsrc\s*=\s*["']([^"'>]+)["'][^>]*>""", re.I)
+
+
+def chat_widget_origins(html: str) -> tuple:
+    """CHIOMA-SITE-1: when the page carries Opsra's own chat bubble (<script src="<chat address>/widget.js" data-key="wc_...">),
+    the origins it needs: (chat address: script, Chioma's picture and the chat frame; then the API addresses for the bubble's
+    settings call: widget.js's built-in api.opsra.com.ng and this server's public API address when it differs).
+    Otherwise (). Only Opsra's own chat address counts, so a page can never open its policy to any other host. Never raises."""
+    try:
+        from app.services import webchat_service as wc
+        chat = urlsplit(wc.public_base() or "")
+        if chat.scheme != "https" or not chat.netloc:
+            return ()
+        api = urlsplit(public_api_base())
+        for m in _WIDGET_RX.finditer(html or ""):
+            u = urlsplit(m.group(1).strip())
+            if u.scheme == "https" and u.netloc.lower() == chat.netloc.lower() and u.path == "/widget.js":
+                apis = [WIDGET_API] + ([f"https://{api.netloc.lower()}"] if api.scheme == "https" and api.netloc else [])
+                return (f"https://{chat.netloc.lower()}", *dict.fromkeys(apis))
+    except Exception as exc:  # S14: no bubble allowance, page unchanged
+        logger.warning("site_import_render: chat widget check failed: %s", exc)
+    return ()
+
+
 def build_csp(allowed_hosts, accepted_rules=(), preview_origin: Optional[str] = None,
-              extra_form_targets=()) -> str:
+              extra_form_targets=(), chat=()) -> str:
     """The policy for a page. Published page: its own files ('self') plus the allow-list. Preview: the files come from the
-    storage origin and the page itself has an opaque origin, so that origin is named instead of 'self'."""
+    storage origin and the page itself has an opaque origin, so that origin is named instead of 'self'.
+    chat = chat_widget_origins(page): Opsra's chat bubble may load, show Chioma's picture, open its frame and fetch its settings."""
     own = [preview_origin] if preview_origin else ["'self'"]
     hosts = _hosts(allowed_hosts)
     script = ["'unsafe-inline'"] + (["'unsafe-eval'"] if set(accepted_rules or ()) & _EVAL_RULES else [])
+    chat_origin = [chat[0]] if chat and chat[0] else []
+    chat_api = [a for a in (chat[1:] if chat else ()) if a]
     parts = [
         "default-src 'none'",
-        "script-src " + " ".join(own + script + hosts),
+        "script-src " + " ".join(own + script + hosts + chat_origin),
         "style-src " + " ".join(own + ["'unsafe-inline'"] + hosts),
-        "img-src " + " ".join(own + ["data:", "blob:"] + hosts),
+        "img-src " + " ".join(own + ["data:", "blob:"] + hosts + chat_origin),
         "font-src " + " ".join(own + ["data:"] + hosts),
         "media-src " + " ".join(own + ["data:"]),
-        "connect-src " + " ".join(own),
-        "frame-src " + " ".join(EMBED_FRAMES),
+        "connect-src " + " ".join(own + chat_api),
+        "frame-src " + " ".join(list(EMBED_FRAMES) + chat_origin),
         "form-action " + " ".join(tuple(FORM_TARGETS) + tuple(extra_form_targets)),
         "base-uri 'none'",
         "object-src 'none'",
@@ -390,7 +418,8 @@ def render_imported_page(db: Any, design: dict, allowed_hosts, export: bool = Fa
         page_url = (origin + page_url_path(path)) if origin else None
         if origin:
             html = absolutise_meta(html, lambda u: urljoin(page_url, u.strip()))
-        return _with_meta(html, build_csp(allowed_hosts, accepted, extra_form_targets=form_targets), seo_head(html, page_url))
+        return _with_meta(html, build_csp(allowed_hosts, accepted, extra_form_targets=form_targets, chat=chat_widget_origins(html)),
+                          seo_head(html, page_url))
     base = public_base(db, design)
     if not base:
         raise ImportRenderError("The imported files could not be located.")
@@ -401,7 +430,7 @@ def render_imported_page(db: Any, design: dict, allowed_hosts, export: bool = Fa
         html = rewrite_page_links(html, path, pages, slug, public_api_base(), new_tab=links_new_tab)
     html = absolutise_meta(html, lambda u: _map_one(u, lookup, base, folder))
     return _with_meta(rewrite_for_preview(html, _stored_paths(design), base, folder),
-                      build_csp(allowed_hosts, accepted, origin, extra_form_targets=form_targets))
+                      build_csp(allowed_hosts, accepted, origin, extra_form_targets=form_targets, chat=chat_widget_origins(html)))
 
 
 def _current_design(db: Any, site: dict, design_id: Optional[str] = None) -> Optional[dict]:
