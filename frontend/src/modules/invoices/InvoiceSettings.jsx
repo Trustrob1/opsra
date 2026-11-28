@@ -277,7 +277,7 @@ export default function InvoiceSettings() {
           <span>Weekly reports<small style={{ display: 'block', color: ds.gray, marginTop: 4 }}>Every Monday at 7am, last week's sales report, plus the inventory report when stock is on.</small></span>
         </label>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12, alignItems: 'center' }}>
-          <button type="button" style={disabled(btnG, !!busy)} disabled={!!busy} onClick={() => sendTest('daily')}>{busy === 'daily' ? 'Sending…' : 'Send yesterday\'s report now'}</button>
+          <button type="button" style={disabled(btnG, !!busy)} disabled={!!busy} onClick={() => sendTest('daily')}>{busy === 'daily' ? 'Sending…' : 'Send today\'s report now'}</button>
           <button type="button" style={disabled(btnG, !!busy)} disabled={!!busy} onClick={() => sendTest('weekly')}>{busy === 'weekly' ? 'Sending…' : 'Send last week\'s report now'}</button>
           <small style={{ color: ds.gray }}>Uses the saved addresses. Save first if you changed them.</small>
         </div>
