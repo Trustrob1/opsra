@@ -15,7 +15,7 @@ export const dateTime = (v) => {
 }
 export const ADJUST_REASONS = [
   ['recount', 'Stock count'], ['damaged', 'Damaged'], ['lost', 'Lost or stolen'], ['found', 'Found'],
-  ['returned', 'Returned by customer'], ['other', 'Other'],
+  ['returned', 'Returned by customer'], ['sold_before', 'Sold before Opsra (delivered)'], ['other', 'Other'],
 ]
 export const errBox = { background: '#FFF5F5', border: '1px solid #F5C2C2', color: '#9B2C2C', borderRadius: 10, padding: '10px 14px', marginBottom: 14, fontSize: 14 }
 export const th = { padding: '10px 14px', fontWeight: 600, fontSize: 12.5, whiteSpace: 'nowrap' }

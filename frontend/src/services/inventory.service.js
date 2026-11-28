@@ -25,6 +25,7 @@ export const pickStockProducts = (q, limit, tracked) => api.get('/api/v1/invento
 export const getStockHistory   = (params = {}) => api.get('/api/v1/inventory/history', { params }).then(d)
 export const receiveStock      = (body) => api.post('/api/v1/inventory/receive', body).then(d)
 export const adjustStock       = (body) => api.post('/api/v1/inventory/adjust', body).then(d)
+export const adjustMany        = (body) => api.post('/api/v1/inventory/adjust/many', body).then(d)   // ADJUST-MULTI-1
 export const updateStockItem   = (body) => api.patch('/api/v1/inventory/items', body).then(d)
 
 // STOCK-2: invoices holding stock, paid invoices still to deliver, and what is left per size at one location

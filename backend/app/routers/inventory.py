@@ -132,7 +132,21 @@ class AdjustIn(_Strict):
     variant: Optional[str] = Field(None, max_length=100)
     mode: Literal["add", "remove", "set"]
     quantity: int = Field(..., ge=0, le=1_000_000)
-    reason: Literal["recount", "damaged", "lost", "found", "returned", "other"]
+    reason: Literal["recount", "damaged", "lost", "found", "returned", "sold_before", "other"]
+    note: Optional[str] = Field(None, max_length=400)
+
+
+class AdjustLine(_Strict):   # ADJUST-MULTI-1
+    product_id: UUID
+    variant: Optional[str] = Field(None, max_length=100)
+    mode: Literal["add", "remove", "set"]
+    quantity: int = Field(..., ge=0, le=1_000_000)
+
+
+class AdjustManyIn(_Strict):
+    location_id: UUID
+    lines: List[AdjustLine] = Field(..., min_length=1, max_length=100)
+    reason: Literal["recount", "damaged", "lost", "found", "returned", "sold_before", "other"]
     note: Optional[str] = Field(None, max_length=400)
 
 
@@ -384,6 +398,15 @@ async def get_history(product_id: Optional[UUID] = None, variant: Optional[str] 
 async def post_receive(body: ReceiveIn, org: dict = Depends(_handler), db=Depends(get_supabase)):
     try:
         return ok(data=stock.receive(db, _org_id(org), _uid(org), body.model_dump(mode="json")))
+    except stock.StockError as e:
+        return _fail(e)
+
+
+@router.post("/inventory/adjust/many")
+async def post_adjust_many(body: AdjustManyIn, org: dict = Depends(_handler), db=Depends(get_supabase)):
+    """ADJUST-MULTI-1: several products at one location in one save."""
+    try:
+        return ok(data=stock.adjust_many(db, _org_id(org), _uid(org), body.model_dump(mode="json")))
     except stock.StockError as e:
         return _fail(e)
 

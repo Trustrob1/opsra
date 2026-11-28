@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react'
 import { PackagePlus, SlidersHorizontal, Plus, Trash2, Search } from 'lucide-react'
 import { ds } from '../../utils/ds'
-import { pickStockProducts, receiveStock, adjustStock, stockError } from '../../services/inventory.service'
+import { pickStockProducts, receiveStock, adjustMany, stockError } from '../../services/inventory.service'
 import StockModal from './StockModal'
 import { lab, inp, btnP, btnG, disabled, errBox, sizeText, units, ADJUST_REASONS } from './stockUi'
 import WhyDisabled from '../../shared/WhyDisabled'   // HINT-1
@@ -151,82 +151,111 @@ export function ReceiveStock({ locations, preset, onClose, onDone }) {
 }
 
 export function AdjustStock({ locations, preset, onClose, onDone }) {
+  // ADJUST-MULTI-1: one location, reason and note; as many products and sizes as needed, each with its own change.
   const [locationId, setLocationId] = useState(() => firstLocation(locations, preset?.location_id))
-  const [prod, setProd] = useState(preset?.product_id ? { id: preset.product_id, title: preset.title, sizes: preset.sizes || (preset.variant ? [preset.variant] : []) } : null)
-  const [variant, setVariant] = useState(preset?.variant || '')
-  const [mode, setMode] = useState('remove')
-  const [qty, setQty] = useState('')
+  const line = (p, variant) => ({ key: newKey(), product_id: p.id, title: p.title, sizes: p.sizes || [], variant: variant ?? (p.sizes?.length === 1 ? p.sizes[0] : ''), mode: 'remove', quantity: '', fixed: !!preset?.variant && !!variant })
+  const [lines, setLines] = useState(() => (preset?.product_id
+    ? [line({ id: preset.product_id, title: preset.title, sizes: preset.sizes || (preset.variant ? [preset.variant] : []) }, preset.variant || undefined)]
+    : []))
   const [reason, setReason] = useState('')
   const [note, setNote] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
 
-  const ready = locationId && prod && (!prod.sizes.length || variant) && /^\d+$/.test(qty)
-    && (mode === 'set' || Number(qty) > 0) && reason && (reason !== 'other' || note.trim())
+  const setLine = (key, patch) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)))
+  const add = (p) => setLines((ls) => [...ls, line(p)])
+  const qtyOk = (l) => /^\d+$/.test(l.quantity) && (l.mode === 'set' || Number(l.quantity) > 0)
+  const dupe = lines.find((l, i) => lines.findIndex((x) => x.product_id === l.product_id && x.variant === l.variant) !== i)
+  const soldBefore = reason === 'sold_before'
   const why = !locationId ? 'Choose the location to save.'   // HINT-1
-    : !prod ? 'Choose the product to save.'
-    : prod.sizes.length && !variant ? 'Choose the size to save.'
-    : !/^\d+$/.test(qty) || (mode !== 'set' && Number(qty) <= 0) ? `Enter the number of units${mode === 'set' ? '' : ' (above 0)'} to save.`
+    : !lines.length ? 'Add at least one product to save.'
+    : lines.some((l) => l.sizes.length && !l.variant) ? 'Choose the size for every product to save.'
+    : dupe ? `${dupe.title}${dupe.variant ? ` ${sizeText(dupe.variant)}` : ''} is in the list twice. Keep one line.`
+    : lines.some((l) => !qtyOk(l)) ? 'Enter the units for every product (above 0 for add or remove).'
     : !reason ? 'Choose the reason to save.'
+    : soldBefore && lines.some((l) => l.mode !== 'remove') ? 'Goods sold before Opsra can only be removed.'
     : reason === 'other' && !note.trim() ? 'Say what happened to save.'
     : ''
+  const ready = !why
 
   const save = async () => {
     if (!ready || busy) return
     setBusy(true); setErr('')
     try {
-      const out = await adjustStock({ location_id: locationId, product_id: prod.id, variant: variant || null, mode, quantity: Number(qty), reason, note: note.trim() || null })
-      onDone?.(`Saved. ${units(out.on_hand)} on hand, ${units(out.available)} available.`)
+      const out = await adjustMany({
+        location_id: locationId, reason, note: note.trim() || null,
+        lines: lines.map((l) => ({ product_id: l.product_id, variant: l.variant || null, mode: l.mode, quantity: Number(l.quantity) })),
+      })
+      const n = out.lines.length
+      onDone?.(n === 1 ? `Saved. ${units(out.lines[0].on_hand)} on hand, ${units(out.lines[0].available)} available.` : `Saved ${n} changes.`)
     } catch (e) {
       setErr(stockError(e, 'Could not save. Please try again.'))
       setBusy(false)
     }
   }
-  const modeBtn = (v, text) => (
-    <button key={v} type="button" aria-pressed={mode === v} onClick={() => setMode(v)}
-      style={{ ...btnG, flex: 1, minHeight: 40, borderColor: mode === v ? ds.teal : ds.border, background: mode === v ? ds.mint : '#fff', color: ds.dark }}>{text}</button>
+  const modeBtn = (l, v, text) => (
+    <button key={v} type="button" aria-pressed={l.mode === v} onClick={() => setLine(l.key, { mode: v })}
+      style={{ ...btnG, flex: 1, minHeight: 38, padding: '0 8px', fontSize: 13.5, borderColor: l.mode === v ? ds.teal : ds.border, background: l.mode === v ? ds.mint : '#fff', color: ds.dark }}>{text}</button>
   )
+  const pickReason = (v) => {
+    setReason(v)
+    if (v === 'sold_before') setLines((ls) => ls.map((l) => ({ ...l, mode: 'remove' })))
+  }
 
   return (
-    <StockModal title="Adjust stock" icon={SlidersHorizontal} onClose={onClose} busy={busy} width={560}
+    <StockModal title="Adjust stock" icon={SlidersHorizontal} onClose={onClose} busy={busy} width={720}
       footer={<>
         <WhyDisabled reason={busy ? '' : why} style={{ margin: 0, marginRight: 'auto' }} />
         <button type="button" style={btnG} onClick={onClose} disabled={busy}>Cancel</button>
-        <button type="button" style={disabled(btnP, !ready || busy)} disabled={!ready || busy} onClick={save}>{busy ? 'Saving…' : 'Save change'}</button>
+        <button type="button" style={disabled(btnP, !ready || busy)} disabled={!ready || busy} onClick={save}>{busy ? 'Saving…' : lines.length > 1 ? `Save ${lines.length} changes` : 'Save change'}</button>
       </>}>
       {err && <div role="alert" style={errBox}>{err}</div>}
       <div style={{ display: 'grid', gap: 14 }}>
         <LocationSelect id="adj-loc" locations={locations} value={locationId} onChange={setLocationId} />
-        <div>
-          <div style={lab}>Product</div>
-          {prod ? (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <b style={{ flex: 1, color: ds.dark }}>{prod.title}</b>
-              {!preset?.product_id && <button type="button" style={{ ...btnG, minHeight: 36 }} onClick={() => { setProd(null); setVariant('') }}>Change</button>}
+        <div style={{ display: 'grid', gap: 10 }}>
+          {lines.map((l, i) => (
+            <div key={l.key} style={{ border: `1px solid ${ds.border}`, borderRadius: 12, padding: 12, display: 'grid', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <b style={{ flex: 1, color: ds.dark, fontSize: 14.5 }}>{l.title}</b>
+                <button type="button" aria-label={`Remove ${l.title} from the list`} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
+                  style={{ ...btnG, minHeight: 36, padding: '0 10px' }}><Trash2 size={16} /></button>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
+                {l.sizes.length > 0 && (
+                  <div><label style={lab} htmlFor={`adj-size-${i}`}>Size</label>
+                    <select id={`adj-size-${i}`} style={{ ...inp, borderColor: l.variant ? ds.border : ds.accent }} value={l.variant} disabled={l.fixed}
+                      onChange={(e) => setLine(l.key, { variant: e.target.value })}>
+                      <option value="">Choose the size</option>
+                      {l.sizes.map((s) => <option key={s} value={s}>{sizeText(s)}</option>)}
+                    </select></div>
+                )}
+                <div><label style={lab} htmlFor={`adj-qty-${i}`}>{l.mode === 'set' ? 'Units counted' : 'Units'}</label>
+                  <input id={`adj-qty-${i}`} style={inp} inputMode="numeric" maxLength={7} value={l.quantity}
+                    onChange={(e) => setLine(l.key, { quantity: e.target.value.replace(/\D/g, '') })} /></div>
+              </div>
+              <div style={{ display: 'flex', gap: 8 }} role="group" aria-label={`Change for ${l.title}`}>
+                {modeBtn(l, 'remove', 'Remove')}
+                {!soldBefore && modeBtn(l, 'add', 'Add')}
+                {!soldBefore && modeBtn(l, 'set', 'Set the count')}
+              </div>
             </div>
-          ) : <ProductSearch autoFocus onPick={(p) => { setProd(p); setVariant(p.sizes.length === 1 ? p.sizes[0] : '') }} />}
+          ))}
         </div>
-        {prod?.sizes.length > 0 && (
-          <div><label style={lab} htmlFor="adj-size">Size</label>
-            <select id="adj-size" style={inp} value={variant} onChange={(e) => setVariant(e.target.value)} disabled={!!preset?.variant}>
-              <option value="">Choose the size</option>
-              {prod.sizes.map((s) => <option key={s} value={s}>{sizeText(s)}</option>)}
-            </select></div>
-        )}
         <div>
-          <div style={lab}>Change</div>
-          <div style={{ display: 'flex', gap: 8 }}>{modeBtn('remove', 'Remove')}{modeBtn('add', 'Add')}{modeBtn('set', 'Set the count')}</div>
+          <ProductSearch onPick={add} autoFocus={!lines.length} />
+          <p style={{ color: ds.gray, fontSize: 12.5, margin: '6px 0 0', display: 'flex', alignItems: 'center', gap: 6 }}><Plus size={14} />{lines.length ? 'Add another product' : 'Pick each product to change'}</p>
         </div>
-        <div><label style={lab} htmlFor="adj-qty">{mode === 'set' ? 'Units counted' : 'Units'}</label>
-          <input id="adj-qty" style={inp} inputMode="numeric" maxLength={7} value={qty} onChange={(e) => setQty(e.target.value.replace(/\D/g, ''))} /></div>
-        <div><label style={lab} htmlFor="adj-reason">Reason</label>
-          <select id="adj-reason" style={inp} value={reason} onChange={(e) => setReason(e.target.value)}>
-            <option value="">Choose a reason</option>
-            {ADJUST_REASONS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
-          </select></div>
-        <div><label style={lab} htmlFor="adj-note">{reason === 'other' ? 'What happened' : 'Note (optional)'}</label>
-          <input id="adj-note" style={inp} maxLength={400} value={note} onChange={(e) => setNote(e.target.value)} /></div>
-        <p style={{ color: ds.gray, fontSize: 12.5, margin: 0 }}>Stock held on unpaid invoices or sold and waiting for delivery can't be removed.</p>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+          <div><label style={lab} htmlFor="adj-reason">Reason (for every line)</label>
+            <select id="adj-reason" style={inp} value={reason} onChange={(e) => pickReason(e.target.value)}>
+              <option value="">Choose a reason</option>
+              {ADJUST_REASONS.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+            </select></div>
+          <div><label style={lab} htmlFor="adj-note">{reason === 'other' ? 'What happened' : 'Note (optional)'}</label>
+            <input id="adj-note" style={inp} maxLength={400} value={note} onChange={(e) => setNote(e.target.value)}
+              placeholder={soldBefore ? 'e.g. alabi Kareem, sold 19 Nov' : ''} /></div>
+        </div>
+        <p style={{ color: ds.gray, fontSize: 12.5, margin: 0 }}>Stock held on unpaid invoices or sold and waiting for delivery can't be removed. Nothing is saved unless every line can be.</p>
       </div>
     </StockModal>
   )

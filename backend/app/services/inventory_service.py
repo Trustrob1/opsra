@@ -53,6 +53,7 @@ ADJUST_REASONS = {
     "lost": "Lost or stolen",
     "found": "Found",
     "returned": "Returned by customer",
+    "sold_before": "Sold before Opsra (delivered)",   # ADJUST-MULTI-1: sales recorded before stock tracking, going out now
     "other": "Other",
 }
 KIND_LABEL = {
@@ -623,6 +624,76 @@ def adjust(db, org_id: str, user_id: Optional[str], body: dict) -> dict:
     else:
         raise StockError("VALIDATION_ERROR", "Choose add, remove or set the count.", 422, "mode")
     return {"product_id": prod["id"], "variant": variant, "location_id": loc["id"], **r}
+
+
+def _level(db, org_id: str, product_id: str, variant: str, location_id: str) -> dict:
+    items = _rows(db.table("stock_items").select("id").eq("org_id", org_id).eq("product_id", str(product_id))
+                  .eq("variant", variant or "").limit(1).execute())
+    if not items:
+        return {"on_hand": 0, "held": 0, "sold_pending": 0}
+    rows = _rows(db.table("stock_levels").select("on_hand, held, sold_pending").eq("org_id", org_id)
+                 .eq("item_id", items[0]["id"]).eq("location_id", str(location_id)).limit(1).execute())
+    return rows[0] if rows else {"on_hand": 0, "held": 0, "sold_pending": 0}
+
+
+def adjust_many(db, org_id: str, user_id: Optional[str], body: dict) -> dict:
+    """ADJUST-MULTI-1: several products and sizes at one location, one reason and note. Every line is checked
+    (including that there is enough to remove) before anything changes."""
+    _require_on(db, org_id)
+    loc = _location(db, org_id, body.get("location_id"))
+    reason_code = str(body.get("reason") or "")
+    if reason_code not in ADJUST_REASONS:
+        raise StockError("VALIDATION_ERROR", "Choose a reason.", 422, "reason")
+    note = " ".join(str(body.get("note") or "").split())[:400]
+    if reason_code == "other" and not note:
+        raise StockError("VALIDATION_ERROR", "Say what happened.", 422, "note")
+    reason = ADJUST_REASONS[reason_code] + (f": {note}" if note else "")
+    items = body.get("lines") or []
+    if not items or len(items) > 100:
+        raise StockError("VALIDATION_ERROR", "Add between 1 and 100 products.", 422, "lines")
+    prods = {p["id"]: p for p in _products(db, org_id, list({str(i.get("product_id")) for i in items if i.get("product_id")}))}
+    plan, seen = [], set()
+    for n, line in enumerate(items):
+        prod = prods.get(str(line.get("product_id")))
+        if not prod:
+            raise StockError("NOT_FOUND", f"Line {n + 1}: product not found.", 404, f"lines.{n}.product_id")
+        variant = clean_variant(prod, line.get("variant"))
+        label = f"{prod.get('title')}{' ' + variant if variant else ''}"
+        if (prod["id"], variant) in seen:
+            raise StockError("VALIDATION_ERROR", f"{label} is in the list twice. Put it on one line.", 422, f"lines.{n}")
+        seen.add((prod["id"], variant))
+        mode = line.get("mode")
+        if mode not in ("add", "remove", "set"):
+            raise StockError("VALIDATION_ERROR", f"{label}: choose add, remove or set the count.", 422, f"lines.{n}.mode")
+        if reason_code == "sold_before" and mode != "remove":
+            raise StockError("VALIDATION_ERROR", f"{label}: goods sold before Opsra can only be removed.", 422, f"lines.{n}.mode")
+        qty = _qty(line.get("quantity"), f"lines.{n}.quantity", allow_zero=(mode == "set"))
+        lv = _level(db, org_id, prod["id"], variant, loc["id"])
+        tied = int(lv.get("held") or 0) + int(lv.get("sold_pending") or 0)
+        free = int(lv.get("on_hand") or 0) - tied
+        if mode == "remove" and qty > free:
+            raise StockError("STOCK_SHORT", f"{label}: only {max(free, 0)} can be removed at {loc.get('name')}.", 422,
+                             f"lines.{n}.quantity")
+        if mode == "set" and qty < tied:
+            raise StockError("STOCK_SHORT", f"{label}: {tied} are held or waiting for delivery at {loc.get('name')}, "
+                                            "so the count can't be lower.", 422, f"lines.{n}.quantity")
+        plan.append((prod, variant, label, mode, qty))
+    kind = "return" if reason_code == "returned" else "adjust"
+    done = []
+    for prod, variant, label, mode, qty in plan:
+        try:
+            if mode == "set":
+                r = apply(db, org_id, user_id, prod["id"], variant, loc["id"], kind, set_on_hand=qty, reason=reason, label=label)
+            else:
+                r = apply(db, org_id, user_id, prod["id"], variant, loc["id"], kind,
+                          on_hand=qty if mode == "add" else -qty, reason=reason, label=label)
+        except StockError as e:   # someone changed the stock at the same moment
+            if done:
+                e.message = f"{len(done)} saved ({', '.join(d['label'] for d in done)}). {label} was not: {e.message}"
+            raise
+        done.append({"product_id": prod["id"], "variant": variant, "label": label, "mode": mode, "quantity": qty,
+                     "on_hand": r.get("on_hand"), "available": r.get("available")})
+    return {"location_id": loc["id"], "lines": done}
 
 
 def update_item(db, org_id: str, body: dict) -> dict:
