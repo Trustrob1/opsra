@@ -801,6 +801,10 @@ celery_app.conf.beat_schedule = {
         "task": "app.workers.stock_worker.low_stock_alert",
         "schedule": crontab(hour=7, minute=0),
     },
+    "delivery-summary": {                                # DELIVERY-2
+        "task": "app.workers.stock_worker.delivery_summary",
+        "schedule": crontab(hour=7, minute=5),
+    },
 
     # ------------------------------------------------------------------ #
     # REPORT-1: owner report emails, 07:00 WAT (06:00 UTC).              #

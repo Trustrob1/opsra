@@ -150,6 +150,13 @@ export default function InventorySettings({ onChanged }) {
           Customers can pay on delivery
         </label>
         <p style={{ color: ds.gray, fontSize: 12.5, margin: '4px 0 0 28px' }}>On: unpaid and part-paid orders can be scheduled, marked "Collect" so the driver takes the money. Off: only fully paid orders show in Deliveries; unpaid ones wait in Inventory, Held.</p>
+        <label style={{ display: 'flex', gap: 10, alignItems: 'center', color: ds.dark, cursor: busy ? 'default' : 'pointer', minHeight: 32, marginTop: 10 }}>
+          <input type="checkbox" checked={settings.delivery_summary !== false} disabled={!!busy}
+            onChange={(e) => save({ delivery_summary: e.target.checked }, e.target.checked ? 'The morning delivery email is on.' : 'The morning delivery email is off.')}
+            style={{ width: 18, height: 18, accentColor: ds.teal }} />
+          Email the owner a delivery summary every morning
+        </label>
+        <p style={{ color: ds.gray, fontSize: 12.5, margin: '4px 0 0 28px' }}>Sent at 8am: orders waiting too long, late or failed deliveries, cash still to collect, and what goes out today. Nothing is sent on a quiet day.</p>
       </section>
 
       {settings.enabled && (

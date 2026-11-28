@@ -13,6 +13,8 @@ DELIVERY-1 (Phase 1) - delivery management on top of invoice stock (STOCK-2/4).
                Goods in a warehouse on an unpaid invoice can only be marked delivered by the owner.
   Who          managers and the Inventory Manager (inventory_service.can_handle). Drivers are a staff member or an
                outside company / rider typed in (name and phone).
+  DELIVERY-2   a staff driver sees "My deliveries" (mine) and can start, mark delivered (with a photo, private bucket
+               delivery-proof) or couldn't deliver on their own trips. Owners get a morning email (summary_org).
 """
 from __future__ import annotations
 
@@ -72,6 +74,19 @@ def _uid(org_ctx: dict) -> Optional[str]:
 def _guard(org_ctx: dict) -> None:
     if not stock.can_handle(org_ctx):
         raise StockError("FORBIDDEN", "Only managers and the Inventory Manager can manage deliveries.", 403)
+
+
+def _is_driver(org_ctx: dict, r: dict) -> bool:
+    return bool(r.get("driver_user_id")) and r.get("driver_user_id") == _uid(org_ctx)
+
+
+def _guard_trip(org_ctx: dict, r: dict) -> bool:
+    """DELIVERY-2: managers, the Inventory Manager, or the staff member driving this delivery. True = acting as driver."""
+    if stock.can_handle(org_ctx):
+        return False
+    if _is_driver(org_ctx, r):
+        return True
+    raise StockError("FORBIDDEN", "Only managers, the Inventory Manager or the driver can update this delivery.", 403)
 
 
 def _label(item: dict) -> str:
@@ -208,7 +223,8 @@ def _enrich(db, org_id: str, rows: list) -> list:
         d = docs.get(r["invoice_id"]) or {}
         u = staff.get(r.get("driver_user_id")) or {}
         paid = d.get("status") == "paid"
-        out.append({**r, "number": d.get("number") or "Website order", "customer_name": d.get("customer_name"),
+        out.append({**{k: v for k, v in r.items() if k != "proof_path"}, "has_proof": bool(r.get("proof_path")),
+                    "number": d.get("number") or "Website order", "customer_name": d.get("customer_name"),
                     "invoice_status": d.get("status"), "paid": paid, "balance": 0 if paid else _balance(d),
                     "location": locs.get(d.get("location_id")), "region": d.get("region"),
                     "driver": u.get("full_name") or r.get("driver_name"), "driver_contact": u.get("phone") or r.get("driver_phone"),
@@ -372,16 +388,16 @@ def _set(db, org_ctx: dict, r: dict, patch: dict, action: str, extra: Optional[d
 
 
 def set_out(db, org_ctx: dict, delivery_id: str) -> dict:
-    _guard(org_ctx)
     r = _one(db, org_ctx["org_id"], delivery_id)
+    _guard_trip(org_ctx, r)
     if r["status"] != "scheduled":
         raise StockError("INVALID_TRANSITION", "Only a scheduled delivery can go out.", 400)
     return _set(db, org_ctx, r, {"status": "out", "out_at": _now()}, "delivery.out")
 
 
 def mark_failed(db, org_ctx: dict, delivery_id: str, reason: Optional[str]) -> dict:
-    _guard(org_ctx)
     r = _one(db, org_ctx["org_id"], delivery_id)
+    _guard_trip(org_ctx, r)
     if r["status"] not in ("scheduled", "out"):
         raise StockError("INVALID_TRANSITION", "Only a scheduled or out delivery can be marked as not delivered.", 400)
     why = _text(reason, 300)
@@ -401,9 +417,9 @@ def cancel(db, org_ctx: dict, delivery_id: str) -> dict:
 
 def mark_delivered(db, org_ctx: dict, delivery_id: str, received_by: Optional[str] = None, note: Optional[str] = None) -> dict:
     """Paid: the goods leave stock now. Unpaid: recorded, cash still to collect; stock follows when the invoice is paid."""
-    _guard(org_ctx)
     org_id = org_ctx["org_id"]
     r = _one(db, org_id, delivery_id)
+    as_driver = _guard_trip(org_ctx, r)
     if r["status"] not in OPEN:
         raise StockError("INVALID_TRANSITION", "This delivery is already closed.", 400)
     doc = inv._one(db, "invoices", org_id, r["invoice_id"])
@@ -417,7 +433,7 @@ def mark_delivered(db, org_ctx: dict, delivery_id: str, received_by: Optional[st
         patch["note"] = _text(note, 500)
     if doc.get("status") == "paid":
         from app.services import invoice_stock_service as inv_stock
-        inv_stock.deliver(db, org_ctx, doc["id"], lines, note or "Delivery")      # same rules as before (warehouse approval)
+        inv_stock.deliver(db, org_ctx, doc["id"], lines, note or "Delivery", as_driver=as_driver)      # same rules as before (warehouse approval)
         patch["stock_done"] = True
     elif doc.get("status") in UNPAID:
         if not _pod(db, org_id):
@@ -438,6 +454,172 @@ def mark_delivered(db, org_ctx: dict, delivery_id: str, received_by: Optional[st
         raise StockError("INVALID_TRANSITION", "This invoice can't be delivered (it may have been voided).", 400)
     return _set(db, org_ctx, r, patch, "delivery.delivered",
                 {"stock_done": patch["stock_done"], "received_by": patch.get("received_by")})
+
+
+# ───────────────────────────── DELIVERY-2: driver view and proof ─────────────────────────────
+
+PROOF_BUCKET = "delivery-proof"
+PROOF_TYPES = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic", "image/heif": "heic"}
+PROOF_MAX = 8 * 1024 * 1024
+
+
+def mine(db, org_ctx: dict) -> dict:
+    """The deliveries this staff member is driving: open ones (any date) and the ones they delivered today."""
+    org_id, uid = org_ctx["org_id"], _uid(org_ctx)
+    if not uid:
+        return {"today": [], "later": [], "done": []}
+    rows = _rows(db.table("deliveries").select("*").eq("org_id", org_id).eq("driver_user_id", uid)
+                 .in_("status", ["scheduled", "out"]).order("scheduled_date").limit(200).execute())
+    today = _today().isoformat()
+    done = _rows(db.table("deliveries").select("*").eq("org_id", org_id).eq("driver_user_id", uid).eq("status", "delivered")
+                 .gte("delivered_at", f"{today}T00:00:00+01:00").limit(100).execute())
+    rows = _enrich(db, org_id, rows + done)
+    for r in rows:
+        r["has_proof"] = bool(r.get("proof_path"))
+        r.pop("proof_path", None)
+    is_now = lambda r: r["status"] == "out" or not r.get("scheduled_date") or str(r["scheduled_date"]) <= today
+    return {"today": [r for r in rows if r["status"] in ("scheduled", "out") and is_now(r)],
+            "later": [r for r in rows if r["status"] == "scheduled" and not is_now(r)],
+            "done": [r for r in rows if r["status"] == "delivered"]}
+
+
+def save_proof(db, org_ctx: dict, delivery_id: str, data: bytes, mime: Optional[str]) -> dict:
+    org_id = org_ctx["org_id"]
+    r = _one(db, org_id, delivery_id)
+    _guard_trip(org_ctx, r)
+    if r["status"] in ("cancelled",):
+        raise StockError("INVALID_TRANSITION", "This delivery was cancelled.", 400)
+    ext = PROOF_TYPES.get((mime or "").lower())
+    if not ext:
+        raise StockError("VALIDATION_ERROR", "Use a photo (JPG, PNG, WEBP or HEIC).", 422, "file")
+    if not data or len(data) > PROOF_MAX:
+        raise StockError("VALIDATION_ERROR", "The photo must be under 8 MB.", 422, "file")
+    import secrets
+    path = f"{org_id}/{r['id']}/{secrets.token_hex(6)}.{ext}"
+    try:
+        db.storage.from_(PROOF_BUCKET).upload(path=path, file=data, file_options={"content-type": mime, "upsert": "true"})
+    except Exception as exc:
+        logger.error("delivery_service.save_proof: upload failed org=%s: %s", org_id, exc)
+        raise StockError("INTEGRATION_ERROR", "Could not save the photo. Please try again.", 503)
+    old = r.get("proof_path")
+    out = _set(db, org_ctx, r, {"proof_path": path, "proof_at": _now()}, "delivery.proof")
+    if old and old != path:
+        try:
+            db.storage.from_(PROOF_BUCKET).remove([old])
+        except Exception:
+            pass
+    out["has_proof"] = True
+    out.pop("proof_path", None)
+    return out
+
+
+def proof_url(db, org_ctx: dict, delivery_id: str, own: Optional[str] = None) -> dict:
+    """A link to the photo that works for 10 minutes. own: a rep may only see the photo on their own sale."""
+    org_id = org_ctx["org_id"]
+    r = _one(db, org_id, delivery_id)
+    if not r.get("proof_path"):
+        raise StockError("NOT_FOUND", "No photo for this delivery.", 404)
+    if own and not _is_driver(org_ctx, r):
+        doc = inv._one(db, "invoices", org_id, r["invoice_id"]) or {}
+        if doc.get("created_by") != own:
+            raise StockError("FORBIDDEN", "You can only see photos for your own sales.", 403)
+    try:
+        res = db.storage.from_(PROOF_BUCKET).create_signed_url(r["proof_path"], 600)
+    except Exception as exc:
+        logger.error("delivery_service.proof_url: failed org=%s: %s", org_id, exc)
+        raise StockError("INTEGRATION_ERROR", "Could not open the photo. Please try again.", 503)
+    url = (res or {}).get("signedURL") or (res or {}).get("signedUrl") or (res or {}).get("signed_url")
+    if not url:
+        raise StockError("INTEGRATION_ERROR", "Could not open the photo. Please try again.", 503)
+    return {"url": url, "taken_at": r.get("proof_at"), "received_by": r.get("received_by")}
+
+
+# ───────────────────────────── DELIVERY-2: daily owner summary ─────────────────────────────
+
+def summary(db, org_id: str) -> dict:
+    """What the owner should know this morning. Never includes per-rep scoping: it goes to owners only."""
+    wait = waiting(db, org_id)
+    b = board(db, org_id)
+    today = _today().isoformat()
+    return {
+        "overdue": [w for w in wait if w["overdue"]],
+        "waiting": len(wait),
+        "today": [r for r in b["scheduled"] if str(r.get("scheduled_date")) == today],
+        "late": [r for r in b["scheduled"] + b["out"] if r["late"]],
+        "out": b["out"],
+        "failed": [r for r in b["problems"] if r["status"] == "failed"],
+        "collect": [r for r in b["problems"] if r["awaiting_payment"]],
+        "yesterday": sum(1 for r in b["delivered"] if str(r.get("delivered_at"))[:10] == (_today() - timedelta(days=1)).isoformat()),
+    }
+
+
+def _summary_lines(s: dict) -> list:
+    def who(r):
+        return f"{r.get('number')} {r.get('customer_name') or ''}".strip()
+    sec = []
+    if s["overdue"]:
+        sec.append((f"Paid but not scheduled for {OVERDUE_DAYS}+ days ({len(s['overdue'])})",
+                    [f"{w['number']} {w.get('customer_name') or ''} - {w['units']} unit(s), {w['days']} days" for w in s["overdue"][:15]]))
+    if s["late"]:
+        sec.append((f"Late: past their delivery date ({len(s['late'])})",
+                    [f"{who(r)} - due {r.get('scheduled_date')}, driver {r.get('driver') or 'not set'}" for r in s["late"][:15]]))
+    if s["failed"]:
+        sec.append((f"Couldn't be delivered ({len(s['failed'])})",
+                    [f"{who(r)} - {r.get('failed_reason') or 'no reason given'}" for r in s["failed"][:15]]))
+    if s["collect"]:
+        sec.append((f"Delivered, payment still to collect ({len(s['collect'])})",
+                    [f"{who(r)} - {r.get('balance')} owed" for r in s["collect"][:15]]))
+    if s["today"]:
+        sec.append((f"Going out today ({len(s['today'])})",
+                    [f"{who(r)} - {r.get('time_window') or 'any time'}, driver {r.get('driver') or 'not set'}" for r in s["today"][:15]]))
+    return sec
+
+
+def summary_org(db, org_id: str) -> dict:
+    """Never raises. {sent, items}. Sends nothing when there's nothing to act on."""
+    out = {"sent": 0, "items": 0}
+    try:
+        settings = stock.get_settings(db, org_id)
+        if not settings.get("enabled") or settings.get("delivery_summary") is False:
+            return out
+        s = summary(db, org_id)
+        sec = _summary_lines(s)
+        out["items"] = sum(len(x[1]) for x in sec)
+        if not sec:
+            return out
+        from app.services import stock_alert_service as alerts
+        import html, os
+        api_key = os.environ.get("RESEND_API_KEY", "")
+        to = alerts._owner_emails(db, org_id)
+        if not api_key or not to:
+            return out
+        business = alerts._org_name(db, org_id)
+        head = f"{s['waiting']} order(s) waiting to be scheduled. {s['yesterday']} delivered yesterday."
+        text = head + "\n\n" + "\n\n".join(t + ":\n" + "\n".join("- " + l for l in ls) for t, ls in sec) + "\n\nSee Deliveries in Opsra."
+        body = f"<p>{html.escape(head)}</p>" + "".join(
+            f"<p><b>{html.escape(t)}</b></p><ul>" + "".join(f"<li>{html.escape(l)}</li>" for l in ls) + "</ul>" for t, ls in sec
+        ) + "<p>See Deliveries in Opsra.</p>"
+        problems = len(s["overdue"]) + len(s["late"]) + len(s["failed"])
+        subject = (f"{business}: {problems} deliver{'y needs' if problems == 1 else 'ies need'} attention" if problems
+                   else f"{business}: today's deliveries")
+        import resend
+        resend.api_key = api_key
+        resend.Emails.send({"from": f"Opsra <{os.environ.get('RESEND_FROM_EMAIL', 'reports@opsra.io')}>", "to": to,
+                            "subject": subject, "text": text, "html": body})
+        out["sent"] = len(to)
+    except Exception as exc:
+        logger.error("delivery_service.summary_org: failed org=%s: %s", org_id, exc)
+    return out
+
+
+def summary_all(db) -> dict:
+    orgs = _rows(db.table("stock_settings").select("org_id").eq("enabled", True).execute())
+    total = {"orgs": 0, "sent": 0}
+    for o in orgs:
+        r = summary_org(db, o["org_id"])
+        total["orgs"] += 1
+        total["sent"] += r["sent"]
+    return total
 
 
 # ───────────────────────────── when the invoice changes ─────────────────────────────

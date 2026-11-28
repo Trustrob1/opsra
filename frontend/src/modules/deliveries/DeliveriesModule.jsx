@@ -6,15 +6,17 @@
  *   Out          on the road now
  *   Problems     couldn't deliver, late, or delivered with the cash still to collect
  *   Delivered    by date range
+ *   Mine         DELIVERY-2: the deliveries this staff member drives (MyDeliveries), shown when they have any
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Truck, CalendarPlus, AlertTriangle, PackageCheck } from 'lucide-react'
+import { Truck, CalendarPlus, AlertTriangle, PackageCheck, Image as ImageIcon } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { card, inp, btnP, btnG, btnDanger, errBox, units, nairaShort, dateTime } from '../inventory/stockUi'
 import { niceDate, todayYmd } from '../invoices/invoiceUi'
-import { getDeliveries, getLocations, deliveryOut, deliveryCancel, stockError, isPlanBlocked } from '../../services/inventory.service'
+import { getDeliveries, getMyDeliveries, getLocations, deliveryOut, deliveryCancel, openProof, stockError, isPlanBlocked } from '../../services/inventory.service'
 import { ScheduleForm, DeliveredForm, FailedForm } from './DeliveryForms'
+import MyDeliveries from './MyDeliveries'
 
 const ymd = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`
 const dayLabel = (v) => {
@@ -31,7 +33,7 @@ const STATUS = { scheduled: ['Scheduled', '#E4EDFD', '#1D4ED8'], out: ['Out for 
 
 export default function DeliveriesModule() {
   const isMobile = useIsMobile()
-  const [tab, setTab] = useState('waiting')
+  const [chosen, setTab] = useState(null)     // null: pick for them (a driver who doesn't manage lands on My deliveries)
   const [locations, setLocations] = useState([])
   const [locationId, setLocationId] = useState('')
   const [driver, setDriver] = useState('')
@@ -48,9 +50,15 @@ export default function DeliveriesModule() {
     .catch((e) => { if (isPlanBlocked(e)) setBlocked(true); setErr(stockError(e, 'Could not load deliveries. Please refresh.')); setData((x) => x || { waiting: [], scheduled: [], out: [], problems: [], delivered: [], counts: {} }) }),
   [locationId, range])
   useEffect(() => { load() }, [load])
+  const [mine, setMine] = useState(null)       // DELIVERY-2
+  const loadMine = useCallback(() => getMyDeliveries().then(setMine).catch(() => setMine(null)), [])
+  useEffect(() => { loadMine() }, [loadMine])
+  const mineCount = mine ? mine.today.length + mine.later.length + mine.done.length : 0
+  const tab = chosen || (mineCount && data && !data.can_manage ? 'mine' : 'waiting')
+  const changed = async (text) => { setNote(text); await Promise.all([load(), loadMine()]) }
   useEffect(() => { getLocations().then((r) => setLocations((r?.locations || []).filter((l) => l.is_active !== false))).catch(() => setLocations([])) }, [])
 
-  const done = (text) => { setForm(null); setNote(text); load() }
+  const done = (text) => { setForm(null); setNote(text); load(); loadMine() }
   const quick = async (fn, row, text) => {
     setBusy(row.id); setErr('')
     try { await fn(row.id); setNote(text); await load() } catch (e) { setErr(stockError(e, 'Could not save. Please try again.')) }
@@ -117,6 +125,7 @@ export default function DeliveriesModule() {
         {r.status === 'failed' && r.failed_reason && <div style={{ color: '#9B2C2C', fontSize: 13 }}>Couldn't deliver: {r.failed_reason}{r.attempts > 1 ? ` (${r.attempts} tries)` : ''}</div>}
         {r.awaiting_payment && <div style={{ color: '#8A4B00', fontSize: 13 }}>Delivered, money not recorded yet. Record the payment on the invoice.</div>}
         {r.note && <div style={{ color: ds.gray, fontSize: 13 }}>Note: {r.note}</div>}
+        {r.has_proof && <div><button type="button" style={{ ...btnG, ...small }} onClick={() => openProof(r.id, setErr)}><ImageIcon size={15} />See photo</button></div>}
         {open && (
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 2 }}>
             {r.status === 'scheduled' && <button type="button" style={{ ...btnG, ...small }} disabled={busy === r.id} onClick={() => quick(deliveryOut, r, 'Marked as out for delivery.')}><Truck size={15} />Out for delivery</button>}
@@ -143,6 +152,7 @@ export default function DeliveriesModule() {
   }
 
   const body = () => {
+    if (tab === 'mine') return <MyDeliveries data={mine} isOwner={!!data?.is_owner} onChanged={changed} />
     if (!data) return <p style={{ color: ds.gray }}>Loading…</p>
     if (tab === 'waiting') return lists.waiting.length ? lists.waiting.map(waitingCard) : empty('Nothing is waiting to be scheduled.')
     if (tab === 'scheduled') { const rows = byDriver(lists.scheduled); return rows.length ? grouped(rows) : empty('No deliveries are booked.') }
@@ -173,6 +183,7 @@ export default function DeliveriesModule() {
         {tile('Problems', units(lists.problems.length), 'need attention', lists.problems.length ? '#9B2C2C' : undefined, () => setTab('problems'))}
       </div>
       <div style={{ display: 'flex', gap: 8, marginBottom: 12, overflowX: 'auto' }}>
+        {mineCount > 0 && chip('mine', 'My deliveries', mine.today.length)}
         {chip('waiting', 'To schedule', lists.waiting.length)}
         {chip('scheduled', 'Scheduled', lists.scheduled.length)}
         {chip('out', 'Out', lists.out.length)}
@@ -198,7 +209,7 @@ export default function DeliveriesModule() {
           <input type="date" aria-label="To" style={{ ...inp, width: 'auto' }} value={range.end} min={range.start} onChange={(e) => e.target.value && setRange((x) => ({ ...x, end: e.target.value }))} />
         </>}
       </div>
-      {data?.scope === 'own' && <p style={{ margin: '0 0 12px', color: ds.gray, fontSize: 13.5 }}>You're seeing deliveries for your own sales. The operations team books and updates them.</p>}
+      {data?.scope === 'own' && tab !== 'mine' && <p style={{ margin: '0 0 12px', color: ds.gray, fontSize: 13.5 }}>You're seeing deliveries for your own sales. The operations team books and updates them.</p>}
       {err && <div role="alert" style={errBox}>{err}</div>}
       {note && <div role="status" style={{ ...errBox, background: '#EEF9F1', borderColor: '#BFE5CB', color: '#1A7A40', display: 'flex', gap: 10 }}>
         <span style={{ flex: 1 }}>{note}</span><button type="button" onClick={() => setNote('')} style={{ border: 'none', background: 'none', color: '#1A7A40', cursor: 'pointer', fontWeight: 600 }}>Close</button></div>}

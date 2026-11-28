@@ -290,12 +290,13 @@ def can_deliver(org_ctx: dict, doc: dict) -> bool:
     return stock.can_handle(org_ctx) or (bool(doc.get("created_by")) and doc.get("created_by") == org_ctx.get("id"))
 
 
-def deliver(db, org_ctx: dict, invoice_id: str, lines: list, note: Optional[str] = None) -> dict:
+def deliver(db, org_ctx: dict, invoice_id: str, lines: list, note: Optional[str] = None, as_driver: bool = False) -> dict:
+    """as_driver: DELIVERY-2, the staff member assigned to the delivery (checked by delivery_service) may mark it."""
     org_id, user_id = org_ctx["org_id"], org_ctx.get("id")
     doc = inv._one(db, "invoices", org_id, invoice_id)
     if not doc:
         raise inv._err_nf("Invoice")
-    if not can_deliver(org_ctx, doc):
+    if not as_driver and not can_deliver(org_ctx, doc):
         raise inv.InvoiceError("FORBIDDEN", "Only managers, the Inventory Manager or the rep who made this invoice can "
                                             "mark it delivered.", 403)
     if not doc.get("stock_tracked") or not doc.get("location_id"):

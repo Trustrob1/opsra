@@ -74,4 +74,19 @@ export const deliveryOut      = (id) => api.post(`/api/v1/inventory/trips/${id}/
 export const deliveryDone     = (id, body = {}) => api.post(`/api/v1/inventory/trips/${id}/delivered`, body).then(d)
 export const deliveryFailed   = (id, reason) => api.post(`/api/v1/inventory/trips/${id}/failed`, { reason }).then(d)
 export const deliveryCancel   = (id) => api.post(`/api/v1/inventory/trips/${id}/cancel`).then(d)
+export const getMyDeliveries  = () => api.get('/api/v1/inventory/trips/mine').then(d)              // DELIVERY-2
+export const uploadProof      = (id, file) => { const f = new FormData(); f.append('file', file); return api.post(`/api/v1/inventory/trips/${id}/proof`, f, { headers: { 'Content-Type': 'multipart/form-data' } }).then(d) }
+export const getProof         = (id) => api.get(`/api/v1/inventory/trips/${id}/proof`).then(d)
+export async function openProof(id, onError) {
+  // Open the tab first so phone browsers don't block it, then point it at the short-lived link.
+  const w = window.open('', '_blank')
+  try {
+    const r = await getProof(id)
+    if (w) w.location.href = r.url
+    else window.location.href = r.url
+  } catch (e) {
+    if (w) w.close()
+    onError(stockError(e, 'Could not open the photo. Please try again.'))
+  }
+}
 export const getHolds         = (params = {}) => api.get('/api/v1/inventory/holds', { params }).then(d)   // HOLDS-1

@@ -43,7 +43,7 @@ from uuid import UUID
 
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -71,6 +71,7 @@ class SettingsIn(_Strict):
     online_all: Optional[bool] = None             # ONLINE-ALL: the website sells from every location
     low_stock_alerts: Optional[bool] = None
     pay_on_delivery: Optional[bool] = None        # DELIVERY-1
+    delivery_summary: Optional[bool] = None       # DELIVERY-2
 
 
 class TransferLine(_Strict):
@@ -535,6 +536,28 @@ async def get_trips(location_id: Optional[UUID] = None, start: Optional[date] = 
     return ok(data=data)
 
 
+@router.get("/inventory/trips/mine")
+async def get_my_trips(org: dict = Depends(get_current_org), db=Depends(get_supabase)):
+    """DELIVERY-2: the deliveries this staff member is driving."""
+    from app.services import delivery_service as deliveries
+    return ok(data=deliveries.mine(db, org))
+
+
+@router.post("/inventory/trips/{trip_id}/proof")
+async def post_trip_proof(trip_id: UUID, file: UploadFile = File(...), org: dict = Depends(get_current_org),
+                          db=Depends(get_supabase)):
+    """DELIVERY-2: photo proof of delivery (managers, the Inventory Manager or the driver)."""
+    from app.services import delivery_service as deliveries
+    data = await file.read(deliveries.PROOF_MAX + 1)
+    return _trip_call(deliveries.save_proof, db, org, str(trip_id), data, file.content_type)
+
+
+@router.get("/inventory/trips/{trip_id}/proof")
+async def get_trip_proof(trip_id: UUID, org: dict = Depends(get_current_org), db=Depends(get_supabase)):
+    from app.services import delivery_service as deliveries, stock_scope
+    return _trip_call(deliveries.proof_url, db, org, str(trip_id), stock_scope.own_uid(db, org))
+
+
 @router.get("/inventory/trips/drivers")
 async def get_trip_drivers(org: dict = Depends(_handler), db=Depends(get_supabase)):
     from app.services import delivery_service as deliveries
@@ -561,19 +584,19 @@ async def patch_trip(trip_id: UUID, body: TripPatch, org: dict = Depends(_handle
 
 
 @router.post("/inventory/trips/{trip_id}/out")
-async def post_trip_out(trip_id: UUID, org: dict = Depends(_handler), db=Depends(get_supabase)):
+async def post_trip_out(trip_id: UUID, org: dict = Depends(get_current_org), db=Depends(get_supabase)):
     from app.services import delivery_service as deliveries
     return _trip_call(deliveries.set_out, db, org, str(trip_id))
 
 
 @router.post("/inventory/trips/{trip_id}/delivered")
-async def post_trip_delivered(trip_id: UUID, body: TripDoneIn, org: dict = Depends(_handler), db=Depends(get_supabase)):
+async def post_trip_delivered(trip_id: UUID, body: TripDoneIn, org: dict = Depends(get_current_org), db=Depends(get_supabase)):
     from app.services import delivery_service as deliveries
     return _trip_call(deliveries.mark_delivered, db, org, str(trip_id), body.received_by, body.note)
 
 
 @router.post("/inventory/trips/{trip_id}/failed")
-async def post_trip_failed(trip_id: UUID, body: TripFailIn, org: dict = Depends(_handler), db=Depends(get_supabase)):
+async def post_trip_failed(trip_id: UUID, body: TripFailIn, org: dict = Depends(get_current_org), db=Depends(get_supabase)):
     from app.services import delivery_service as deliveries
     return _trip_call(deliveries.mark_failed, db, org, str(trip_id), body.reason)
 

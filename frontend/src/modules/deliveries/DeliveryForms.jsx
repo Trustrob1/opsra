@@ -4,13 +4,13 @@
  * A driver is one of the staff or an outside company / rider (name and phone).
  */
 import { useEffect, useState } from 'react'
-import { CalendarPlus, CheckCircle2, AlertTriangle } from 'lucide-react'
+import { CalendarPlus, CheckCircle2, AlertTriangle, Camera } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import StockModal from '../inventory/StockModal'
 import { inp, lab, btnP, btnG, disabled, errBox, units, nairaShort } from '../inventory/stockUi'
 import { todayYmd } from '../invoices/invoiceUi'
 import {
-  getDrivers, scheduleDelivery, updateDelivery, deliveryDone, deliveryFailed, askToDeliver, stockError, stockErrorCode,
+  getDrivers, scheduleDelivery, updateDelivery, deliveryDone, deliveryFailed, askToDeliver, uploadProof, stockError, stockErrorCode,
 } from '../../services/inventory.service'
 
 const WINDOWS = ['Morning (8am–12pm)', 'Afternoon (12pm–4pm)', 'Evening (4pm–8pm)']
@@ -135,8 +135,14 @@ export function DeliveredForm({ row, isOwner, onClose, onDone }) {
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
   const [needsOk, setNeedsOk] = useState(false)
+  const [photo, setPhoto] = useState(null)       // DELIVERY-2: proof of delivery
+  const [sent, setSent] = useState(false)        // the photo is saved; don't send it twice on a retry
   const save = async () => {
     setBusy('save'); setErr('')
+    if (photo && !sent) {
+      try { await uploadProof(row.id, photo); setSent(true) }
+      catch (e) { setErr(stockError(e, 'The photo did not upload. Try again, or remove it.')); setBusy(''); return }
+    }
     try {
       await deliveryDone(row.id, { received_by: received.trim() || null, note: note.trim() || null })
       onDone(row.paid ? 'Marked delivered. The goods are off the count.'
@@ -168,6 +174,17 @@ export function DeliveredForm({ row, isOwner, onClose, onDone }) {
       <div style={{ display: 'grid', gap: 12 }}>
         {field('dd-rec', 'Received by (optional)', <input id="dd-rec" style={inp} maxLength={120} value={received} onChange={(e) => setReceived(e.target.value)} placeholder="Who took the goods" />)}
         {field('dd-note', 'Note (optional)', <input id="dd-note" style={inp} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />)}
+        <div>
+          <label style={lab} htmlFor="dd-photo">Photo of the delivery (optional)</label>
+          <label htmlFor="dd-photo" style={{ ...btnG, display: 'inline-flex', alignItems: 'center', gap: 8, cursor: busy ? 'default' : 'pointer' }}>
+            <Camera size={16} />{photo ? 'Change photo' : 'Take or choose a photo'}
+          </label>
+          <input id="dd-photo" type="file" accept="image/*" capture="environment" disabled={!!busy} style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }}
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) { setPhoto(f); setSent(false) } }} />
+          {photo && <div style={{ marginTop: 6, fontSize: 13, color: ds.gray }}>{photo.name} {sent ? '(saved)' : ''}
+            {!sent && <button type="button" onClick={() => setPhoto(null)} style={{ marginLeft: 8, border: 'none', background: 'none', color: ds.teal, cursor: 'pointer', fontWeight: 600 }}>Remove</button>}</div>}
+          {photo && photo.size > 8 * 1024 * 1024 && <div role="alert" style={{ marginTop: 6, fontSize: 13, color: '#9B2C2C' }}>This photo is over 8 MB. Choose a smaller one.</div>}
+        </div>
       </div>
     </StockModal>
   )

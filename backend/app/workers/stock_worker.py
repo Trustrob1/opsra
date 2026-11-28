@@ -4,6 +4,7 @@ app/workers/stock_worker.py
 STOCK-3.
   release_web_holds   every 15 minutes: website checkouts not paid within 2 hours give their stock back
   low_stock_alert     daily 08:00 WAT (07:00 UTC): notification + owner email for items at or below reorder level
+  delivery_summary    daily 08:00 WAT (07:05 UTC): DELIVERY-2 owner email - overdue, late, failed, to collect, today
 
 Manual run:
   python -c "from dotenv import load_dotenv; load_dotenv(); from app.workers.stock_worker import low_stock_alert; print(low_stock_alert())"
@@ -51,3 +52,9 @@ def release_web_holds() -> dict:
 @celery_app.task(name="app.workers.stock_worker.low_stock_alert")
 def low_stock_alert() -> dict:
     return _run("stock_low_alert", stock_alert_service.alert_all, lambda r: r["low"])
+
+
+@celery_app.task(name="app.workers.stock_worker.delivery_summary")
+def delivery_summary() -> dict:
+    from app.services import delivery_service
+    return _run("delivery_summary", delivery_service.summary_all, lambda r: r["sent"])
