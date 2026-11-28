@@ -21,7 +21,7 @@ import ShortStockDialog from '../invoices/ShortStockDialog'
 const MANUAL = ['bank_transfer', 'cash', 'pos', 'ussd', 'other']
 const num = (v) => { const n = parseFloat(String(v ?? '').replace(/,/g, '')); return Number.isFinite(n) ? n : 0 }
 const blank = () => ({ lead_id: null, customer_name: '', customer_phone: '', region: '', location_id: '', items: [], discount: '',
-  pay: 'paid', amount: '', method: 'bank_transfer', reference: '', paid_at: todayYmd(), delivered: false })
+  pay: 'paid', amount: '', method: 'bank_transfer', reference: '', paid_at: todayYmd(), delivered: null })   // DELIVERY-1b: the rep must choose
 
 export default function SaleForm({ onOpenInvoice, onSaved }) {
   const regions = useRegions()
@@ -74,6 +74,7 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
     if (regions.length && !f.region) return 'Choose the region.'
     if (!f.location_id) return 'Choose where the goods come from.'
     if (f.pay === 'part' && (num(f.amount) <= 0 || num(f.amount) >= totals.total)) return 'Enter what the customer paid, less than the total.'
+    if (f.pay === 'paid' && f.delivered === null) return 'Choose whether the customer is taking the goods now or they are to be delivered.'
     return ''
   }
 
@@ -97,7 +98,7 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
         ...(num(f.discount) > 0 ? { discount: String(num(f.discount)) } : {}),
         items: f.items.map((l) => ({ product_id: l.product_id, quantity: String(num(l.quantity)),
           ...(l.unit_price !== '' ? { unit_price: String(num(l.unit_price)) } : {}), ...(l.variant ? { variant: l.variant } : {}) })),
-        payment: payment(), delivered: f.pay === 'paid' && f.delivered,
+        payment: payment(), delivered: f.pay === 'paid' && f.delivered === true,
       }))
     } catch (e) {
       const docId = errorData(e)?.doc_id
@@ -114,7 +115,7 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
     setBusy(true); setErr('')
     try {
       await issueDoc(short.docId, sources)
-      finished(await finishSale(short.docId, { payment: payment(), delivered: f.pay === 'paid' && f.delivered }))
+      finished(await finishSale(short.docId, { payment: payment(), delivered: f.pay === 'paid' && f.delivered === true }))
     } catch (e) { setErr(apiError(e)) } finally { setBusy(false) }
   }
   const requestFrom = async (sources, note) => {
@@ -139,7 +140,7 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
   const radio = (value, label) => (
     <label style={{ display: 'flex', gap: 8, alignItems: 'center', cursor: 'pointer', border: `1.5px solid ${f.pay === value ? ds.teal : ds.border}`,
       background: f.pay === value ? ds.mint : '#fff', borderRadius: ds.radius.md, padding: '0 14px', minHeight: 42, color: ds.dark, fontWeight: 600, fontSize: 14 }}>
-      <input type="radio" name="sale-pay" checked={f.pay === value} onChange={() => set({ pay: value, ...(value !== 'paid' ? { delivered: false } : {}) })} />
+      <input type="radio" name="sale-pay" checked={f.pay === value} onChange={() => set({ pay: value, ...(value !== 'paid' ? { delivered: null } : {}) })} />
       {label}
     </label>
   )
@@ -225,10 +226,20 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
           </div>
         )}
         {f.pay === 'paid' && (
-          <label style={{ display: 'flex', gap: 10, alignItems: 'center', cursor: 'pointer', color: ds.dark }}>
-            <input type="checkbox" checked={f.delivered} onChange={(e) => set({ delivered: e.target.checked })} style={{ width: 18, height: 18 }} />
-            The customer took the goods now
-          </label>
+          <fieldset style={{ border: 'none', margin: 0, padding: 0, display: 'grid', gap: 8 }}>
+            <legend style={{ ...lab, marginBottom: 8 }}>The goods</legend>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              {[[true, 'Taken now', 'Customer is taking the goods away now (no delivery needed)'],
+                [false, 'To be delivered', 'We deliver later. It goes to Deliveries to be scheduled']].map(([v, t, sub]) => (
+                <label key={t} style={{ flex: '1 1 240px', display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer', color: ds.dark,
+                  border: `1.5px solid ${f.delivered === v ? ds.teal : ds.border}`, background: f.delivered === v ? ds.mint : '#fff',
+                  borderRadius: ds.radius.md, padding: '10px 14px' }}>
+                  <input type="radio" name="sale-goods" checked={f.delivered === v} onChange={() => set({ delivered: v })} style={{ marginTop: 3 }} />
+                  <span><b style={{ fontSize: 14 }}>{t}</b><br /><span style={{ fontSize: 13, color: ds.gray }}>{sub}</span></span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
         )}
       </section>
 
