@@ -153,6 +153,46 @@ class DeliverNowIn(_Strict):
     note: Optional[str] = Field(None, max_length=300)
 
 
+class TripLine(_Strict):          # DELIVERY-1
+    item_id: UUID
+    quantity: int = Field(..., ge=0, le=1_000_000)
+
+
+class TripIn(_Strict):
+    invoice_id: UUID
+    lines: Optional[List[TripLine]] = Field(None, max_length=200)
+    scheduled_date: date
+    time_window: Optional[str] = Field(None, max_length=60)
+    driver_user_id: Optional[UUID] = None
+    driver_name: Optional[str] = Field(None, max_length=120)
+    driver_phone: Optional[str] = Field(None, max_length=30)
+    delivery_fee: Optional[Decimal] = Field(None, ge=0, le=100_000_000)
+    address: Optional[str] = Field(None, max_length=500)
+    contact_phone: Optional[str] = Field(None, max_length=30)
+    note: Optional[str] = Field(None, max_length=500)
+
+
+class TripPatch(_Strict):
+    scheduled_date: Optional[date] = None
+    time_window: Optional[str] = Field(None, max_length=60)
+    driver_user_id: Optional[UUID] = None
+    driver_name: Optional[str] = Field(None, max_length=120)
+    driver_phone: Optional[str] = Field(None, max_length=30)
+    delivery_fee: Optional[Decimal] = Field(None, ge=0, le=100_000_000)
+    address: Optional[str] = Field(None, max_length=500)
+    contact_phone: Optional[str] = Field(None, max_length=30)
+    note: Optional[str] = Field(None, max_length=500)
+
+
+class TripDoneIn(_Strict):
+    received_by: Optional[str] = Field(None, max_length=120)
+    note: Optional[str] = Field(None, max_length=500)
+
+
+class TripFailIn(_Strict):
+    reason: str = Field(..., min_length=1, max_length=300)
+
+
 class ItemPatch(_Strict):
     product_id: UUID
     variant: Optional[str] = Field(None, max_length=100)
@@ -453,6 +493,67 @@ async def post_delivery(invoice_id: UUID, body: DeliverNowIn, org: dict = Depend
     except stock.StockError as e:
         return _fail(e)
     return ok(data={"id": doc.get("id"), "number": doc.get("number"), "status": doc.get("status")})
+
+
+# ───────────────────────────── DELIVERY-1: deliveries board ─────────────────────────────
+
+@router.get("/inventory/trips")
+async def get_trips(location_id: Optional[UUID] = None, start: Optional[date] = None, end: Optional[date] = None,
+                    org: dict = Depends(_handler), db=Depends(get_supabase)):
+    """Waiting to schedule, scheduled, out, problems and delivered (start..end, default the last 7 days)."""
+    from app.services import delivery_service as deliveries
+    data = deliveries.board(db, _org_id(org), str(location_id) if location_id else None, start, end)
+    data["is_owner"] = stock.is_owner(org)
+    return ok(data=data)
+
+
+@router.get("/inventory/trips/drivers")
+async def get_trip_drivers(org: dict = Depends(_handler), db=Depends(get_supabase)):
+    from app.services import delivery_service as deliveries
+    return ok(data={"items": deliveries.drivers(db, _org_id(org))})
+
+
+def _trip_call(fn, *args):
+    try:
+        return ok(data=fn(*args))
+    except stock.StockError as e:
+        return _fail(e)
+
+
+@router.post("/inventory/trips")
+async def post_trip(body: TripIn, org: dict = Depends(_handler), db=Depends(get_supabase)):
+    from app.services import delivery_service as deliveries
+    return _trip_call(deliveries.schedule, db, org, body.model_dump(mode="json"))
+
+
+@router.patch("/inventory/trips/{trip_id}")
+async def patch_trip(trip_id: UUID, body: TripPatch, org: dict = Depends(_handler), db=Depends(get_supabase)):
+    from app.services import delivery_service as deliveries
+    return _trip_call(deliveries.update, db, org, str(trip_id), body.model_dump(mode="json", exclude_unset=True))
+
+
+@router.post("/inventory/trips/{trip_id}/out")
+async def post_trip_out(trip_id: UUID, org: dict = Depends(_handler), db=Depends(get_supabase)):
+    from app.services import delivery_service as deliveries
+    return _trip_call(deliveries.set_out, db, org, str(trip_id))
+
+
+@router.post("/inventory/trips/{trip_id}/delivered")
+async def post_trip_delivered(trip_id: UUID, body: TripDoneIn, org: dict = Depends(_handler), db=Depends(get_supabase)):
+    from app.services import delivery_service as deliveries
+    return _trip_call(deliveries.mark_delivered, db, org, str(trip_id), body.received_by, body.note)
+
+
+@router.post("/inventory/trips/{trip_id}/failed")
+async def post_trip_failed(trip_id: UUID, body: TripFailIn, org: dict = Depends(_handler), db=Depends(get_supabase)):
+    from app.services import delivery_service as deliveries
+    return _trip_call(deliveries.mark_failed, db, org, str(trip_id), body.reason)
+
+
+@router.post("/inventory/trips/{trip_id}/cancel")
+async def post_trip_cancel(trip_id: UUID, org: dict = Depends(_handler), db=Depends(get_supabase)):
+    from app.services import delivery_service as deliveries
+    return _trip_call(deliveries.cancel, db, org, str(trip_id))
 
 
 @router.get("/inventory/records")

@@ -76,6 +76,7 @@ import SitesModule from './modules/sites/SitesModule'                   // SITE-
 import WebChatModule from './modules/webchat/WebChatModule'             // WEBCHAT-RESULTS-1
 import InvoicesModule from './modules/invoices/InvoicesModule'          // INV-2
 import InventoryModule from './modules/inventory/InventoryModule'       // STOCK-1
+import DeliveriesModule from './modules/deliveries/DeliveriesModule'    // DELIVERY-1
 import SalesModule from './modules/sales/SalesModule'                   // SALE-1
 import { getWebchatSettings } from './services/webchat.service'          // WEBCHAT-RESULTS-1: is the chat switched on (the Web chat menu item)
 import BillingModule from './modules/billing/BillingModule'             // ACCOUNT-PLANS AP-3
@@ -86,7 +87,7 @@ import {
   Target, MessageSquare, MessageCircle, Ticket, RefreshCw, BarChart2,
   CheckSquare, Briefcase, ClipboardList, Settings, Bell, Circle,
   Menu, X, Eye, EyeOff, Lock, Mail, Lightbulb, Zap, AlertTriangle,
-  ChevronRight, ChevronLeft, FolderKanban, Layers, CalendarClock, Globe, CreditCard, BookOpen, MessagesSquare, Receipt, Boxes, ShoppingCart,
+  ChevronRight, ChevronLeft, FolderKanban, Layers, CalendarClock, Globe, CreditCard, BookOpen, MessagesSquare, Receipt, Boxes, ShoppingCart, Truck,
 } from 'lucide-react'
 import OwnerDashboardPage from './pages/OwnerDashboardPage'
 import SiteLandingPage from './pages/SiteLandingPage'   // SITE-LANDING
@@ -127,6 +128,7 @@ const NAV = [
   { id: 'sales', label: 'Sales', icon: 'sales', module: '19', active: true, group: 'operations' },   // SALE-1
   { id: 'invoices', label: 'Invoices', icon: 'invoices', module: '17', active: true, group: 'operations' },   // INV-2
   { id: 'inventory', label: 'Inventory', icon: 'inventory', module: '18', active: true, group: 'operations' },   // STOCK-1
+  { id: 'deliveries', label: 'Deliveries', icon: 'deliveries', module: '18', active: true, group: 'operations' },   // DELIVERY-1
   { id: 'tasks',    label: 'Tasks Board',            icon: 'tasks', module: '08', active: true, group: 'operations' },
   { id: 'commissions', label: 'Commissions',        icon: 'commissions', module: '09',  active: true, group: 'operations' },
   { id: 'performance', label: 'Performance Hub',    icon: 'performance', module: '07',  active: true, group: 'insights' },
@@ -162,6 +164,7 @@ const NAV_ICONS = {
   sites: Globe,   // SITE-1A
   invoices: Receipt,   // INV-2
   inventory: Boxes,   // STOCK-1
+  deliveries: Truck,   // DELIVERY-1
   sales: ShoppingCart,   // SALE-1
 }
 
@@ -792,7 +795,9 @@ function AppShell() {
   const _departmentId = user?.roles?.department_id ?? null
   const visibleNav = NAV.filter(item => {
     // STOCK-4: the Inventory Manager sees Inventory and nothing else (the server answers 403 everywhere else)
-    if (_userTemplate === 'inventory_manager') return item.id === 'inventory'
+    if (_userTemplate === 'inventory_manager') return item.id === 'inventory' || item.id === 'deliveries'
+    // DELIVERY-1: Deliveries for the owner, operations manager, admin and the Inventory Manager
+    if (item.id === 'deliveries') return ['owner', 'ops_manager', 'admin'].includes(_userTemplate) || useAuthStore.getState().hasPermission('is_admin')
     // WEBCHAT-RESULTS-1: Web chat results for the owner, operations manager and admin of a business whose website chat is switched on
     if (item.id === 'webchat') return webchatOn && ['owner', 'ops_manager', 'admin'].includes(_userTemplate) && !isWaOnly
     // INV-2: Invoices for every product mode, but not for affiliate partners
@@ -823,12 +828,12 @@ function AppShell() {
   const [view, setView]                     = useState('leads')
   // STOCK-4: the Inventory Manager always lands on (and stays on) Inventory.
   useEffect(() => {
-    if (_userTemplate === 'inventory_manager' && view !== 'inventory') { setView('inventory'); setActiveNav('inventory') }
+    if (_userTemplate === 'inventory_manager' && !['inventory', 'deliveries'].includes(view)) { setView('inventory'); setActiveNav('inventory') }
   }, [_userTemplate, view])
   // WA-AUTO-1: keep wa_automation orgs on screens they own (WEB-ONLY-1b: and web_chat orgs).
   useEffect(() => {
     if (!isNoCrm) return
-    if (!['conversations', 'knowledge', 'billing', 'admin', 'webchat', 'invoices', 'inventory', 'sales'].includes(view)) { setView('conversations'); setActiveNav('conversations') }
+    if (!['conversations', 'knowledge', 'billing', 'admin', 'webchat', 'invoices', 'inventory', 'deliveries', 'sales'].includes(view)) { setView('conversations'); setActiveNav('conversations') }
   }, [isNoCrm, view])
   const [selectedLeadId, setSelectedLeadId] = useState(null)
   const [showNotif, setShowNotif]           = useState(false)
@@ -1228,6 +1233,9 @@ function AppShell() {
         {view === 'inventory' && _userTemplate !== 'affiliate_partner' && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><InventoryModule /></div>
         )}
+        {view === 'deliveries' && _userTemplate !== 'affiliate_partner' && (
+          <div style={{ animation: 'fadeIn 0.25s ease' }}><DeliveriesModule /></div>
+        )}
         {view === 'sales' && _userTemplate !== 'affiliate_partner' && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><SalesModule /></div>
         )}
@@ -1266,7 +1274,7 @@ function AppShell() {
         {(view === 'superadmin' || view === 'superadmin_health' || view === 'superadmin_create_org') && isPlatformOrg && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><SuperadminShell initial={view === 'superadmin_create_org' ? 'create' : 'health'} /></div>
         )}
-        {!['leads', 'lead-profile', 'demo-queue', 'whatsapp', 'support', 'renewal', 'ops', 'tasks', 'admin', 'conversations', 'commissions', 'superadmin', 'superadmin_create_org', 'superadmin_health', 'reports', 'performance', 'project-planner', 'business-activities', 'event-funnels', 'sites', 'billing', 'knowledge', 'webchat', 'invoices', 'inventory', 'sales'].includes(view) && (
+        {!['leads', 'lead-profile', 'demo-queue', 'whatsapp', 'support', 'renewal', 'ops', 'tasks', 'admin', 'conversations', 'commissions', 'superadmin', 'superadmin_create_org', 'superadmin_health', 'reports', 'performance', 'project-planner', 'business-activities', 'event-funnels', 'sites', 'billing', 'knowledge', 'webchat', 'invoices', 'inventory', 'deliveries', 'sales'].includes(view) && (
           <ComingSoon navId={view} />
         )}
       </main>

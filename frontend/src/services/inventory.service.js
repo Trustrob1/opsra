@@ -63,3 +63,14 @@ export const cancelMoveRequest = (id) => api.post(`/api/v1/inventory/requests/${
 export const askToDeliver      = (invoiceId, body = {}) => api.post(`/api/v1/inventory/deliveries/${invoiceId}/request`, body).then(d)
 export const deliverFromStock  = (invoiceId, body) => api.post(`/api/v1/inventory/deliveries/${invoiceId}`, body).then(d)
 export const getMoveRecords    = (params = {}) => api.get('/api/v1/inventory/records', { params }).then(d)
+
+// ─── DELIVERY-1: deliveries board ───────────────────────────────────────────
+export const stockErrorCode   = (e) => e?.response?.data?.error?.code || null
+export const getDeliveries    = (params = {}) => api.get('/api/v1/inventory/trips', { params }).then(d)
+export const getDrivers       = () => api.get('/api/v1/inventory/trips/drivers').then(d)
+export const scheduleDelivery = (body) => api.post('/api/v1/inventory/trips', body).then(d)
+export const updateDelivery   = (id, body) => api.patch(`/api/v1/inventory/trips/${id}`, body).then(d)
+export const deliveryOut      = (id) => api.post(`/api/v1/inventory/trips/${id}/out`).then(d)
+export const deliveryDone     = (id, body = {}) => api.post(`/api/v1/inventory/trips/${id}/delivered`, body).then(d)
+export const deliveryFailed   = (id, reason) => api.post(`/api/v1/inventory/trips/${id}/failed`, { reason }).then(d)
+export const deliveryCancel   = (id) => api.post(`/api/v1/inventory/trips/${id}/cancel`).then(d)

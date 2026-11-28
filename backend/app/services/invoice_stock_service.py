@@ -257,6 +257,9 @@ def sync(db, org_id: str, invoice_id: str, user_id: Optional[str] = None, dry_ru
                 out["failed"] += 1
                 logger.error("invoice_stock: sync failed org=%s invoice=%s item=%s status=%s: %s",
                              org_id, invoice_id, i["id"], status, e.message)
+        if not dry_run and doc.get("status") in ("paid", "void"):     # DELIVERY-1: paid-on-delivery goods leave stock now
+            from app.services import delivery_service
+            delivery_service.finish_pending(db, org_id, invoice_id)
     except Exception as exc:
         out["failed"] += 1
         logger.error("invoice_stock: sync crashed org=%s invoice=%s: %s", org_id, invoice_id, exc)
