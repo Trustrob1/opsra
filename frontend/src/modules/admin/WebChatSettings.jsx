@@ -14,6 +14,7 @@ import WebChatInstall from './WebChatInstall'
 import WebChatAdLinks from './WebChatAdLinks'
 import WebChatHelper from './WebChatHelper'
 import WhyDisabled from '../../shared/WhyDisabled'   // HINT-1
+import { listBookingServices } from '../../services/booking.service'   // BOOK-SERVICE-1
 
 const card = { background: '#fff', border: `1px solid ${ds.border}`, borderRadius: ds.radius.lg, padding: 16, marginBottom: 16, boxShadow: ds.cardShadow }
 const label = { display: 'block', fontSize: 12, fontWeight: 600, color: ds.dark, margin: '10px 0 4px', fontFamily: ds.fontDm }
@@ -68,12 +69,14 @@ export default function WebChatSettings() {
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
   const [testPhone, setTestPhone] = useState('')
+  const [bookServices, setBookServices] = useState([])   // BOOK-SERVICE-1: which booking service each booking button opens
 
   const load = async () => {
     try {
       const d = await getWebchatSettings()
       setData(d); setCfg(d.config)
       getWebchatStats().then(setStats).catch(() => {})
+      listBookingServices().then((r) => setBookServices((r.data || []).filter((x) => x.active !== false))).catch(() => {})   // no booking on this plan = no picker
     } catch (e) {
       setMsg(e?.response?.data?.detail || 'Only the owner or an operations manager can open this.')
     }
@@ -174,6 +177,16 @@ export default function WebChatSettings() {
               <option value="guide">Asks a few questions, then tells your team</option>
               <option value="human">Hands over to your team</option>
             </select>
+            {m.action === 'booking' && bookServices.length > 1 && (
+              <>
+                <label style={label} htmlFor={`m-s-${i}`}>Which booking service this button opens</label>
+                <select id={`m-s-${i}`} style={input} value={m.service_id || ''}
+                  onChange={(e) => setItem(i, { service_id: e.target.value || undefined })}>
+                  <option value="">The first active service</option>
+                  {bookServices.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </select>
+              </>
+            )}
             {m.action === 'guide' && (
               <>
                 <label style={label} htmlFor={`m-g-${i}`}>Questions (one per line; put tap options after a colon, separated by |)</label>

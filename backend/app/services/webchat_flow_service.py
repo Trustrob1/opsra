@@ -98,24 +98,28 @@ def _overview(cfg: dict) -> Optional[dict]:
     return {"text": "Here is what I can help with. Tap one to find out more.", "choices": choices}
 
 
-def _native_booking_link(db, s: dict) -> Optional[str]:
+def _native_booking_link(db, s: dict, service_id: Optional[str] = None) -> Optional[str]:
     """A personal link to the business's real calendar (Opsra booking), or None when the business has not switched native booking on, has no
     bookable service, or the visitor has no lead yet. The same link is reused for a day so repeated taps do not make a pile of links.
-    Never raises: on any problem the caller falls back to the booking request form."""
+    Never raises: on any problem the caller falls back to the booking request form.
+    BOOK-SERVICE-1: service_id (from the booking button) picks the service; none or not active = the first active service. The reused link
+    must be for the same service."""
     try:
         from app.services import booking_service as bk
         state = s.get("state") or {}
         old = state.get("booking_link") or {}
-        if old.get("url") and old.get("at") and (datetime.now(timezone.utc) - datetime.fromisoformat(old["at"])) < timedelta(hours=24):
+        if (old.get("url") and old.get("at") and old.get("service") == (service_id or None)
+                and (datetime.now(timezone.utc) - datetime.fromisoformat(old["at"])) < timedelta(hours=24)):
             return old["url"]
         if not s.get("lead_id") or not bk.get_settings(db, s["org_id"]).get("native_enabled"):
             return None
         services = bk.list_services(db, s["org_id"], active_only=True)
         if not services:
             return None
-        token = bk.create_link(db, s["org_id"], s["lead_id"], services[0]["id"], None)
+        chosen = next((x for x in services if service_id and str(x.get("id")) == service_id), services[0])
+        token = bk.create_link(db, s["org_id"], s["lead_id"], chosen["id"], None)
         url = f"{bk.public_base()}/b/{token}"
-        wc.set_state(db, s, booking_link={"url": url, "at": datetime.now(timezone.utc).isoformat()})
+        wc.set_state(db, s, booking_link={"url": url, "at": datetime.now(timezone.utc).isoformat(), "service": service_id or None})
         return url
     except Exception as exc:
         logger.warning("webchat native booking link failed org=%s: %s", s.get("org_id"), exc)
@@ -445,13 +449,13 @@ def handle_message(db, s: dict, cfg: dict, *, kind: str, menu_id: Optional[str] 
 
     if item and item.get("action") == "booking":
         if not _has_contact(s):
-            wc.set_state(db, s, pending="booking")
+            wc.set_state(db, s, pending="booking", pending_service=item.get("service_id"))
             if contact.enabled(cfg):
                 out.append(contact.start(db, s, cfg, "Happy to help you book."))
                 return {"messages": out, "ask_contact": False, "ask_email": False, "form": None, "human": False, "contact_step": "name"}
             out.append(wc.append_message(db, s, "bot", "Happy to help you book. First, " + cfg["contact_prompt"][0].lower() + cfg["contact_prompt"][1:]))
             return {"messages": out, "ask_contact": True, "ask_email": False, "form": None, "human": False}
-        link = _native_booking_link(db, s)
+        link = _native_booking_link(db, s, item.get("service_id"))
         if link:          # BOOKING-LINK: a business with the full booking gets a real calendar, not a request form
             out.append(wc.append_message(db, s, "bot", _booking_link_text(link)))
         else:
@@ -593,8 +597,9 @@ def handle_contact(db, s: dict, cfg: dict, *, name, phone, email, consent: bool)
             return {"messages": [first] + list(res.get("messages") or []), "form": None, "cards": [], "cart": res.get("cart"),
                     "human": bool(res.get("human"))}
     if pending == "booking":
-        wc.set_state(db, s, pending=None)
-        link = _native_booking_link(db, s)
+        sid = (s.get("state") or {}).get("pending_service")
+        wc.set_state(db, s, pending=None, pending_service=None)
+        link = _native_booking_link(db, s, sid)
         if link:
             out.append(wc.append_message(db, s, "bot", "Thank you. " + _booking_link_text(link)))
         else:

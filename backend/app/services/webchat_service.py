@@ -159,6 +159,9 @@ def rate_limited(bucket: str, limit: int, window_s: int) -> bool:
 
 # ── Settings ────────────────────────────────────────────────────────────────
 
+_UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+
+
 def _clean_text(v: Any, n: int) -> str:
     return re.sub(r"[\u0000-\u0008\u000b\u000c\u000e-\u001f]", "", str(v or "")).strip()[:n]
 
@@ -285,6 +288,9 @@ def sanitise_config(raw: dict) -> dict:
             action = it.get("action")
             if action in ("booking", "human"):
                 item["action"] = action
+                sid = str(it.get("service_id") or "").strip().lower()
+                if action == "booking" and _UUID_RE.match(sid):
+                    item["service_id"] = sid             # BOOK-SERVICE-1: this button books this service (else the first active one)
             elif action == "guide":                       # SMART-1: a few tap-to-answer questions, then the team gets a summary
                 from app.services import webchat_smart_service as _smart
                 g = _smart.clean_guide(it.get("guide"))
