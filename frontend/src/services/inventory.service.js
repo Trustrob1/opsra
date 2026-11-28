@@ -69,6 +69,19 @@ export const getMoveRecords    = (params = {}) => api.get('/api/v1/inventory/rec
 export const stockErrorCode   = (e) => e?.response?.data?.error?.code || null
 export const getDeliveries    = (params = {}) => api.get('/api/v1/inventory/trips', { params }).then(d)
 export const getDrivers       = () => api.get('/api/v1/inventory/trips/drivers').then(d)
+// DELIVERY-3: the delivery report and its CSV
+export const getDeliveryReport      = (params = {}) => api.get('/api/v1/inventory/trips/report', { params }).then(d)
+export const downloadDeliveryReport = async (params) => {
+  const res = await api.get('/api/v1/inventory/trips/report', { params: { ...params, format: 'csv' }, responseType: 'blob' })
+  const url = URL.createObjectURL(res.data)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = /filename="([^"]+)"/.exec(res.headers?.['content-disposition'] || '')?.[1] || 'deliveries.csv'
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 10000)
+}
 export const scheduleDelivery = (body) => api.post('/api/v1/inventory/trips', body).then(d)
 export const updateDelivery   = (id, body) => api.patch(`/api/v1/inventory/trips/${id}`, body).then(d)
 export const deliveryOut      = (id) => api.post(`/api/v1/inventory/trips/${id}/out`).then(d)

@@ -41,7 +41,7 @@ from decimal import Decimal
 from typing import List, Literal, Optional
 from uuid import UUID
 
-from datetime import date
+from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from fastapi.responses import JSONResponse
@@ -557,6 +557,26 @@ async def get_trips(location_id: Optional[UUID] = None, start: Optional[date] = 
     data["can_manage"] = stock.can_handle(org)
     data["scope"] = "own" if own else "all"
     return ok(data=data)
+
+
+@router.get("/inventory/trips/report")
+async def get_trip_report(start: Optional[date] = None, end: Optional[date] = None, location_id: Optional[UUID] = None,
+                          format: Literal["json", "csv"] = "json", org: dict = Depends(get_current_org), db=Depends(get_supabase)):
+    """DELIVERY-3: delivered on time / late, couldn't deliver, by driver and location, delivery costs, money to collect.
+    Default: the last 30 days. Reps see only their own sales (SCOPE-1)."""
+    from app.services import delivery_service as deliveries, stock_scope
+    end = end or deliveries._today()
+    start = start or (end - timedelta(days=29))
+    try:
+        data = deliveries.report(db, _org_id(org), start, end, str(location_id) if location_id else None,
+                                 own=stock_scope.own_uid(db, org))
+    except stock.StockError as e:
+        return _fail(e)
+    if format == "json":
+        return ok(data=data)
+    return Response(content=deliveries.report_csv(data).encode("utf-8-sig"), media_type="text/csv", headers={
+        "Content-Disposition": f'attachment; filename="deliveries-{start.isoformat()}-to-{end.isoformat()}.csv"',
+        "Cache-Control": "no-store"})
 
 
 @router.get("/inventory/trips/mine")

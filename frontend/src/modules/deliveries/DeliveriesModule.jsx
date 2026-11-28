@@ -11,7 +11,7 @@
  *   main menu on phones, one row at the top on computers. A driver who doesn't manage deliveries sees no bar.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Truck, CalendarPlus, CalendarCheck, AlertTriangle, PackageCheck, UserRound, Image as ImageIcon } from 'lucide-react'
+import { Truck, CalendarPlus, CalendarCheck, AlertTriangle, PackageCheck, UserRound, BarChart3, Image as ImageIcon } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { card, inp, btnP, btnG, btnDanger, errBox, units, nairaShort, dateTime } from '../inventory/stockUi'
@@ -19,6 +19,7 @@ import { niceDate, todayYmd } from '../invoices/invoiceUi'
 import { getDeliveries, getMyDeliveries, getLocations, deliveryOut, deliveryCancel, openProof, stockError, isPlanBlocked } from '../../services/inventory.service'
 import { ScheduleForm, DeliveredForm, FailedForm } from './DeliveryForms'
 import MyDeliveries from './MyDeliveries'
+import DeliveryReport from './DeliveryReport'
 
 const ymd = (dt) => `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`
 const dayLabel = (v) => {
@@ -182,6 +183,7 @@ export default function DeliveriesModule() {
   }
 
   const body = () => {
+    if (tab === 'report') return <DeliveryReport locationId={locationId} isMobile={isMobile} />   // DELIVERY-3
     if (tab === 'mine') return <MyDeliveries data={mine} isOwner={!!data?.is_owner} onChanged={changed} />
     if (!data) return <p style={{ color: ds.gray }}>Loading…</p>
     if (tab === 'waiting') return lists.waiting.length ? [
@@ -206,9 +208,12 @@ export default function DeliveriesModule() {
   return (
     <div style={{ padding: isMobile ? 16 : 28, paddingBottom: isMobile && showBar ? 80 : undefined, fontFamily: ds.fontDm }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-        <h1 style={{ margin: 0, fontSize: 22, color: ds.dark, flex: 1 }}>Deliveries</h1>
+        <h1 style={{ margin: 0, fontSize: 22, color: ds.dark, flex: 1 }}>{tab === 'report' ? 'Delivery report' : 'Deliveries'}</h1>
+        {showBar && (tab === 'report'
+          ? <button type="button" style={btnG} onClick={() => setTab('waiting')}>Back to deliveries</button>
+          : <button type="button" style={btnG} onClick={() => setTab('report')}><BarChart3 size={16} />Report</button>)}
       </div>
-      {!isMobile && showBar && <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
+      {!isMobile && showBar && tab !== 'report' && <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
         {tile('To schedule', units(counts.waiting), counts.overdue ? `${counts.overdue} paid and waiting ${data?.overdue_days || 3}+ days` : 'orders with goods to go', counts.overdue ? '#C05A00' : undefined, () => setTab('waiting'))}
         {tile('Today', units(counts.today), 'booked for today', undefined, () => setTab('scheduled'))}
         {tile('Out now', units(lists.out.length), 'on the road', undefined, () => setTab('out'))}

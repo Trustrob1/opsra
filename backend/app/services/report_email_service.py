@@ -199,7 +199,7 @@ def _naira(v) -> str:
     return "\u20a6" + f"{float(v or 0):,.0f}"
 
 
-def _night_html(business: str, day: date, sales: list, late: dict, stock: Optional[dict]) -> tuple:
+def _night_html(business: str, day: date, sales: list, late: dict, stock: Optional[dict], trips: Optional[dict] = None) -> tuple:
     esc = html.escape
     td = 'style="padding:6px 10px;border-bottom:1px solid #eee"'
     tdr = 'style="padding:6px 10px;border-bottom:1px solid #eee;text-align:right"'
@@ -249,6 +249,20 @@ def _night_html(business: str, day: date, sales: list, late: dict, stock: Option
             t += ["", f"{reg}:"] + [f"  {p}: {a} -> {b}" for p, (a, b) in cells] + [f"  Total: {o} -> {c}"]
         h.append('<p style="color:#666;font-size:13px">Opening is the count at the start of the day, closing is the count '
                  'when this report was made. Sizes and locations are in the attached spreadsheet.</p>')
+    # DELIVERY-3: deliveries
+    if trips:
+        dl = [f"Delivered today: {trips['delivered']}" + (f" ({trips['on_time']} on time, {trips['late']} late)" if trips['delivered'] else "")]
+        if trips["failed"]:
+            dl.append(f"Couldn't deliver today: {trips['failed']}")
+        if trips["booked_open"]:
+            dl.append(f"Booked for today and not delivered yet: {trips['booked_open']}")
+        dl.append(f"Orders waiting to be booked: {trips['waiting']}"
+                  + (f" ({trips['overdue']} paid and waiting {trips['overdue_days']}+ days)" if trips["overdue"] else ""))
+        if trips["collect"]:
+            dl.append(f"Delivered, money still to collect: {trips['collect']} ({_naira(trips['collect_amount'])})")
+        h.append('<h3 style="font-size:16px;margin:0">Deliveries</h3><ul style="margin:6px 0 18px;padding-left:20px;font-size:14px">'
+                 + "".join(f"<li>{esc(x)}</li>" for x in dl) + "</ul>")
+        t += ["", "DELIVERIES"] + dl
     body = '<div style="font-family:Arial,sans-serif;color:#222">' + "".join(h) + "</div>"
     return body, "\n".join(t)
 
@@ -293,7 +307,13 @@ def send_daily(db, org_id: str, day: date, until: Optional[datetime] = None) -> 
         files += _sales_files(biz.sales_data(db, org_id, day, day), st)
     except Exception as exc:
         logger.error("report_email: sales files failed org=%s: %s", org_id, exc)
-    body, text = _night_html(business, day, sales, late, stock)
+    trips = None
+    try:
+        from app.services import delivery_service
+        trips = delivery_service.day_lines(db, org_id, day)
+    except Exception as exc:
+        logger.error("report_email: delivery part failed org=%s: %s", org_id, exc)
+    body, text = _night_html(business, day, sales, late, stock, trips)
     return _send_raw(to, business, f"{business}: sales and stock for {day.strftime('%a %d %b %Y')}", body, text, files)
 
 

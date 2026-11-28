@@ -673,3 +673,151 @@ def finish_pending(db, org_id: str, invoice_id: str) -> int:
     except Exception as exc:
         logger.error("delivery: finish_pending failed org=%s invoice=%s: %s", org_id, invoice_id, exc)
     return changed
+
+
+# ───────────────────────────── DELIVERY-3: reports ─────────────────────────────
+
+def _local_day(ts) -> Optional[date]:
+    if not ts:
+        return None
+    try:
+        from zoneinfo import ZoneInfo
+        return datetime.fromisoformat(str(ts).replace("Z", "+00:00")).astimezone(ZoneInfo("Africa/Lagos")).date()
+    except Exception:
+        try:
+            return date.fromisoformat(str(ts)[:10])
+        except Exception:
+            return None
+
+
+def _iso_day(v) -> Optional[date]:
+    try:
+        return date.fromisoformat(str(v)[:10]) if v else None
+    except Exception:
+        return None
+
+
+def report(db, org_id: str, start: date, end: date, location_id: Optional[str] = None, own: Optional[str] = None) -> dict:
+    """DELIVERY-3: trips in start..end (delivered: the day delivered; otherwise the booked day). Totals, by driver,
+    by location, delivery costs, and deliveries whose money is still to collect (whatever the dates)."""
+    if end < start:
+        raise StockError("VALIDATION_ERROR", "The end date is before the start date.", 422, "end")
+    if (end - start).days > 366:
+        raise StockError("VALIDATION_ERROR", "Choose up to one year at a time.", 422, "start")
+    raw = _rows(db.table("deliveries").select("*").eq("org_id", org_id)
+                .gte("scheduled_date", (start - timedelta(days=90)).isoformat()).lte("scheduled_date", end.isoformat())
+                .limit(5000).execute())
+    unpaid = _rows(db.table("deliveries").select("*").eq("org_id", org_id).eq("status", "delivered")
+                   .eq("stock_done", False).limit(500).execute())
+    seen = {r["id"] for r in raw}
+    rows = _enrich(db, org_id, raw + [r for r in unpaid if r["id"] not in seen])
+    docs = {d["id"]: d for d in _docs(db, org_id, list({r["invoice_id"] for r in rows}))} if rows else {}
+    if location_id:
+        names = {l["id"]: l.get("name") for l in stock.list_locations(db, org_id)}
+        rows = [r for r in rows if r.get("location") == names.get(str(location_id))]
+    if own:
+        rows = [r for r in rows if r.get("created_by") == own]
+    today = _today()
+    trips, collect = [], []
+    for r in rows:
+        if r.get("status") == "cancelled":
+            continue
+        booked = _iso_day(r.get("scheduled_date"))
+        done = _local_day(r.get("delivered_at")) if r.get("status") == "delivered" else None
+        if r.get("awaiting_payment"):
+            collect.append({"number": r.get("number"), "customer": r.get("customer_name"), "driver": r.get("driver") or "No driver",
+                            "owed": float(r.get("balance") or 0), "delivered": done.isoformat() if done else None,
+                            "days": (today - done).days if done else 0})
+        day = done or booked
+        if not day or not (start <= day <= end):
+            continue
+        d = docs.get(r["invoice_id"]) or {}
+        issued = _iso_day(d.get("issue_date"))
+        trips.append({
+            "id": r["id"], "day": day.isoformat(), "booked": booked.isoformat() if booked else None,
+            "number": r.get("number"), "customer": r.get("customer_name") or "", "location": r.get("location") or "",
+            "driver": r.get("driver") or "No driver", "status": r.get("status"),
+            "on_time": bool(done and booked and done <= booked), "late": bool(done and booked and done > booked),
+            "late_open": bool(r.get("late")), "tries_failed": _int(r.get("attempts")),
+            "fee": float(r.get("delivery_fee") or 0), "sale": float(d.get("total") or 0),
+            "days_to_deliver": max((done - issued).days, 0) if done and issued else None,
+            "owed": float(r.get("balance") or 0) if r.get("awaiting_payment") else 0.0,
+            "received_by": r.get("received_by") or "", "invoice_id": r["invoice_id"],
+        })
+    trips.sort(key=lambda t: (t["day"], t["number"] or ""))
+    delivered = [t for t in trips if t["status"] == "delivered"]
+    waits = [t["days_to_deliver"] for t in delivered if t["days_to_deliver"] is not None]
+    sales_value = sum({t["invoice_id"]: t["sale"] for t in delivered}.values())
+    fees = sum(t["fee"] for t in trips)
+
+    def group(key):
+        out: dict = {}
+        for t in trips:
+            g = out.setdefault(t[key] or "Not set", {"name": t[key] or "Not set", "trips": 0, "delivered": 0, "on_time": 0, "late": 0,
+                                                     "not_yet": 0, "tries_failed": 0, "fees": 0.0, "sales": {}, "owed": 0.0})
+            g["trips"] += 1
+            g["delivered"] += t["status"] == "delivered"
+            g["on_time"] += t["on_time"]
+            g["late"] += t["late"]
+            g["not_yet"] += t["status"] in ("scheduled", "out", "failed")
+            g["tries_failed"] += t["tries_failed"]
+            g["fees"] += t["fee"]
+            g["owed"] += t["owed"]
+            if t["status"] == "delivered":
+                g["sales"][t["invoice_id"]] = t["sale"]
+        res = []
+        for g in out.values():
+            g["sales"] = sum(g["sales"].values())
+            g["fee_share"] = round(g["fees"] * 100 / g["sales"], 1) if g["sales"] else None
+            res.append(g)
+        return sorted(res, key=lambda g: (-g["trips"], g["name"].lower()))
+
+    collect.sort(key=lambda c: -c["days"])
+    return {
+        "start": start.isoformat(), "end": end.isoformat(),
+        "totals": {
+            "trips": len(trips), "delivered": len(delivered),
+            "on_time": sum(t["on_time"] for t in trips), "late": sum(t["late"] for t in trips),
+            "not_yet": sum(t["status"] in ("scheduled", "out", "failed") for t in trips),
+            "late_open": sum(t["late_open"] for t in trips), "tries_failed": sum(t["tries_failed"] for t in trips),
+            "avg_days": round(sum(waits) / len(waits), 1) if waits else None,
+            "fees": fees, "sales": sales_value, "fee_share": round(fees * 100 / sales_value, 1) if sales_value else None,
+            "to_collect": sum(c["owed"] for c in collect), "to_collect_count": len(collect),
+        },
+        "drivers": group("driver"), "locations": group("location"), "collect": collect, "trips": trips,
+    }
+
+
+def report_csv(data: dict) -> str:
+    import csv
+    import io
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["Day", "Booked for", "Invoice", "Customer", "Location", "Driver", "Status", "On time", "Tries that failed",
+                "Delivery cost", "Invoice total", "Days from sale to delivery", "Still to collect", "Received by"])
+    names = {"scheduled": "Scheduled", "out": "Out for delivery", "failed": "Couldn't deliver", "delivered": "Delivered"}
+    for t in data["trips"]:
+        w.writerow([t["day"], t["booked"] or "", t["number"] or "", t["customer"], t["location"], t["driver"],
+                    names.get(t["status"], t["status"]), "Yes" if t["on_time"] else ("No" if t["late"] else ""),
+                    t["tries_failed"], t["fee"], t["sale"], "" if t["days_to_deliver"] is None else t["days_to_deliver"],
+                    t["owed"] or "", t["received_by"]])
+    return buf.getvalue()
+
+
+def day_lines(db, org_id: str, day: date) -> Optional[dict]:
+    """DELIVERY-3: the delivery part of the 7pm report. None when the business has no deliveries at all."""
+    try:
+        any_row = _rows(db.table("deliveries").select("id").eq("org_id", org_id).limit(1).execute())
+        if not any_row:
+            return None
+        r = report(db, org_id, day, day)
+        wait = waiting(db, org_id)
+        t = r["totals"]
+        failed_today = sum(1 for x in r["trips"] if x["status"] == "failed")
+        return {"delivered": t["delivered"], "on_time": t["on_time"], "late": t["late"], "failed": failed_today,
+                "booked_open": sum(1 for x in r["trips"] if x["status"] in ("scheduled", "out")),
+                "waiting": len(wait), "overdue": sum(1 for w in wait if w.get("overdue")), "overdue_days": OVERDUE_DAYS,
+                "collect": t["to_collect_count"], "collect_amount": t["to_collect"]}
+    except Exception as exc:
+        logger.error("delivery: day_lines failed org=%s: %s", org_id, exc)
+        return None
