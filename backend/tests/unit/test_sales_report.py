@@ -59,7 +59,7 @@ def test_breakdowns():
     assert regions["Abuja Sales"]["change"] is None          # nothing to compare with
     assert r["by_region"][0]["label"] == "Not recorded"      # biggest first
     assert [x["label"] for x in r["by_day"]] == ["2026-11-22", "2026-11-24"]
-    assert {x["label"] for x in r["by_variant"]} == {"Ortho · 6x6", "Ortho · 4x6", "Comfort · Not recorded"}
+    assert {x["label"] for x in r["by_product_size"]} == {"Ortho · 6x6", "Ortho · 4x6", "Comfort · Size not recorded"}
     assert {x["label"] for x in r["by_rep"]} == {"Ada", "Bayo", "Not recorded"}
 
 
@@ -72,8 +72,9 @@ def test_no_comparison_when_off():
 def test_xlsx_has_every_section_and_totals():
     from openpyxl import load_workbook
     wb = load_workbook(io.BytesIO(srs.to_xlsx(_report(filters={"region": "Lagos Sales"}))))
-    assert wb.sheetnames == ["Summary", "By region", "By model", "By model & variant", "By rep",
-                             "By day", "All sales"]
+    assert wb.sheetnames == ["Summary", "By region", "By rep", "By product", "By product & size", "By day",
+                             "Region - Not recorded", "Region - Lagos Sales", "Region - Abuja Sales",
+                             "Rep - Not recorded", "Rep - Ada", "Rep - Bayo", "All sales"]
     assert "Region: Lagos Sales" in wb["Summary"]["A3"].value
     assert wb["Summary"]["B6"].value == 1_000_000
     sales = wb["All sales"]
@@ -184,3 +185,71 @@ def test_filter_options_include_regions():
     out = gc.get_direct_sales_filter_options(db=db, org=_org())
     data = out["data"] if isinstance(out, dict) else out.data
     assert data["regions"] == ["Abuja Sales", "Lagos Sales"]
+
+
+# ── SALES-REPORT-1c: per-region / per-rep details and sizes ──────────────
+
+@pytest.mark.parametrize("model,variant,expected", [
+    ("Elite Cool", "Standard king: 6/6 ft.", ("Elite Cool", "Standard king: 6/6 ft.")),
+    ("Cloud Mattress - Small Double: 4/6 ft.", "Small Double: 4/6 ft.", ("Cloud Mattress", "Small Double: 4/6 ft.")),
+    ("Cloud Mattress - Double 4.5/6ft.", None, ("Cloud Mattress", "Double 4.5/6ft.")),
+    ("Cloud 4.5/6", None, ("Cloud", "4.5/6")),
+    ("clouds 4 by 6", None, ("clouds", "4 by 6")),
+    ("holiday sleep", None, ("holiday sleep", "Size not recorded")),
+    ("Black - Royal Rest", None, ("Black - Royal Rest", "Size not recorded")),
+    (None, None, ("Not recorded", "Size not recorded")),
+])
+def test_product_and_size(model, variant, expected):
+    assert srs.product_and_size(model, variant) == expected
+
+
+def test_region_and_rep_details():
+    r = _report()
+    regions = {d["name"]: d for d in r["region_details"]}
+    lagos = regions["Lagos Sales"]
+    assert lagos["totals"]["revenue"] == 400_000
+    assert lagos["share"] == pytest.approx(40.0)
+    assert [x["label"] for x in lagos["reps"]] == ["Ada"]
+    assert lagos["products"][0]["product"] == "Ortho" and lagos["products"][0]["size"] == "6x6"
+    assert len(lagos["sales"]) == 1 and lagos["sales"][0]["size"] == "6x6"
+    reps = {d["name"]: d for d in r["rep_details"]}
+    assert set(reps) == {"Ada", "Bayo", "Not recorded"}
+    assert "reps" not in reps["Ada"]
+    assert r["rep_details"][0]["name"] == "Not recorded"       # biggest first
+    assert r["sizes_missing"] == 1
+
+
+def test_rep_names_kept_as_written():
+    rows = [{**ROWS[0], "rep_name": "Cecilia"}, {**ROWS[0], "rep_name": "Cecilia Ajie"}]
+    r = srs.build_report(rows, org_name="X", date_from=None, date_to=None, filters={}, now=NOW)
+    assert {d["name"] for d in r["rep_details"]} == {"Cecilia", "Cecilia Ajie"}
+
+
+def test_sheet_name_rules():
+    used = set()
+    a = srs.sheet_name("Rep", "Maryanne Nwachukwu the second/third", used)
+    assert len(a) <= 31 and "/" not in a
+    b = srs.sheet_name("Rep", "Maryanne Nwachukwu the second/third", used)
+    assert b != a and len(b) <= 31 and b.endswith("(2)")
+
+
+def test_xlsx_region_tab_has_reps_products_and_sales():
+    from openpyxl import load_workbook
+    wb = load_workbook(io.BytesIO(srs.to_xlsx(_report())))
+    ws = wb["Region - Lagos Sales"]
+    values = [[c.value for c in row] for row in ws.iter_rows()]
+    flat = [v for row in values for v in row if v is not None]
+    assert "Reps" in flat and "Products and sizes" in flat and "Sales (1)" in flat
+    assert "Ada" in flat and "6x6" in flat
+    assert ws.auto_filter.ref is not None
+    rep = wb["Rep - Bayo"]
+    flat = [c.value for row in rep.iter_rows() for c in row if c.value is not None]
+    assert "Abuja Sales" in flat and "4x6" in flat and "Reps" not in flat
+    assert wb["All sales"]["F5"].value == "Size"
+
+
+def test_pdf_html_has_detail_sections():
+    html = srs.to_html(_report())
+    assert "Sales by region — details" in html and "Region: Lagos Sales" in html
+    assert "Sales by rep — details" in html and "Rep: Bayo" in html
+    assert "Products and sizes" in html and "Size not recorded" in html

@@ -1,25 +1,34 @@
 """
-SALES-REPORT-1 — sales-only report for the Sales Record tab.
+SALES-REPORT-1 / 1c — sales-only report for the Sales Record tab.
 
 Uses the dates and filters already picked on the Sales Record page
 (region, rep, model, variant) and builds:
   * a summary (revenue, units, transactions, average sale, reconciled vs
-    pending, and the same comparison the page shows), and
-  * breakdowns by region, model, model + variant, rep and day,
+    pending, and the same comparison the page shows),
+  * overview tables by region, rep, product, product + size and day,
+  * SALES-REPORT-1c: a detailed section for every region (its reps, its
+    products and sizes, every sale, subtotal) and for every rep (products
+    and sizes, every sale, subtotal),
   * the full list of sales in the period.
 
+Size: the sheet's variant column when filled; otherwise taken from the
+product name when the name carries it ("Cloud Mattress - Small Double:
+4/6 ft.", "Cloud 4.5/6"); otherwise "Size not recorded". Rep names stay
+exactly as written in the sheet.
+
 The same report dict feeds both downloads: PDF (weasyprint) and Excel
-(.xlsx, openpyxl). Pure functions apart from fetch_sales, so they test
-without a database.
+(.xlsx, openpyxl). Pure functions apart from fetch_sales.
 """
 from __future__ import annotations
 
 import io
+import re
 from datetime import date, datetime, timedelta, timezone
 from html import escape
 from typing import Optional
 
 NOT_RECORDED = "Not recorded"
+NO_SIZE = "Size not recorded"
 FILTER_KEYS = ("region", "rep_name", "model", "variant")
 FILTER_LABELS = {"region": "Region", "rep_name": "Rep", "model": "Model", "variant": "Variant"}
 SALE_FIELDS = (
@@ -76,6 +85,44 @@ def comparison_range(date_from: Optional[str], date_to: Optional[str], mode: str
     c_end = start - timedelta(days=1)
     c_start = c_end - length
     return c_start.isoformat(), c_end.isoformat()
+
+
+# ── Product and size ────────────────────────────────────────────────────────
+
+_TRAILING_DIM = re.compile(
+    r"^(?P<base>.*?\S)\s+(?P<size>\d+(?:\.\d+)?\s*(?:/|by|x)\s*\d+(?:\.\d+)?(?:\s*ft\.?)?)\s*$",
+    re.IGNORECASE,
+)
+
+
+def _looks_like_size(text: str) -> bool:
+    t = text.lower()
+    return bool(re.search(r"\d", t)) and ("ft" in t or "/" in t or ":" in t or " by " in t)
+
+
+def product_and_size(model, variant) -> tuple:
+    """(product, size) for display. The variant column wins; else a size
+    carried in the product name is split off; else NO_SIZE."""
+    m = (model or "").strip()
+    v = (variant or "").strip()
+    base, size = m, ""
+    if " - " in m:
+        head, tail = m.split(" - ", 1)
+        if _looks_like_size(tail):
+            base, size = head.strip(), tail.strip()
+    else:
+        hit = _TRAILING_DIM.match(m)
+        if hit:
+            base, size = hit.group("base").strip(), hit.group("size").strip()
+    return (base or NOT_RECORDED), (v or size or NO_SIZE)
+
+
+def _enrich(rows: list) -> list:
+    out = []
+    for r in rows:
+        p, s = product_and_size(r.get("model"), r.get("variant"))
+        out.append({**r, "product": p, "size": s})
+    return out
 
 
 # ── Maths ───────────────────────────────────────────────────────────────────
@@ -137,8 +184,39 @@ def breakdown(rows: list, key_fn, total_revenue: float, prev_rows: Optional[list
     return out
 
 
+def product_size_breakdown(rows: list, total_revenue: float) -> list:
+    """Like breakdown, keyed on (product, size), with the two split out."""
+    items = breakdown(rows, lambda r: (r["product"], r["size"]), total_revenue)
+    for it in items:
+        it["product"], it["size"] = it["label"]
+        it["label"] = f"{it['product']} · {it['size']}"
+    return items
+
+
 def _label(v) -> str:
     return (v or "").strip() or NOT_RECORDED
+
+
+def details(rows: list, key_fn, total_revenue: float, with_reps: bool = False) -> list:
+    """One section per group (region or rep), biggest revenue first."""
+    groups: dict = {}
+    for r in rows:
+        groups.setdefault(key_fn(r), []).append(r)
+    out = []
+    for name, grp in groups.items():
+        t = totals(grp)
+        sec = {
+            "name": name,
+            "totals": t,
+            "share": (t["revenue"] / total_revenue * 100) if total_revenue else 0.0,
+            "products": product_size_breakdown(grp, t["revenue"]),
+            "sales": grp,
+        }
+        if with_reps:
+            sec["reps"] = breakdown(grp, lambda r: _label(r.get("rep_name")), t["revenue"])
+        out.append(sec)
+    out.sort(key=lambda x: (-x["totals"]["revenue"], str(x["name"])))
+    return out
 
 
 def build_report(rows: list, *, org_name: str, date_from: Optional[str], date_to: Optional[str],
@@ -146,11 +224,13 @@ def build_report(rows: list, *, org_name: str, date_from: Optional[str], date_to
                  compare_from: Optional[str] = None, compare_to: Optional[str] = None,
                  now: Optional[datetime] = None) -> dict:
     now = now or datetime.now(timezone.utc)
+    rows = _enrich(rows)
     cur = totals(rows)
     has_cmp = compare_rows is not None
-    prev = totals(compare_rows) if has_cmp else None
+    pr = _enrich(compare_rows) if has_cmp else None
     summary = dict(cur)
     if has_cmp:
+        prev = totals(pr)
         summary["compare"] = {
             "mode": compare_mode,
             "from": compare_from,
@@ -166,9 +246,10 @@ def build_report(rows: list, *, org_name: str, date_from: Optional[str], date_to
         }
 
     rev = cur["revenue"]
-    pr = compare_rows if has_cmp else None
     by_day = breakdown(rows, lambda r: r.get("sale_date") or NOT_RECORDED, rev)
     by_day.sort(key=lambda x: str(x["label"]))
+    region_of = lambda r: _label(r.get("region"))     # noqa: E731
+    rep_of = lambda r: _label(r.get("rep_name"))      # noqa: E731
 
     return {
         "meta": {
@@ -179,13 +260,15 @@ def build_report(rows: list, *, org_name: str, date_from: Optional[str], date_to
             "generated_at": now.isoformat(),
         },
         "summary": summary,
-        "by_region": breakdown(rows, lambda r: _label(r.get("region")), rev, pr),
-        "by_model": breakdown(rows, lambda r: _label(r.get("model")), rev, pr),
-        "by_variant": breakdown(
-            rows, lambda r: f"{_label(r.get('model'))} · {_label(r.get('variant'))}", rev),
-        "by_rep": breakdown(rows, lambda r: _label(r.get("rep_name")), rev, pr),
+        "by_region": breakdown(rows, region_of, rev, pr),
+        "by_rep": breakdown(rows, rep_of, rev, pr),
+        "by_product": breakdown(rows, lambda r: r["product"], rev, pr),
+        "by_product_size": product_size_breakdown(rows, rev),
         "by_day": by_day,
+        "region_details": details(rows, region_of, rev, with_reps=True),
+        "rep_details": details(rows, rep_of, rev),
         "sales": rows,
+        "sizes_missing": sum(1 for r in rows if r["size"] == NO_SIZE),
     }
 
 
@@ -242,21 +325,50 @@ def _pct(v: Optional[float]) -> str:
     return f"{'+' if v > 0 else ''}{v:.1f}%"
 
 
+def section_line(sec: dict) -> str:
+    t = sec["totals"]
+    n = t["transactions"]
+    return (f"{_naira(t['revenue'])} · {n:,} sale{'s' if n != 1 else ''} · "
+            f"{_units(t['units'])} units · {sec['share']:.1f}% of revenue")
+
+
 # ── Excel ──────────────────────────────────────────────────────────────────
 
 NAIRA_FMT = '"₦"#,##0'
 UNITS_FMT = '#,##0.##'
 PCT_FMT = '0.0"%"'
+DATE_FMT = "d mmm yyyy"
 BLUE = "2467E3"
 INK = "1B1F28"
 GREY = "5B6270"
 LINE = "E1E5EC"
+_BAD_SHEET_CHARS = re.compile(r"[\[\]:*?/\\]")
+
+
+def sheet_name(prefix: str, name: str, used: set) -> str:
+    """Excel sheet names: max 31 chars, no []:*?/\\, unique (case-insensitive)."""
+    base = _BAD_SHEET_CHARS.sub(" ", f"{prefix} - {name}").strip()[:31].rstrip()
+    out, i = base, 2
+    while out.lower() in used:
+        tag = f" ({i})"
+        out = base[:31 - len(tag)].rstrip() + tag
+        i += 1
+    used.add(out.lower())
+    return out
+
+
+def _excel_date(v):
+    try:
+        return date.fromisoformat(str(v)[:10])
+    except (TypeError, ValueError):
+        return v
 
 
 def to_xlsx(report: dict) -> bytes:
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.utils import get_column_letter
+    from openpyxl.worksheet.properties import PageSetupProperties
 
     meta, s = report["meta"], report["summary"]
     wb = Workbook()
@@ -264,22 +376,46 @@ def to_xlsx(report: dict) -> bytes:
     head_fill = PatternFill("solid", fgColor=BLUE)
     bottom = Border(bottom=Side(style="thin", color=LINE))
     bold = Font(bold=True, color=INK)
+    grey = Font(color=GREY)
+    used: set = set()
 
-    def header_block(ws, title: str) -> int:
+    def new_sheet(title: str, first: bool = False):
+        ws = wb.active if first else wb.create_sheet()
+        ws.title = title
+        used.add(title.lower())
+        ws.page_setup.orientation = "landscape"
+        ws.page_setup.paperSize = ws.PAPERSIZE_A4
+        ws.sheet_properties.pageSetUpPr = PageSetupProperties(fitToPage=True)
+        ws.page_setup.fitToWidth = 1
+        ws.page_setup.fitToHeight = 0
+        ws.print_options.horizontalCentered = True
+        return ws
+
+    def header_block(ws, title: str, line: Optional[str] = None) -> int:
         ws["A1"] = f"{meta['org_name']} — {title}"
         ws["A1"].font = Font(bold=True, size=14, color=INK)
         ws["A2"] = f"Period: {period_text(meta)}"
         ws["A3"] = f"Filters: {filters_text(meta)}"
-        for c in ("A2", "A3"):
-            ws[c].font = Font(color=GREY)
+        ws["A2"].font = ws["A3"].font = grey
+        if line:
+            ws["A4"] = line
+            ws["A4"].font = bold
+            return 6
         return 5
 
-    def table(ws, row: int, headers: list, data: list, formats: list, widths: list,
-              total: Optional[list] = None) -> int:
+    def table(ws, row: int, headers: list, data: list, formats: list,
+              total: Optional[list] = None, title: Optional[str] = None,
+              autofilter: bool = False, repeat_header: bool = False) -> int:
+        """Writes an optional title row, a header row, data rows and a total
+        row. Returns the next free row (one blank row after the table)."""
+        if title:
+            ws.cell(row=row, column=1, value=title).font = Font(bold=True, size=12, color="1F54B8")
+            row += 1
         for i, h in enumerate(headers, 1):
             c = ws.cell(row=row, column=i, value=h)
             c.font, c.fill = head_font, head_fill
-            c.alignment = Alignment(horizontal="left" if i == 1 else "right")
+            c.alignment = Alignment(horizontal="right" if formats[i - 1] else "left")
+        head = row
         first = row + 1
         for r_i, values in enumerate(data, first):
             for c_i, v in enumerate(values, 1):
@@ -298,14 +434,27 @@ def to_xlsx(report: dict) -> bytes:
                 c.font = bold
                 if formats[c_i - 1]:
                     c.number_format = formats[c_i - 1]
-        for i, w in enumerate(widths, 1):
+        if autofilter and data:
+            ws.auto_filter.ref = f"A{head}:{get_column_letter(len(headers))}{last}"
+        if repeat_header:
+            ws.print_title_rows = f"{head}:{head}"
+        return end + 2
+
+    def widths(ws, ws_widths: list):
+        for i, w in enumerate(ws_widths, 1):
             ws.column_dimensions[get_column_letter(i)].width = w
-        ws.freeze_panes = ws.cell(row=row + 1, column=1)
-        return end
+
+    def sum_row(label: str, cols: list, first: int, last: int, n: int) -> list:
+        """['Total', '', '=SUM(G..)', ...] with SUMs in the given 1-based columns."""
+        out = [""] * n
+        out[0] = label
+        for c in cols:
+            L = get_column_letter(c)
+            out[c - 1] = f"=SUM({L}{first}:{L}{last})"
+        return out
 
     # Summary
-    ws = wb.active
-    ws.title = "Summary"
+    ws = new_sheet("Summary", first=True)
     r = header_block(ws, "Sales report")
     cmp = s.get("compare")
     cols = ["Measure", "This period"] + (["Compared period", "Change"] if cmp else [])
@@ -331,81 +480,115 @@ def to_xlsx(report: dict) -> bytes:
             c4 = ws.cell(row=i, column=4, value=round(ch, 1) if ch is not None else "—")
             c4.number_format = PCT_FMT
     end = r + len(lines)
+    note = end + 2
     if cmp:
-        ws.cell(row=end + 2, column=1, value=compare_text(cmp)).font = Font(color=GREY, italic=True)
-    ws.cell(row=end + 3, column=1,
-            value=f"Generated {meta['generated_at'][:16].replace('T', ' ')} UTC").font = Font(color=GREY)
-    for col, w in zip("ABCD", (24, 18, 18, 12)):
-        ws.column_dimensions[col].width = w
+        ws.cell(row=note, column=1, value=compare_text(cmp)).font = Font(color=GREY, italic=True)
+        note += 1
+    if report["sizes_missing"]:
+        ws.cell(row=note, column=1,
+                value=f"{report['sizes_missing']:,} of {s['transactions']:,} sales have no size recorded.").font = grey
+        note += 1
+    ws.cell(row=note, column=1,
+            value=f"Generated {meta['generated_at'][:16].replace('T', ' ')} UTC").font = grey
+    widths(ws, [24, 18, 18, 12])
 
-    def group_sheet(title: str, first_col: str, items: list, with_change: bool):
-        ws = wb.create_sheet(title)
-        r = header_block(ws, f"Sales by {first_col.lower()}")
-        headers = [first_col, "Revenue", "Units", "Transactions", "Share of revenue"]
-        fmts = [None, NAIRA_FMT, UNITS_FMT, "#,##0", PCT_FMT]
-        widths = [34, 18, 12, 14, 18]
+    def group_sheet(title: str, first_col: str, items: list, with_change: bool, split: bool = False):
+        ws = new_sheet(title)
+        r = header_block(ws, title)
+        headers = ["Product", "Size"] if split else [first_col]
+        lead = len(headers)
+        headers += ["Revenue", "Units", "Sales", "Share of revenue"]
+        fmts = [None] * lead + [NAIRA_FMT, UNITS_FMT, "#,##0", PCT_FMT]
         if with_change:
             headers.append("Change vs compared period")
             fmts.append(PCT_FMT)
-            widths.append(26)
         data = []
         for it in items:
-            row = [it["label"], it["revenue"], it["units"], it["transactions"], round(it["share"], 1)]
+            row = [it["product"], it["size"]] if split else [it["label"]]
+            row += [it["revenue"], it["units"], it["transactions"], round(it["share"], 1)]
             if with_change:
                 row.append(round(it["change"], 1) if it["change"] is not None else "—")
             data.append(row)
         first, last = r + 1, r + len(items)
-        tot = ["Total", f"=SUM(B{first}:B{last})", f"=SUM(C{first}:C{last})",
-               f"=SUM(D{first}:D{last})", 100 if items else 0]
-        if with_change:
-            tot.append("")
-        table(ws, r, headers, data, fmts, widths, tot)
+        tot = sum_row("Total", [lead + 1, lead + 2, lead + 3], first, last, len(headers))
+        tot[lead + 3] = 100 if items else 0
+        table(ws, r, headers, data, fmts, tot, autofilter=split)
+        widths(ws, ([30, 26] if split else [34]) + [18, 12, 10, 18, 26])
 
     with_cmp = cmp is not None
     group_sheet("By region", "Region", report["by_region"], with_cmp)
-    group_sheet("By model", "Model", report["by_model"], with_cmp)
-    group_sheet("By model & variant", "Model · variant", report["by_variant"], False)
     group_sheet("By rep", "Rep", report["by_rep"], with_cmp)
+    group_sheet("By product", "Product", report["by_product"], with_cmp)
+    group_sheet("By product & size", "", report["by_product_size"], False, split=True)
 
-    # By day
-    ws = wb.create_sheet("By day")
+    ws = new_sheet("By day")
     r = header_block(ws, "Sales by day")
     items = report["by_day"]
-    data = []
-    for it in items:
-        try:
-            d = date.fromisoformat(str(it["label"])[:10])
-        except ValueError:
-            d = it["label"]
-        data.append([d, it["revenue"], it["units"], it["transactions"]])
-    first, last = r + 1, r + len(items)
-    table(ws, r, ["Date", "Revenue", "Units", "Transactions"], data,
-          ["d mmm yyyy", NAIRA_FMT, UNITS_FMT, "#,##0"], [16, 18, 12, 14],
-          ["Total", f"=SUM(B{first}:B{last})", f"=SUM(C{first}:C{last})", f"=SUM(D{first}:D{last})"])
+    data = [[_excel_date(it["label"]), it["revenue"], it["units"], it["transactions"]] for it in items]
+    table(ws, r, ["Date", "Revenue", "Units", "Sales"], data,
+          [DATE_FMT, NAIRA_FMT, UNITS_FMT, "#,##0"],
+          sum_row("Total", [2, 3, 4], r + 1, r + len(items), 4))
+    widths(ws, [16, 18, 12, 10])
+
+    sale_heads_region = ["Date", "Rep", "Customer", "Product", "Size", "Units", "Amount", "Status"]
+    sale_heads_rep = ["Date", "Region", "Customer", "Product", "Size", "Units", "Amount", "Status"]
+    sale_fmts = [DATE_FMT, None, None, None, None, UNITS_FMT, NAIRA_FMT, None]
+
+    def sale_row(x: dict, second: str) -> list:
+        return [_excel_date(x.get("sale_date")), second, x.get("customer_name") or "",
+                x["product"], x["size"], _num(x.get("units")), _num(x.get("amount")),
+                x.get("reconciliation_status") or "Pending"]
+
+    def product_table(ws, r: int, sec: dict) -> int:
+        items = sec["products"]
+        data = [[it["product"], it["size"], it["revenue"], it["units"], it["transactions"],
+                 round(it["share"], 1)] for it in items]
+        tot = sum_row("Total", [3, 4, 5], r + 2, r + 1 + len(items), 6)
+        tot[5] = 100 if items else 0
+        return table(ws, r, ["Product", "Size", "Revenue", "Units", "Sales", "Share"], data,
+                     [None, None, NAIRA_FMT, UNITS_FMT, "#,##0", PCT_FMT], tot,
+                     title="Products and sizes")
+
+    def sales_table(ws, r: int, sec: dict, heads: list, second_key: str) -> int:
+        data = [sale_row(x, _label(x.get(second_key)) if second_key == "region"
+                         else (x.get(second_key) or "")) for x in sec["sales"]]
+        first, last = r + 2, r + 1 + len(data)
+        return table(ws, r, heads, data, sale_fmts, sum_row("Total", [6, 7], first, last, 8),
+                     title=f"Sales ({len(data):,})", autofilter=True, repeat_header=True)
+
+    for sec in report["region_details"]:
+        ws = new_sheet(sheet_name("Region", sec["name"], used))
+        r = header_block(ws, f"Region: {sec['name']}", section_line(sec))
+        reps = sec["reps"]
+        rdata = [[it["label"], it["revenue"], it["units"], it["transactions"], round(it["share"], 1)]
+                 for it in reps]
+        rtot = sum_row("Total", [2, 3, 4], r + 2, r + 1 + len(reps), 5)
+        rtot[4] = 100 if reps else 0
+        r = table(ws, r, ["Rep", "Revenue", "Units", "Sales", "Share"], rdata,
+                  [None, NAIRA_FMT, UNITS_FMT, "#,##0", PCT_FMT], rtot, title="Reps")
+        r = product_table(ws, r, sec)
+        sales_table(ws, r, sec, sale_heads_region, "rep_name")
+        widths(ws, [28, 20, 24, 26, 26, 9, 16, 13])
+
+    for sec in report["rep_details"]:
+        ws = new_sheet(sheet_name("Rep", sec["name"], used))
+        r = header_block(ws, f"Rep: {sec['name']}", section_line(sec))
+        r = product_table(ws, r, sec)
+        sales_table(ws, r, sec, sale_heads_rep, "region")
+        widths(ws, [28, 20, 24, 26, 26, 9, 16, 13])
 
     # All sales
-    ws = wb.create_sheet("All sales")
+    ws = new_sheet("All sales")
     r = header_block(ws, "All sales")
-    data = []
-    for x in report["sales"]:
-        try:
-            d = date.fromisoformat(str(x.get("sale_date"))[:10])
-        except ValueError:
-            d = x.get("sale_date")
-        data.append([
-            d, _label(x.get("region")), x.get("rep_name") or "", x.get("customer_name") or "",
-            x.get("model") or "", x.get("variant") or "", _num(x.get("units")), _num(x.get("amount")),
-            x.get("reconciliation_status") or "Pending",
-        ])
-    first, last = r + 1, r + len(data)
+    data = [[_excel_date(x.get("sale_date")), _label(x.get("region")), x.get("rep_name") or "",
+             x.get("customer_name") or "", x["product"], x["size"], _num(x.get("units")),
+             _num(x.get("amount")), x.get("reconciliation_status") or "Pending"]
+            for x in report["sales"]]
     table(ws, r,
-          ["Date", "Region", "Rep", "Customer", "Model", "Variant", "Units", "Amount", "Status"],
-          data,
-          ["d mmm yyyy", None, None, None, None, None, UNITS_FMT, NAIRA_FMT, None],
-          [14, 18, 18, 26, 22, 18, 9, 16, 13],
-          ["Total", "", "", "", "", "", f"=SUM(G{first}:G{last})", f"=SUM(H{first}:H{last})", ""])
-    if data:
-        ws.auto_filter.ref = f"A{r}:I{last}"
+          ["Date", "Region", "Rep", "Customer", "Product", "Size", "Units", "Amount", "Status"],
+          data, [DATE_FMT, None, None, None, None, None, UNITS_FMT, NAIRA_FMT, None],
+          sum_row("Total", [7, 8], r + 1, r + len(data), 9), autofilter=True, repeat_header=True)
+    widths(ws, [14, 18, 18, 24, 26, 24, 9, 16, 13])
 
     buf = io.BytesIO()
     wb.save(buf)
@@ -437,25 +620,29 @@ def to_html(report: dict) -> str:
         kpi("Average sale value", _naira(s["average_sale"]), cmp and cmp["average_sale_change"]),
     ])
 
-    def group_table(title: str, col: str, items: list, with_change: bool) -> str:
+    def group_table(title: str, cols: list, items: list, with_change: bool, tag: str = "h2") -> str:
+        """cols: label column headers; items carry 'product'/'size' when two."""
         if not items:
             return ""
+        heads = "".join(f"<th class='l'>{e(c)}</th>" for c in cols)
         ch_head = "<th>Change</th>" if with_change else ""
         body = ""
         for it in items:
+            lab = (f"<td class='l'>{e(it['product'])}</td><td class='l'>{e(it['size'])}</td>"
+                   if len(cols) == 2 else f"<td class='l'>{e(it['label'])}</td>")
             ch = f"<td>{e(_pct(it['change']))}</td>" if with_change else ""
-            body += (f"<tr><td class='l'>{e(it['label'])}</td><td>{e(_naira(it['revenue']))}</td>"
+            body += (f"<tr>{lab}<td>{e(_naira(it['revenue']))}</td>"
                      f"<td>{e(_units(it['units']))}</td><td>{it['transactions']:,}</td>"
                      f"<td>{it['share']:.1f}%</td>{ch}</tr>")
-        return (f"<h2>{e(title)}</h2><table><thead><tr><th class='l'>{e(col)}</th><th>Revenue</th>"
+        return (f"<{tag}>{e(title)}</{tag}><table><thead><tr>{heads}<th>Revenue</th>"
                 f"<th>Units</th><th>Sales</th><th>Share</th>{ch_head}</tr></thead><tbody>{body}</tbody></table>")
 
     with_cmp = cmp is not None
-    sections = "".join([
-        group_table("By region", "Region", report["by_region"], with_cmp),
-        group_table("By model", "Model", report["by_model"], with_cmp),
-        group_table("By model and variant", "Model · variant", report["by_variant"], False),
-        group_table("By rep", "Rep", report["by_rep"], with_cmp),
+    overview = "".join([
+        group_table("By region", ["Region"], report["by_region"], with_cmp),
+        group_table("By rep", ["Rep"], report["by_rep"], with_cmp),
+        group_table("By product", ["Product"], report["by_product"], with_cmp),
+        group_table("By product and size", ["Product", "Size"], report["by_product_size"], False),
     ])
 
     day_rows = "".join(
@@ -466,23 +653,56 @@ def to_html(report: dict) -> str:
     by_day = (f"<h2>By day</h2><table><thead><tr><th class='l'>Date</th><th>Revenue</th><th>Units</th>"
               f"<th>Sales</th></tr></thead><tbody>{day_rows}</tbody></table>") if day_rows else ""
 
-    sale_rows = "".join(
+    def sales_table(rows: list, second_head: str, second_fn) -> str:
+        body = "".join(
+            f"<tr><td class='l'>{e(_fmt_day(x.get('sale_date')))}</td><td class='l'>{e(second_fn(x))}</td>"
+            f"<td class='l'>{e(x.get('customer_name') or '')}</td><td class='l'>{e(x['product'])}</td>"
+            f"<td class='l'>{e(x['size'])}</td><td>{e(_units(_num(x.get('units'))))}</td>"
+            f"<td>{e(_naira(_num(x.get('amount'))))}</td>"
+            f"<td class='l'>{e(x.get('reconciliation_status') or 'Pending')}</td></tr>"
+            for x in rows
+        )
+        t = totals(rows)
+        foot = (f"<tr class='tot'><td class='l' colspan='5'>Total</td><td>{e(_units(t['units']))}</td>"
+                f"<td>{e(_naira(t['revenue']))}</td><td></td></tr>")
+        return ("<table class='small'><thead><tr><th class='l'>Date</th>"
+                f"<th class='l'>{e(second_head)}</th><th class='l'>Customer</th><th class='l'>Product</th>"
+                "<th class='l'>Size</th><th>Units</th><th>Amount</th><th class='l'>Status</th></tr></thead>"
+                f"<tbody>{body}{foot}</tbody></table>")
+
+    def detail_block(kind: str, sec: dict, second_head: str, second_fn) -> str:
+        reps = group_table("Reps", ["Rep"], sec.get("reps") or [], False, tag="h3") if "reps" in sec else ""
+        return (f"<div class='detail'><h2>{e(kind)}: {e(sec['name'])}</h2>"
+                f"<p class='secline'>{e(section_line(sec))}</p>{reps}"
+                f"{group_table('Products and sizes', ['Product', 'Size'], sec['products'], False, tag='h3')}"
+                f"<h3>Sales ({len(sec['sales']):,})</h3>{sales_table(sec['sales'], second_head, second_fn)}</div>")
+
+    regions = "".join(detail_block("Region", sec, "Rep", lambda x: x.get("rep_name") or "")
+                      for sec in report["region_details"])
+    reps = "".join(detail_block("Rep", sec, "Region", lambda x: _label(x.get("region")))
+                   for sec in report["rep_details"])
+    region_part = f"<h1 class='part'>Sales by region — details</h1>{regions}" if regions else ""
+    rep_part = f"<h1 class='part'>Sales by rep — details</h1>{reps}" if reps else ""
+
+    all_rows = "".join(
         f"<tr><td class='l'>{e(_fmt_day(x.get('sale_date')))}</td><td class='l'>{e(_label(x.get('region')))}</td>"
         f"<td class='l'>{e(x.get('rep_name') or '')}</td><td class='l'>{e(x.get('customer_name') or '')}</td>"
-        f"<td class='l'>{e(x.get('model') or '')}</td><td class='l'>{e(x.get('variant') or '')}</td>"
+        f"<td class='l'>{e(x['product'])}</td><td class='l'>{e(x['size'])}</td>"
         f"<td>{e(_units(_num(x.get('units'))))}</td><td>{e(_naira(_num(x.get('amount'))))}</td>"
         f"<td class='l'>{e(x.get('reconciliation_status') or 'Pending')}</td></tr>"
         for x in report["sales"]
     )
-    sales = (f"<h2 class='newpage'>All sales ({len(report['sales']):,})</h2><table class='small'><thead><tr>"
+    sales = (f"<h1 class='part'>All sales ({len(report['sales']):,})</h1><table class='small'><thead><tr>"
              "<th class='l'>Date</th><th class='l'>Region</th><th class='l'>Rep</th><th class='l'>Customer</th>"
-             "<th class='l'>Model</th><th class='l'>Variant</th><th>Units</th><th>Amount</th>"
-             f"<th class='l'>Status</th></tr></thead><tbody>{sale_rows}</tbody></table>") if sale_rows else ""
+             "<th class='l'>Product</th><th class='l'>Size</th><th>Units</th><th>Amount</th>"
+             f"<th class='l'>Status</th></tr></thead><tbody>{all_rows}</tbody></table>") if all_rows else ""
 
     empty = "" if report["sales"] else "<p class='empty'>No sales match these dates and filters.</p>"
     cmp_line = f"<p class='sub'>{e(compare_text(cmp))}</p>" if cmp else ""
     split = (f"<p class='split'>Reconciled {e(_naira(s['reconciled']))} · "
              f"Pending {e(_naira(s['pending']))}</p>") if report["sales"] else ""
+    sizes = (f"<p class='split'>{report['sizes_missing']:,} of {s['transactions']:,} sales have no size "
+             "recorded (shown as “Size not recorded”).</p>") if report["sizes_missing"] else ""
 
     return f"""<!DOCTYPE html><html><head><meta charset='utf-8'><style>
 @page {{ size: A4; margin: 16mm 14mm 16mm 14mm;
@@ -499,16 +719,23 @@ body {{ font-family: 'Hanken Grotesk', 'DejaVu Sans', Arial, sans-serif; color: 
 .delta {{ font-size: 8pt; margin-top: 2px; }}
 .up {{ color: #15803D; }} .down {{ color: #B91C1C; }} .flat {{ color: #{GREY}; }}
 .split {{ color: #{GREY}; font-size: 9pt; margin: 6px 0 0; }}
+h1.part {{ page-break-before: always; font-size: 15pt; color: #{INK}; margin: 0 0 4px;
+  border-bottom: 2px solid #{BLUE}; padding-bottom: 6px; }}
+.detail {{ margin-top: 14px; }}
+.detail + .detail {{ page-break-before: always; }}
+.detail h2 {{ font-size: 13pt; color: #{BLUE}; margin: 6px 0 2px; }}
+.secline {{ font-weight: 700; margin: 0 0 4px; }}
 h2 {{ font-size: 11.5pt; margin: 18px 0 6px; color: #1F54B8; }}
+h3 {{ font-size: 10pt; margin: 12px 0 4px; color: #{INK}; }}
 table {{ width: 100%; border-collapse: collapse; }}
+thead {{ display: table-header-group; }}
 th {{ text-align: right; font-size: 8.5pt; color: #{GREY}; border-bottom: 1.5px solid #{INK}; padding: 4px 6px; }}
 td {{ text-align: right; padding: 4px 6px; border-bottom: 1px solid #{LINE}; }}
 .l {{ text-align: left; }}
 tr {{ page-break-inside: avoid; }}
+tr.tot td {{ font-weight: 700; border-top: 1.5px solid #{INK}; border-bottom: none; }}
 table.small td, table.small th {{ font-size: 7.5pt; padding: 3px 4px; }}
-.newpage {{ page-break-before: always; }}
 .empty {{ color: #{GREY}; margin-top: 20px; }}
-.money {{ font-family: 'DejaVu Sans', Arial, sans-serif; }}
 </style></head><body>
 <div class='band'><h1>Sales report</h1>
 <p>{e(meta['org_name'])} · {e(period_text(meta))}</p>
@@ -516,9 +743,12 @@ table.small td, table.small th {{ font-size: 7.5pt; padding: 3px 4px; }}
 {cmp_line}
 <div class='kpis'>{kpis}</div>
 {split}
+{sizes}
 {empty}
-{sections}
+{overview}
 {by_day}
+{region_part}
+{rep_part}
 {sales}
 <p class='sub'>Generated {e(meta['generated_at'][:16].replace('T', ' '))} UTC</p>
 </body></html>"""
