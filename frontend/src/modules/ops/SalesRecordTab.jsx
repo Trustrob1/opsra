@@ -634,7 +634,7 @@ export default function SalesRecordTab({ isActive }) {
             <Kpi label="Average Sale Value" value={fmtCurrency(kpis.avgSale)} delta={kpiDeltas?.avgSale} />
           </div>
 
-          <PartPaidCard dateFrom={dateFrom} dateTo={dateTo} repName={repName} fmtCurrency={fmtCurrency} />
+          <PartPaidCard dateFrom={dateFrom} dateTo={dateTo} repName={repName} region={region} fmtCurrency={fmtCurrency} />
 
           <div style={{ display: 'flex', gap: 12, marginBottom: 20 }}>
             <BreakdownCard title="Revenue by Region" rows={regionBreakdown} formatValue={fmtCurrency} />
@@ -778,7 +778,7 @@ function SalesReportButton({ filters, compareMode, disabled }) {
   )
 }
 
-function PartPaidCard({ dateFrom, dateTo, repName, fmtCurrency }) {
+function PartPaidCard({ dateFrom, dateTo, repName, region, fmtCurrency }) {
   const [data, setData] = useState(null)
   const [open, setOpen] = useState(false)
   const [docId, setDocId] = useState(null)
@@ -789,9 +789,10 @@ function PartPaidCard({ dateFrom, dateTo, repName, fmtCurrency }) {
     if (dateFrom) params.start = dateFrom
     if (dateTo) params.end = dateTo
     if (repName) params.rep = repName
+    if (region) params.region = region   // SALES-REPORT-1b
     getPartPaid(params).then((d) => { if (live) setData(d) }).catch(() => { if (live) setData(null) })
     return () => { live = false }
-  }, [dateFrom, dateTo, repName, tick])
+  }, [dateFrom, dateTo, repName, region, tick])
   if (!data) return null
   const cell = { padding: '8px 12px', fontSize: 13, color: '#1B1F28' }
   return (
