@@ -384,6 +384,7 @@ def list_direct_sales(
     rep_name:  Optional[str] = Query(None),
     model:     Optional[str] = Query(None),
     variant:   Optional[str] = Query(None),
+    region:    Optional[str] = Query(None),   # SALES-REPORT-1
     db=Depends(get_supabase),
     org: dict = Depends(get_current_org),
 ):
@@ -411,6 +412,8 @@ def list_direct_sales(
         query = query.eq("model", model)
     if variant:
         query = query.eq("variant", variant)
+    if region:
+        query = query.eq("region", region)
     result = (
         query
         .order("sale_date", desc=True)
@@ -1376,14 +1379,15 @@ def get_direct_sales_filter_options(
     _require_owner_or_ops(org)
     result = (
         db.table("direct_sales")
-        .select("rep_name, variant")
+        .select("rep_name, variant, region")
         .eq("org_id", org["org_id"])
         .execute()
     )
     rows = result.data or []
     reps = sorted({r["rep_name"] for r in rows if r.get("rep_name")})
     variants = sorted({r["variant"] for r in rows if r.get("variant")})
-    return _success({"reps": reps, "variants": variants})
+    regions = sorted({r["region"] for r in rows if r.get("region")})   # SALES-REPORT-1
+    return _success({"reps": reps, "variants": variants, "regions": regions})
 
 
 @router.get("/growth/direct-sales/summary")
@@ -1393,6 +1397,7 @@ def get_direct_sales_summary(
     rep_name:  Optional[str] = Query(None),
     model:     Optional[str] = Query(None),
     variant:   Optional[str] = Query(None),
+    region:    Optional[str] = Query(None),   # SALES-REPORT-1
     db=Depends(get_supabase),
     org: dict = Depends(get_current_org),
 ):
@@ -1420,8 +1425,75 @@ def get_direct_sales_summary(
         query = query.eq("model", model)
     if variant:
         query = query.eq("variant", variant)
+    if region:
+        query = query.eq("region", region)
     result = query.order("sale_date", desc=False).limit(5000).execute()
     return _success({"items": result.data or []})
+
+
+@router.get("/growth/direct-sales/report")
+def download_sales_report(
+    format:    str = Query("pdf", pattern="^(pdf|xlsx)$"),
+    date_from: Optional[str] = Query(None),
+    date_to:   Optional[str] = Query(None),
+    rep_name:  Optional[str] = Query(None),
+    model:     Optional[str] = Query(None),
+    variant:   Optional[str] = Query(None),
+    region:    Optional[str] = Query(None),
+    compare:   str = Query("none", pattern="^(none|previous_period|year_on_year)$"),
+    db=Depends(get_supabase),
+    org: dict = Depends(get_current_org),
+):
+    """
+    SALES-REPORT-1: sales-only report for the dates and filters picked on
+    the Sales Record tab — summary + breakdowns (region, model, variant,
+    rep, day) + every sale — as PDF or Excel (.xlsx). Same RBAC as the
+    Sales Record tab itself.
+    """
+    _require_owner_or_ops(org)
+    from fastapi.responses import Response
+    from app.services import sales_report_service as srs
+
+    for d in (date_from, date_to):
+        if d:
+            try:
+                datetime.strptime(d, "%Y-%m-%d")
+            except ValueError:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail={"code": "BAD_DATE", "message": "Dates must be YYYY-MM-DD"},
+                )
+
+    org_id = org["org_id"]
+    filters = {"region": region, "rep_name": rep_name, "model": model, "variant": variant}
+    rows = srs.fetch_sales(db, org_id, date_from, date_to, filters)
+
+    cmp = srs.comparison_range(date_from, date_to, compare)
+    cmp_rows = srs.fetch_sales(db, org_id, cmp[0], cmp[1], filters) if cmp else None
+
+    org_row = (
+        db.table("organisations").select("name").eq("id", org_id).maybe_single().execute()
+    )
+    org_name = ((org_row.data if org_row else None) or {}).get("name") or "Sales"
+
+    report = srs.build_report(
+        rows, org_name=org_name, date_from=date_from, date_to=date_to, filters=filters,
+        compare_mode=compare, compare_rows=cmp_rows,
+        compare_from=cmp[0] if cmp else None, compare_to=cmp[1] if cmp else None,
+    )
+    stem = srs.file_stem(report["meta"])
+    if format == "xlsx":
+        body = srs.to_xlsx(report)
+        media = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        name = f"{stem}.xlsx"
+    else:
+        body = srs.to_pdf(report)
+        media = "application/pdf"
+        name = f"{stem}.pdf"
+    return Response(
+        content=body, media_type=media,
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
 
 
 @router.get("/growth/direct-sales/commissions")

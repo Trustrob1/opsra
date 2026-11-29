@@ -63,7 +63,7 @@ import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from 'recharts'
 import { ds } from '../../utils/ds'
-import { getDirectSales, getDirectSalesSummary, getDirectSalesFilterOptions, getCommissionRates } from '../../services/growth.service'
+import { getDirectSales, getDirectSalesSummary, getDirectSalesFilterOptions, getCommissionRates, downloadSalesReport } from '../../services/growth.service'
 import DateRangePresets from './DateRangePresets'
 import { getPartPaid } from '../../services/invoices.service'   // INV-SALES-2
 import InvoiceEditor from '../invoices/InvoiceEditor'           // INV-SALES-2
@@ -341,6 +341,7 @@ export default function SalesRecordTab({ isActive }) {
   const [sales, setSales]       = useState([])
   const [reps, setReps]         = useState([])
   const [variants, setVariants] = useState([])
+  const [regions, setRegions]   = useState([])   // SALES-REPORT-1
   const [models, setModels]     = useState([])
   const [loading, setLoading]   = useState(true)
   const [error, setError]       = useState(null)
@@ -354,6 +355,7 @@ export default function SalesRecordTab({ isActive }) {
   const [repName, setRepName]   = useState('')
   const [model, setModel]       = useState('')
   const [variant, setVariant]   = useState('')
+  const [region, setRegion]     = useState('')   // SALES-REPORT-1
 
   const [compareMode, setCompareMode] = useState('previous_period')
   const [comparisonSummary, setComparisonSummary] = useState([])
@@ -365,8 +367,9 @@ export default function SalesRecordTab({ isActive }) {
     if (repName)  f.rep_name  = repName
     if (model)    f.model     = model
     if (variant)  f.variant   = variant
+    if (region)   f.region    = region
     return f
-  }, [dateFrom, dateTo, repName, model, variant])
+  }, [dateFrom, dateTo, repName, model, variant, region])
 
   const load = useCallback(async () => {
     setLoading(true); setError(null)
@@ -393,6 +396,7 @@ export default function SalesRecordTab({ isActive }) {
     getDirectSalesFilterOptions().then(data => {
       setReps(data?.reps ?? [])
       setVariants(data?.variants ?? [])
+      setRegions(data?.regions ?? [])
     }).catch(() => {})
     getCommissionRates().then(data => {
       setModels((data?.commission_rates ?? []).map(r => r.product_name))
@@ -419,6 +423,7 @@ export default function SalesRecordTab({ isActive }) {
           ...(repName ? { rep_name: repName } : {}),
           ...(model   ? { model }             : {}),
           ...(variant ? { variant }           : {}),
+          ...(region  ? { region }            : {}),
         })
         if (!cancelled) setComparisonSummary(data?.items ?? [])
       } catch {
@@ -427,7 +432,7 @@ export default function SalesRecordTab({ isActive }) {
     }
     loadComparison()
     return () => { cancelled = true }
-  }, [isActive, comparisonRange, repName, model, variant])
+  }, [isActive, comparisonRange, repName, model, variant, region])
 
   const resetPage = () => setPage(1)
 
@@ -574,6 +579,13 @@ export default function SalesRecordTab({ isActive }) {
           <option value="">All variants</option>
           {variants.map(v => <option key={v} value={v}>{v}</option>)}
         </select>
+        {regions.length > 0 && (
+          <select value={region} onChange={e => { setRegion(e.target.value); resetPage() }} style={{ ...INP, width: 'auto' }} aria-label="Region">
+            <option value="">All regions</option>
+            {regions.map(r => <option key={r} value={r}>{r}</option>)}
+          </select>
+        )}
+        <SalesReportButton filters={filters} compareMode={compareMode} disabled={loading} />
       </div>
 
       {/* Compare mode toggle — mirrors ReportsModule.jsx's COMPARE_MODES */}
@@ -693,6 +705,79 @@ export default function SalesRecordTab({ isActive }) {
 
 // INV-SALES-2: invoices that are part paid (issued in the chosen dates, made by the chosen rep). Not counted in the
 // revenue above until fully paid. Hidden when the business has no invoices (plan) or the lookup fails.
+// SALES-REPORT-1: one button, two formats. Uses exactly what's on screen:
+// the dates, region/rep/model/variant, and the Compare choice.
+function SalesReportButton({ filters, compareMode, disabled }) {
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState('')
+  const [err, setErr]   = useState('')
+
+  useEffect(() => {
+    if (!open) return
+    const close = (e) => { if (e.key === 'Escape') setOpen(false) }
+    window.addEventListener('keydown', close)
+    return () => window.removeEventListener('keydown', close)
+  }, [open])
+
+  const go = async (format) => {
+    setBusy(format); setErr('')
+    try {
+      const { blob, filename } = await downloadSalesReport(format, filters, compareMode)
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = filename
+      a.click()
+      URL.revokeObjectURL(url)
+      setOpen(false)
+    } catch {
+      setErr('Could not create the report. Please try again.')
+    } finally {
+      setBusy('')
+    }
+  }
+
+  const item = {
+    display: 'block', width: '100%', textAlign: 'left', background: 'white', border: 'none',
+    padding: '10px 14px', fontSize: 13, fontFamily: 'inherit', cursor: 'pointer', color: '#1B1F28',
+  }
+
+  return (
+    <div style={{ position: 'relative', marginLeft: 'auto' }}>
+      <button
+        onClick={() => setOpen(o => !o)}
+        disabled={disabled || !!busy}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        style={{
+          background: ds.teal, color: 'white', border: 'none', borderRadius: 8,
+          padding: '9px 16px', fontSize: 13, fontWeight: 600, fontFamily: 'inherit',
+          cursor: disabled || busy ? 'not-allowed' : 'pointer', opacity: disabled ? 0.6 : 1,
+        }}
+      >
+        {busy ? 'Creating report…' : '⬇ Sales report'}
+      </button>
+      {open && (
+        <>
+          <div style={{ position: 'fixed', inset: 0, zIndex: 40 }} onClick={() => setOpen(false)} />
+          <div role="menu" style={{
+            position: 'absolute', right: 0, top: 'calc(100% + 6px)', zIndex: 41, minWidth: 230,
+            background: 'white', border: '1px solid #E1E5EC', borderRadius: 10,
+            boxShadow: '0 12px 32px rgba(0,0,0,0.12)', overflow: 'hidden',
+          }}>
+            <p style={{ fontSize: 11.5, color: '#5B6270', margin: 0, padding: '10px 14px 6px' }}>
+              Uses the dates and filters on this page
+            </p>
+            <button role="menuitem" style={item} onClick={() => go('pdf')}>Download PDF</button>
+            <button role="menuitem" style={item} onClick={() => go('xlsx')}>Download Excel (.xlsx)</button>
+          </div>
+        </>
+      )}
+      {err && <p style={{ color: '#DC2626', fontSize: 12, margin: '6px 0 0', position: 'absolute', right: 0, whiteSpace: 'nowrap' }}>{err}</p>}
+    </div>
+  )
+}
+
 function PartPaidCard({ dateFrom, dateTo, repName, fmtCurrency }) {
   const [data, setData] = useState(null)
   const [open, setOpen] = useState(false)

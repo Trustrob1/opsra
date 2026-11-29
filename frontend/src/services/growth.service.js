@@ -131,6 +131,7 @@ export async function getDirectSales(page = 1, pageSize = 20, filters = {}) {
       ...(filters.rep_name  ? { rep_name:  filters.rep_name  } : {}),
       ...(filters.model     ? { model:     filters.model     } : {}),
       ...(filters.variant   ? { variant:   filters.variant   } : {}),
+      ...(filters.region    ? { region:    filters.region    } : {}),   // SALES-REPORT-1
     },
   })
   return r.data.data
@@ -153,9 +154,27 @@ export async function getDirectSalesSummary(filters = {}) {
       ...(filters.rep_name  ? { rep_name:  filters.rep_name  } : {}),
       ...(filters.model     ? { model:     filters.model     } : {}),
       ...(filters.variant   ? { variant:   filters.variant   } : {}),
+      ...(filters.region    ? { region:    filters.region    } : {}),   // SALES-REPORT-1
     },
   })
   return r.data.data
+}
+
+// SALES-REPORT-1: sales-only report for the Sales Record tab's current
+// dates + filters. format: 'pdf' | 'xlsx'. compare mirrors the page's
+// Compare toggle. Returns { blob, filename }.
+export async function downloadSalesReport(format, filters = {}, compare = 'none') {
+  const params = { format, compare }
+  for (const k of ['date_from', 'date_to', 'rep_name', 'model', 'variant', 'region']) {
+    if (filters[k]) params[k] = filters[k]
+  }
+  const r = await axios.get(`${BASE}/api/v1/growth/direct-sales/report`, {
+    ..._h(), params, responseType: 'blob',
+  })
+  const cd = r.headers?.['content-disposition'] || ''
+  const m = cd.match(/filename="?([^";]+)"?/)
+  const filename = m ? m[1] : `Sales_Report.${format}`
+  return { blob: r.data, filename }
 }
 
 export async function getCommissionSales(filters = {}) {
