@@ -236,6 +236,17 @@ export async function getWebchatChats(params = {}) {
   return r.data.data
 }
 
+// ASSESS-2: Business Health Check results
+export async function getAssessments(params = {}) {
+  const r = await api.get('/api/v1/webchat/assessments', { params })
+  return r.data.data
+}
+
+export async function getAssessment(id) {
+  const r = await api.get(`/api/v1/webchat/assessments/${encodeURIComponent(id)}`)
+  return r.data.data
+}
+
 export async function getWebchatChat(id) {
   const r = await api.get(`/api/v1/webchat/chats/${encodeURIComponent(id)}`)
   return r.data.data

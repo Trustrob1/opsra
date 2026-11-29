@@ -60,6 +60,13 @@ def sender() -> str:
     return f"Trust Robert <{addr}>"
 
 
+def fallback_sender() -> Optional[str]:
+    """Opsra's own verified address, still named Trust Robert. Used when Resend refuses the trustrobert.com address
+    (domain not verified in this Resend account)."""
+    addr = os.environ.get("RESEND_FROM_EMAIL", "").strip() or "reports@opsra.io"
+    return f"Trust Robert <{addr}>"
+
+
 def send_email(to: str, subject: str, html_body: str, text: str) -> bool:
     api_key = os.environ.get("RESEND_API_KEY", "")
     if not api_key or not to:
@@ -67,12 +74,24 @@ def send_email(to: str, subject: str, html_body: str, text: str) -> bool:
     try:
         import resend
         resend.api_key = api_key
-        resend.Emails.send({"from": sender(), "to": [to], "subject": subject[:200], "html": html_body, "text": text,
-                            "reply_to": os.environ.get("ASSESSMENT_REPLY_TO", "").strip() or "info@trustrobert.com"})
-        return True
     except Exception as exc:  # S14
-        logger.warning("assessment email failed subject=%s: %s", subject, exc)
+        logger.warning("assessment email: resend unavailable: %s", exc)
         return False
+    msg = {"to": [to], "subject": subject[:200], "html": html_body, "text": text,
+           "reply_to": os.environ.get("ASSESSMENT_REPLY_TO", "").strip() or "info@trustrobert.com"}
+    tried = []
+    for frm in (sender(), fallback_sender()):
+        if not frm or frm in tried:
+            continue
+        tried.append(frm)
+        try:
+            resend.Emails.send({"from": frm, **msg})
+            if len(tried) > 1:
+                logger.info("assessment email sent from fallback sender subject=%s", subject)
+            return True
+        except Exception as exc:  # S14
+            logger.warning("assessment email failed from=%s subject=%s: %s", frm, subject, exc)
+    return False
 
 
 def stop_token(row_id: str) -> str:
@@ -340,3 +359,62 @@ def stop(db, org_id: str, token: str) -> bool:
     db.table(TABLE).update({"stopped_at": _iso(_now()), "stop_reason": "unsubscribed", "next_due_at": None}) \
         .eq("org_id", org_id).eq("email", row["email"]).is_("stopped_at", "null").execute()
     return True
+
+
+# ── Staff view (ASSESS-2) ──────────────────────────────────────────────────
+
+_LIST_COLS = ("id, created_at, first_name, email, whatsapp, business_name, business_type, team_size, timing, score, band, "
+              "priority, top_leaks, lead_id, report_sent_at, next_step, stopped_at, stop_reason")
+
+
+def _status(r: dict) -> str:
+    reason = r.get("stop_reason")
+    if reason == "booked":
+        return "Booked"
+    if reason == "unsubscribed":
+        return "Unsubscribed"
+    if reason == "retaken":
+        return "Took it again"
+    if reason == "done" or int(r.get("next_step") or 0) > LAST_STEP:
+        return "Follow-ups finished"
+    return "In follow-ups"
+
+
+def _view(r: dict) -> dict:
+    band = next((b for b in content.BANDS if b[1] == r.get("band")), None)
+    return {**r, "band_name": band[2] if band else r.get("band"),
+            "leaks": [{"id": i, "name": content.QMAP[i][3]} for i in (r.get("top_leaks") or []) if i in content.QMAP],
+            "status": _status(r), "emailed": bool(r.get("report_sent_at"))}
+
+
+def list_results(db, org_id: str, days: int = 90, priority: Optional[str] = None, limit: int = 50, offset: int = 0) -> dict:
+    since = _iso(_now() - timedelta(days=days))
+    q = db.table(TABLE).select(_LIST_COLS).eq("org_id", org_id).gte("created_at", since)
+    if priority in ("hot", "warm", "nurture"):
+        q = q.eq("priority", priority)
+    rows = (q.order("created_at", desc=True).limit(offset + limit + 1).execute()).data or []
+    page = rows[offset: offset + limit]
+    allr = (db.table(TABLE).select("score, priority").eq("org_id", org_id).gte("created_at", since).execute()).data or []
+    counts = {"all": len(allr), "hot": 0, "warm": 0, "nurture": 0}
+    for x in allr:
+        if x.get("priority") in counts:
+            counts[x["priority"]] += 1
+    avg = round(sum(int(x.get("score") or 0) for x in allr) / len(allr)) if allr else None
+    return {"results": [_view(r) for r in page], "counts": counts, "average_score": avg,
+            "has_more": len(rows) > offset + limit}
+
+
+def get_result(db, org_id: str, result_id: str) -> Optional[dict]:
+    if not re.match(r"^[0-9a-fA-F-]{36}$", result_id or ""):
+        return None
+    r = _one((db.table(TABLE).select("*").eq("org_id", org_id).eq("id", result_id).limit(1).execute()).data)
+    if not r:
+        return None
+    full = content.score(r.get("answers") or {}, r.get("business_type"))
+    labels = {2: "Yes", 1: "Sometimes", 0: "No", "na": "No team yet"}
+    answers = [{"id": q[0], "pillar": content.PILLAR[q[1]], "leak": q[3], "answer": labels.get((r.get("answers") or {}).get(q[0]), "Not answered")}
+               for q in content.QUESTIONS]
+    out = _view(r)
+    out.pop("ip_hash", None)
+    out.update({"answers_list": answers, "fixes": (full or {}).get("top", []), "pillar_names": content.PILLAR})
+    return out

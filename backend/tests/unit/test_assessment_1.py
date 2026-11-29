@@ -334,3 +334,68 @@ def test_wiring():
     assert "app.workers.assessment_worker" in celery_app.conf.include
     beat = celery_app.conf.beat_schedule["assessment-followups"]
     assert beat["task"] == "app.workers.assessment_worker.run_assessment_followups"
+
+
+# ── ASSESS-2: email fallback sender + staff results view ───────────────────
+
+def test_email_falls_back_to_verified_sender(monkeypatch):
+    monkeypatch.setenv("RESEND_API_KEY", "x")
+    monkeypatch.setenv("RESEND_FROM_EMAIL", "reports@opsra.io")
+    monkeypatch.delenv("ASSESSMENT_FROM_EMAIL", raising=False)
+    import resend
+    calls = []
+
+    def fake_send(msg):
+        calls.append(msg["from"])
+        if "trustrobert.com" in msg["from"]:
+            raise Exception("This API key is not authorized to send emails from trustrobert.com")
+        return {"id": "1"}
+
+    monkeypatch.setattr(resend.Emails, "send", staticmethod(fake_send))
+    assert svc.send_email("a@b.co", "s", "<p>h</p>", "t") is True
+    assert calls == ["Trust Robert <info@trustrobert.com>", "Trust Robert <reports@opsra.io>"]
+
+
+def test_email_fails_when_both_senders_refused(monkeypatch):
+    monkeypatch.setenv("RESEND_API_KEY", "x")
+    import resend
+    monkeypatch.setattr(resend.Emails, "send", staticmethod(lambda msg: (_ for _ in ()).throw(Exception("no"))))
+    assert svc.send_email("a@b.co", "s", "h", "t") is False
+
+
+def test_list_and_detail_are_scoped_to_the_business(env):
+    clean, _ = svc.validate(_body())
+    svc.submit(env.db, ORG, KEY, clean, None)
+    other, _ = svc.validate(_body(email="x@y.co"))
+    svc.submit(env.db, "00000000-0000-0000-0000-0000000000bb", KEY, other, None)
+    out = svc.list_results(env.db, ORG)
+    assert out["counts"]["all"] == 1 and out["counts"]["hot"] == 1 and len(out["results"]) == 1
+    r = out["results"][0]
+    assert r["leaks"][0]["name"] == "Slow replies" and r["status"] == "In follow-ups" and r["band_name"]
+    rid = r["id"]
+    d = svc.get_result(env.db, ORG, rid)
+    assert len(d["answers_list"]) == 18 and d["fixes"] and "ip_hash" not in d
+    assert svc.get_result(env.db, "00000000-0000-0000-0000-0000000000bb", rid) is None
+    assert svc.get_result(env.db, ORG, "not-an-id") is None
+
+
+def test_staff_routes_need_a_manager(env):
+    from fastapi.testclient import TestClient
+    from app.database import get_supabase
+    from app.dependencies import get_current_org
+    from app.main import app
+    clean, _ = svc.validate(_body())
+    res = svc.submit(env.db, ORG, KEY, clean, None)
+    app.dependency_overrides[get_supabase] = lambda: env.db
+    try:
+        app.dependency_overrides[get_current_org] = lambda: {"org_id": ORG, "roles": {"template": "owner"}}
+        c = TestClient(app)
+        r = c.get("/api/v1/webchat/assessments")
+        assert r.status_code == 200 and r.json()["data"]["counts"]["all"] == 1
+        assert c.get(f"/api/v1/webchat/assessments/{res['id']}").status_code == 200
+        assert c.get(f"/api/v1/webchat/assessments/{uuid.uuid4()}").status_code == 404
+        app.dependency_overrides[get_current_org] = lambda: {"org_id": ORG, "roles": {"template": "sales_agent"}}
+        assert c.get("/api/v1/webchat/assessments").status_code == 403
+    finally:
+        app.dependency_overrides.pop(get_supabase, None)
+        app.dependency_overrides.pop(get_current_org, None)

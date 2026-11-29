@@ -1,5 +1,6 @@
 /**
  * frontend/src/modules/webchat/WebChatModule.jsx — WEBCHAT-RESULTS-1 / WEBCHAT-CHATS-1
+ * ASSESS-2: third tab, Health Check (Business Health Check results from the website).
  * The Web chat page in the left menu (under Conversations): Results (how the chat is doing) and Chats (every chat, including visitors
  * who left no contact). Owner, operations manager and admin only; the server checks again on every call.
  */
@@ -7,10 +8,11 @@ import { useState } from 'react'
 import { ds } from '../../utils/ds'
 import WebChatResults from './WebChatResults'
 import WebChatChats from './WebChatChats'
+import WebChatHealthCheck from './WebChatHealthCheck'   // ASSESS-2
 
-const TABS = [['results', 'Results'], ['chats', 'Chats']]
+const TABS = [['results', 'Results'], ['chats', 'Chats'], ['health', 'Health Check']]
 
-export default function WebChatModule() {
+export default function WebChatModule({ onOpenLead }) {
   const [tab, setTab] = useState('results')
   return (
     <div style={{ padding: 24 }}>
@@ -25,7 +27,9 @@ export default function WebChatModule() {
           </button>
         ))}
       </div>
-      {tab === 'results' ? <WebChatResults /> : <WebChatChats />}
+      {tab === 'results' && <WebChatResults />}
+      {tab === 'chats' && <WebChatChats />}
+      {tab === 'health' && <WebChatHealthCheck onOpenLead={onOpenLead} />}
     </div>
   )
 }

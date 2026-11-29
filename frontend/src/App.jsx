@@ -1257,7 +1257,7 @@ function AppShell() {
           </div>
         )}
         {view === 'webchat' && webchatOn && (
-          <div style={{ animation: 'fadeIn 0.25s ease' }}><WebChatModule /></div>
+          <div style={{ animation: 'fadeIn 0.25s ease' }}><WebChatModule onOpenLead={openLeadProfile} /></div>
         )}
         {view === 'commissions' && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><CommissionsModule user={user} /></div>

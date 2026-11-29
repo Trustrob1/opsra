@@ -11,6 +11,7 @@ WEBCHAT-1/2 — staff routes (login required). Prefix: /api/v1
   GET  /webchat/analytics?days=30    WEBCHAT-5: funnel, by source, by day, chat facts, cost per chat, AI budget
   GET  /webchat/chats?days&filter&source&limit&offset   WEBCHAT-CHATS-1: every web chat, incl. visitors with no contact
   GET  /webchat/chats/{id}           WEBCHAT-CHATS-1: one chat's messages, cart and what was viewed
+  GET  /webchat/assessments, /webchat/assessments/{id}   ASSESS-2: Business Health Check results
   GET  /webchat/qr.svg?s=tag&download=1   WEBCHAT-5: QR code for the chat link tagged with a source
 """
 from __future__ import annotations
@@ -446,6 +447,26 @@ def chat_one(session_id: str, db=Depends(get_supabase), org=Depends(get_current_
     got = cs.get_chat(db, org["org_id"], session_id)
     if not got:
         raise HTTPException(status_code=404, detail="That chat was not found.")
+    return ok(got)
+
+
+@router.get("/webchat/assessments")
+def assessments(days: int = Query(default=90, ge=1, le=365), priority: Optional[str] = Query(default=None, max_length=10),
+                limit: int = Query(default=50, ge=1, le=100), offset: int = Query(default=0, ge=0, le=100000),
+                db=Depends(get_supabase), org=Depends(get_current_org)):
+    """ASSESS-2: Business Health Check results for this business, newest first. Managers only."""
+    _require_manager(org)
+    from app.services import assessment_service as asv
+    return ok(asv.list_results(db, org["org_id"], days, priority, limit, offset))
+
+
+@router.get("/webchat/assessments/{result_id}")
+def assessment_one(result_id: str, db=Depends(get_supabase), org=Depends(get_current_org)):
+    _require_manager(org)
+    from app.services import assessment_service as asv
+    got = asv.get_result(db, org["org_id"], result_id)
+    if not got:
+        raise HTTPException(status_code=404, detail="That result was not found.")
     return ok(got)
 
 
