@@ -121,3 +121,11 @@
 }
 @media (max-width:360px){.bk-wk-nav{display:none}}
 @media (prefers-reduced-motion:no-preference){.bk-time,.bk-day,.bk-cal-day,.bk-wk-day,.bk-btn{transition:background .15s,border-color .15s,color .15s}}
+/* BOOKING-SVC-SWITCH — pick between the business's services */
+.bk-svc{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:4px;background:#F6F7FA;border-radius:12px;padding:4px;margin:0 0 20px}
+.bk-svc button{min-height:52px;border:0;border-radius:9px;background:transparent;font:inherit;color:#5B6270;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:6px 10px}
+.bk-svc button b{font-size:14px;font-weight:700}
+.bk-svc button span{font-size:13px;font-weight:600}
+.bk-svc button[aria-pressed="true"]{background:#fff;color:#1B1F28;box-shadow:0 1px 3px rgba(27,31,40,.12)}
+.bk-svc button[aria-pressed="true"] span{color:#1F54B8}
+@media (min-width:821px){.bk-svc{max-width:480px}}

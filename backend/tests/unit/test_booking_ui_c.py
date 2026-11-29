@@ -11,9 +11,10 @@ def _call(service):
         getattr(q, m).return_value = q
     q.execute.return_value = MagicMock(data=[{"full_name": "Ada Obi"}])
     cfg = {"label": "consultation", "cancel_cutoff_hours": 12, "calendar_mode": "pool"}
-    with patch.object(rt, "_link_context", return_value=({"lead_id": "l1"}, {"id": "o1", "name": "Velora Studio"}, cfg)), \
+    with patch.object(rt, "_link_context", return_value=({"lead_id": "l1", "org_id": "o1"}, {"id": "o1", "name": "Velora Studio"}, cfg)), \
          patch.object(rt, "_link_service", return_value=service), \
          patch.object(rt, "_current_booking", return_value=None), \
+         patch.object(rt.bk, "list_services", return_value=[service]), \
          patch.object(rt, "_limit"):
         out = rt.public_link("tok", MagicMock(), MagicMock(), db)
     return out.data if hasattr(out, "data") else out["data"]

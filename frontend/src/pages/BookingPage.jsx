@@ -2,6 +2,7 @@
  * frontend/src/pages/BookingPage.jsx
  * BOOKING-1 — public booking page at /b/:token (no login). The token names one lead and one business.
  * Times show in the visitor's own timezone.
+ * BOOKING-SVC-SWITCH — when the business has several services (e.g. 1-hour and 40-minute consultations), the visitor picks one here.
  * BOOKING-UI-C — Opsra blue look: blue band with the service and price, week strip / month calendar, dark summary card.
  */
 import { useEffect, useState, useCallback } from 'react'
@@ -28,6 +29,7 @@ export default function BookingPage({ token }) {
   const [slots, setSlots] = useState([])
   const [picked, setPicked] = useState(null)
   const [staffId, setStaffId] = useState('')      // BOOKING-2D: person chosen by the visitor ('' = anyone)
+  const [serviceId, setServiceId] = useState('')  // BOOKING-SVC-SWITCH: '' = the link's own service
   const [mode, setMode] = useState('pick')       // pick | reschedule | done | cancelled
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState(null)
@@ -38,11 +40,11 @@ export default function BookingPage({ token }) {
 
   useEffect(() => { document.title = 'Book a time'; }, [])
 
-  const loadSlots = useCallback(async (who = staffId) => {
+  const loadSlots = useCallback(async (who = staffId, sid = '') => {
     const from = new Date()
     const to = new Date(Date.now() + 29 * 86400000)
     try {
-      const r = await getLinkSlots(token, ymd(from), ymd(to), who)
+      const r = await getLinkSlots(token, ymd(from), ymd(to), who, sid)
       setSlots(r.data?.slots || [])
     } catch (e) { setErr(apiError(e, 'Could not load times.')) }
   }, [token, staffId])
@@ -62,19 +64,23 @@ export default function BookingPage({ token }) {
   if (!info) return <Shell><p className="bk-sub">Loading…</p></Shell>
 
   const label = info.label || 'booking'
-  const svc = info.service || {}
   const booking = info.booking
   const hasBooking = !!booking && mode !== 'cancelled'
+  // BOOKING-SVC-SWITCH: an existing booking keeps its service; otherwise the visitor's pick, else the link's own
+  const choices = hasBooking ? [] : (info.services || [])
+  const chosen = choices.find((x) => x.id === serviceId) || null
+  const svc = chosen || info.service || {}
+  const svcDeposit = chosen ? chosen.deposit : info.deposit
 
   const doBook = async () => {
     setBusy(true); setErr(null)
     try {
-      const r = await (mode === 'reschedule' ? linkReschedule(token, { start: picked }) : linkBook(token, { start: picked, timezone: tz, ...(staffId ? { staff_id: staffId } : {}) }))
+      const r = await (mode === 'reschedule' ? linkReschedule(token, { start: picked }) : linkBook(token, { start: picked, timezone: tz, ...(staffId ? { staff_id: staffId } : {}), ...(chosen ? { service_id: chosen.id } : {}) }))
       setInfo({ ...info, booking: r.data.booking }); setPayment(r.data.payment || null)
       setMode('done'); setPicked(null)
     } catch (e) {
       setErr(apiError(e))
-      if (e?.response?.status === 409) { setPicked(null); loadSlots() }
+      if (e?.response?.status === 409) { setPicked(null); loadSlots(staffId, serviceId) }
     } finally { setBusy(false) }
   }
 
@@ -117,7 +123,7 @@ export default function BookingPage({ token }) {
       <h1>{info.first_name ? `Hi ${info.first_name}, ${title}` : title.charAt(0).toUpperCase() + title.slice(1)}</h1>
       <p className="bk-band-meta">
         {meta.join(' · ')}
-        {info.deposit && <>{meta.length ? ' · ' : ''}<b className="bk-money">{money(info.deposit.amount, info.deposit.currency)}</b></>}
+        {svcDeposit && <>{meta.length ? ' · ' : ''}<b className="bk-money">{money(svcDeposit.amount, svcDeposit.currency)}</b></>}
       </p>
       {svc.location_text && <p className="bk-band-loc">{svc.location_text}</p>}
     </header>
@@ -142,7 +148,7 @@ export default function BookingPage({ token }) {
     return (
       <Shell>
         <div className="bk-done"><h1>Booking cancelled</h1><p className="bk-sub">You can pick a new time any time.</p>
-          <div className="bk-actions"><button className="bk-btn" onClick={() => { setMode('pick'); loadSlots() }}>Pick a new time</button></div></div>
+          <div className="bk-actions"><button className="bk-btn" onClick={() => { setMode('pick'); loadSlots(staffId, serviceId) }}>Pick a new time</button></div></div>
       </Shell>
     )
   }
@@ -171,14 +177,26 @@ export default function BookingPage({ token }) {
     )
   }
 
-  const deposit = mode !== 'reschedule' ? info.deposit : null
+  const deposit = mode !== 'reschedule' ? svcDeposit : null
+  const sameLength = new Set(choices.map((x) => x.duration_minutes)).size < choices.length
   return (
     <Shell wide band={band}>
+      {choices.length > 1 && (
+        <div className="bk-svc" role="group" aria-label="Choose a service">
+          {choices.map((x) => (
+            <button key={x.id} type="button" aria-pressed={x.id === svc.id}
+              onClick={() => { if (x.id === svc.id) return; setServiceId(x.id); setPicked(null); setSlots([]); loadSlots(staffId, x.id) }}>
+              <b>{(!sameLength && fmtDuration(x.duration_minutes)) || x.name}</b>
+              <span className="bk-money">{x.deposit ? money(x.deposit.amount, x.deposit.currency) : 'Free'}</span>
+            </button>
+          ))}
+        </div>
+      )}
       {mode !== 'reschedule' && (info.staff || []).length > 0 && (
         <div className="bk-who">
           <label htmlFor="bk-who">Who would you like to see?</label>
           <select id="bk-who" value={staffId}
-            onChange={(e) => { setStaffId(e.target.value); setPicked(null); loadSlots(e.target.value) }}>
+            onChange={(e) => { setStaffId(e.target.value); setPicked(null); loadSlots(e.target.value, serviceId) }}>
             <option value="">Anyone available</option>
             {info.staff.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
           </select>

@@ -123,12 +123,16 @@ def _current_booking(db, link: dict) -> Optional[dict]:
     return None
 
 
-def _link_service(db, link: dict) -> dict:
-    services = bk.list_services(db, link["org_id"], active_only=True)
-    if link.get("service_id"):
-        for s in services:
-            if s["id"] == link["service_id"]:
-                return s
+def _link_service(db, link: dict, choice: Optional[str] = None, current: Optional[dict] = None,
+                  services: Optional[list] = None) -> dict:
+    """The service for this link. BOOKING-SVC-SWITCH: an existing booking keeps its own service; otherwise the
+    visitor's choice wins when it is one of the org's active services; otherwise the link's own service."""
+    services = services if services is not None else bk.list_services(db, link["org_id"], active_only=True)
+    for want in ((current or {}).get("service_id"), choice, link.get("service_id")):
+        if want:
+            for s in services:
+                if s["id"] == want:
+                    return s
     if not services:
         raise HTTPException(status_code=404, detail={"code": "NOT_AVAILABLE", "message": "Online booking is not available right now."})
     return services[0]
@@ -145,9 +149,14 @@ def public_link(token: str, request: Request, response: Response, db=Depends(get
     if isinstance(lead, list):
         lead = lead[0] if lead else None
     first = ((lead or {}).get("full_name") or "").split(" ")[0]
-    service = _link_service(db, link)
     from app.services import booking_deposit_service as dep
     cur = _current_booking(db, link)
+    all_services = bk.list_services(db, link["org_id"], active_only=True)
+    service = _link_service(db, link, current=cur, services=all_services)
+
+    def _dep(sv):
+        return ({"amount": sv.get("deposit_amount"), "currency": sv.get("deposit_currency") or "NGN",
+                 "refund_rule": sv.get("deposit_refund_rule") or "before_cutoff"} if dep.has_deposit(sv) else None)
     people = []
     if cfg.get("calendar_mode") == "per_staff" and cfg.get("let_leads_choose_person"):
         ids = set(bk.eligible_staff_ids(db, org["id"], service))
@@ -158,9 +167,10 @@ def public_link(token: str, request: Request, response: Response, db=Depends(get
         "cancel_cutoff_hours": cfg["cancel_cutoff_hours"], "timezone": org.get("timezone") or "Africa/Lagos",
         "service": {k: service.get(k) for k in ("id", "name", "description", "duration_minutes", "medium", "location_text", "requires_approval")},
         "booking": _public_booking(cur),
-        "deposit": ({"amount": service.get("deposit_amount"), "currency": service.get("deposit_currency") or "NGN",
-                     "refund_rule": service.get("deposit_refund_rule") or "before_cutoff"}
-                    if dep.has_deposit(service) else None),
+        "deposit": _dep(service),
+        # BOOKING-SVC-SWITCH: the other services the visitor can switch to (only when there is more than one)
+        "services": [{**{k: sv.get(k) for k in ("id", "name", "duration_minutes", "medium", "location_text")}, "deposit": _dep(sv)}
+                     for sv in all_services] if len(all_services) > 1 else [],
         "payment": dep.public_payment(dep.payment_for_demo(db, org["id"], cur["id"])) if cur else None,
     })
 
@@ -168,14 +178,15 @@ def public_link(token: str, request: Request, response: Response, db=Depends(get
 @router.get("/public/booking/link/{token}/slots")
 def public_slots(token: str, request: Request, response: Response, db=Depends(get_supabase),
                  from_: Optional[str] = Query(None, alias="from"), to: Optional[str] = None,
-                 staff_id: Optional[str] = Query(None, alias="staff", max_length=64)):
+                 staff_id: Optional[str] = Query(None, alias="staff", max_length=64),
+                 service_id: Optional[str] = Query(None, alias="service", max_length=64)):
     _nostore(response)
     _limit(request, "slots", 120, 60)
     link, org, cfg = _link_context(db, token)
-    service = _link_service(db, link)
+    current = _current_booking(db, link)
+    service = _link_service(db, link, choice=service_id, current=current)
     start = _parse_day(from_, datetime.now(timezone.utc).date())
     end = _parse_day(to, start + timedelta(days=13))
-    current = _current_booking(db, link)
     pick = staff_id if (staff_id and cfg.get("let_leads_choose_person")) else None
     slots = bk.get_open_slots(db, org, service, start, end, exclude_demo_id=current["id"] if current else None, rep_id=pick)
     return ok(_slots_payload(org, service, slots))
@@ -187,6 +198,7 @@ class BookBody(BaseModel):
     note: Optional[str] = Field(default=None, max_length=1000)
     website: Optional[str] = Field(default=None, max_length=200)   # honeypot
     staff_id: Optional[str] = Field(default=None, max_length=64)   # BOOKING-2D: only used when the business lets leads choose
+    service_id: Optional[str] = Field(default=None, max_length=64)  # BOOKING-SVC-SWITCH: one of the org's active services
 
 
 @router.post("/public/booking/link/{token}/book")
@@ -198,7 +210,7 @@ def public_book(token: str, body: BookBody, request: Request, response: Response
     link, org, cfg = _link_context(db, token)
     if _current_booking(db, link):
         raise HTTPException(status_code=409, detail={"code": "ALREADY_BOOKED", "message": "You already have a booking. Use reschedule or cancel."})
-    service = _link_service(db, link)
+    service = _link_service(db, link, choice=body.service_id)
     demo = bk.book_slot(db, org["id"], link["lead_id"], service, _parse_start(body.start), source="native",
                         lead_timezone=body.timezone, notes=body.note,
                         rep_id=body.staff_id if (body.staff_id and cfg.get("let_leads_choose_person")) else None,
