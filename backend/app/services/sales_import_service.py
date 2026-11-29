@@ -123,20 +123,12 @@ def _match_rep(rep_name: Optional[str], org_id: str, db) -> tuple:
     """
     if not rep_name:
         return None, None
-    try:
-        result = (
-            db.table("users")
-            .select("id, team, full_name")
-            .eq("org_id", org_id)
-            .ilike("full_name", rep_name.strip())
-            .limit(1)
-            .execute()
-        )
-        rows = result.data or []
-        if rows:
-            return rows[0]["id"], rows[0].get("team")
-    except Exception as exc:
-        logger.warning("_match_rep failed org=%s rep=%s: %s", org_id, rep_name, exc)
+    # SALES-DEDUPE-1: first names / nicknames match too ("Tolu" -> Olukoya
+    # Toluwalope) when exactly one staff member fits.
+    from app.services.sales_dedupe_service import org_users, resolve_rep
+    user = resolve_rep(rep_name, org_users(db, org_id))
+    if user:
+        return user["id"], user.get("team")
     return None, None
 
 
@@ -348,39 +340,57 @@ def validate_and_prepare_transaction_sales_rows(
         except Exception:
             pass
 
-    # Duplicate key uses the raw rep name text, not the matched Opsra
-    # user id — two different real reps who both failed to match
-    # (recorded_by=None) would previously have been falsely treated as
-    # potential duplicates of each other.
-    existing_keys: set = set()
+    # Duplicate key uses the rep name as stored (the staff member's full
+    # name when matched, else the sheet text) — two different real reps who
+    # both failed to match would otherwise be treated as duplicates.
+    # SALES-DEDUPE-1: count-based and ENFORCED — a row already in Sales
+    # Record is skipped (it used to be flagged and inserted again, so every
+    # "Sync now" re-added the whole sheet). Paged past PostgREST's 1000 rows.
+    from collections import Counter
+    existing_counts: Counter = Counter()
     try:
-        res = (
-            db.table("direct_sales")
-            .select("rep_name,sale_date,customer_name,model,amount")
-            .eq("org_id", org_id)
-            .eq("import_source", import_source)
-            .execute()
-        )
-        for r in (res.data or []):
-            if r.get("sale_date"):
-                existing_keys.add((
-                    (r.get("rep_name") or "").strip().lower(),
-                    str(r["sale_date"])[:10],
-                    (r.get("customer_name") or "").strip().lower(),
-                    (r.get("model") or "").strip().lower(),
-                    float(r["amount"]) if r.get("amount") is not None else None,
-                ))
+        start = 0
+        while True:
+            batch = (
+                db.table("direct_sales")
+                .select("rep_name,sale_date,customer_name,model,amount")
+                .eq("org_id", org_id)
+                .eq("import_source", import_source)
+                .order("id")
+                .range(start, start + 999)
+                .execute()
+            ).data or []
+            for r in batch:
+                if r.get("sale_date"):
+                    existing_counts[(
+                        (r.get("rep_name") or "").strip().lower(),
+                        str(r["sale_date"])[:10],
+                        (r.get("customer_name") or "").strip().lower(),
+                        (r.get("model") or "").strip().lower(),
+                        float(r["amount"]) if r.get("amount") is not None else None,
+                    )] += 1
+            if len(batch) < 1000:
+                break
+            start += 1000
     except Exception:
         logger.warning("Phase 4c txn import: duplicate check query failed — skipping.")
 
+    # SALES-DEDUPE-1: the sheet's rep text is resolved to the staff
+    # member's full name once per name, so "Cecilia" and "Cecilia Ajie"
+    # (from invoices) are one rep everywhere. No match = text as written.
+    from app.services.sales_dedupe_service import (
+        display_name, drop_invoice_copies, org_users, resolve_rep,
+    )
+    users = org_users(db, org_id)
     rep_cache: dict = {}
 
     def _get_rep(rep_name: Optional[str]):
         if not rep_name:
-            return None, None
+            return None, None, None
         key = rep_name.strip().lower()
         if key not in rep_cache:
-            rep_cache[key] = _match_rep(rep_name, org_id, db)
+            u = resolve_rep(rep_name, users)
+            rep_cache[key] = (u["id"], u.get("team"), display_name(u)) if u else (None, None, rep_name)
         return rep_cache[key]
 
     row_num = 1  # global counter across all regions, 1-indexed after header
@@ -422,7 +432,7 @@ def validate_and_prepare_transaction_sales_rows(
             # quietly in the background (recorded_by/source_team, for
             # future team/department attribution) — but rep_name_raw, the
             # literal sheet text, is what filtering and display now use.
-            rep_id, rep_team = _get_rep(rep_name_raw)
+            rep_id, rep_team, rep_display = _get_rep(rep_name_raw)
 
             if wm_date:
                 try:
@@ -432,9 +442,11 @@ def validate_and_prepare_transaction_sales_rows(
                 except Exception:
                     pass
 
-            dup_key = ((rep_name_raw or "").lower(), sale_date, (customer_name or "").lower(), (model or "").lower(), amount)
-            if dup_key in existing_keys:
+            dup_key = ((rep_display or "").lower(), sale_date, (customer_name or "").lower(), (model or "").lower(), amount)
+            if existing_counts[dup_key] > 0:
+                existing_counts[dup_key] -= 1
                 duplicate_warnings.append({"row": row_num, "region": region, "sale_date": sale_date, "customer_name": customer_name})
+                continue   # SALES-DEDUPE-1: already in Sales Record
 
             notes = None
             if rep_name_raw and not rep_id:
@@ -452,7 +464,7 @@ def validate_and_prepare_transaction_sales_rows(
                 "variant":               variant,
                 "units":                 units,
                 "reconciliation_status": reconciliation_status,
-                "rep_name":              rep_name_raw,
+                "rep_name":              rep_display,
                 "source_team":           rep_team,
                 "recorded_by":           rep_id,
                 "notes":                 notes,
@@ -461,11 +473,20 @@ def validate_and_prepare_transaction_sales_rows(
                 "updated_at":            now_iso,
             })
 
+    # SALES-DEDUPE-1: a sale already in Sales Record from its paid invoice
+    # is not added again from the sheet.
+    valid_rows, invoice_copies = drop_invoice_copies(db, org_id, valid_rows)
+
     return {
         "valid_rows":         valid_rows,
         "error_rows":         error_rows,
         "duplicate_warnings": duplicate_warnings,
         "already_imported":   already_imported,
+        "invoice_copies":     [
+            {"sale_date": r["sale_date"], "region": r["region"], "rep_name": r["rep_name"],
+             "customer_name": r["customer_name"], "amount": r["amount"]}
+            for r in invoice_copies
+        ],
     }
 
 

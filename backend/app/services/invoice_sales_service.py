@@ -260,7 +260,12 @@ def sync_invoice(db, org_id: str, invoice_id: str) -> dict:
                       default=None)
         if since and settled and settled < since:
             return {"action": "before_switch"}
-        n = _insert(db, build_invoice_rows(db, org_id, doc, receipts))
+        rows = build_invoice_rows(db, org_id, doc, receipts)
+        n = _insert(db, rows)
+        if n:
+            # SALES-DEDUPE-1: the same sale imported earlier from the sales sheet goes
+            from app.services.sales_dedupe_service import remove_sheet_copies
+            remove_sheet_copies(db, org_id, rows)
         return {"action": "added" if n else "none", "rows": n}
     except Exception as exc:  # S14
         logger.warning("invoice_sales: sync failed org=%s invoice=%s: %s", org_id, invoice_id, exc)
