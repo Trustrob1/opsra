@@ -195,6 +195,7 @@ celery_app = Celery(
         "app.workers.plan_credit_worker",                # ← PLANS-3 (monthly credit a plan includes)
         "app.workers.order_confirm_worker",               # ← ORDER-GATE-1 (10 minute order confirmation check)
         "app.workers.webchat_worker",                    # ← WEBCHAT-1 (expire idle chat sessions)
+        "app.workers.assessment_worker",                 # ← ASSESS-1 (Business Health Check follow-ups)
         "app.workers.invoice_worker",                    # ← INV-5 (overdue reminders, quote expiry)
         "app.workers.stock_worker",                      # ← STOCK-3 (website holds, low-stock alert)
         "app.workers.report_worker",                     # ← REPORT-1 (daily + weekly owner reports)
@@ -775,6 +776,15 @@ celery_app.conf.beat_schedule = {
     # webchat-sweep — hourly at :20  (WEBCHAT-1)                          #
     # Expires web chat sessions past their sliding 30-day life.           #
     # ------------------------------------------------------------------ #
+    # ------------------------------------------------------------------ #
+    # assessment-followups — hourly at :35  (ASSESS-1)                   #
+    # Business Health Check: Day 1 owner reminder, Day 2 / 5 / 7 emails.  #
+    # ------------------------------------------------------------------ #
+    "assessment-followups": {
+        "task": "app.workers.assessment_worker.run_assessment_followups",
+        "schedule": crontab(minute=35),
+    },
+
     "webchat-sweep": {
         "task": "app.workers.webchat_worker.run_webchat_sweep",
         "schedule": crontab(minute=20),
