@@ -812,7 +812,7 @@ function AppShell() {
   const visibleNav = NAV.filter(item => {
     // HOSP-1: the hotel menu belongs to hospitality businesses; they see it instead of the sales-and-marketing items
     if (item.group === 'hospitality') return isHospitality && _userTemplate !== 'affiliate_partner' && _userTemplate !== 'inventory_manager'
-    if (isHospitality && ['sales_marketing', 'business_activities'].includes(item.group) && item.id !== 'conversations') return false
+    if (isHospitality && !['conversations', 'sales', 'invoices', 'inventory', 'tasks', 'reports'].includes(item.id)) return false   // everything else is for other kinds of business
     // STOCK-4: the Inventory Manager sees Inventory and nothing else (the server answers 403 everywhere else)
     if (_userTemplate === 'inventory_manager') return item.id === 'inventory' || item.id === 'deliveries'
     // SCOPE-1: everyone but affiliates; reps see only their own sales there

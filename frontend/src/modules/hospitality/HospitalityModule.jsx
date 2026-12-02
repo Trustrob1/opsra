@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { CalendarDays, Sparkles, UtensilsCrossed, Globe } from 'lucide-react'
 import { ds } from '../../utils/ds'
+import { useIsMobile } from '../../hooks/useIsMobile'
 import { card, btnP, btnG, errBox } from '../inventory/stockUi'
 import { getOverview, getProperties, hospError } from '../../services/hospitality.service'
 import HospitalityOnboarding from './HospitalityOnboarding'
@@ -27,6 +28,8 @@ export default function HospitalityModule() {
   const [tab, setTab] = useState('overview')
   const [wizard, setWizard] = useState(false)
   const [err, setErr] = useState('')
+  const isMobile = useIsMobile()
+  const pad = { padding: isMobile ? 16 : 28, fontFamily: ds.fontDm }
 
   const load = useCallback(() => {
     Promise.all([getOverview(), getProperties()])
@@ -35,22 +38,26 @@ export default function HospitalityModule() {
   }, [])
   useEffect(() => { load() }, [load])
 
-  if (err) return <div style={errBox} role="alert">{err}</div>
-  if (!overview) return <div style={{ padding: 24, color: ds.gray }}>Loading…</div>
+  if (err) return <div style={pad}><div style={errBox} role="alert">{err}</div></div>
+  if (!overview) return <div style={{ ...pad, color: ds.gray }}>Loading…</div>
 
   const canManage = !!overview.can_manage
   const property = properties.find((p) => p.id === propertyId) || null
 
   if (wizard || (properties.length === 0 && !overview.onboarding?.completed)) {
-    return canManage
-      ? <HospitalityOnboarding onDone={load} />
-      : <div style={card}>Your property has not been set up yet. Ask the owner or a manager to finish the set-up.</div>
+    return (
+      <div style={pad}>
+        {canManage
+          ? <HospitalityOnboarding onDone={load} />
+          : <div style={card}>Your property has not been set up yet. Ask the owner or a manager to finish the set-up.</div>}
+      </div>
+    )
   }
 
   return (
-    <div style={{ maxWidth: 980 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
-        <h2 style={{ margin: 0, color: ds.dark }}>{property ? property.name : 'Hotel and shortlets'}</h2>
+    <div style={pad}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
+        <h1 style={{ margin: 0, fontSize: 22, color: ds.dark }}>{property ? property.name : 'Hotel and shortlets'}</h1>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
           {properties.length > 1 && (
             <select aria-label="Property" value={propertyId} onChange={(e) => setPropertyId(e.target.value)}
