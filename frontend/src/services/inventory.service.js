@@ -104,3 +104,12 @@ export async function openProof(id, onError) {
   }
 }
 export const getHolds         = (params = {}) => api.get('/api/v1/inventory/holds', { params }).then(d)   // HOLDS-1
+
+// COUNT-1 — stock counts and barcode look-up
+export const lookupCode       = (code) => api.get('/api/v1/inventory/lookup', { params: { code } }).then(d)
+export const listCounts       = () => api.get('/api/v1/inventory/counts').then(d)
+export const startCount       = (location_id) => api.post('/api/v1/inventory/counts', { location_id }).then(d)
+export const getCount         = (id) => api.get(`/api/v1/inventory/counts/${id}`).then(d)
+export const saveCountLines   = (id, counts) => api.put(`/api/v1/inventory/counts/${id}/lines`, { counts }).then(d)
+export const finishCount      = (id) => api.post(`/api/v1/inventory/counts/${id}/finish`).then(d)
+export const cancelCount      = (id) => api.post(`/api/v1/inventory/counts/${id}/cancel`).then(d)

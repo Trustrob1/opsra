@@ -54,6 +54,7 @@ from app.services import inventory_service as stock
 from app.services import invoice_sales_service as sales
 from app.services import stock_transfer_service as transfers
 from app.services import stock_request_service as move_requests   # STOCK-4
+from app.services import stock_count_service as counts   # COUNT-1
 from app.services import plan_gate_service as plan_gate
 
 logger = logging.getLogger(__name__)
@@ -215,6 +216,7 @@ class ItemPatch(_Strict):
     cost_price: Optional[Decimal] = Field(None, ge=0, le=100_000_000_000)
     reorder_level: Optional[int] = Field(None, ge=0, le=1_000_000)
     sku: Optional[str] = Field(None, max_length=100)
+    barcode: Optional[str] = Field(None, max_length=100)
 
 
 def _fail(e: stock.StockError) -> JSONResponse:
@@ -423,6 +425,72 @@ async def post_adjust(body: AdjustIn, org: dict = Depends(_handler), db=Depends(
 async def patch_item(body: ItemPatch, org: dict = Depends(_handler), db=Depends(get_supabase)):
     try:
         return ok(data=stock.update_item(db, _org_id(org), body.model_dump(mode="json", exclude_unset=True)))
+    except stock.StockError as e:
+        return _fail(e)
+
+
+# ───────────────────────────── COUNT-1: stock counts and barcode look-up ─────────────────────────────
+
+class CountStartIn(_Strict):
+    location_id: UUID
+
+
+class CountLineIn(_Strict):
+    line_id: UUID
+    counted: Optional[int] = Field(None, ge=0, le=1_000_000)
+
+
+class CountSaveIn(_Strict):
+    counts: List[CountLineIn] = Field(..., max_length=2000)
+
+
+@router.get("/inventory/lookup")
+async def get_lookup(code: str = Query(..., min_length=1, max_length=100), org: dict = Depends(get_current_org), db=Depends(get_supabase)):
+    """A scanned barcode or SKU -> the product and size (used by the till and the count screen)."""
+    return ok(data=counts.lookup(db, _org_id(org), code))
+
+
+@router.get("/inventory/counts")
+async def get_counts(org: dict = Depends(_handler), db=Depends(get_supabase)):
+    return ok(data=counts.list_counts(db, _org_id(org)))
+
+
+@router.post("/inventory/counts", status_code=201)
+async def post_count(body: CountStartIn, org: dict = Depends(_handler), db=Depends(get_supabase)):
+    try:
+        return ok(data=counts.start(db, _org_id(org), _uid(org), str(body.location_id)))
+    except stock.StockError as e:
+        return _fail(e)
+
+
+@router.get("/inventory/counts/{count_id}")
+async def get_count(count_id: UUID, org: dict = Depends(_handler), db=Depends(get_supabase)):
+    try:
+        return ok(data=counts.get_count(db, _org_id(org), str(count_id)))
+    except stock.StockError as e:
+        return _fail(e)
+
+
+@router.put("/inventory/counts/{count_id}/lines")
+async def put_count_lines(count_id: UUID, body: CountSaveIn, org: dict = Depends(_handler), db=Depends(get_supabase)):
+    try:
+        return ok(data=counts.save_counts(db, _org_id(org), str(count_id), body.model_dump(mode="json")["counts"]))
+    except stock.StockError as e:
+        return _fail(e)
+
+
+@router.post("/inventory/counts/{count_id}/finish")
+async def post_count_finish(count_id: UUID, org: dict = Depends(_handler), db=Depends(get_supabase)):
+    try:
+        return ok(data=counts.finish(db, _org_id(org), _uid(org), str(count_id)))
+    except stock.StockError as e:
+        return _fail(e)
+
+
+@router.post("/inventory/counts/{count_id}/cancel")
+async def post_count_cancel(count_id: UUID, org: dict = Depends(_handler), db=Depends(get_supabase)):
+    try:
+        return ok(data=counts.cancel(db, _org_id(org), str(count_id)))
     except stock.StockError as e:
         return _fail(e)
 

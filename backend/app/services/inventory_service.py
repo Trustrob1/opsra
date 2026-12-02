@@ -697,7 +697,7 @@ def adjust_many(db, org_id: str, user_id: Optional[str], body: dict) -> dict:
 
 
 def update_item(db, org_id: str, body: dict) -> dict:
-    """Cost price, reorder level and SKU for one product + size. Creates the item row if it isn't there yet."""
+    """Cost price, reorder level, SKU and barcode for one product + size. Creates the item row if it isn't there yet."""
     prod = _product(db, org_id, body.get("product_id"))
     variant = clean_variant(prod, body.get("variant"))
     patch: dict = {"updated_at": _now()}
@@ -709,6 +709,13 @@ def update_item(db, org_id: str, body: dict) -> dict:
             _qty(body["reorder_level"], "reorder_level", allow_zero=True)
     if "sku" in body:
         patch["sku"] = (str(body.get("sku") or "").strip()[:100]) or None
+    if "barcode" in body:   # COUNT-1: one barcode belongs to one product size
+        code = (str(body.get("barcode") or "").strip()[:100]) or None
+        if code:
+            clash = _rows(db.table("stock_items").select("product_id, variant").eq("org_id", org_id).eq("barcode", code).execute())
+            if any((c["product_id"], c.get("variant") or "") != (prod["id"], variant) for c in clash):
+                raise StockError("VALIDATION_ERROR", "Another product or size already uses that barcode.", 422, "barcode")
+        patch["barcode"] = code
     rows = _rows(db.table("stock_items").select("id").eq("org_id", org_id).eq("product_id", prod["id"])
                  .eq("variant", variant).limit(1).execute())
     if rows:
@@ -745,7 +752,7 @@ def overview(db, org_id: str, manager: bool, q: Optional[str] = None, location_i
     loc_ids = {l["id"] for l in locations}
     if location_id and str(location_id) not in loc_ids:
         raise StockError("NOT_FOUND", "Location not found.", 404, "location_id")
-    items = _rows(db.table("stock_items").select("id, product_id, variant, sku, cost_price, reorder_level")
+    items = _rows(db.table("stock_items").select("id, product_id, variant, sku, barcode, cost_price, reorder_level")
                   .eq("org_id", org_id).execute())
     by_key = {(i["product_id"], i["variant"] or ""): i for i in items}
     levels: dict = {}
@@ -780,6 +787,7 @@ def overview(db, org_id: str, manager: bool, q: Optional[str] = None, location_i
                 else settings["default_reorder_level"]
             row = {"product_id": p["id"], "title": p.get("title"), "image_url": p.get("image_url"), "variant": variant,
                    "sku": (item or {}).get("sku") or (meta.get(variant.lower()) or {}).get("sku"),
+                   "barcode": (item or {}).get("barcode"),
                    "old_size": variant in extra, "product_active": active,
                    "reorder_level": reorder, "low": tot["available"] <= reorder, **tot, "locations": per}
             if manager:

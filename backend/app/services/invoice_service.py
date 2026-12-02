@@ -896,6 +896,13 @@ def search_products(db, org_id: str, q: Optional[str] = None, limit: int = 20) -
              "available": r.get("available"), "sizes": product_sizes(r)} for r in rows[:limit]]
 
 
+def search_products_by_ids(db, org_id: str, ids: list) -> list:
+    """COUNT-1: the same shape as search_products, for known product ids (a scanned barcode)."""
+    res = db.table("products").select("id, title, price, image_url, available, is_active, variants").eq("org_id", org_id).in_("id", ids).execute()
+    return [{"id": r["id"], "title": r.get("title"), "price": r.get("price"), "image_url": r.get("image_url"),
+             "available": r.get("available"), "sizes": product_sizes(r)} for r in ((res.data or []) if res else []) if r.get("is_active") is not False]
+
+
 def search_contacts(db, org_id: str, q: Optional[str] = None, limit: int = 10) -> list:
     """Leads to bill (works for every product mode; /leads itself is closed to WhatsApp-only and web-chat-only orgs)."""
     needle = _needle(q)

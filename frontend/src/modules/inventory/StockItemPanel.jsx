@@ -16,6 +16,7 @@ export default function StockItemPanel({ row, locations, canManage, canPrice, on
   const [cost, setCost] = useState(row.cost_price != null ? String(row.cost_price) : '')
   const [reorder, setReorder] = useState(String(row.reorder_level ?? ''))
   const [sku, setSku] = useState(row.sku || '')
+  const [barcode, setBarcode] = useState(row.barcode || '')   // COUNT-1
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
@@ -35,7 +36,7 @@ export default function StockItemPanel({ row, locations, canManage, canPrice, on
     setBusy(true); setErr(''); setMsg('')
     try {
       await updateStockItem({ product_id: row.product_id, variant: row.variant || null, cost_price: cost === '' ? null : cost,
-        reorder_level: reorder === '' ? null : Number(reorder), sku: sku.trim() || null })
+        reorder_level: reorder === '' ? null : Number(reorder), sku: sku.trim() || null, barcode: barcode.trim() || null })
       setMsg('Saved.')
       onChanged?.()
     } catch (e) {
@@ -84,6 +85,8 @@ export default function StockItemPanel({ row, locations, canManage, canPrice, on
               <input id="it-reorder" style={inp} inputMode="numeric" maxLength={7} value={reorder} onChange={(e) => setReorder(e.target.value.replace(/\D/g, ''))} /></div>
             <div><label style={lab} htmlFor="it-sku">SKU</label>
               <input id="it-sku" style={inp} maxLength={100} value={sku} onChange={(e) => setSku(e.target.value)} /></div>
+            <div><label style={lab} htmlFor="it-barcode">Barcode</label>
+              <input id="it-barcode" style={inp} maxLength={100} placeholder="Scan it here" value={barcode} onChange={(e) => setBarcode(e.target.value)} /></div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 12 }}>
             <button type="button" style={disabled(btnG, busy || !costOk || !reorderOk)} disabled={busy || !costOk || !reorderOk} onClick={save}>{busy ? 'Saving…' : 'Save details'}</button>
