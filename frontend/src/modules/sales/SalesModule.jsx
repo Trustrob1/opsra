@@ -17,6 +17,7 @@ import { PendingPaymentRow } from '../invoices/PendingPayments'
 import { ReturnsList } from '../invoices/ReturnsPanel'   // RETURNS-1
 import SaleForm from './SaleForm'
 import SalesReport from './SalesReport'
+import DayClose from './DayClose'   // DAY-CLOSE-1
 
 const PAGE = 50
 
@@ -42,9 +43,10 @@ export default function SalesModule() {
   const tabs = [['new', 'Make a sale'], ['mine', manager ? 'All sales' : 'My sales'],
     ['waiting', `${canConfirm ? 'Payments to confirm' : 'Waiting for an admin'}${waiting ? ` (${waiting})` : ''}`],
     ['returns', 'Returns'],
+    ...(manager ? [['day', 'End of day']] : []),
     ...(reports ? [['report', 'Report']] : [])]
   return (
-    <div style={{ padding: 'clamp(14px, 3vw, 28px)', maxWidth: 1000, margin: '0 auto', display: 'grid', gap: 16, fontFamily: ds.fontDm }}>
+    <div style={{ padding: 'clamp(14px, 3vw, 28px)', maxWidth: tab === 'new' ? 1320 : 1000, margin: '0 auto', display: 'grid', gap: 16, fontFamily: ds.fontDm }}>
       <h1 style={{ margin: 0, fontSize: 24, color: ds.dark }}>Sales</h1>
       <div role="tablist" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', borderBottom: `1px solid ${ds.border}` }}>
         {tabs.map(([id, label]) => (
@@ -59,6 +61,7 @@ export default function SalesModule() {
       {tab === 'mine' && <SalesList key={tick} onOpen={setOpenId} />}
       {tab === 'waiting' && <Approvals key={tick} manager={canConfirm} onChanged={refresh} />}
       {tab === 'returns' && <ReturnsList key={tick} onChanged={refresh} />}
+      {tab === 'day' && manager && <DayClose />}
       {tab === 'report' && reports && <SalesReport />}
       {openId && <InvoiceEditor docId={openId} onClose={() => setOpenId(null)} onChanged={refresh} />}
     </div>

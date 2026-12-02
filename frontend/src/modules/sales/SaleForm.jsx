@@ -4,19 +4,22 @@
  * invoice, issues it (holding the stock), records the payment and, if the customer took the goods, marks them
  * delivered. When the business wants payments confirmed, a rep's payment waits for an admin instead.
  * Not enough stock -> the same "take it from another location / ask an admin" dialog as the invoice editor.
+ * POS-1 — laid out like a till: product tiles on the left, the sale on the right (phone: tiles, then a Review step).
  */
 import { useEffect, useMemo, useState } from 'react'
-import { CheckCircle2, Clock, Minus, Plus, ShoppingCart, Trash2, X } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, Clock, Minus, Plus, ShoppingCart, Trash2, X } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import {
   makeSale, finishSale, getStockCheck, issueDoc, requestStock, getInvoiceSettings, apiError, errorCode, errorData,
 } from '../../services/invoices.service'
 import { naira, METHOD_LABEL, card, lab, inp, btnP, btnG, disabled, todayYmd } from '../invoices/invoiceUi'
-import { ContactSearch, ProductPicker } from '../invoices/InvoiceEditor'
+import { ContactSearch } from '../invoices/InvoiceEditor'
 import RegionSelect from '../invoices/RegionSelect'
 import { useRegions, lastRegion } from '../invoices/useRegions'
 import { useStock, startLocation, rememberLocation, useAvailability } from '../invoices/useStock'
 import ShortStockDialog from '../invoices/ShortStockDialog'
+import { useIsMobile } from '../../hooks/useIsMobile'
+import PosGrid from './PosGrid'   // POS-1
 
 const MANUAL = ['bank_transfer', 'cash', 'pos', 'ussd', 'other']
 const num = (v) => { const n = parseFloat(String(v ?? '').replace(/,/g, '')); return Number.isFinite(n) ? n : 0 }
@@ -32,6 +35,9 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
   const [err, setErr] = useState('')
   const [short, setShort] = useState(null)   // { check, docId }
   const [done, setDone] = useState(null)
+  const isMobile = useIsMobile()
+  const [view, setView] = useState('items')   // phone only: 'items' | 'cart'
+  const [gridIds, setGridIds] = useState([])
   const set = (patch) => setF((x) => ({ ...x, ...patch }))
 
   useEffect(() => {
@@ -42,7 +48,7 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
     if (stock.locations.length) setF((x) => (x.location_id ? x : { ...x, location_id: startLocation(stock.locations, x.region) }))
   }, [stock.locations])
 
-  const left = useAvailability(stock.enabled, f.location_id, f.items.map((l) => l.product_id))
+  const left = useAvailability(stock.enabled, f.location_id, [...gridIds, ...f.items.map((l) => l.product_id)])
   const leftFor = (l) => (left ? (left[l.product_id]?.[l.sizes?.length ? l.variant : ''] ?? 0) : null)
 
   const totals = useMemo(() => {
@@ -52,12 +58,14 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
     return { sub, tax, total: net + tax }
   }, [f.items, f.discount, vat])
 
-  const addLine = (p) => {
+  const addLine = (p, size) => {   // a tap on a tile: one more of the same line, or a new line
     const sizes = p.sizes || []
-    const only = sizes.length === 1 ? sizes[0] : null
+    const at = f.items.findIndex((l) => l.product_id === p.id && (l.variant || '') === (size?.title || ''))
+    if (at >= 0) { setLine(at, { quantity: num(f.items[at].quantity) + 1 }); return }
     set({ items: [...f.items, { key: `${p.id}-${Date.now()}`, product_id: p.id, description: p.title, sizes, quantity: 1,
-      variant: only ? only.title : '', unit_price: only && only.price != null ? only.price : (sizes.length ? '' : (p.price ?? '')) }] })
+      variant: size ? size.title : '', unit_price: size && size.price != null ? size.price : (p.price ?? '') }] })
   }
+  const inCart = (id) => f.items.filter((l) => l.product_id === id).reduce((s, l) => s + num(l.quantity), 0)
   const setLine = (i, patch) => set({ items: f.items.map((l, n) => (n === i ? { ...l, ...patch } : l)) })
   const pickSize = (i, title) => {
     const size = (f.items[i].sizes || []).find((s) => s.title === title)
@@ -84,7 +92,7 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
     ...(f.pay === 'part' ? { amount: String(num(f.amount)) } : {}),
   })
 
-  const finished = (out) => { setDone(out); setShort(null); setF(blank()); onSaved?.() }
+  const finished = (out) => { setDone(out); setShort(null); setF(blank()); setView('items'); onSaved?.() }
 
   const save = async () => {
     const p = problem()
@@ -146,112 +154,144 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
     </label>
   )
 
-  return (
-    <div style={{ display: 'grid', gap: 14 }}>
-      <section style={{ ...card, display: 'grid', gap: 12 }}>
-        <b style={{ color: ds.dark }}>Customer</b>
-        <ContactSearch onPick={(c) => set({ lead_id: c.id, customer_name: c.full_name || '', customer_phone: c.whatsapp || c.phone || '' })} />
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 10 }}>
-          <div><label style={lab} htmlFor="sale-name">Name</label>
-            <input id="sale-name" style={inp} maxLength={200} value={f.customer_name} onChange={(e) => set({ customer_name: e.target.value, lead_id: null })} /></div>
-          <div><label style={lab} htmlFor="sale-phone">Phone</label>
-            <input id="sale-phone" style={inp} maxLength={30} inputMode="tel" value={f.customer_phone} onChange={(e) => set({ customer_phone: e.target.value })} /></div>
-          <RegionSelect id="sale-region" regions={regions} value={f.region} onChange={(v) => set({ region: v })} />
-          <div><label style={lab} htmlFor="sale-loc">Goods come from</label>
-            <select id="sale-loc" style={inp} value={f.location_id} onChange={(e) => set({ location_id: e.target.value })}>
-              <option value="">Choose a location</option>
-              {stock.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+  const count = f.items.reduce((n, l) => n + num(l.quantity), 0)
+  const customer = (
+    <section style={{ display: 'grid', gap: 10 }}>
+      <b style={{ color: ds.dark }}>Customer</b>
+      <ContactSearch onPick={(c) => set({ lead_id: c.id, customer_name: c.full_name || '', customer_phone: c.whatsapp || c.phone || '' })} />
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
+        <div><label style={lab} htmlFor="sale-name">Name</label>
+          <input id="sale-name" style={inp} maxLength={200} value={f.customer_name} onChange={(e) => set({ customer_name: e.target.value, lead_id: null })} /></div>
+        <div><label style={lab} htmlFor="sale-phone">Phone</label>
+          <input id="sale-phone" style={inp} maxLength={30} inputMode="tel" value={f.customer_phone} onChange={(e) => set({ customer_phone: e.target.value })} /></div>
+        <RegionSelect id="sale-region" regions={regions} value={f.region} onChange={(v) => set({ region: v })} />
+        <div><label style={lab} htmlFor="sale-loc">Goods come from</label>
+          <select id="sale-loc" style={inp} value={f.location_id} onChange={(e) => set({ location_id: e.target.value })}>
+            <option value="">Choose a location</option>
+            {stock.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+          </select></div>
+      </div>
+      {f.lead_id && <small style={{ color: ds.gray }}>Linked to the contact in Opsra. Change the name to type a new customer instead.</small>}
+    </section>
+  )
+
+  const lines = (
+    <section style={{ display: 'grid', gap: 10 }}>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><ShoppingCart size={16} color={ds.tealDark} /><b style={{ color: ds.dark }}>Current sale</b></div>
+      {f.items.length === 0 && <div style={{ color: ds.gray, fontSize: 14 }}>Nothing yet. Tap a product to add it.</div>}
+      {f.items.map((l, i) => {
+        const have = l.sizes?.length && !l.variant ? null : leftFor(l)
+        const over = have !== null && num(l.quantity) > have
+        return (
+          <div key={l.key} style={{ borderTop: i ? `1px solid ${ds.border}` : 'none', paddingTop: i ? 10 : 0, display: 'grid', gap: 6 }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <b style={{ color: ds.dark, flex: 1, fontSize: 14.5 }}>{l.description}{l.variant ? ` · ${l.variant}` : ''}</b>
+              <b style={{ color: ds.dark }}>{naira(num(l.unit_price) * num(l.quantity))}</b>
+              <button type="button" aria-label={`Remove ${l.description}`} style={{ ...btnG, padding: '0 8px', minHeight: 36, color: ds.red }} onClick={() => set({ items: f.items.filter((_, n) => n !== i) })}><Trash2 size={15} /></button>
+            </div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              {l.sizes?.length > 0 && !l.variant && (
+                <select aria-label={`Size of ${l.description}`} style={{ ...inp, width: 'auto', minHeight: 40 }} value={l.variant} onChange={(e) => pickSize(i, e.target.value)}>
+                  <option value="">Choose size</option>
+                  {l.sizes.map((z) => <option key={z.title} value={z.title}>{z.title}</option>)}
+                </select>
+              )}
+              <button type="button" aria-label="One less" style={{ ...btnG, padding: '0 10px', minHeight: 40 }} onClick={() => setLine(i, { quantity: Math.max(1, num(l.quantity) - 1) })}><Minus size={14} /></button>
+              <input aria-label={`Quantity of ${l.description}`} style={{ ...inp, width: 56, minHeight: 40, textAlign: 'center' }} inputMode="numeric" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} />
+              <button type="button" aria-label="One more" style={{ ...btnG, padding: '0 10px', minHeight: 40 }} onClick={() => setLine(i, { quantity: num(l.quantity) + 1 })}><Plus size={14} /></button>
+              <span style={{ color: ds.gray }}>×</span>
+              <input aria-label={`Price of ${l.description}`} style={{ ...inp, width: 110, minHeight: 40 }} inputMode="decimal" placeholder="Price" value={l.unit_price} onChange={(e) => setLine(i, { unit_price: e.target.value })} />
+            </div>
+            {have !== null && <small style={{ color: over ? ds.red : ds.gray }}>{over ? `Only ${have} left here. Saving will offer another location.` : `${have} left here`}</small>}
+          </div>
+        )
+      })}
+      <div style={{ display: 'grid', gap: 4, justifyItems: 'end', fontSize: 14, color: ds.gray, borderTop: `1px solid ${ds.border}`, paddingTop: 10 }}>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+          <label htmlFor="sale-disc">Discount (₦)</label>
+          <input id="sale-disc" style={{ ...inp, width: 120, minHeight: 40 }} inputMode="decimal" value={f.discount} onChange={(e) => set({ discount: e.target.value })} />
+        </div>
+        {totals.tax > 0 && <span>VAT {naira(totals.tax)}</span>}
+        <b style={{ fontSize: 22, color: ds.dark }}>Total {naira(totals.total)}</b>
+      </div>
+    </section>
+  )
+
+  const payBox = (
+    <section style={{ display: 'grid', gap: 12 }}>
+      <b style={{ color: ds.dark }}>Payment</b>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }} role="radiogroup" aria-label="Did the customer pay?">
+        {radio('paid', 'Paid in full')}{radio('part', 'Part paid')}{radio('unpaid', 'Not paid yet')}
+      </div>
+      {f.pay !== 'unpaid' && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
+          {f.pay === 'part' && <div><label style={lab} htmlFor="sale-amt">Amount paid (₦)</label>
+            <input id="sale-amt" style={inp} inputMode="decimal" value={f.amount} onChange={(e) => set({ amount: e.target.value })} />
+            <small style={{ color: ds.gray }}>Balance after: {naira(Math.max(0, totals.total - num(f.amount)))}</small></div>}
+          <div><label style={lab} htmlFor="sale-method">How they paid</label>
+            <select id="sale-method" style={inp} value={f.method} onChange={(e) => set({ method: e.target.value })}>
+              {MANUAL.map((m) => <option key={m} value={m}>{METHOD_LABEL[m]}</option>)}
             </select></div>
+          <div><label style={lab} htmlFor="sale-date">Date paid</label>
+            <input id="sale-date" type="date" style={inp} max={todayYmd()} value={f.paid_at} onChange={(e) => set({ paid_at: e.target.value })} /></div>
+          <div><label style={lab} htmlFor="sale-ref">Reference (optional)</label>
+            <input id="sale-ref" style={inp} maxLength={200} placeholder="e.g. transfer reference" value={f.reference} onChange={(e) => set({ reference: e.target.value })} /></div>
         </div>
-        {f.lead_id && <small style={{ color: ds.gray }}>Linked to the contact in Opsra. Change the name to type a new customer instead.</small>}
-      </section>
-
-      <section style={{ ...card, display: 'grid', gap: 10 }}>
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><ShoppingCart size={16} color={ds.tealDark} /><b style={{ color: ds.dark }}>Products</b></div>
-        {f.items.length === 0 && <div style={{ color: ds.gray, fontSize: 14 }}>No products yet. Add what the customer is buying.</div>}
-        {f.items.map((l, i) => {
-          const have = l.sizes?.length && !l.variant ? null : leftFor(l)
-          const over = have !== null && num(l.quantity) > have
-          return (
-            <div key={l.key} style={{ borderTop: i ? `1px solid ${ds.border}` : 'none', paddingTop: i ? 10 : 0, display: 'grid', gap: 8 }}>
-              <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                <b style={{ color: ds.dark, flex: '1 1 160px' }}>{l.description}</b>
-                {l.sizes?.length > 0 && (
-                  <select aria-label={`Size of ${l.description}`} style={{ ...inp, width: 'auto', minWidth: 130 }} value={l.variant} onChange={(e) => pickSize(i, e.target.value)}>
-                    <option value="">Choose size</option>
-                    {l.sizes.map((s) => <option key={s.title} value={s.title}>{s.title}</option>)}
-                  </select>
-                )}
-                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                  <button type="button" aria-label="One less" style={{ ...btnG, padding: '0 10px' }} onClick={() => setLine(i, { quantity: Math.max(1, num(l.quantity) - 1) })}><Minus size={14} /></button>
-                  <input aria-label={`Quantity of ${l.description}`} style={{ ...inp, width: 60, textAlign: 'center' }} inputMode="numeric" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} />
-                  <button type="button" aria-label="One more" style={{ ...btnG, padding: '0 10px' }} onClick={() => setLine(i, { quantity: num(l.quantity) + 1 })}><Plus size={14} /></button>
-                </div>
-                <input aria-label={`Price of ${l.description}`} style={{ ...inp, width: 130 }} inputMode="decimal" placeholder="Price" value={l.unit_price} onChange={(e) => setLine(i, { unit_price: e.target.value })} />
-                <b style={{ minWidth: 110, textAlign: 'right', color: ds.dark }}>{naira(num(l.unit_price) * num(l.quantity))}</b>
-                <button type="button" aria-label={`Remove ${l.description}`} style={{ ...btnG, padding: '0 10px', color: ds.red }} onClick={() => set({ items: f.items.filter((_, n) => n !== i) })}><Trash2 size={15} /></button>
-              </div>
-              {have !== null && <small style={{ color: over ? ds.red : ds.gray }}>{over ? `Only ${have} left here. Saving will offer another location.` : `${have} left here`}</small>}
-            </div>
-          )
-        })}
-        <div><ProductPicker onPick={addLine} /></div>
-        <div style={{ display: 'grid', gap: 4, justifyContent: 'end', textAlign: 'right', fontSize: 14, color: ds.gray }}>
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'flex-end' }}>
-            <label htmlFor="sale-disc">Discount (₦)</label>
-            <input id="sale-disc" style={{ ...inp, width: 130 }} inputMode="decimal" value={f.discount} onChange={(e) => set({ discount: e.target.value })} />
+      )}
+      {f.pay === 'paid' && (
+        <fieldset style={{ border: 'none', margin: 0, padding: 0, display: 'grid', gap: 8 }}>
+          <legend style={{ ...lab, marginBottom: 8 }}>The goods</legend>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            {[[true, 'Taken now', 'Customer is taking the goods away now (no delivery needed)'],
+              [false, 'To be delivered', 'We deliver later. It goes to Deliveries to be scheduled']].map(([v, t, sub]) => (
+              <label key={t} style={{ flex: '1 1 200px', display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer', color: ds.dark,
+                border: `1.5px solid ${f.delivered === v ? ds.teal : ds.border}`, background: f.delivered === v ? ds.mint : '#fff',
+                borderRadius: ds.radius.md, padding: '10px 14px' }}>
+                <input type="radio" name="sale-goods" checked={f.delivered === v} onChange={() => set({ delivered: v })} style={{ marginTop: 3 }} />
+                <span><b style={{ fontSize: 14 }}>{t}</b><br /><span style={{ fontSize: 13, color: ds.gray }}>{sub}</span></span>
+              </label>
+            ))}
           </div>
-          {totals.tax > 0 && <span>VAT {naira(totals.tax)}</span>}
-          <b style={{ fontSize: 18, color: ds.dark }}>Total {naira(totals.total)}</b>
-        </div>
-      </section>
+        </fieldset>
+      )}
+    </section>
+  )
 
-      <section style={{ ...card, display: 'grid', gap: 12 }}>
-        <b style={{ color: ds.dark }}>Payment</b>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }} role="radiogroup" aria-label="Did the customer pay?">
-          {radio('paid', 'Paid in full')}{radio('part', 'Part paid')}{radio('unpaid', 'Not paid yet')}
-        </div>
-        {f.pay !== 'unpaid' && (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10 }}>
-            {f.pay === 'part' && <div><label style={lab} htmlFor="sale-amt">Amount paid (₦)</label>
-              <input id="sale-amt" style={inp} inputMode="decimal" value={f.amount} onChange={(e) => set({ amount: e.target.value })} />
-              <small style={{ color: ds.gray }}>Balance after: {naira(Math.max(0, totals.total - num(f.amount)))}</small></div>}
-            <div><label style={lab} htmlFor="sale-method">How they paid</label>
-              <select id="sale-method" style={inp} value={f.method} onChange={(e) => set({ method: e.target.value })}>
-                {MANUAL.map((m) => <option key={m} value={m}>{METHOD_LABEL[m]}</option>)}
-              </select></div>
-            <div><label style={lab} htmlFor="sale-date">Date paid</label>
-              <input id="sale-date" type="date" style={inp} max={todayYmd()} value={f.paid_at} onChange={(e) => set({ paid_at: e.target.value })} /></div>
-            <div><label style={lab} htmlFor="sale-ref">Reference (optional)</label>
-              <input id="sale-ref" style={inp} maxLength={200} placeholder="e.g. transfer reference" value={f.reference} onChange={(e) => set({ reference: e.target.value })} /></div>
-          </div>
-        )}
-        {f.pay === 'paid' && (
-          <fieldset style={{ border: 'none', margin: 0, padding: 0, display: 'grid', gap: 8 }}>
-            <legend style={{ ...lab, marginBottom: 8 }}>The goods</legend>
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-              {[[true, 'Taken now', 'Customer is taking the goods away now (no delivery needed)'],
-                [false, 'To be delivered', 'We deliver later. It goes to Deliveries to be scheduled']].map(([v, t, sub]) => (
-                <label key={t} style={{ flex: '1 1 240px', display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer', color: ds.dark,
-                  border: `1.5px solid ${f.delivered === v ? ds.teal : ds.border}`, background: f.delivered === v ? ds.mint : '#fff',
-                  borderRadius: ds.radius.md, padding: '10px 14px' }}>
-                  <input type="radio" name="sale-goods" checked={f.delivered === v} onChange={() => set({ delivered: v })} style={{ marginTop: 3 }} />
-                  <span><b style={{ fontSize: 14 }}>{t}</b><br /><span style={{ fontSize: 13, color: ds.gray }}>{sub}</span></span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
-        )}
-      </section>
-
+  const cart = (
+    <div style={{ ...card, display: 'grid', gap: 16, ...(isMobile ? {} : { position: 'sticky', top: 8, maxHeight: 'calc(100vh - 24px)', overflowY: 'auto' }) }}>
+      {isMobile && <button type="button" style={{ ...btnG, justifySelf: 'start' }} onClick={() => setView('items')}><ArrowLeft size={16} />Add more items</button>}
+      {lines}{customer}{payBox}
       {err && <div role="alert" style={{ color: ds.red, fontSize: 14 }}>{err}</div>}
       <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
         <button type="button" style={btnG} disabled={busy} onClick={() => { setF(blank()); setErr('') }}><X size={16} />Clear</button>
-        <button type="button" style={disabled(btnP, busy)} disabled={busy} onClick={save}>{busy ? 'Saving…' : `Record sale · ${naira(totals.total)}`}</button>
+        <button type="button" style={disabled({ ...btnP, minHeight: 52, fontSize: 16, flex: '1 1 200px' }, busy)} disabled={busy} onClick={save}>{busy ? 'Saving…' : `Charge ${naira(totals.total)}`}</button>
       </div>
+    </div>
+  )
 
-      {short && <ShortStockDialog check={short.check} busy={busy} error={err} onIssue={issueFrom} onRequest={requestFrom}
-        onClose={() => { setShort(null); setErr('') }} />}
+  const grid = <PosGrid onAdd={addLine} onProducts={setGridIds} left={left} inCart={inCart} compact={isMobile} />
+  const dialog = short && <ShortStockDialog check={short.check} busy={busy} error={err} onIssue={issueFrom} onRequest={requestFrom}
+    onClose={() => { setShort(null); setErr('') }} />
+
+  if (isMobile) {
+    return (
+      <div style={{ display: 'grid', gap: 12, paddingBottom: view === 'items' ? 76 : 0 }}>
+        {view === 'items' ? grid : cart}
+        {view === 'items' && (
+          <div style={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 30, background: '#fff', borderTop: `1px solid ${ds.border}`, padding: '10px 14px' }}>
+            <button type="button" style={disabled({ ...btnP, width: '100%', minHeight: 54, fontSize: 16 }, !count)} disabled={!count} onClick={() => setView('cart')}>
+              {count ? `Review sale · ${count} item${count === 1 ? '' : 's'} · ${naira(totals.total)}` : 'Tap a product to start'}</button>
+          </div>
+        )}
+        {dialog}
+      </div>
+    )
+  }
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1.5fr) minmax(340px, 1fr)', gap: 16, alignItems: 'start' }}>
+      <div style={card}>{grid}</div>
+      {cart}
+      {dialog}
     </div>
   )
 }

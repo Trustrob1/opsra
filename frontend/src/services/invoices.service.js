@@ -27,7 +27,7 @@ export const removeInvoiceLogo   = () => api.delete('/api/v1/invoices/settings/l
 
 // Pickers + summary
 export const getInvoiceSummary   = () => api.get('/api/v1/invoices/summary').then(d)
-export const pickProducts        = (q) => api.get('/api/v1/invoices/products', { params: q ? { q } : {} }).then(d)
+export const pickProducts        = (q, limit) => api.get('/api/v1/invoices/products', { params: { ...(q ? { q } : {}), ...(limit ? { limit } : {}) } }).then(d)
 export const pickContacts        = (q) => api.get('/api/v1/invoices/contacts', { params: q ? { q } : {} }).then(d)
 
 // Documents
@@ -119,3 +119,9 @@ export const listReturns     = (params) => api.get('/api/v1/returns', { params }
 export const approveReturn   = (id) => api.post(`/api/v1/returns/${id}/approve`).then(d)
 export const rejectReturn    = (id, note) => api.post(`/api/v1/returns/${id}/reject`, note ? { note } : {}).then(d)
 export const cancelReturn    = (id) => api.post(`/api/v1/returns/${id}/cancel`).then(d)
+
+// DAY-CLOSE-1 — end of day
+export const getDayClose     = (day, region) => api.get('/api/v1/day-close', { params: { day, region: region || '' } }).then(d)
+export const getDayHistory   = () => api.get('/api/v1/day-close/history').then(d)
+export const closeDay        = (body) => api.post('/api/v1/day-close', body).then(d)
+export const reopenDay       = (body) => api.post('/api/v1/day-close/reopen', body).then(d)

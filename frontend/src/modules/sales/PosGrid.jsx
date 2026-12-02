@@ -1,0 +1,91 @@
+/**
+ * frontend/src/modules/sales/PosGrid.jsx
+ * POS-1 — the till's product grid: search, big tiles with price and what is left here, tap to add. A product that comes
+ * in sizes opens a small size chooser. Pressing Enter with one match adds it (a barcode scanner types and presses Enter).
+ */
+import { useEffect, useRef, useState } from 'react'
+import { Search } from 'lucide-react'
+import { ds } from '../../utils/ds'
+import { pickProducts } from '../../services/invoices.service'
+import { naira, inp } from '../invoices/invoiceUi'
+
+const useDebounced = (value, ms = 250) => {
+  const [v, setV] = useState(value)
+  useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t) }, [value, ms])
+  return v
+}
+const priceText = (p) => {
+  const prices = (p.sizes || []).map((s) => Number(s.price ?? p.price)).filter((n) => n > 0)
+  if (prices.length > 1 && Math.min(...prices) !== Math.max(...prices)) return `from ${naira(Math.min(...prices))}`
+  const one = prices[0] ?? Number(p.price)
+  return one > 0 ? naira(one) : 'No price'
+}
+
+export default function PosGrid({ onAdd, onProducts, left, inCart, compact }) {
+  const [q, setQ] = useState('')
+  const [rows, setRows] = useState(null)
+  const [open, setOpen] = useState(null)   // product id whose sizes are showing
+  const dq = useDebounced(q)
+  const box = useRef(null)
+  useEffect(() => {
+    let live = true
+    pickProducts(dq.trim(), 60).then((r) => { if (live) { setRows(r || []); onProducts?.((r || []).map((p) => p.id)) } })
+      .catch(() => { if (live) setRows([]) })
+    return () => { live = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dq])
+
+  const stockOf = (p) => {
+    if (!left) return null
+    const m = left[p.id] || {}
+    return p.sizes?.length ? p.sizes.reduce((s, z) => s + (m[z.title] ?? 0), 0) : (m[''] ?? 0)
+  }
+  const tap = (p) => { if (p.sizes?.length > 1) setOpen(open === p.id ? null : p.id); else onAdd(p, p.sizes?.[0] || null) }
+  const onKey = (e) => { if (e.key === 'Enter' && rows?.length === 1) { e.preventDefault(); tap(rows[0]); setQ('') } }
+
+  return (
+    <div style={{ display: 'grid', gap: 12 }} ref={box}>
+      <div style={{ position: 'relative' }}>
+        <Search size={16} color={ds.gray} style={{ position: 'absolute', left: 12, top: 14 }} />
+        <input style={{ ...inp, paddingLeft: 34 }} autoFocus={!compact} placeholder="Search or scan a product" aria-label="Search or scan a product"
+          value={q} maxLength={100} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} />
+      </div>
+      {rows === null && <div style={{ color: ds.gray }}>Loading products…</div>}
+      {rows && rows.length === 0 && <div style={{ color: ds.gray }}>No products found. Add products in Inventory.</div>}
+      <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${compact ? 150 : 170}px, 1fr))`, gap: 10 }}>
+        {(rows || []).map((p) => {
+          const n = stockOf(p)
+          const qty = inCart(p.id)
+          return (
+            <div key={p.id} style={{ display: 'grid' }}>
+              <button type="button" onClick={() => tap(p)} aria-label={`Add ${p.title}`}
+                style={{ position: 'relative', textAlign: 'left', cursor: 'pointer', fontFamily: ds.fontDm, background: '#fff', borderRadius: ds.radius.lg, padding: 10,
+                  border: `1.5px solid ${qty ? ds.teal : ds.border}`, display: 'grid', gap: 6, minHeight: 104, alignContent: 'start' }}>
+                {qty > 0 && <span style={{ position: 'absolute', top: 6, right: 6, background: ds.teal, color: '#fff', borderRadius: 999, minWidth: 22, height: 22, display: 'grid', placeItems: 'center', fontSize: 12, fontWeight: 700 }}>{qty}</span>}
+                <div style={{ height: 54, borderRadius: 8, background: ds.mint, display: 'grid', placeItems: 'center', overflow: 'hidden', color: ds.tealDark, fontWeight: 700, fontSize: 20 }}>
+                  {p.image_url ? <img src={p.image_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (p.title || '?').trim().charAt(0).toUpperCase()}
+                </div>
+                <b style={{ color: ds.dark, fontSize: 14, lineHeight: 1.25 }}>{p.title}</b>
+                <span style={{ color: ds.dark, fontSize: 13.5 }}>{priceText(p)}</span>
+                {n !== null && <small style={{ color: n <= 0 ? ds.red : ds.gray }}>{n <= 0 ? 'Out of stock here' : `${n} left here`}</small>}
+              </button>
+              {open === p.id && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '8px 2px 0' }}>
+                  {p.sizes.map((z) => {
+                    const sz = left?.[p.id]?.[z.title]
+                    return (
+                      <button key={z.title} type="button" onClick={() => { onAdd(p, z); setOpen(null) }}
+                        style={{ border: `1.5px solid ${ds.border}`, background: '#fff', borderRadius: 999, padding: '6px 12px', minHeight: 40, cursor: 'pointer', fontFamily: ds.fontDm, fontSize: 13.5, color: ds.dark }}>
+                        <b>{z.title}</b> · {naira(z.price ?? p.price)}{sz !== undefined ? ` · ${sz}` : ''}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}

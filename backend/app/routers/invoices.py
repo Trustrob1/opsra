@@ -521,9 +521,9 @@ async def get_part_paid(start: Optional[date] = None, end: Optional[date] = None
 
 
 @router.get("/invoices/products")
-async def pick_products(q: Optional[str] = Query(None, max_length=100), org: dict = Depends(get_current_org),
-                        db=Depends(get_supabase)):
-    return ok(inv.search_products(db, org["org_id"], q))
+async def pick_products(q: Optional[str] = Query(None, max_length=100), limit: int = Query(20, ge=1, le=100),
+                        org: dict = Depends(get_current_org), db=Depends(get_supabase)):
+    return ok(inv.search_products(db, org["org_id"], q, limit))   # POS-1: the till shows a grid, up to 100
 
 
 @router.get("/invoices/contacts")
@@ -767,6 +767,64 @@ async def cancel_return(return_id: UUID, org: dict = Depends(get_current_org), d
     from app.services import sale_return_service as ret
     try:
         return ok(ret.cancel(db, org, str(return_id)))
+    except inv.InvoiceError as e:
+        return _fail(e)
+
+
+# ───────────────────────────── DAY-CLOSE-1: end of day ─────────────────────────────
+
+class DayCountIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    counted: Decimal = Field(..., ge=0, le=Decimal("999999999999"))
+    reason: Optional[str] = Field(None, max_length=300)
+
+
+class DayCloseIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    day: date
+    region: str = Field("", max_length=255)
+    counts: Dict[str, DayCountIn]
+
+
+class DayReopenIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    day: date
+    region: str = Field("", max_length=255)
+
+
+@router.get("/day-close")
+async def get_day_close(day: Optional[date] = None, region: str = Query("", max_length=255),
+                        org: dict = Depends(get_current_org), db=Depends(get_supabase)):
+    from app.services import day_close_service as dc
+    try:
+        return ok(dc.get_day(db, org, day or inv.today(), region))
+    except inv.InvoiceError as e:
+        return _fail(e)
+
+
+@router.get("/day-close/history")
+async def get_day_close_history(org: dict = Depends(get_current_org), db=Depends(get_supabase)):
+    from app.services import day_close_service as dc
+    try:
+        return ok(dc.list_closed(db, org))
+    except inv.InvoiceError as e:
+        return _fail(e)
+
+
+@router.post("/day-close")
+async def post_day_close(body: DayCloseIn, org: dict = Depends(get_current_org), db=Depends(get_supabase)):
+    from app.services import day_close_service as dc
+    try:
+        return ok(dc.close_day(db, org, body.day, body.region, {k: v.model_dump(mode="json") for k, v in body.counts.items()}))
+    except inv.InvoiceError as e:
+        return _fail(e)
+
+
+@router.post("/day-close/reopen")
+async def post_day_reopen(body: DayReopenIn, org: dict = Depends(get_current_org), db=Depends(get_supabase)):
+    from app.services import day_close_service as dc
+    try:
+        return ok(dc.reopen_day(db, org, body.day, body.region))
     except inv.InvoiceError as e:
         return _fail(e)
 
