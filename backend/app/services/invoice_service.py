@@ -441,6 +441,20 @@ def _decorate(doc: dict) -> dict:
     return doc
 
 
+def staff_names(db, org_id: str, user_ids) -> dict:
+    """TRACE-1: user id -> the person's name, for "Created by" / "Recorded by". Never raises (a missing name is just blank)."""
+    ids = sorted({str(u) for u in user_ids if u})
+    if not ids:
+        return {}
+    try:
+        res = db.table("users").select("id, full_name, email").eq("org_id", org_id).in_("id", ids).execute()
+        return {r["id"]: (r.get("full_name") or r.get("email")) for r in ((getattr(res, "data", None)) or [])
+                if isinstance(r, dict) and r.get("id")}
+    except Exception as exc:  # S14
+        logger.warning("invoice_service: staff names failed org=%s: %s", org_id, exc)
+        return {}
+
+
 def get_doc(db, org_id: str, doc_id: str) -> dict:
     doc = _one(db, "invoices", org_id, doc_id)
     if not doc:
@@ -448,6 +462,7 @@ def get_doc(db, org_id: str, doc_id: str) -> dict:
     items = db.table("invoice_items").select("*").eq("invoice_id", doc["id"]).eq("org_id", org_id) \
         .order("position").execute()
     doc = _decorate(doc)
+    doc["created_by_name"] = staff_names(db, org_id, [doc.get("created_by")]).get(doc.get("created_by"))   # TRACE-1
     doc["items"] = (items.data or []) if items else []
     loc_ids = {doc.get("location_id")} | {i.get("stock_location_id") for i in doc["items"]}
     loc_ids.discard(None)
@@ -476,7 +491,7 @@ def list_docs(db, org_id: str, doc_type: Optional[str] = None, status: Optional[
               limit: int = 50, offset: int = 0, mine: Optional[str] = None) -> dict:
     query = db.table("invoices").select(
         "id, doc_type, number, status, lead_id, customer_id, customer_name, customer_phone, currency, total, "
-        "amount_paid, issue_date, due_date, created_at, issued_at, converted_from_id"
+        "amount_paid, issue_date, due_date, created_at, issued_at, converted_from_id, created_by"
     ).eq("org_id", org_id).neq("web_hidden", True)   # STOCK-3: an unpaid website checkout isn't an invoice yet
     if mine:   # SALE-1: a rep sees only the documents they made
         query = query.eq("created_by", mine)
@@ -501,9 +516,20 @@ def list_docs(db, org_id: str, doc_type: Optional[str] = None, status: Optional[
     if computed:
         rows = [_decorate(r) for r in ((query.limit(1000).execute().data) or [])]
         rows = [r for r in rows if r["display_status"] == status]
-        return {"items": rows[offset: offset + limit], "total": len(rows)}
+        page = rows[offset: offset + limit]
+        _name_creators(db, org_id, page)
+        return {"items": page, "total": len(rows)}
     res = query.range(offset, offset + limit - 1).execute()
-    return {"items": [_decorate(r) for r in (res.data or [])]}
+    page = [_decorate(r) for r in (res.data or [])]
+    _name_creators(db, org_id, page)
+    return {"items": page}
+
+
+def _name_creators(db, org_id: str, rows: list) -> None:
+    """TRACE-1: put created_by_name on each listed document."""
+    names = staff_names(db, org_id, [r.get("created_by") for r in rows])
+    for r in rows:
+        r["created_by_name"] = names.get(r.get("created_by"))
 
 
 # ───────────────────────────── drafts ─────────────────────────────

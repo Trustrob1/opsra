@@ -92,7 +92,7 @@ function SalesList({ onOpen }) {
                 background: '#fff', padding: '12px 16px', minHeight: 56, cursor: 'pointer', fontFamily: ds.fontDm }}>
               <div style={{ flex: '1 1 200px' }}>
                 <div style={{ fontWeight: 600, color: ds.dark }}>{d.customer_name || 'No name'}</div>
-                <div style={{ fontSize: 12.5, color: ds.gray }}>{[d.number || 'Draft', niceDate(d.issue_date || d.created_at)].join(' · ')}</div>
+                <div style={{ fontSize: 12.5, color: ds.gray }}>{[d.number || 'Draft', niceDate(d.issue_date || d.created_at), d.created_by_name ? `by ${d.created_by_name}` : null].filter(Boolean).join(' · ')}</div>
               </div>
               {Number(d.waiting_amount) > 0 && <span style={{ fontSize: 12.5, color: '#C05A00' }}>{naira(d.waiting_amount)} waiting</span>}
               <StatusPill status={d.display_status || d.status} />

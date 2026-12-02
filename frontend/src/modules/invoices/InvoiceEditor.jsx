@@ -294,7 +294,10 @@ export default function InvoiceEditor({ docId: startId = null, initial = null, o
           <FileText size={20} color={ds.teal} />
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontWeight: 700, fontSize: 17, color: ds.dark }}>{title}</div>
-            {doc && <div style={{ marginTop: 3 }}><StatusPill status={doc.display_status || doc.status} /></div>}
+            {doc && <div style={{ marginTop: 3, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <StatusPill status={doc.display_status || doc.status} />
+              {doc.created_by_name && <span style={{ color: ds.gray, fontSize: 13 }}>Created by {doc.created_by_name}</span>}
+            </div>}
           </div>
           <button type="button" onClick={close} disabled={!!busy} aria-label="Close" style={{ ...btnG, minHeight: 40, padding: '0 10px' }}><X size={18} /></button>
         </div>

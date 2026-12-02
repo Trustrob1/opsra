@@ -64,11 +64,12 @@ export default function ReceiptsList({ isAdmin, onChanged }) {
             <div key={r.id} style={{ borderTop: i ? `1px solid ${ds.border}` : 'none', opacity: r.voided_at ? 0.7 : 1 }}>
               <button type="button" onClick={() => setOpenId(openId === r.id ? null : r.id)} aria-expanded={openId === r.id}
                 style={{ width: '100%', background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left', padding: '12px 14px', fontFamily: ds.fontDm,
-                  display: 'grid', gridTemplateColumns: isMobile ? '1fr auto' : '110px 1fr 160px 140px 130px', gap: 10, alignItems: 'center', fontSize: 14 }}>
+                  display: 'grid', gridTemplateColumns: isMobile ? '1fr auto' : '110px 1fr 160px 1fr 140px 130px', gap: 10, alignItems: 'center', fontSize: 14 }}>
                 <b style={{ color: ds.dark }}>{r.number}</b>
                 {isMobile ? <b style={{ textAlign: 'right', textDecoration: r.voided_at ? 'line-through' : 'none' }}>{naira(r.amount)}</b> : <span>{r.customer_name || '—'}</span>}
-                {isMobile ? <span style={{ color: ds.gray, fontSize: 13, gridColumn: '1 / -1' }}>{r.customer_name} · {niceDate(r.paid_at)} · {METHOD_LABEL[r.method] || r.method}{r.invoice_number ? ` · ${r.invoice_number}` : ''}{r.voided_at ? ' · Void' : ''}</span>
+                {isMobile ? <span style={{ color: ds.gray, fontSize: 13, gridColumn: '1 / -1' }}>{r.customer_name} · {niceDate(r.paid_at)} · {METHOD_LABEL[r.method] || r.method}{r.invoice_number ? ` · ${r.invoice_number}` : ''}{r.recorded_by_name ? ` · by ${r.recorded_by_name}` : ''}{r.voided_at ? ' · Void' : ''}</span>
                   : <span style={{ color: ds.gray }}>{r.invoice_number ? `Invoice ${r.invoice_number}` : 'No invoice'}{r.voided_at ? ' · Void' : ''}</span>}
+                {!isMobile && <span style={{ color: ds.gray }}>{r.recorded_by_name ? `By ${r.recorded_by_name}` : '—'}</span>}
                 {!isMobile && <span style={{ color: ds.gray }}>{niceDate(r.paid_at)} · {METHOD_LABEL[r.method] || r.method}</span>}
                 {!isMobile && <b style={{ textAlign: 'right', textDecoration: r.voided_at ? 'line-through' : 'none' }}>{naira(r.amount)}</b>}
               </button>

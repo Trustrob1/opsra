@@ -9,7 +9,7 @@
  * month or dates). The Inventory Manager works the stock (receive, adjust, move, deliver); settings stay with managers.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { Boxes, PackagePlus, Search, SlidersHorizontal, Truck } from 'lucide-react'
+import { Boxes, PackagePlus, Plus, Search, SlidersHorizontal, Truck } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import useAuthStore from '../../store/authStore'
@@ -27,6 +27,7 @@ import StockRequests from './StockRequests'                     // STOCK-4
 import MoveRecords from './MoveRecords'                         // STOCK-4
 import OnHold, { CheckLine } from './OnHold'                    // HOLDS-1
 import StockModal from './StockModal'
+import AddProduct from './AddProduct'                           // TRACE-1
 
 export default function InventoryModule() {
   const isMobile = useIsMobile()
@@ -103,6 +104,7 @@ export default function InventoryModule() {
     <div style={{ padding: isMobile ? 16 : 28, fontFamily: ds.fontDm }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
         <h1 style={{ margin: 0, fontSize: 22, color: ds.dark, flex: 1 }}>Inventory</h1>
+        {canSettings && <button type="button" style={btnG} onClick={() => setForm({ kind: 'product' })}><Plus size={16} />Add product</button>}
         {canManage && enabled && <>
           <button type="button" style={btnG} onClick={() => setForm({ kind: 'adjust' })}><SlidersHorizontal size={16} />Adjust</button>
           {locations.filter((l) => l.is_active).length > 1 && <button type="button" style={btnG} onClick={() => setForm({ kind: 'move' })}><Truck size={16} />Move stock</button>}
@@ -232,6 +234,7 @@ export default function InventoryModule() {
       {panel && <StockItemPanel row={panel} locations={locations} canManage={canManage && enabled} onClose={() => setPanel(null)} onChanged={load}
         onReceive={(preset) => { setPanel(null); setForm({ kind: 'receive', preset }) }}
         onAdjust={(preset) => { setPanel(null); setForm({ kind: 'adjust', preset }) }} />}
+      {form?.kind === 'product' && <AddProduct onClose={() => setForm(null)} onDone={done} />}
       {form?.kind === 'receive' && <ReceiveStock locations={locations} preset={form.preset} onClose={() => setForm(null)} onDone={done} />}
       {form?.kind === 'move' && <MoveStock locations={locations} isOwner={isOwner} onClose={() => setForm(null)} onDone={(text, asked) => { done(text); setTab(asked ? 'requests' : 'moves') }} />}
       {form?.kind === 'adjust' && <AdjustStock locations={locations} preset={form.preset} onClose={() => setForm(null)} onDone={done} />}

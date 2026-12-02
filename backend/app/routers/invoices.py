@@ -567,6 +567,9 @@ async def get_doc(doc_id: UUID, org: dict = Depends(get_current_org), db=Depends
         from app.services import invoice_payment_service as pay
         from app.services import payment_approval_service as approvals
         doc["receipts"] = pay.receipts_for_invoice(db, org["org_id"], doc["id"])
+        _who = inv.staff_names(db, org["org_id"], [r.get("recorded_by") for r in doc["receipts"]])   # TRACE-1
+        for _r in doc["receipts"]:
+            _r["recorded_by_name"] = _who.get(_r.get("recorded_by"))
         doc["pending_payments"] = approvals.pending_for_invoice(db, org["org_id"], doc["id"])   # SALE-1
         doc["can_confirm_payments"] = approvals.can_confirm(org, db)
         doc["payments_need_approval"] = approvals.needs_approval(db, org)

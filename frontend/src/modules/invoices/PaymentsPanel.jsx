@@ -65,7 +65,7 @@ export default function PaymentsPanel({ doc, isAdmin, onChanged }) {
         <div key={r.id} style={{ borderTop: `1px solid ${ds.border}`, paddingTop: 10, display: 'grid', gap: 6, opacity: r.voided_at ? 0.7 : 1 }}>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'baseline' }}>
             <b style={{ color: ds.dark }}>{r.number}</b>
-            <span style={{ color: ds.gray, fontSize: 13.5 }}>{niceDate(r.paid_at)} · {METHOD_LABEL[r.method] || r.method}{r.reference ? ` · ${r.reference}` : ''}</span>
+            <span style={{ color: ds.gray, fontSize: 13.5 }}>{niceDate(r.paid_at)} · {METHOD_LABEL[r.method] || r.method}{r.reference ? ` · ${r.reference}` : ''}{r.recorded_by_name ? ` · recorded by ${r.recorded_by_name}` : ''}</span>
             <b style={{ marginLeft: 'auto', color: ds.dark, textDecoration: r.voided_at ? 'line-through' : 'none' }}>{naira(r.amount)}</b>
           </div>
           {r.voided_at && <small style={{ color: ds.red }}>Voided {niceDate(r.voided_at)}{r.void_reason ? `: ${r.void_reason}` : ''}</small>}

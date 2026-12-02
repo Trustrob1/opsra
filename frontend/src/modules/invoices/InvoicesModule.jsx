@@ -140,7 +140,7 @@ export default function InvoicesModule() {
                     <b style={{ color: ds.dark }}>{r.customer_name || 'No name yet'}</b><StatusPill status={r.display_status} />
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', color: ds.gray, fontSize: 13.5 }}>
-                    <span>{TYPE_LABEL[r.doc_type]} {r.number || '(draft)'} · {niceDate(r.issue_date || r.created_at)}</span>
+                    <span>{TYPE_LABEL[r.doc_type]} {r.number || '(draft)'} · {niceDate(r.issue_date || r.created_at)}{r.created_by_name ? ` · by ${r.created_by_name}` : ''}</span>
                     <b style={{ color: ds.dark }}>{naira(r.total)}</b>
                   </div>
                 </button>
@@ -151,8 +151,8 @@ export default function InvoicesModule() {
               <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 14 }}>
                 <thead>
                   <tr style={{ background: ds.light, textAlign: 'left', color: ds.gray, fontSize: 12.5 }}>
-                    {['Number', 'Customer', 'Type', 'Date', 'Due / valid until', 'Total', 'Balance', 'Status'].map((h, i) => (
-                      <th key={h} style={{ padding: '10px 14px', fontWeight: 600, textAlign: i === 5 || i === 6 ? 'right' : 'left' }}>{h}</th>
+                    {['Number', 'Customer', 'Type', 'Created by', 'Date', 'Due / valid until', 'Total', 'Balance', 'Status'].map((h) => (
+                      <th key={h} style={{ padding: '10px 14px', fontWeight: 600, textAlign: h === 'Total' || h === 'Balance' ? 'right' : 'left' }}>{h}</th>
                     ))}
                   </tr>
                 </thead>
@@ -163,6 +163,7 @@ export default function InvoicesModule() {
                       <td style={{ padding: '11px 14px', fontWeight: 600, color: ds.dark }}>{r.number || <span style={{ color: ds.gray, fontWeight: 500 }}>Draft</span>}</td>
                       <td style={{ padding: '11px 14px' }}>{r.customer_name || <span style={{ color: ds.gray }}>No name yet</span>}</td>
                       <td style={{ padding: '11px 14px' }}>{TYPE_LABEL[r.doc_type]}</td>
+                      <td style={{ padding: '11px 14px', color: ds.gray }}>{r.created_by_name || '—'}</td>
                       <td style={{ padding: '11px 14px', whiteSpace: 'nowrap' }}>{niceDate(r.issue_date || r.created_at)}</td>
                       <td style={{ padding: '11px 14px', whiteSpace: 'nowrap' }}>{niceDate(r.due_date)}</td>
                       <td style={{ padding: '11px 14px', textAlign: 'right', whiteSpace: 'nowrap' }}>{naira(r.total)}</td>

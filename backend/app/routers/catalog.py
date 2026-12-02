@@ -189,6 +189,8 @@ async def get_config(
 ):
     _require_catalog_role(current_org)
     config = get_catalog_config(db, current_org["org_id"])
+    if (config.get("external_sync") or "none") == "shopify" and not _shopify_managed(db, current_org["org_id"], config):
+        config = {**config, "external_sync": "none"}   # TRACE-1: Shopify was disconnected; the screens must not lock
     return {"catalog_config": config, "storefront_allowed": storefront.storefront_allowed(db, current_org["org_id"])}
 
 
@@ -366,9 +368,23 @@ async def set_category_items(
 
 # ── Import from a spreadsheet (STORE-10) — static paths, before /items/{item_id} ────────────────
 
+def _shopify_managed(db, org_id: str, config: dict) -> bool:
+    """TRACE-1: products come from Shopify only while Shopify is actually connected. The catalogue keeps its
+    external_sync = shopify marker after a disconnect, which used to lock the business out of adding products."""
+    if (config.get("external_sync") or "none") != "shopify":
+        return False
+    try:
+        res = db.table("organisations").select("shopify_connected").eq("id", org_id).limit(1).execute()
+        rows = getattr(res, "data", None) or []
+        return bool(rows[0].get("shopify_connected")) if rows else True
+    except Exception as exc:  # S14: unsure -> keep the old, safe behaviour
+        logger.warning("catalog: shopify check failed org=%s: %s", org_id, exc)
+        return True
+
+
 def _own_products_only(db, org_id: str) -> None:
     config = get_catalog_config(db, org_id)
-    if (config.get("external_sync") or "none") == "shopify":
+    if _shopify_managed(db, org_id, config):
         raise HTTPException(status_code=403, detail="Shopify-connected businesses add products in Shopify. They arrive here automatically.")
 
 
@@ -444,7 +460,7 @@ async def create_item(
     org_id = current_org["org_id"]
 
     config = get_catalog_config(db, org_id)
-    if (config.get("external_sync") or "none") == "shopify":
+    if _shopify_managed(db, org_id, config):
         raise HTTPException(
             status_code=403,
             detail="Shopify-connected orgs manage products via Shopify. Items are created automatically during sync.",
@@ -651,7 +667,7 @@ async def patch_item(
     _SHOPIFY_MANAGED = {"available", "inventory_count", "title", "description", "price", "variants"}
     if updates.keys() & _SHOPIFY_MANAGED:
         config = get_catalog_config(db, org_id)
-        if (config.get("external_sync") or "none") == "shopify":
+        if _shopify_managed(db, org_id, config):
             raise HTTPException(
                 status_code=403,
                 detail="Title, description, price, variants, availability and inventory are managed by Shopify sync for this org.",
@@ -682,7 +698,7 @@ async def delete_item(
     org_id = current_org["org_id"]
 
     config = get_catalog_config(db, org_id)
-    if (config.get("external_sync") or "none") == "shopify":
+    if _shopify_managed(db, org_id, config):
         raise HTTPException(
             status_code=403,
             detail="Shopify-connected orgs cannot delete items from Opsra. Manage products in Shopify.",

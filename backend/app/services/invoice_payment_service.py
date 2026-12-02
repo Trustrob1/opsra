@@ -104,8 +104,10 @@ def list_receipts(db, org_id: str, invoice_id: Optional[str] = None, lead_id: Op
     if inv_ids:
         found = db.table("invoices").select("id, number").eq("org_id", org_id).in_("id", inv_ids).execute()
         numbers = {r["id"]: r.get("number") for r in _rows(found)}
+    names = inv.staff_names(db, org_id, [r.get("recorded_by") for r in rows])   # TRACE-1
     for r in rows:
         r["invoice_number"] = numbers.get(r.get("invoice_id"))
+        r["recorded_by_name"] = names.get(r.get("recorded_by"))
     return {"items": rows}
 
 
