@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
+import ReceiptActions from '../invoices/ReceiptActions'   // the same print / PDF / send-by-WhatsApp-or-email buttons Opsra uses everywhere
 import { card, lab, inp, btnP, btnG, disabled, errBox, nairaShort } from '../inventory/stockUi'
 import {
   getFolio, addCharge, takePayment, refundGuest, voidEntry, voidPayment, getConfirmation, getPaymentAccounts,
@@ -30,6 +31,8 @@ export default function ReservationBill({ reservationId, propertyId, status, can
   const [copied, setCopied] = useState(false)
   const [accounts, setAccounts] = useState([])   // the property's active banks and POS terminals
   const [acct, setAcct] = useState('')
+  const [justPaid, setJustPaid] = useState(null)   // the receipt for the payment just saved
+  const [openRcpt, setOpenRcpt] = useState('')    // a payment line whose receipt buttons are showing
 
   const load = useCallback(() => { getFolio(reservationId).then(setF).catch((e) => setErr(hospError(e))) }, [reservationId])
   useEffect(() => { load() }, [load])
@@ -83,10 +86,14 @@ export default function ReservationBill({ reservationId, propertyId, status, can
         </div>))}
       <div style={{ ...row, fontWeight: 700, borderTop: `1px solid ${ds.border}`, marginTop: 6, paddingTop: 8 }}><span>Total</span><span>{money(f.charges_kobo)}</span></div>
       {goodPayments.map((p) => (
-        <div key={p.id} style={row}>
+        <div key={p.id}>
+        <div style={row}>
           <span>Paid {String(p.method).replace('_', ' ')}{p.payment_account_label ? ` (${p.payment_account_label})` : ''} · {p.number}
+            <button type="button" style={{ ...btnG, minHeight: 28, marginLeft: 8, padding: '0 8px', fontSize: 12 }} onClick={() => setOpenRcpt(openRcpt === p.id ? '' : p.id)}>{openRcpt === p.id ? 'Hide receipt' : 'Receipt'}</button>
             {canManage && <button type="button" style={{ ...btnG, minHeight: 28, marginLeft: 8, padding: '0 8px', fontSize: 12 }} onClick={() => { setMode('void'); setTarget({ type: 'payment', id: p.id, label: p.number }) }}>Void</button>}</span>
           <span>−{money(Math.round(Number(p.amount) * 100))}</span>
+        </div>
+        {openRcpt === p.id && <div style={{ padding: '4px 0 8px' }}><ReceiptActions receipt={p} isAdmin={false} onChanged={load} /></div>}
         </div>))}
       {live.filter((e) => e.kind === 'refund').map((e) => <div key={e.id} style={row}><span>Refunded{e.payment_account_label ? ` (${e.payment_account_label})` : ''}: {e.description}</span><span>{money(e.amount_kobo)}</span></div>)}
       <div style={{ ...row, fontWeight: 700, fontSize: 16 }}>
@@ -95,6 +102,13 @@ export default function ReservationBill({ reservationId, propertyId, status, can
       {f.deposit_due_kobo > 0 && (
         <div style={{ fontSize: 13.5, color: f.deposit_paid ? '#2F9E5B' : '#C47A00', marginTop: 2 }}>
           {f.deposit_paid ? 'Deposit paid' : `Deposit still due: ${money(f.deposit_outstanding_kobo)} of ${money(f.deposit_due_kobo)}`}
+        </div>)}
+
+      {justPaid && !mode && (
+        <div role="status" style={{ marginTop: 12, background: '#F0FAF4', border: '1px solid #BFE3CD', borderRadius: 10, padding: 12 }}>
+          <div style={{ fontWeight: 600, color: ds.dark, marginBottom: 8 }}>Payment saved · receipt {justPaid.number}</div>
+          <ReceiptActions receipt={justPaid} isAdmin={false} onChanged={load} />
+          <div style={{ marginTop: 8 }}><button type="button" style={{ ...btnG, minHeight: 32, fontSize: 13 }} onClick={() => setJustPaid(null)}>Done</button></div>
         </div>)}
 
       {canAct && open && !mode && (
@@ -113,7 +127,7 @@ export default function ReservationBill({ reservationId, propertyId, status, can
           {acctPicker}
           <div><label style={lab} htmlFor="pay-r">Reference (optional)</label><input id="pay-r" style={inp} maxLength={200} value={form.reference} onChange={(e) => set('reference', e.target.value)} /></div>
           <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" style={disabled(btnP, busy || amountKobo < 1 || (needAcct && !acctId))} disabled={busy || amountKobo < 1 || (needAcct && !acctId)} onClick={() => run(() => takePayment(reservationId, { amount_kobo: amountKobo, method: form.method, reference: form.reference.trim() || null, payment_account_id: acctId || null }))}>Save payment</button>
+            <button type="button" style={disabled(btnP, busy || amountKobo < 1 || (needAcct && !acctId))} disabled={busy || amountKobo < 1 || (needAcct && !acctId)} onClick={() => run(async () => { const out = await takePayment(reservationId, { amount_kobo: amountKobo, method: form.method, reference: form.reference.trim() || null, payment_account_id: acctId || null }); setJustPaid(out.receipt); setOpenRcpt(''); return out })}>Save payment</button>
             <button type="button" style={btnG} onClick={close}>Back</button>
           </div>
         </div>)}
