@@ -23,7 +23,7 @@ const priceText = (p) => {
   return one > 0 ? naira(one) : 'No price'
 }
 
-export default function PosGrid({ onAdd, onAddPicks, onProducts, left, inCart, compact, here, locations }) {
+export default function PosGrid({ onAdd, onAddPicks, onProducts, left, detail, inCart, compact, here, locations }) {
   const [q, setQ] = useState('')
   const [rows, setRows] = useState(null)
   const [open, setOpen] = useState(null)   // POS-2: the product whose size sheet is open
@@ -42,6 +42,28 @@ export default function PosGrid({ onAdd, onAddPicks, onProducts, left, inCart, c
     if (!left) return null
     const m = left[p.id] || {}
     return p.sizes?.length ? p.sizes.reduce((s, z) => s + (m[z.title] ?? 0), 0) : (m[''] ?? 0)
+  }
+  // POS-3: what the tile says about stock: here, low (the admin's reorder level), or where else it can come from
+  const stockNote = (p) => {
+    if (!left) return null
+    const n = stockOf(p)
+    const keys = p.sizes?.length ? p.sizes.map((z) => z.title) : ['']
+    const away = {}
+    let low = false
+    keys.forEach((k) => {
+      const x = detail?.[p.id]?.[k]
+      if (!x) return
+      if (x.here > 0 && x.here <= x.reorder) low = true
+      ;(x.others || []).forEach((o) => { away[o.name] = (away[o.name] || 0) + o.available })
+    })
+    const list = Object.entries(away).sort((a, b) => b[1] - a[1])
+    if (n <= 0) {
+      return list.length
+        ? { text: 'Out of stock here', color: ds.red, sub: `Available at ${list.slice(0, 2).map(([name, c]) => `${name} (${c})`).join(', ')}${list.length > 2 ? ` +${list.length - 2} more` : ''}`, subColor: ds.tealDark }
+        : { text: 'Out of stock everywhere', color: ds.red }
+    }
+    if (low) return { text: p.sizes?.length ? `${n} left here · some sizes low` : `Low · ${n} left here`, color: '#9A4A00' }
+    return { text: `${n} left here`, color: ds.gray }
   }
   const tap = (p) => { if (p.sizes?.length > 1) setOpen(p); else onAdd(p, p.sizes?.[0] || null) }
   const onKey = (e) => {
@@ -70,7 +92,7 @@ export default function PosGrid({ onAdd, onAddPicks, onProducts, left, inCart, c
       {rows && rows.length === 0 && <div style={{ color: ds.gray }}>No products found. Add products in Inventory.</div>}
       <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${compact ? 150 : 170}px, 1fr))`, gap: 10 }}>
         {(rows || []).map((p) => {
-          const n = stockOf(p)
+          const note = stockNote(p)
           const qty = inCart(p.id)
           return (
             <div key={p.id} style={{ display: 'grid' }}>
@@ -83,7 +105,8 @@ export default function PosGrid({ onAdd, onAddPicks, onProducts, left, inCart, c
                 </div>
                 <b style={{ color: ds.dark, fontSize: 14, lineHeight: 1.25 }}>{p.title}</b>
                 <span style={{ color: ds.dark, fontSize: 13.5 }}>{priceText(p)}</span>
-                {n !== null && <small style={{ color: n <= 0 ? ds.red : ds.gray }}>{n <= 0 ? 'Out of stock here' : `${n} left here`}</small>}
+                {note && <small style={{ color: note.color, fontWeight: note.color === ds.gray ? 400 : 600 }}>{note.text}</small>}
+                {note?.sub && <small style={{ color: note.subColor, lineHeight: 1.3 }}>{note.sub}</small>}
               </button>
             </div>
           )

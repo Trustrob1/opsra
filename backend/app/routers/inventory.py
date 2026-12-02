@@ -349,6 +349,21 @@ async def get_approvals(org: dict = Depends(_manager), db=Depends(get_supabase))
     return ok(data={"items": inv_stock.approvals_list(db, _org_id(org))})
 
 
+@router.get("/inventory/availability-detail")
+async def get_availability_detail(location_id: UUID, product_ids: str = Query(..., max_length=4000),
+                                  org: dict = Depends(get_current_org), db=Depends(get_supabase)):
+    """POS-3: per size, what is here, the low-stock level, and which other locations have it (for the till)."""
+    from app.services import invoice_stock_service as inv_stock
+    ids = []
+    for raw in product_ids.split(",")[:100]:
+        try:
+            ids.append(str(UUID(raw.strip())))
+        except ValueError:
+            continue
+    return ok(data={"location_id": str(location_id),
+                    "products": inv_stock.availability_detail(db, _org_id(org), str(location_id), ids)})
+
+
 @router.get("/inventory/availability")
 async def get_availability(location_id: UUID, product_ids: str = Query(..., max_length=4000),
                            org: dict = Depends(get_current_org), db=Depends(get_supabase)):

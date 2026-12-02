@@ -4,7 +4,7 @@
  * A business without the Inventory plan (or with stock off) gets { enabled: false } and the editor shows nothing extra.
  */
 import { useEffect, useState } from 'react'
-import { getLocations, getAvailability } from '../../services/inventory.service'
+import { getLocations, getAvailability, getAvailabilityDetail } from '../../services/inventory.service'
 
 export const LOCATION_KEY = 'opsra.invoice.location'
 let cache = null
@@ -39,6 +39,22 @@ export function startLocation(locations, region) {
 
 export function rememberLocation(id) {
   try { if (id) window.localStorage.setItem(LOCATION_KEY, id) } catch { /* private mode: not remembered */ }
+}
+
+/** POS-3: per size at one location: { productId: { size: { here, reorder, others: [{ location_id, name, kind, available }] } } }. */
+export function useStockDetail(enabled, locationId, productIds) {
+  const key = enabled && locationId ? `${locationId}|${[...new Set(productIds)].sort().join(',')}` : ''
+  const [data, setData] = useState({ key: '', products: {} })
+  useEffect(() => {
+    if (!key || !productIds.length) return undefined
+    let live = true
+    getAvailabilityDetail(locationId, [...new Set(productIds)])
+      .then((r) => { if (live) setData({ key, products: r?.products || {} }) })
+      .catch(() => { if (live) setData({ key, products: {} }) })
+    return () => { live = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+  return data.key === key ? data.products : null
 }
 
 /** What is left per size at one location for the products on the form: { productId: { size: n } }. */

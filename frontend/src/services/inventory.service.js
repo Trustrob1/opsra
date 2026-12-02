@@ -32,6 +32,8 @@ export const updateStockItem   = (body) => api.patch('/api/v1/inventory/items', 
 export const getHeld         = (params = {}) => api.get('/api/v1/inventory/held', { params }).then(d)
 export const getApprovals     = () => api.get('/api/v1/inventory/approvals').then(d)   // STOCK-2b
 export const getToDeliver    = (params = {}) => api.get('/api/v1/inventory/to-deliver', { params }).then(d)
+export const getAvailabilityDetail = (locationId, productIds) =>   // POS-3
+  api.get('/api/v1/inventory/availability-detail', { params: { location_id: locationId, product_ids: productIds.join(',') } }).then(d)
 export const getAvailability = (locationId, productIds) =>
   api.get('/api/v1/inventory/availability', { params: { location_id: locationId, product_ids: productIds.join(',') } }).then(d)
 

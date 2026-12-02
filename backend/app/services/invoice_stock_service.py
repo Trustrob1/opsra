@@ -409,6 +409,32 @@ def availability(db, org_id: str, location_id: str, product_ids: list) -> dict:
     return out
 
 
+def availability_detail(db, org_id: str, location_id: str, product_ids: list) -> dict:
+    """POS-3: per product and size, what is available here, the reorder level (the item's own, else the business
+    default) and the other locations that have some: {product_id: {variant: {here, reorder, others: [...]}}}."""
+    ids = [str(p) for p in product_ids[:100]]
+    if not ids:
+        return {}
+    items = _rows(db.table("stock_items").select("id, product_id, variant, reorder_level").eq("org_id", org_id)
+                  .in_("product_id", ids).execute())
+    out: dict = {p: {} for p in ids}
+    if not items:
+        return out
+    default = _int(stock.get_settings(db, org_id).get("default_reorder_level"))
+    locs = {l["id"]: l for l in stock.list_locations(db, org_id) if l.get("is_active")}
+    levels: dict = {}
+    for lv in _rows(db.table("stock_levels").select("item_id, location_id, on_hand, held, sold_pending").eq("org_id", org_id)
+                    .in_("item_id", [i["id"] for i in items]).execute()):
+        levels.setdefault(lv["item_id"], {})[lv["location_id"]] = _int(lv.get("on_hand")) - _int(lv.get("held")) - _int(lv.get("sold_pending"))
+    for i in items:
+        per = levels.get(i["id"], {})
+        others = sorted(({"location_id": lid, "name": locs[lid]["name"], "kind": locs[lid].get("kind") or "showroom", "available": n}
+                         for lid, n in per.items() if lid != str(location_id) and lid in locs and n > 0), key=lambda o: -o["available"])
+        reorder = _int(i["reorder_level"]) if i.get("reorder_level") is not None else default
+        out.setdefault(i["product_id"], {})[i["variant"] or ""] = {"here": per.get(str(location_id), 0), "reorder": reorder, "others": others}
+    return out
+
+
 # ───────────────────────────── STOCK-2b: other locations, with approval ─────────────────────────────
 
 def can_approve(org_ctx: dict) -> bool:

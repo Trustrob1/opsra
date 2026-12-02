@@ -16,7 +16,7 @@ import { naira, METHOD_LABEL, card, lab, inp, btnP, btnG, disabled, todayYmd } f
 import { ContactSearch } from '../invoices/InvoiceEditor'
 import RegionSelect from '../invoices/RegionSelect'
 import { useRegions, lastRegion } from '../invoices/useRegions'
-import { useStock, startLocation, rememberLocation, useAvailability } from '../invoices/useStock'
+import { useStock, startLocation, rememberLocation, useStockDetail } from '../invoices/useStock'
 import ShortStockDialog from '../invoices/ShortStockDialog'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import PosGrid from './PosGrid'   // POS-1
@@ -49,7 +49,9 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
     if (stock.locations.length) setF((x) => (x.location_id ? x : { ...x, location_id: startLocation(stock.locations, x.region) }))
   }, [stock.locations])
 
-  const left = useAvailability(stock.enabled, f.location_id, [...gridIds, ...f.items.map((l) => l.product_id)])
+  const detail = useStockDetail(stock.enabled, f.location_id, [...gridIds, ...f.items.map((l) => l.product_id)])   // POS-3
+  const left = useMemo(() => (detail ? Object.fromEntries(Object.entries(detail).map(([pid, v]) =>
+    [pid, Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x.here]))])) : null), [detail])
   const leftFor = (l) => (left ? (left[l.product_id]?.[l.sizes?.length ? l.variant : ''] ?? 0) : null)
 
   const totals = useMemo(() => {
@@ -239,8 +241,16 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
               <span style={{ color: ds.gray }}>×</span>
               <input aria-label={`Price of ${l.description}`} style={{ ...inp, width: 110, minHeight: 40 }} inputMode="decimal" placeholder="Price" value={l.unit_price} onChange={(e) => setLine(i, { unit_price: e.target.value })} />
             </div>
-            {l.source_id && <small style={{ color: '#9A4A00' }}>From {l.source_name} · {l.fulfil === 'deliver' ? 'delivered from there' : l.fulfil === 'transfer' ? 'moved here first' : 'customer collects there'} · a manager approves</small>}
-            {have !== null && <small style={{ color: over ? ds.red : ds.gray }}>{over ? `Only ${have} left here. Saving will offer another location.` : `${have} left here`}</small>}
+            {l.source_id && (
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <small style={{ color: '#9A4A00' }}>From {l.source_name} · {l.fulfil === 'deliver' ? 'delivered from there' : l.fulfil === 'transfer' ? 'moved here first' : 'customer collects there'} · a manager approves</small>
+                <button type="button" style={{ ...btnG, minHeight: 32, padding: '0 10px', fontSize: 12.5 }}
+                  onClick={() => setLine(i, { source_id: null, source_name: null, source_kind: null, fulfil: null })}>Use {hereName} instead</button>
+              </div>
+            )}
+            {have !== null && !over && <small style={{ color: ds.gray }}>{have} left here</small>}
+            {over && <ShortLine have={have} need={num(l.quantity)} info={detail?.[l.product_id]?.[l.sizes?.length ? l.variant : '']} hereName={hereName}
+              onTake={(src) => setLine(i, src)} />}
           </div>
         )
       })}
@@ -310,7 +320,7 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
     </div>
   )
 
-  const grid = <PosGrid onAdd={addLine} onAddPicks={addPicks} here={stock.locations.find((l) => l.id === f.location_id)} locations={stock.locations} onProducts={setGridIds} left={left} inCart={inCart} compact={isMobile} />
+  const grid = <PosGrid detail={detail} onAdd={addLine} onAddPicks={addPicks} here={stock.locations.find((l) => l.id === f.location_id)} locations={stock.locations} onProducts={setGridIds} left={left} inCart={inCart} compact={isMobile} />
   const dialog = short && <ShortStockDialog check={short.check} busy={busy} error={err} onIssue={issueFrom} onRequest={requestFrom}
     onClose={() => { setShort(null); setErr('') }} />
 
@@ -333,6 +343,47 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
       <div style={card}>{grid}</div>
       {cart}
       {dialog}
+    </div>
+  )
+}
+
+const HOW = [['collect', 'Customer collects there'], ['transfer', 'Move it here first'], ['deliver', 'Deliver from there']]
+
+/** POS-3: this line wants more than is here. Say where else it exists, and let the rep take it from there. */
+function ShortLine({ have, need, info, hereName, onTake }) {
+  const others = info?.others || []
+  const enough = others.filter((o) => o.available >= need)
+  const [pick, setPick] = useState('')
+  const [how, setHow] = useState('')
+  const chosen = enough.find((o) => o.location_id === (pick || enough[0]?.location_id))
+  const wh = chosen?.kind === 'warehouse'
+  const fulfil = how && !(wh && how === 'collect') ? how : (wh ? 'deliver' : 'collect')
+  const lead = `${have <= 0 ? 'None' : `Only ${have}`} left at ${hereName}.`
+  if (!info) return <small style={{ color: ds.red }}>{lead}</small>
+  if (!others.length) return <small style={{ color: ds.red }}>{lead} It is not in stock at any other location.</small>
+  return (
+    <div style={{ display: 'grid', gap: 6, background: '#FFF8EF', border: '1px solid #F2D9B5', borderRadius: 10, padding: 10 }}>
+      <small style={{ color: ds.red, fontWeight: 600 }}>{lead}</small>
+      <small style={{ color: ds.dark }}>In stock at: {others.map((o) => `${o.name} (${o.available})`).join(', ')}</small>
+      {enough.length === 0 ? (
+        <small style={{ color: ds.gray }}>No other location has {need}. Lower the quantity to {others[0].available} or less to take it from {others[0].name}.</small>
+      ) : (
+        <>
+          <select aria-label="Take it from" style={{ ...inp, minHeight: 40 }} value={chosen?.location_id || ''} onChange={(e) => setPick(e.target.value)}>
+            {enough.map((o) => <option key={o.location_id} value={o.location_id}>{o.name} ({o.available} left)</option>)}
+          </select>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }} role="radiogroup" aria-label="How does the customer get it?">
+            {HOW.filter(([v]) => !(v === 'collect' && wh)).map(([v, t]) => (
+              <button key={v} type="button" role="radio" aria-checked={fulfil === v} onClick={() => setHow(v)}
+                style={{ minHeight: 36, padding: '0 12px', borderRadius: 999, cursor: 'pointer', fontFamily: ds.fontDm, fontWeight: 600, fontSize: 13,
+                  border: `1.5px solid ${fulfil === v ? ds.teal : ds.border}`, background: fulfil === v ? ds.teal : '#fff', color: fulfil === v ? '#fff' : ds.dark }}>{t}</button>
+            ))}
+          </div>
+          <button type="button" style={{ ...btnP, minHeight: 40 }} onClick={() => onTake({ source_id: chosen.location_id, source_name: chosen.name, source_kind: chosen.kind, fulfil })}>
+            Take {need} from {chosen?.name}</button>
+          <small style={{ color: ds.gray }}>A manager approves taking goods from another location.</small>
+        </>
+      )}
     </div>
   )
 }
