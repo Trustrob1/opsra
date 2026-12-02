@@ -44,6 +44,7 @@ class _Strict(BaseModel):
 class OrderNewIn(_Strict):
     outlet: Literal["restaurant", "bar", "room_service"] = "restaurant"
     table_id: Optional[UUID] = None
+    section_id: Optional[UUID] = None
     guest_name: Optional[str] = Field(None, max_length=80)
     note: Optional[str] = Field(None, max_length=300)
 

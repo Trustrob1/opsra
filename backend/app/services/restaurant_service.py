@@ -29,7 +29,9 @@ def list_tables(db, org_id: str, property_id: Any, include_inactive: bool = Fals
     prop = hosp._property(db, org_id, property_id)
     rows = rs._rows(db.table("dining_tables").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"])).execute())
     rows = [r for r in rows if include_inactive or r.get("is_active", True)]
-    rows.sort(key=lambda r: (str(r.get("area") or "").lower(), str(r.get("name") or "").lower()))
+    names = {x["id"]: x["name"] for x in list_sections(db, org_id, property_id, include_inactive=True)}
+    rows = [{**r, "section_name": names.get(r.get("section_id")) or r.get("area")} for r in rows]
+    rows.sort(key=lambda r: (str(r.get("section_name") or "").lower(), str(r.get("name") or "").lower()))
     return rows
 
 
@@ -55,6 +57,7 @@ def _table_name_free(db, org_id: str, property_id: str, name: str, skip: Optiona
 def create_table(db, org_id: str, property_id: Any, body: dict) -> dict:
     prop = hosp._property(db, org_id, property_id)
     f = _table_fields(body, False)
+    _table_section(db, org_id, str(prop["id"]), body, f)
     _table_name_free(db, org_id, str(prop["id"]), f["name"])
     row = {"org_id": org_id, "property_id": str(prop["id"]), "is_active": True, "created_at": rs._now(), **f}
     return rs._rows(db.table("dining_tables").insert(row).execute())[0]
@@ -65,11 +68,139 @@ def update_table(db, org_id: str, table_id: Any, body: dict) -> dict:
     if not rows:
         raise hosp._missing("Table")
     f = _table_fields(body, True)
+    _table_section(db, org_id, rows[0]["property_id"], body, f)
     if "name" in f:
         _table_name_free(db, org_id, rows[0]["property_id"], f["name"], rows[0]["id"])
     if f:
         db.table("dining_tables").update(f).eq("org_id", org_id).eq("id", rows[0]["id"]).execute()
     return {**rows[0], **f}
+
+
+# ---------------------------------------------------------------- sections (lounge, rooftop, poolside...)
+MAX_SECTIONS = 20
+
+
+def list_sections(db, org_id: str, property_id: Any, include_inactive: bool = False) -> list:
+    """The hotel's selling sections. Empty (never an error) if the feature is not set up yet."""
+    prop = hosp._property(db, org_id, property_id)
+    try:
+        rows = rs._rows(db.table("hotel_sections").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"])).execute())
+    except Exception:
+        logger.warning("sections list failed", exc_info=True)
+        return []
+    rows = [r for r in rows if include_inactive or r.get("is_active", True)]
+    rows.sort(key=lambda r: (int(r.get("position") or 0), str(r.get("name") or "").lower()))
+    return [{"id": r["id"], "property_id": r["property_id"], "name": r["name"], "position": int(r.get("position") or 0),
+             "is_active": r.get("is_active", True)} for r in rows]
+
+
+def get_section(db, org_id: str, property_id: Any, section_id: Any) -> dict:
+    rows = rs._rows(db.table("hotel_sections").select("*").eq("org_id", org_id).eq("property_id", str(property_id)).eq("id", str(section_id)).limit(1).execute())
+    if not rows or rows[0].get("is_active") is False:
+        raise hosp._missing("Section")
+    return rows[0]
+
+
+def _section_name_free(db, org_id: str, property_id: str, name: str, skip: Optional[str] = None) -> None:
+    for r in rs._rows(db.table("hotel_sections").select("id, name").eq("org_id", org_id).eq("property_id", property_id).execute()):
+        if str(r["name"]).lower() == name.lower() and r["id"] != skip:
+            raise hosp._bad("You already have a section with this name.", "name")
+
+
+def create_section(db, org_id: str, property_id: Any, body: dict) -> dict:
+    prop = hosp._property(db, org_id, property_id)
+    name = hosp._text(body.get("name"), "name", 40, required=True)
+    _section_name_free(db, org_id, str(prop["id"]), name)
+    existing = list_sections(db, org_id, prop["id"], include_inactive=True)
+    if len(existing) >= MAX_SECTIONS:
+        raise hosp._bad(f"That is the most sections one property can have ({MAX_SECTIONS}).", "name")
+    row = {"org_id": org_id, "property_id": str(prop["id"]), "name": name, "position": max([s["position"] for s in existing], default=0) + 1,
+           "is_active": True, "created_at": rs._now()}
+    made = rs._rows(db.table("hotel_sections").insert(row).execute())[0]
+    return {"id": made["id"], "property_id": made["property_id"], "name": name, "position": row["position"], "is_active": True}
+
+
+def update_section(db, org_id: str, section_id: Any, body: dict) -> dict:
+    rows = rs._rows(db.table("hotel_sections").select("*").eq("org_id", org_id).eq("id", str(section_id)).limit(1).execute())
+    if not rows:
+        raise hosp._missing("Section")
+    f: dict = {}
+    if body.get("name") is not None:
+        f["name"] = hosp._text(body.get("name"), "name", 40, required=True)
+        _section_name_free(db, org_id, rows[0]["property_id"], f["name"], rows[0]["id"])
+    if body.get("is_active") is not None:
+        f["is_active"] = bool(body["is_active"])
+    if body.get("position") is not None:
+        f["position"] = hosp._int(body["position"], "position", 0, 1000)
+    if f:
+        db.table("hotel_sections").update(f).eq("org_id", org_id).eq("id", rows[0]["id"]).execute()
+        if "name" in f:       # tables show the section's name
+            db.table("dining_tables").update({"area": f["name"]}).eq("org_id", org_id).eq("section_id", rows[0]["id"]).execute()
+    r = {**rows[0], **f}
+    return {"id": r["id"], "property_id": r["property_id"], "name": r["name"], "position": int(r.get("position") or 0), "is_active": r.get("is_active", True)}
+
+
+def _table_section(db, org_id: str, property_id: str, body: dict, f: dict) -> None:
+    """A table's section: checked against the property; the table's area text follows the section's name."""
+    if "section_id" not in body:
+        return
+    if body["section_id"] in (None, ""):
+        f["section_id"] = None
+        return
+    sec = get_section(db, org_id, property_id, body["section_id"])
+    f["section_id"] = sec["id"]
+    f["area"] = sec["name"]
+
+
+def _prices(db, org_id: str, menu_ids: list) -> dict:
+    """{menu_item_id: {section_id: {price_kobo, not_sold}}}. Empty (never an error) if the feature is not set up yet."""
+    if not menu_ids:
+        return {}
+    try:
+        rows = rs._rows(db.table("menu_section_prices").select("*").eq("org_id", org_id).in_("menu_item_id", menu_ids).execute())
+    except Exception:
+        logger.warning("section prices failed", exc_info=True)
+        return {}
+    out: dict = {}
+    for r in rows:
+        out.setdefault(str(r["menu_item_id"]), {})[str(r["section_id"])] = {
+            "price_kobo": None if r.get("price_kobo") is None else int(r["price_kobo"]), "not_sold": bool(r.get("not_sold"))}
+    return out
+
+
+def price_in(db, org_id: str, item: dict, section_id: Any) -> tuple:
+    """(price in kobo, sold here?) for one menu item row in a section; no section = the normal price."""
+    base = int(item.get("price_kobo") or 0)
+    if not section_id:
+        return base, True
+    o = _prices(db, org_id, [str(item["id"])]).get(str(item["id"]), {}).get(str(section_id))
+    if not o:
+        return base, True
+    if o["not_sold"]:
+        return base, False
+    return (base if o["price_kobo"] is None else o["price_kobo"]), True
+
+
+def set_section_prices(db, org_id: str, item_id: Any, prices: Any) -> dict:
+    """Set the price (or 'not sold here') of one menu item in some sections. A section with no price and not 'not sold' goes back to the normal price."""
+    rows = rs._rows(db.table("menu_items").select("*").eq("org_id", org_id).eq("id", str(item_id)).limit(1).execute())
+    if not rows:
+        raise hosp._missing("Menu item")
+    if not isinstance(prices, list) or len(prices) > MAX_SECTIONS:
+        raise hosp._bad("Send the prices for up to %d sections." % MAX_SECTIONS, "prices")
+    seen = set()
+    for p in prices:
+        sec = get_section(db, org_id, rows[0]["property_id"], p.get("section_id"))
+        if sec["id"] in seen:
+            raise hosp._bad("A section is listed twice.", "prices")
+        seen.add(sec["id"])
+        price = None if p.get("price_kobo") in (None, "") else hosp._int(p["price_kobo"], "price_kobo", 0, MAX_PRICE)
+        not_sold = bool(p.get("not_sold"))
+        db.table("menu_section_prices").delete().eq("org_id", org_id).eq("menu_item_id", rows[0]["id"]).eq("section_id", sec["id"]).execute()
+        if price is not None or not_sold:
+            db.table("menu_section_prices").insert({"org_id": org_id, "menu_item_id": rows[0]["id"], "section_id": sec["id"],
+                                                    "price_kobo": None if not_sold else price, "not_sold": not_sold}).execute()
+    return get_item(db, org_id, rows[0]["id"])
 
 
 # ---------------------------------------------------------------- menu and recipes
@@ -188,12 +319,26 @@ def _context(db, org_id: str, property_id: str, menu_ids: list) -> tuple:
     return lines, names, units, avail
 
 
-def list_menu(db, org_id: str, property_id: Any, include_inactive: bool = False) -> list:
+def list_menu(db, org_id: str, property_id: Any, include_inactive: bool = False, section_id: Any = None) -> list:
+    """The menu. With a section, prices are that section's and items not sold there are left out."""
     prop = hosp._property(db, org_id, property_id)
     rows = rs._rows(db.table("menu_items").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"])).execute())
     rows = [r for r in rows if include_inactive or r.get("is_active", True)]
+    if section_id:
+        get_section(db, org_id, prop["id"], section_id)
     lines, names, units, avail = _context(db, org_id, str(prop["id"]), [r["id"] for r in rows])
-    out = [_shape(r, [l for l in lines if l["menu_item_id"] == r["id"]], names, units, avail) for r in rows]
+    prices = _prices(db, org_id, [r["id"] for r in rows])
+    out = []
+    for r in rows:
+        v = _shape(r, [l for l in lines if l["menu_item_id"] == r["id"]], names, units, avail)
+        v["section_prices"] = prices.get(str(r["id"]), {})
+        if section_id:
+            o = v["section_prices"].get(str(section_id))
+            if o and o["not_sold"]:
+                continue
+            if o and o["price_kobo"] is not None:
+                v["price_kobo"] = o["price_kobo"]
+        out.append(v)
     out.sort(key=lambda r: (OUTLETS.index(r["outlet"]), str(r["category"] or "").lower(), str(r["name"]).lower()))
     return out
 
@@ -203,4 +348,6 @@ def get_item(db, org_id: str, item_id: Any) -> dict:
     if not rows:
         raise hosp._missing("Menu item")
     lines, names, units, avail = _context(db, org_id, rows[0]["property_id"], [rows[0]["id"]])
-    return _shape(rows[0], lines, names, units, avail)
+    out = _shape(rows[0], lines, names, units, avail)
+    out["section_prices"] = _prices(db, org_id, [rows[0]["id"]]).get(str(rows[0]["id"]), {})
+    return out

@@ -143,7 +143,8 @@ def _view(db, org_id: str, order: dict, lines: Optional[list] = None, settings: 
         t = {"subtotal_kobo": sub, "charges": order.get("charges") or [], "total_kobo": int(order.get("total_kobo") or 0)}
     live = [ln for ln in lines if ln.get("status") != "void"]
     return {"id": order["id"], "property_id": order["property_id"], "number": order["number"], "outlet": order["outlet"],
-            "table_id": order.get("table_id"), "table_name": order.get("table_name"), "guest_name": order.get("guest_name"),
+            "table_id": order.get("table_id"), "table_name": order.get("table_name"),
+            "section_id": order.get("section_id"), "section_name": order.get("section_name"), "guest_name": order.get("guest_name"),
             "note": order.get("note"), "status": order["status"], "reservation_id": order.get("reservation_id"),
             "receipt_id": order.get("receipt_id"), "void_reason": order.get("void_reason"),
             "opened_at": order.get("opened_at"), "settled_at": order.get("settled_at"),
@@ -231,7 +232,7 @@ def open_order(db, org_id: str, user_id: Optional[str], property_id: Any, body: 
     outlet = str(body.get("outlet") or "restaurant")
     if outlet not in OUTLETS:
         raise _bad("Choose restaurant, bar or room service.", "outlet")
-    table_id, table_name = None, None
+    table_id, table_name, section = None, None, None
     if body.get("table_id"):
         t = rs._rows(db.table("dining_tables").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"])).eq("id", str(body["table_id"])).limit(1).execute())
         if not t or t[0].get("is_active") is False:
@@ -240,10 +241,16 @@ def open_order(db, org_id: str, user_id: Optional[str], property_id: Any, body: 
         if taken:
             raise _state(f"{t[0]['name']} already has an open order (#{taken[0]['number']}). Open that one.")
         table_id, table_name = t[0]["id"], t[0]["name"]
+        if t[0].get("section_id"):          # a table's section decides the prices
+            section = rest.get_section(db, org_id, prop["id"], t[0]["section_id"])
+    if section is None and body.get("section_id"):
+        section = rest.get_section(db, org_id, prop["id"], body["section_id"])
     row = {"org_id": org_id, "property_id": str(prop["id"]), "number": _next_number(db, org_id, str(prop["id"])), "outlet": outlet,
            "table_id": table_id, "table_name": table_name, "guest_name": hosp._text(body.get("guest_name"), "guest_name", 80),
            "note": hosp._text(body.get("note"), "note", 300), "status": "open", "charges": [], "total_kobo": 0,
            "opened_by": user_id, "opened_at": _now(), "updated_at": _now()}
+    if section:
+        row["section_id"], row["section_name"] = section["id"], section["name"]
     made = rs._rows(db.table("pos_orders").insert(row).execute())
     if not made:
         raise hosp.HospError("INTEGRATION_ERROR", "Could not open the order. Please try again.", 503)
@@ -280,7 +287,7 @@ def list_orders(db, org_id: str, property_id: Any, which: str = "open") -> list:
     for r in rows:
         v = _view(db, org_id, r, by.get(str(r["id"]), []), s)
         out.append({k: v[k] for k in ("id", "number", "outlet", "table_name", "guest_name", "status", "total_kobo", "unsent", "in_kitchen", "opened_at", "settled_at")}
-                   | {"item_count": sum(x["quantity"] for x in v["lines"] if x["status"] != "void")})
+                   | {"section_name": v.get("section_name"), "item_count": sum(x["quantity"] for x in v["lines"] if x["status"] != "void")})
     return out
 
 
@@ -293,6 +300,9 @@ def add_line(db, org_id: str, user_id: Optional[str], order_id: Any, body: dict)
     item = item[0]
     qty = hosp._int(body.get("quantity", 1), "quantity", 1, 99)
     note = hosp._text(body.get("note"), "note", 200)
+    price, sold = rest.price_in(db, org_id, item, order.get("section_id"))
+    if not sold:
+        raise _state(f"{item['name']} isn't sold in {order.get('section_name') or 'this section'}.")
     lines = _lines(db, org_id, order["id"])
     live = [ln for ln in lines if ln["status"] != "void"]
     same = next((ln for ln in live if ln["status"] == "new" and str(ln.get("menu_item_id")) == str(item["id"]) and (ln.get("note") or None) == note), None)
@@ -306,7 +316,7 @@ def add_line(db, org_id: str, user_id: Optional[str], order_id: Any, body: dict)
         db.table("pos_order_lines").update({"quantity": int(same["quantity"]) + qty}).eq("org_id", org_id).eq("id", same["id"]).execute()
     else:
         db.table("pos_order_lines").insert({"org_id": org_id, "order_id": order["id"], "menu_item_id": item["id"], "name": item["name"],
-                                            "outlet": item["outlet"], "price_kobo": int(item.get("price_kobo") or 0), "quantity": qty, "note": note,
+                                            "outlet": item["outlet"], "price_kobo": price, "quantity": qty, "note": note,
                                             "status": "new", "created_at": _now()}).execute()
     return _view(db, org_id, order)
 

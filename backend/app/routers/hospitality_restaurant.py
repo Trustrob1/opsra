@@ -8,6 +8,8 @@ Costs are never returned here. Orders and the kitchen screen are HOSP-6b.
   GET  /hospitality/properties/{id}/stock-items?kind=          POST .../stock-items          POST .../stock-items/receive
   GET  /hospitality/properties/{id}/menu?all=true               POST .../menu                 PATCH /hospitality/menu/{id}
   GET  /hospitality/properties/{id}/tables                      POST .../tables               PATCH /hospitality/tables/{id}
+  GET  /hospitality/properties/{id}/sections                    POST .../sections             PATCH /hospitality/sections/{id}
+  PUT  /hospitality/menu/{id}/section-prices
 
 S1/S2: org_id only from get_current_org; every id is checked against the org in the service.
 """
@@ -79,9 +81,26 @@ class MenuIn(_Strict):
     recipe: Optional[List[RecipeLineIn]] = Field(None, max_length=30)
 
 
+class SectionIn(_Strict):
+    name: Optional[str] = Field(None, max_length=40)
+    is_active: Optional[bool] = None
+    position: Optional[int] = Field(None, ge=0, le=1000)
+
+
+class SectionPriceIn(_Strict):
+    section_id: UUID
+    price_kobo: Optional[int] = Field(None, ge=0, le=1_000_000_000)
+    not_sold: bool = False
+
+
+class SectionPricesIn(_Strict):
+    prices: List[SectionPriceIn] = Field(..., max_length=20)
+
+
 class TableIn(_Strict):
     name: Optional[str] = Field(None, max_length=40)
     area: Optional[str] = Field(None, max_length=40)
+    section_id: Optional[UUID] = None
     seats: Optional[int] = Field(None, ge=1, le=100)
     is_active: Optional[bool] = None
 
@@ -155,9 +174,9 @@ def stock_item_restore(product_id: UUID, db=Depends(get_supabase), org=Depends(g
 
 
 @router.get("/hospitality/properties/{property_id}/menu")
-def menu(property_id: UUID, all: bool = Query(False), db=Depends(get_supabase), org=Depends(get_current_org)):
+def menu(property_id: UUID, all: bool = Query(False), section_id: Optional[UUID] = Query(None), db=Depends(get_supabase), org=Depends(get_current_org)):
     try:
-        return ok(data=rest.list_menu(db, _org_id(org), property_id, include_inactive=bool(all) and hosp.can_manage(org)))
+        return ok(data=rest.list_menu(db, _org_id(org), property_id, include_inactive=bool(all) and hosp.can_manage(org), section_id=section_id))
     except hosp.HospError as e:
         return _fail(e)
 
@@ -206,5 +225,43 @@ def table_edit(table_id: UUID, body: TableIn, db=Depends(get_supabase), org=Depe
         return _deny()
     try:
         return ok(data=rest.update_table(db, _org_id(org), table_id, _dump(body)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.get("/hospitality/properties/{property_id}/sections")
+def sections(property_id: UUID, all: bool = Query(False), db=Depends(get_supabase), org=Depends(get_current_org)):
+    try:
+        return ok(data=rest.list_sections(db, _org_id(org), property_id, include_inactive=bool(all) and hosp.can_manage(org)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/properties/{property_id}/sections")
+def section_new(property_id: UUID, body: SectionIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return _deny()
+    try:
+        return ok(data=rest.create_section(db, _org_id(org), property_id, _dump(body)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.patch("/hospitality/sections/{section_id}")
+def section_edit(section_id: UUID, body: SectionIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return _deny()
+    try:
+        return ok(data=rest.update_section(db, _org_id(org), section_id, _dump(body)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.put("/hospitality/menu/{item_id}/section-prices")
+def menu_section_prices(item_id: UUID, body: SectionPricesIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return _deny()
+    try:
+        return ok(data=rest.set_section_prices(db, _org_id(org), item_id, _dump(body)["prices"]))
     except hosp.HospError as e:
         return _fail(e)

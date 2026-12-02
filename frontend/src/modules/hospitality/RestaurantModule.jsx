@@ -13,7 +13,7 @@ import { card, lab, inp, btnP, btnG, disabled, errBox, naira } from '../inventor
 import { OrdersTab, KitchenTab } from './OrdersModule'
 import {
   getOverview, getProperties, getStockItems, createStockItem, receiveStockItem, updateStockItem, archiveStockItem, restoreStockItem, getMenu, createMenuItem, updateMenuItem,
-  getTables, createTable, updateTable, hospError, hospErrorField, toKobo, toNaira,
+  getTables, createTable, updateTable, getSections, createSection, updateSection, setSectionPrices, hospError, hospErrorField, toKobo, toNaira,
 } from '../../services/hospitality.service'
 
 const tap = { minHeight: 44 }
@@ -220,7 +220,12 @@ function MenuTab({ property, canManage, setErr }) {
   const [menu, setMenu] = useState(null)
   const [options, setOptions] = useState([])
   const [edit, setEdit] = useState(null)   // null | 'new' | item
+  const [sections, setSections] = useState([])
+  const [priceFor, setPriceFor] = useState('')
+  const [draft, setDraft] = useState({})
+  const [busy, setBusy] = useState(false)
   const load = useCallback(() => {
+    getSections(property.id).then(setSections).catch(() => setSections([]))
     getMenu(property.id, true).then(setMenu).catch((e) => setErr(hospError(e)))
     getStockItems(property.id).then((r) => setOptions(r.filter((i) => i.kind !== 'consumable'))).catch(() => {})
   }, [property.id, setErr])
@@ -243,14 +248,43 @@ function MenuTab({ property, canManage, setErr }) {
                   <div><strong style={{ color: ds.dark }}>{m.name}</strong>{m.category && <span style={{ color: ds.gray, fontSize: 13 }}> · {m.category}</span>}{!m.is_active && <span style={{ color: ds.gray, fontSize: 13 }}> · Hidden</span>}</div>
                   <strong style={{ color: ds.dark }}>{naira(toNaira(m.price_kobo))}</strong>
                 </div>
+                {sections.some((x) => m.section_prices?.[x.id]) && <div style={{ color: ds.gray, fontSize: 13.5, marginTop: 4 }}>
+                  {sections.filter((x) => m.section_prices?.[x.id]).map((x) => `${x.name}: ${m.section_prices[x.id].not_sold ? 'not sold' : naira(toNaira(m.section_prices[x.id].price_kobo))}`).join(' · ')}</div>}
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', marginTop: 6, color: ds.gray, fontSize: 13.5 }}>
                   <Chip status={m.stock_status}>{m.stock_status === 'untracked' ? 'Stock not tracked' : m.stock_status === 'out' ? `Out of ${m.limited_by || 'stock'}` : m.stock_status === 'low' ? `Low: ${m.portions} left (${m.limited_by})` : `${m.portions} portions`}</Chip>
                   {m.recipe.length > 0 && <span>{m.recipe.map((r) => `${r.label} ${r.quantity_label}`).join(' · ')}</span>}
                 </div>
                 {canManage && <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
                   <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => setEdit(m)}>Edit</button>
+                  {sections.length > 0 && <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => {
+                    setPriceFor(priceFor === m.id ? '' : m.id)
+                    setDraft(Object.fromEntries(sections.map((x) => { const o = m.section_prices?.[x.id]; return [x.id, { price: o && !o.not_sold && o.price_kobo != null ? String(toNaira(o.price_kobo)) : '', notSold: !!o?.not_sold }] })))
+                  }}>Section prices</button>}
                   <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => hide(m)}>{m.is_active ? 'Hide' : 'Show'}</button>
                 </div>}
+                {canManage && priceFor === m.id && (
+                  <div style={{ marginTop: 10, display: 'grid', gap: 8 }}>
+                    <div style={{ color: ds.gray, fontSize: 13.5 }}>Leave a price empty to use the normal price ({naira(toNaira(m.price_kobo))}).</div>
+                    {sections.map((x) => (
+                      <div key={x.id} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                        <span style={{ width: 130, color: ds.dark }}>{x.name}</span>
+                        <input aria-label={`${m.name} price in ${x.name}`} inputMode="decimal" style={{ ...inp, ...tap, width: 150 }} placeholder="Normal price" disabled={draft[x.id]?.notSold}
+                          value={draft[x.id]?.price || ''} onChange={(e) => setDraft({ ...draft, [x.id]: { ...draft[x.id], price: e.target.value.replace(/[^0-9.]/g, '') } })} />
+                        <label style={{ display: 'flex', gap: 6, alignItems: 'center', fontSize: 14, color: ds.dark }}>
+                          <input type="checkbox" checked={!!draft[x.id]?.notSold} onChange={(e) => setDraft({ ...draft, [x.id]: { ...draft[x.id], notSold: e.target.checked } })} />Not sold here</label>
+                      </div>))}
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button type="button" style={disabled({ ...btnP, ...tap }, busy)} disabled={busy}
+                        onClick={async () => {
+                          setBusy(true); setErr('')
+                          try {
+                            await setSectionPrices(m.id, sections.map((x) => ({ section_id: x.id, price_kobo: draft[x.id]?.notSold || !draft[x.id]?.price ? null : toKobo(draft[x.id].price), not_sold: !!draft[x.id]?.notSold })))
+                            setPriceFor(''); load()
+                          } catch (e) { setErr(hospError(e)) } finally { setBusy(false) }
+                        }}>Save prices</button>
+                      <button type="button" style={{ ...btnG, ...tap }} onClick={() => setPriceFor('')}>Cancel</button>
+                    </div>
+                  </div>)}
               </div>))}
           </div>)
       })}
@@ -258,11 +292,58 @@ function MenuTab({ property, canManage, setErr }) {
   )
 }
 
+/* ------------------------------------------------------------------ sections */
+function SectionsTab({ property, canManage, setErr }) {
+  const [rows, setRows] = useState(null)
+  const [name, setName] = useState('')
+  const [editId, setEditId] = useState('')
+  const [editName, setEditName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const load = useCallback(() => { getSections(property.id, true).then(setRows).catch((e) => setErr(hospError(e))) }, [property.id, setErr])
+  useEffect(() => { load() }, [load])
+  const run = async (fn, done) => { setBusy(true); setErr(''); try { await fn(); if (done) done(); load() } catch (e) { setErr(hospError(e)) } finally { setBusy(false) } }
+  if (!rows) return <div style={{ color: ds.gray }}>Loading…</div>
+  return (
+    <div style={{ display: 'grid', gap: 12 }}>
+      <div style={{ color: ds.gray, fontSize: 14 }}>A section is a place in the hotel where food and drinks are served, for example the lounge or the rooftop. Give a table a section and its orders use that section&apos;s prices. Set a price per section on each menu item (Menu › Section prices).</div>
+      {canManage && (
+        <div style={{ ...card, padding: 14 }}>
+          <div style={{ ...lab, marginBottom: 8 }}>New section</div>
+          <Row>
+            <div style={{ flex: 1, minWidth: 180 }}><label style={lab} htmlFor="sc-name">Name</label><input id="sc-name" style={{ ...inp, ...tap }} maxLength={40} placeholder="e.g. Lounge, Rooftop, Poolside" value={name} onChange={(e) => setName(e.target.value)} /></div>
+            <button type="button" style={disabled({ ...btnP, ...tap }, busy || !name.trim())} disabled={busy || !name.trim()}
+              onClick={() => run(() => createSection(property.id, { name: name.trim() }), () => setName(''))}>Add section</button>
+          </Row>
+        </div>)}
+      {rows.length === 0 && <p style={{ color: ds.gray, margin: 0 }}>No sections yet. Without sections everything uses the normal menu price.</p>}
+      {rows.map((x) => (
+        <div key={x.id} style={{ ...card, padding: 14, opacity: x.is_active ? 1 : 0.55 }}>
+          {editId === x.id ? (
+            <Row>
+              <div style={{ flex: 1, minWidth: 180 }}><label style={lab} htmlFor={`sn-${x.id}`}>Name</label><input id={`sn-${x.id}`} style={{ ...inp, ...tap }} maxLength={40} value={editName} onChange={(e) => setEditName(e.target.value)} /></div>
+              <button type="button" style={disabled({ ...btnP, ...tap }, busy || !editName.trim())} disabled={busy || !editName.trim()}
+                onClick={() => run(() => updateSection(x.id, { name: editName.trim() }), () => setEditId(''))}>Save</button>
+              <button type="button" style={{ ...btnG, ...tap }} onClick={() => setEditId('')}>Cancel</button>
+            </Row>
+          ) : (
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+              <strong style={{ color: ds.dark }}>{x.name}{!x.is_active && <span style={{ color: ds.gray, fontWeight: 400, fontSize: 13.5 }}> · Hidden</span>}</strong>
+              {canManage && <div style={{ display: 'flex', gap: 8 }}>
+                <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setEditId(x.id); setEditName(x.name) }}>Rename</button>
+                <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => run(() => updateSection(x.id, { is_active: !x.is_active }))}>{x.is_active ? 'Hide' : 'Show'}</button></div>}
+            </div>)}
+        </div>))}
+    </div>
+  )
+}
+
 /* ------------------------------------------------------------------ tables */
 function TablesTab({ property, canManage, setErr }) {
   const [rows, setRows] = useState(null)
-  const [f, setF] = useState({ name: '', area: '', seats: '' })
+  const [f, setF] = useState({ name: '', area: '', section_id: '', seats: '' })
+  const [sections, setSections] = useState([])
   const [busy, setBusy] = useState(false)
+  useEffect(() => { getSections(property.id).then(setSections).catch(() => setSections([])) }, [property.id])
   const load = useCallback(() => { getTables(property.id, true).then(setRows).catch((e) => setErr(hospError(e))) }, [property.id, setErr])
   useEffect(() => { load() }, [load])
   const run = async (fn, done) => { setBusy(true); setErr(''); try { await fn(); if (done) done(); load() } catch (e) { setErr(hospError(e)) } finally { setBusy(false) } }
@@ -274,17 +355,24 @@ function TablesTab({ property, canManage, setErr }) {
           <div style={{ ...lab, marginBottom: 8 }}>New table</div>
           <Row>
             <div style={{ width: 130 }}><label style={lab} htmlFor="tb-name">Name</label><input id="tb-name" style={{ ...inp, ...tap }} maxLength={40} placeholder="T1" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
-            <div style={{ flex: 1, minWidth: 140 }}><label style={lab} htmlFor="tb-area">Area (optional)</label><input id="tb-area" style={{ ...inp, ...tap }} maxLength={40} placeholder="Terrace, Bar" value={f.area} onChange={(e) => setF({ ...f, area: e.target.value })} /></div>
+            {sections.length > 0
+              ? <div style={{ flex: 1, minWidth: 140 }}><label style={lab} htmlFor="tb-section">Section (optional)</label>
+                <select id="tb-section" style={{ ...inp, ...tap }} value={f.section_id} onChange={(e) => setF({ ...f, section_id: e.target.value })}>
+                  <option value="">None</option>{sections.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
+              : <div style={{ flex: 1, minWidth: 140 }}><label style={lab} htmlFor="tb-area">Area (optional)</label><input id="tb-area" style={{ ...inp, ...tap }} maxLength={40} placeholder="Terrace, Bar" value={f.area} onChange={(e) => setF({ ...f, area: e.target.value })} /></div>}
             <div style={{ width: 100 }}><label style={lab} htmlFor="tb-seats">Seats</label><input id="tb-seats" inputMode="numeric" style={{ ...inp, ...tap }} value={f.seats} onChange={(e) => setF({ ...f, seats: num(e.target.value) })} /></div>
             <button type="button" style={disabled({ ...btnP, ...tap }, busy || !f.name.trim())} disabled={busy || !f.name.trim()}
-              onClick={() => run(() => createTable(property.id, { name: f.name.trim(), area: f.area.trim() || null, seats: f.seats ? Number(f.seats) : null }), () => setF({ name: '', area: '', seats: '' }))}>Add table</button>
+              onClick={() => run(() => createTable(property.id, { name: f.name.trim(), ...(f.section_id ? { section_id: f.section_id } : { area: f.area.trim() || null }), seats: f.seats ? Number(f.seats) : null }), () => setF({ name: '', area: '', section_id: '', seats: '' }))}>Add table</button>
           </Row>
         </div>)}
       {rows.length === 0 && <p style={{ color: ds.gray, margin: 0 }}>No tables yet.</p>}
       {rows.map((t) => (
         <div key={t.id} style={{ ...card, padding: 14, opacity: t.is_active ? 1 : 0.55, display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-          <div><strong style={{ color: ds.dark }}>{t.name}</strong><span style={{ color: ds.gray, fontSize: 13.5 }}>{t.area ? ` · ${t.area}` : ''}{t.seats ? ` · ${t.seats} seats` : ''}{!t.is_active ? ' · Hidden' : ''}</span></div>
-          {canManage && <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => run(() => updateTable(t.id, { is_active: !t.is_active }))}>{t.is_active ? 'Hide' : 'Show'}</button>}
+          <div><strong style={{ color: ds.dark }}>{t.name}</strong><span style={{ color: ds.gray, fontSize: 13.5 }}>{t.section_name ? ` · ${t.section_name}` : ''}{t.seats ? ` · ${t.seats} seats` : ''}{!t.is_active ? ' · Hidden' : ''}</span></div>
+          {canManage && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            {sections.length > 0 && <select aria-label={`Section for ${t.name}`} style={{ ...inp, minHeight: 40, width: 'auto' }} value={t.section_id || ''} onChange={(e) => run(() => updateTable(t.id, { section_id: e.target.value || null }))}>
+              <option value="">No section</option>{sections.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
+            <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => run(() => updateTable(t.id, { is_active: !t.is_active }))}>{t.is_active ? 'Hide' : 'Show'}</button></div>}
         </div>))}
     </div>
   )
@@ -307,7 +395,7 @@ export default function RestaurantModule() {
   const canStock = canManage || has('storekeeper')
   const canOrder = canManage || has('front_desk') || has('pos_cashier')
   const canKitchen = canOrder || has('kitchen')
-  const tabs = [...(canOrder ? [['orders', 'Orders']] : []), ...(canKitchen ? [['kitchen', 'Kitchen']] : []), ['menu', 'Menu'], ['stock', 'Stock'], ['tables', 'Tables']]
+  const tabs = [...(canOrder ? [['orders', 'Orders']] : []), ...(canKitchen ? [['kitchen', 'Kitchen']] : []), ['menu', 'Menu'], ['stock', 'Stock'], ['tables', 'Tables'], ['sections', 'Sections']]
   const active = tab || tabs[0][0]
   return (
     <div style={pad}>
@@ -326,6 +414,7 @@ export default function RestaurantModule() {
       {active === 'kitchen' && <KitchenTab key={property.id} property={property} setErr={setErr} />}
       {active === 'menu' && <MenuTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
       {active === 'stock' && <StockTab key={property.id} property={property} canStock={canStock} setErr={setErr} />}
+      {active === 'sections' && <SectionsTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
       {active === 'tables' && <TablesTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
     </div>
   )

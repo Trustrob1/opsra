@@ -11,7 +11,7 @@ import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, btnG, btnDanger, disabled, naira } from '../inventory/stockUi'
 import {
   getOrders, createOrder, getOrder, addOrderLine, setOrderLineQty, voidOrderLine, sendOrder, settleOrder, voidOrder,
-  getKitchen, setLineStatus, getInHouse, getMenu, getTables, getPaymentAccounts, hospError, toNaira,
+  getKitchen, setLineStatus, getInHouse, getMenu, getTables, getSections, getPaymentAccounts, hospError, toNaira,
 } from '../../services/hospitality.service'
 import { printBill, printSlip } from './printBill'
 
@@ -22,7 +22,7 @@ const METHODS = [['cash', 'Cash'], ['pos', 'POS'], ['bank_transfer', 'Bank trans
 const LINE_STYLE = { new: ['#6B7280', '#EEF0F3', 'Not sent'], sent: ['#1D4ED8', '#DBEAFE', 'Sent'], preparing: ['#92400E', '#FEF3C7', 'Preparing'], ready: ['#166534', '#DCFCE7', 'Ready'], served: ['#166534', '#F0FDF4', 'Served'], void: ['#9B2C2C', '#FADADA', 'Voided'] }
 const STOCK_STYLE = { low: ['#C47A00', '#FFF3CC'], out: ['#9B2C2C', '#FADADA'] }
 const ORDER_STATUS = { open: 'Open', paid: 'Paid', charged: 'Charged to room', void: 'Cancelled' }
-const where = (o) => (o.table_name ? `Table ${o.table_name}` : OUTLET[o.outlet] || 'Order')
+const where = (o) => `${o.table_name ? `Table ${o.table_name}` : OUTLET[o.outlet] || 'Order'}${o.section_name ? ` · ${o.section_name}` : ''}`
 const ago = (iso) => { if (!iso) return ''; const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000)); return m < 1 ? 'just now' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min` }
 const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '')
 
@@ -35,17 +35,19 @@ export function OrdersTab({ property, setErr }) {
   const [which, setWhich] = useState('open')
   const [list, setList] = useState(null)
   const [tables, setTables] = useState([])
+  const [sections, setSections] = useState([])
   const [current, setCurrent] = useState('')
-  const [f, setF] = useState({ outlet: 'restaurant', table_id: '', guest_name: '' })
+  const [f, setF] = useState({ outlet: 'restaurant', table_id: '', section_id: '', guest_name: '' })
   const [busy, setBusy] = useState(false)
   const load = useCallback(() => { getOrders(property.id, which).then(setList).catch((e) => setErr(hospError(e))) }, [property.id, which, setErr])
   useEffect(() => { setList(null); load() }, [load])
-  useEffect(() => { getTables(property.id).then(setTables).catch(() => {}) }, [property.id])
+  useEffect(() => { getTables(property.id).then(setTables).catch(() => {}); getSections(property.id).then(setSections).catch(() => setSections([])) }, [property.id])
   if (current) return <OrderScreen key={current} orderId={current} property={property} setErr={setErr} onBack={() => { setCurrent(''); load() }} />
+  const pickedTable = tables.find((t) => t.id === f.table_id)
   const taken = new Set((which === 'open' ? list || [] : []).map((o) => o.table_name))
   const create = async () => {
     setBusy(true); setErr('')
-    try { const o = await createOrder(property.id, { outlet: f.outlet, ...(f.table_id ? { table_id: f.table_id } : {}), ...(f.guest_name.trim() ? { guest_name: f.guest_name.trim() } : {}) }); setF({ ...f, table_id: '', guest_name: '' }); setCurrent(o.id) }
+    try { const o = await createOrder(property.id, { outlet: f.outlet, ...(f.table_id ? { table_id: f.table_id } : {}), ...(!pickedTable?.section_id && f.section_id ? { section_id: f.section_id } : {}), ...(f.guest_name.trim() ? { guest_name: f.guest_name.trim() } : {}) }); setF({ ...f, table_id: '', guest_name: '' }); setCurrent(o.id) }
     catch (e) { setErr(hospError(e)) } finally { setBusy(false) }
   }
   return (
@@ -59,7 +61,14 @@ export function OrdersTab({ property, setErr }) {
           <div style={{ minWidth: 150 }}><label style={lab} htmlFor="no-table">Table</label>
             <select id="no-table" style={{ ...inp, ...tap }} value={f.table_id} onChange={(e) => setF({ ...f, table_id: e.target.value })}>
               <option value="">No table</option>
-              {tables.filter((t) => t.is_active !== false).map((t) => <option key={t.id} value={t.id} disabled={taken.has(t.name)}>{t.name}{t.area ? ` (${t.area})` : ''}{taken.has(t.name) ? ' · in use' : ''}</option>)}</select></div>
+              {tables.filter((t) => t.is_active !== false).map((t) => <option key={t.id} value={t.id} disabled={taken.has(t.name)}>{t.name}{t.section_name ? ` (${t.section_name})` : ''}{taken.has(t.name) ? ' · in use' : ''}</option>)}</select></div>
+          {sections.length > 0 && (
+            <div style={{ minWidth: 150 }}><label style={lab} htmlFor="no-section">Section</label>
+              {pickedTable?.section_id
+                ? <div style={{ ...inp, ...tap, display: 'flex', alignItems: 'center', background: '#F3F4F6' }}>{pickedTable.section_name}</div>
+                : <select id="no-section" style={{ ...inp, ...tap }} value={f.section_id} onChange={(e) => setF({ ...f, section_id: e.target.value })}>
+                  <option value="">Normal prices</option>
+                  {sections.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}</div>)}
           <div style={{ flex: 1, minWidth: 150 }}><label style={lab} htmlFor="no-guest">Guest name (optional)</label>
             <input id="no-guest" style={{ ...inp, ...tap }} maxLength={80} value={f.guest_name} onChange={(e) => setF({ ...f, guest_name: e.target.value })} /></div>
           <button type="button" style={disabled({ ...btnP, ...tap }, busy)} disabled={busy} onClick={create}>Start order</button>
@@ -103,7 +112,9 @@ function OrderScreen({ orderId, property, setErr, onBack }) {
   const [guests, setGuests] = useState(null)
   const [guest, setGuest] = useState('')
   const reload = useCallback(() => getOrder(orderId).then(setOrder).catch((e) => setErr(hospError(e))), [orderId, setErr])
-  useEffect(() => { reload(); getMenu(property.id).then(setMenu).catch(() => {}); getPaymentAccounts(property.id, true).then(setAccounts).catch(() => setAccounts([])) }, [reload, property.id])
+  const sectionId = order ? order.section_id || '' : null
+  useEffect(() => { if (sectionId !== null) getMenu(property.id, false, sectionId || null).then(setMenu).catch(() => {}) }, [property.id, sectionId])
+  useEffect(() => { reload(); getPaymentAccounts(property.id, true).then(setAccounts).catch(() => setAccounts([])) }, [reload, property.id])
   const act = async (fn, after) => {
     setBusy(true); setErr('')
     try { const r = await fn(); if (r?.lines) setOrder(r); else await reload(); if (after) after(r) } catch (e) { setErr(hospError(e)); reload() } finally { setBusy(false) }
