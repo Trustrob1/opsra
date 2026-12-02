@@ -763,6 +763,8 @@ def overview(db, org_id: str, manager: bool, q: Optional[str] = None, location_i
     rows = []
     seen = set()
     needle = (q or "").strip().lower()
+    from app.services import product_category_service as pcats   # INV-CAT-1: the category shown under the name (never breaks the list)
+    cats, links = pcats.lookup(db, org_id), pcats.product_links(db, org_id)
     for p in _products(db, org_id):
         active = p.get("is_active") is not False and str(p.get("status") or "active") != "archived"
         sizes = [s["title"] for s in inv.product_sizes(p)] or [""]
@@ -788,11 +790,12 @@ def overview(db, org_id: str, manager: bool, q: Optional[str] = None, location_i
             row = {"product_id": p["id"], "title": p.get("title"), "image_url": p.get("image_url"), "variant": variant,
                    "sku": (item or {}).get("sku") or (meta.get(variant.lower()) or {}).get("sku"),
                    "barcode": (item or {}).get("barcode"),
+                   "category": pcats.label(links.get(p["id"]), cats),
                    "old_size": variant in extra, "product_active": active,
                    "reorder_level": reorder, "low": tot["available"] <= reorder, **tot, "locations": per}
             if manager:
                 row["cost_price"] = float(item["cost_price"]) if item and item.get("cost_price") is not None else None
-            if needle and needle not in f"{p.get('title') or ''} {variant} {row['sku'] or ''}".lower():
+            if needle and needle not in f"{p.get('title') or ''} {variant} {row['sku'] or ''} {row['category']}".lower():
                 continue
             if low_only and not row["low"]:
                 continue

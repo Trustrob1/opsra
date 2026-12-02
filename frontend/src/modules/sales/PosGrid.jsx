@@ -45,16 +45,17 @@ export default function PosGrid({ onAdd, onAddPicks, onProducts, left, detail, i
   const [cam, setCam] = useState(false)   // SCAN-1: the camera scanner is open
   const [cats, setCats] = useState([])    // CATEGORY-1: the business's categories (chips above the tiles)
   const [cat, setCat] = useState('')      // the chosen category ('' = all)
+  const [sub, setSub] = useState('')      // INV-CAT-1: the chosen sub-category ('' = whole category)
   const dq = useDebounced(q)
   const box = useRef(null)
   useEffect(() => {
     let live = true
-    pickProducts(dq.trim(), 60, cat).then((r) => { if (live) { setRows(r || []); onProducts?.((r || []).map((p) => p.id)) } })
+    pickProducts(dq.trim(), 60, cat, sub).then((r) => { if (live) { setRows(r || []); onProducts?.((r || []).map((p) => p.id)) } })
       .catch(() => { if (live) setRows([]) })
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dq, cat])
-  useEffect(() => { pickProductCategories().then((r) => setCats(Array.isArray(r) ? r : [])).catch(() => setCats([])) }, [])
+  }, [dq, cat, sub])
+  useEffect(() => { pickProductCategories().then((r) => setCats((Array.isArray(r) ? r : []).map((c) => (typeof c === 'string' ? { name: c, children: [] } : c)))).catch(() => setCats([])) }, [])
 
   const stockOf = (p) => {
     if (!left) return null
@@ -121,15 +122,25 @@ export default function PosGrid({ onAdd, onAddPicks, onProducts, left, detail, i
       {cam && <CameraScanner title="Scan to add to the sale" onCode={fromCamera} onClose={() => setCam(false)} />}
       {miss && <div role="status" style={{ color: ds.red, fontSize: 13.5 }}>{miss}</div>}
       {cats.length > 0 && (
-        <div role="group" aria-label="Product categories" style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 2 }}>
-          {['', ...cats].map((c) => (
-            <button key={c || 'all'} type="button" aria-pressed={cat === c} onClick={() => setCat(c)}
-              style={{ padding: '0 14px', minHeight: 36, borderRadius: 999, border: `1.5px solid ${cat === c ? ds.teal : ds.border}`, background: cat === c ? ds.mint : '#fff', color: ds.dark, fontWeight: 600, fontSize: 13.5, cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: ds.fontDm }}>{c || 'All'}</button>
-          ))}
+        <div style={{ display: 'grid', gap: 6 }}>
+          <div role="group" aria-label="Product categories" style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 2 }}>
+            {['', ...cats.map((c) => c.name)].map((c) => (
+              <button key={c || 'all'} type="button" aria-pressed={cat === c} onClick={() => { setCat(c); setSub('') }}
+                style={{ padding: '0 14px', minHeight: 36, borderRadius: 999, border: `1.5px solid ${cat === c ? ds.teal : ds.border}`, background: cat === c ? ds.mint : '#fff', color: ds.dark, fontWeight: 600, fontSize: 13.5, cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: ds.fontDm }}>{c || 'All'}</button>
+            ))}
+          </div>
+          {(cats.find((c) => c.name === cat)?.children || []).length > 0 && (
+            <div role="group" aria-label="Sub-categories" style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 2 }}>
+              {['', ...cats.find((c) => c.name === cat).children].map((k) => (
+                <button key={k || 'whole'} type="button" aria-pressed={sub === k} onClick={() => setSub(k)}
+                  style={{ padding: '0 12px', minHeight: 32, borderRadius: 999, border: `1.5px solid ${sub === k ? ds.teal : ds.border}`, background: sub === k ? ds.mint : '#fff', color: ds.dark, fontWeight: 500, fontSize: 13, cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: ds.fontDm }}>{k || `All ${cat}`}</button>
+              ))}
+            </div>
+          )}
         </div>
       )}
       {rows === null && <div style={{ color: ds.gray }}>Loading products…</div>}
-      {rows && rows.length === 0 && <div style={{ color: ds.gray }}>{cat ? `No ${cat} found.` : 'No products found. Add products in Inventory.'}</div>}
+      {rows && rows.length === 0 && <div style={{ color: ds.gray }}>{cat ? `No ${sub || cat} found.` : 'No products found. Add products in Inventory.'}</div>}
       <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${compact ? 150 : 170}px, 1fr))`, gap: 10 }}>
         {(rows || []).map((p) => {
           const note = stockNote(p)

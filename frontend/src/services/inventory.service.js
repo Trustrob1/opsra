@@ -135,4 +135,10 @@ export const getBills              = (status, poId) => api.get('/api/v1/inventor
 export const createBill            = (body) => api.post('/api/v1/inventory/bills', body).then(d)
 export const payBill               = (id, body) => api.post(`/api/v1/inventory/bills/${id}/pay`, body).then(d)
 export const voidBill              = (id) => api.post(`/api/v1/inventory/bills/${id}/void`).then(d)
+export const getCategoryTree      = () => api.get('/api/v1/inventory/categories').then(d)   // INV-CAT-1
+export const getCategoryProducts  = (q) => api.get('/api/v1/inventory/categories/products', { params: q ? { q } : {} }).then(d)
+export const createCategory       = (name, parentId) => api.post('/api/v1/inventory/categories', { name, ...(parentId ? { parent_id: parentId } : {}) }).then(d)
+export const renameCategory       = (id, name) => api.patch(`/api/v1/inventory/categories/${id}`, { name }).then(d)
+export const deleteCategory       = (id) => api.delete(`/api/v1/inventory/categories/${id}`).then(d)
+export const assignCategory       = (productIds, categoryId, subcategoryId) => api.post('/api/v1/inventory/categories/assign', { product_ids: productIds, category_id: categoryId || null, subcategory_id: subcategoryId || null }).then(d)
 export const importBarcodes        = (rows, replace) => api.post('/api/v1/inventory/barcodes/import', { rows, replace: !!replace }).then(d)   // BARCODE-2

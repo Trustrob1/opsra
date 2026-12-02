@@ -31,6 +31,7 @@ import AddProduct from './AddProduct'                           // TRACE-1
 import StockCount from './StockCount'                           // COUNT-1
 import PurchaseOrders from './PurchaseOrders'                   // PO-1
 import BarcodeLabels from './BarcodeLabels'                     // BARCODE-1
+import ProductCategories from './ProductCategories'             // INV-CAT-1
 
 export default function InventoryModule() {
   const isMobile = useIsMobile()
@@ -137,6 +138,7 @@ export default function InventoryModule() {
         {enabled && canManage && chip(tab === 'count', 'Count', () => setTab('count'), att.counts || 0)}
         {enabled && canManage && chip(tab === 'orders', 'Orders', () => setTab('orders'), att.orders || 0)}
         {enabled && canManage && chip(tab === 'barcodes', 'Barcodes', () => setTab('barcodes'))}
+        {canSettings && chip(tab === 'categories', 'Categories', () => setTab('categories'))}
         {enabled && (canManage || isOwner) && chip(tab === 'records', 'Records', () => setTab('records'))}
         {enabled && isAdmin && chip(tab === 'report', 'Report', () => setTab('report'))}
         {canSettings && chip(tab === 'settings', 'Settings', () => setTab('settings'))}
@@ -155,6 +157,7 @@ export default function InventoryModule() {
         : tab === 'count' && enabled && canManage ? <StockCount locations={locations} onChanged={load} />
         : tab === 'orders' && enabled && canManage ? <PurchaseOrders locations={locations} onChanged={load} />
         : tab === 'barcodes' && enabled && canManage ? <BarcodeLabels onChanged={load} />
+        : tab === 'categories' && canSettings ? <ProductCategories onChanged={load} />
         : tab === 'records' && enabled ? <MoveRecords locations={locations} />
         : tab === 'history' && enabled ? <StockHistory locations={locations} />
         : tab === 'report' && enabled && isAdmin ? <InventoryReport locations={locations} />
@@ -228,7 +231,7 @@ export default function InventoryModule() {
                   {data.items.map((r) => (
                     <tr key={`${r.product_id}|${r.variant}`} onClick={() => setPanel(r)} tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') setPanel(r) }}
                       style={{ borderTop: `1px solid ${ds.border}`, cursor: 'pointer' }}>
-                      <td style={{ ...td, fontWeight: 600, color: ds.dark }}>{r.title}{!r.product_active && <span style={{ color: ds.gray, fontWeight: 400 }}> (archived)</span>}</td>
+                      <td style={{ ...td, fontWeight: 600, color: ds.dark }}>{r.title}{!r.product_active && <span style={{ color: ds.gray, fontWeight: 400 }}> (archived)</span>}{r.category && <div style={{ color: ds.gray, fontWeight: 400, fontSize: 12 }}>{r.category}</div>}</td>
                       <td style={td}>{sizeText(r.variant)}{r.old_size && <span style={{ color: ds.gray }}> (old size)</span>}</td>
                       <td style={{ ...td, color: ds.gray }}>{r.sku || '—'}</td>
                       <td style={{ ...td, textAlign: 'right' }}>{units(r.on_hand)}{r.in_transit_in ? <div style={{ color: ds.gray, fontSize: 12 }}>+{units(r.in_transit_in)} on the way</div> : null}</td>

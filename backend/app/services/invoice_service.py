@@ -893,32 +893,70 @@ def _product_categories(row: dict) -> list:
     return [str(x).strip() for x in vals if str(x).strip()]
 
 
-def search_products(db, org_id: str, q: Optional[str] = None, limit: int = 20, category: Optional[str] = None) -> list:
+def _till_categories(db, org_id: str, row: dict, cats: dict, links: dict) -> tuple:
+    """(category names, sub-category name or None): the inventory categories (INV-CAT-1) plus the storefront's own (tags.category)."""
+    names = []
+    cat_id, sub_id = links.get(row["id"], (None, None))
+    if cat_id in cats:
+        names.append(cats[cat_id]["name"])
+    for c in _product_categories(row):
+        if c.lower() not in [n.lower() for n in names]:
+            names.append(c)
+    return names, (cats[sub_id]["name"] if sub_id in cats else None)
+
+
+def search_products(db, org_id: str, q: Optional[str] = None, limit: int = 20, category: Optional[str] = None,
+                    subcategory: Optional[str] = None) -> list:
+    from app.services import product_category_service as pcats
     query = db.table("products").select("id, title, price, image_url, available, is_active, variants, tags").eq("org_id", org_id)
     needle = _needle(q)
     if needle:
         query = query.ilike("title", f"%{needle}%")
     res = query.order("title").limit(200).execute()
     rows = [r for r in ((res.data or []) if res else []) if r.get("is_active") is not False]
-    if category:
-        want = category.strip().lower()
-        rows = [r for r in rows if want in [c.lower() for c in _product_categories(r)]]
-    return [{"id": r["id"], "title": r.get("title"), "price": r.get("price"), "image_url": r.get("image_url"),
-             "available": r.get("available"), "sizes": product_sizes(r), "categories": _product_categories(r)} for r in rows[:limit]]
+    cats, links = pcats.lookup(db, org_id), pcats.product_links(db, org_id)
+    shaped = []
+    for r in rows:
+        names, sub = _till_categories(db, org_id, r, cats, links)
+        if category and category.strip().lower() not in [n.lower() for n in names]:
+            continue
+        if subcategory and (sub or "").lower() != subcategory.strip().lower():
+            continue
+        shaped.append({"id": r["id"], "title": r.get("title"), "price": r.get("price"), "image_url": r.get("image_url"),
+                       "available": r.get("available"), "sizes": product_sizes(r), "categories": names, "subcategory": sub})
+    return shaped[:limit]
 
 
-def product_category_names(db, org_id: str) -> list:
-    """CATEGORY-1: the business's categories in the owner's order, only those with a product that can be sold."""
+def product_category_tree(db, org_id: str) -> list:
+    """INV-CAT-1: the till's category buttons: [{name, children: [names]}], only those with a product that can be sold.
+    Inventory categories first (in the owner's order), then any storefront-only categories."""
     try:
+        from app.services import product_category_service as pcats
         from app.services.catalog_service import get_catalog_config
         from app.services.catalog_category_service import names_in
-        names = names_in(get_catalog_config(db, org_id))
-        used = set()
-        res = db.table("products").select("is_active, tags").eq("org_id", org_id).execute()
-        for r in (getattr(res, "data", None) or []):
-            if r.get("is_active") is not False:
-                used.update(c.lower() for c in _product_categories(r))
-        return [n for n in names if n.lower() in used]
+        cats, links = pcats.lookup(db, org_id), pcats.product_links(db, org_id)
+        res = db.table("products").select("id, is_active, tags").eq("org_id", org_id).execute()
+        live = [r for r in (getattr(res, "data", None) or []) if r.get("is_active") is not False]
+        used_top, used_sub, tag_used = set(), {}, set()
+        for r in live:
+            cat_id, sub_id = links.get(r["id"], (None, None))
+            if cat_id in cats:
+                used_top.add(cat_id)
+            if sub_id in cats:
+                used_sub.setdefault(cats[sub_id].get("parent_id") or cat_id, set()).add(sub_id)
+            tag_used.update(c.lower() for c in _product_categories(r))
+        out, seen = [], set()
+        for cid, c in cats.items():
+            if c.get("parent_id") or cid not in used_top:
+                continue
+            kids = [cats[k]["name"] for k in sorted(used_sub.get(cid, ()), key=lambda k: str(cats[k]["name"]).lower())]
+            out.append({"name": c["name"], "children": kids})
+            seen.add(c["name"].lower())
+        for n in names_in(get_catalog_config(db, org_id)):
+            if n.lower() in tag_used and n.lower() not in seen:
+                out.append({"name": n, "children": []})
+                seen.add(n.lower())
+        return out
     except Exception:   # chips are a convenience: never break the till
         return []
 

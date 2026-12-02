@@ -522,15 +522,15 @@ async def get_part_paid(start: Optional[date] = None, end: Optional[date] = None
 
 @router.get("/invoices/products")
 async def pick_products(q: Optional[str] = Query(None, max_length=100), limit: int = Query(20, ge=1, le=100),
-                        category: Optional[str] = Query(None, max_length=80),
+                        category: Optional[str] = Query(None, max_length=80), subcategory: Optional[str] = Query(None, max_length=80),
                         org: dict = Depends(get_current_org), db=Depends(get_supabase)):
-    return ok(inv.search_products(db, org["org_id"], q, limit, category))   # POS-1: the till shows a grid, up to 100
+    return ok(inv.search_products(db, org["org_id"], q, limit, category, subcategory))   # POS-1: the till shows a grid, up to 100
 
 
 @router.get("/invoices/product-categories")
 async def pick_product_categories(org: dict = Depends(get_current_org), db=Depends(get_supabase)):
-    """CATEGORY-1: category names for the till's chips."""
-    return ok(inv.product_category_names(db, org["org_id"]))
+    """INV-CAT-1: the till's category buttons: [{name, children: [sub-category names]}]."""
+    return ok(inv.product_category_tree(db, org["org_id"]))
 
 
 @router.get("/invoices/contacts")

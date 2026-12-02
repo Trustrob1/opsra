@@ -11,6 +11,8 @@ import { createCatalogItem, uploadCatalogImage } from '../../services/admin.serv
 import StockModal from './StockModal'
 import { lab, inp, btnP, btnG, disabled, errBox } from './stockUi'
 import WhyDisabled from '../../shared/WhyDisabled'
+import CategoryPicker from './CategoryPicker'            // INV-CAT-1
+import { assignCategory } from '../../services/inventory.service'
 
 let keySeq = 0
 const newSize = () => ({ key: `s${++keySeq}`, title: '', price: '', sku: '' })
@@ -40,6 +42,7 @@ export default function AddProduct({ onClose, onDone }) {
   const [photo, setPhoto] = useState(null)       // PHOTO-1: an optional picture (jpeg, png or webp, up to 5 MB)
   const [preview, setPreview] = useState('')
   const pick = useRef(null)
+  const [cats, setCats] = useState({ categoryId: '', subcategoryId: '' })   // INV-CAT-1: both optional
   useEffect(() => { if (!photo) { setPreview(''); return undefined } const u = URL.createObjectURL(photo); setPreview(u); return () => URL.revokeObjectURL(u) }, [photo])
   const choosePhoto = (e) => {
     const f = e.target.files?.[0]
@@ -72,6 +75,9 @@ export default function AddProduct({ onClose, onDone }) {
       if (photo && made?.id) {   // the product exists now: a failed picture must not undo it
         try { const f = new FormData(); f.append('file', photo); await uploadCatalogImage(made.id, f) } catch { note = ' The picture could not be saved: add it from the Catalog tab.' }
       }
+      if ((cats.categoryId || cats.subcategoryId) && made?.id) {   // optional: a failed one must not undo the product
+        try { await assignCategory([made.id], cats.categoryId, cats.subcategoryId) } catch { note += ' The category could not be saved: set it from the Categories tab.' }
+      }
       onDone(`${title.trim()} was added. Use Receive stock to add its first units.${note}`)
     } catch (e) {
       const d = e?.response?.data?.detail
@@ -98,6 +104,7 @@ export default function AddProduct({ onClose, onDone }) {
           <input id="ap-price" style={inp} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />
           <small style={{ color: ds.gray }}>Used for every size that has no price of its own.</small>
         </div>
+        <CategoryPicker value={cats} onChange={setCats} />
         <div>
           <div style={{ ...lab, marginBottom: 8 }}>Picture (optional)</div>
           <input ref={pick} type="file" accept="image/jpeg,image/png,image/webp" onChange={choosePhoto} style={{ display: 'none' }} aria-label="Choose a picture" />

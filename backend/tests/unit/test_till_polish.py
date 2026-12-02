@@ -31,21 +31,30 @@ ROWS = [
 ]
 
 
-def test_search_products_returns_categories_and_filters():
+def _no_inventory_categories(monkeypatch):
+    from app.services import product_category_service as pcats
+    monkeypatch.setattr(pcats, "lookup", lambda db, org: {})
+    monkeypatch.setattr(pcats, "product_links", lambda db, org: {})
+
+
+def test_search_products_returns_storefront_categories_and_filters(monkeypatch):
+    _no_inventory_categories(monkeypatch)
     allp = inv.search_products(_DB(ROWS), "o1")
     assert [p["id"] for p in allp] == ["1", "2", "3"] and allp[1]["categories"] == ["Pillows", "Gifts"]
     assert [p["id"] for p in inv.search_products(_DB(ROWS), "o1", category="pillows")] == ["2"]   # case-insensitive, inactive hidden
 
 
-def test_category_names_keep_owner_order_and_only_used(monkeypatch):
+def test_till_tree_keeps_storefront_names_in_owner_order(monkeypatch):
+    _no_inventory_categories(monkeypatch)
     monkeypatch.setattr(cat, "get_catalog_config", lambda db, org: {"tag_dimensions": [{"key": "category", "options": ["Pillows", "Mattresses", "Empty"]}]})
-    assert inv.product_category_names(_DB(ROWS), "o1") == ["Pillows", "Mattresses"]
+    assert inv.product_category_tree(_DB(ROWS), "o1") == [{"name": "Pillows", "children": []}, {"name": "Mattresses", "children": []}]
 
 
-def test_category_names_never_break_the_till(monkeypatch):
+def test_till_tree_never_breaks_the_till(monkeypatch):
+    _no_inventory_categories(monkeypatch)
     def boom(db, org): raise RuntimeError("x")
     monkeypatch.setattr(cat, "get_catalog_config", boom)
-    assert inv.product_category_names(_DB(ROWS), "o1") == []
+    assert inv.product_category_tree(_DB(ROWS), "o1") == []
 
 
 class _Store:

@@ -58,6 +58,7 @@ from app.services import stock_count_service as counts   # COUNT-1
 from app.services import purchase_order_service as po   # PO-1
 from app.services import barcode_service as barcodes   # BARCODE-1
 from app.services import supplier_bill_service as bills   # PO-2
+from app.services import product_category_service as pcats   # INV-CAT-1
 from app.services import plan_gate_service as plan_gate
 
 logger = logging.getLogger(__name__)
@@ -316,6 +317,66 @@ def _count_rows(db, table: str, org_id: str, **eq) -> int:
     except Exception:   # a badge must never break the page
         logger.warning("attention count failed for %s", table, exc_info=True)
         return 0
+
+
+# ───────────────────────────── INV-CAT-1: categories and sub-categories (optional) ─────────────────────────────
+
+class CategoryIn(_Strict):
+    name: str = Field(..., max_length=80)
+    parent_id: Optional[UUID] = None
+
+
+class CategoryRenameIn(_Strict):
+    name: str = Field(..., max_length=80)
+
+
+class CategoryAssignIn(_Strict):
+    product_ids: List[UUID] = Field(..., min_length=1, max_length=300)
+    category_id: Optional[UUID] = None
+    subcategory_id: Optional[UUID] = None
+
+
+@router.get("/inventory/categories")
+async def get_categories_tree(org: dict = Depends(get_current_org), db=Depends(get_supabase)):
+    return ok(data=pcats.tree(db, _org_id(org)))
+
+
+@router.get("/inventory/categories/products")
+async def get_category_products(q: Optional[str] = Query(None, max_length=100), org: dict = Depends(_manager), db=Depends(get_supabase)):
+    return ok(data=pcats.products(db, _org_id(org), q))
+
+
+@router.post("/inventory/categories", status_code=201)
+async def post_category(body: CategoryIn, org: dict = Depends(_manager), db=Depends(get_supabase)):
+    try:
+        return ok(data=pcats.create(db, _org_id(org), body.name, str(body.parent_id) if body.parent_id else None))
+    except stock.StockError as e:
+        return _fail(e)
+
+
+@router.post("/inventory/categories/assign")
+async def post_category_assign(body: CategoryAssignIn, org: dict = Depends(_manager), db=Depends(get_supabase)):
+    try:
+        return ok(data=pcats.assign(db, _org_id(org), [str(p) for p in body.product_ids],
+                                    str(body.category_id) if body.category_id else None, str(body.subcategory_id) if body.subcategory_id else None))
+    except stock.StockError as e:
+        return _fail(e)
+
+
+@router.patch("/inventory/categories/{cat_id}")
+async def patch_category(cat_id: UUID, body: CategoryRenameIn, org: dict = Depends(_manager), db=Depends(get_supabase)):
+    try:
+        return ok(data=pcats.rename(db, _org_id(org), str(cat_id), body.name))
+    except stock.StockError as e:
+        return _fail(e)
+
+
+@router.delete("/inventory/categories/{cat_id}")
+async def delete_category(cat_id: UUID, org: dict = Depends(_manager), db=Depends(get_supabase)):
+    try:
+        return ok(data=pcats.delete(db, _org_id(org), str(cat_id)))
+    except stock.StockError as e:
+        return _fail(e)
 
 
 @router.get("/inventory/attention")
