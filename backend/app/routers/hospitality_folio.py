@@ -11,6 +11,9 @@ Voiding an entry or a payment, and refunds: managers only.
   POST /hospitality/reservations/{id}/refunds        {amount_kobo, method, reason}          (manager)
   GET  /hospitality/reservations/{id}/confirmation   message text and a wa.me link
   POST /hospitality/folio-entries/{id}/void          {reason}                              (manager)
+  GET  /hospitality/properties/{id}/payment-accounts            bank accounts and POS terminals (?active=true for the cashier)
+  POST /hospitality/properties/{id}/payment-accounts            (manager)
+  PATCH /hospitality/payment-accounts/{id}                      (manager; active=false retires one, history keeps its name)
   POST /hospitality/payments/{receipt_id}/void       {reason}                              (manager)
 
 S1/S2: org_id only from get_current_org; every id is checked against the org in the service.
@@ -52,12 +55,14 @@ class PaymentIn(_Strict):
     method: Method
     reference: Optional[str] = Field(None, max_length=200)
     note: Optional[str] = Field(None, max_length=200)
+    payment_account_id: Optional[UUID] = None
 
 
 class RefundIn(_Strict):
     amount_kobo: int = Field(..., ge=1, le=1_000_000_000)
     method: Method
     reason: str = Field(..., max_length=200)
+    payment_account_id: Optional[UUID] = None
 
 
 class VoidIn(_Strict):
@@ -88,7 +93,7 @@ def take_payment(reservation_id: UUID, body: PaymentIn, db=Depends(get_supabase)
         return _deny()
     try:
         return ok(data=folio.record_payment(db, _org_id(org), _user_id(org), reservation_id, body.amount_kobo, body.method,
-                                            body.reference, body.note))
+                                            body.reference, body.note, body.payment_account_id))
     except hosp.HospError as e:
         return _fail(e)
 
@@ -98,7 +103,8 @@ def refund(reservation_id: UUID, body: RefundIn, db=Depends(get_supabase), org=D
     if not hosp.can_manage(org):
         return _deny()
     try:
-        return ok(data=folio.refund(db, _org_id(org), _user_id(org), reservation_id, body.amount_kobo, body.method, body.reason))
+        return ok(data=folio.refund(db, _org_id(org), _user_id(org), reservation_id, body.amount_kobo, body.method, body.reason,
+                                  body.payment_account_id))
     except hosp.HospError as e:
         return _fail(e)
 
@@ -129,5 +135,50 @@ def void_payment(receipt_id: UUID, body: VoidIn, db=Depends(get_supabase), org=D
         return _deny()
     try:
         return ok(data=folio.void_payment(db, _org_id(org), _user_id(org), receipt_id, body.reason))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+class AccountIn(_Strict):
+    kind: Literal["bank", "pos"]
+    label: Optional[str] = Field(None, max_length=60)
+    bank_name: Optional[str] = Field(None, max_length=100)
+    account_name: Optional[str] = Field(None, max_length=200)
+    account_number: Optional[str] = Field(None, max_length=40)
+
+
+class AccountPatch(_Strict):
+    kind: Optional[Literal["bank", "pos"]] = None
+    label: Optional[str] = Field(None, max_length=60)
+    bank_name: Optional[str] = Field(None, max_length=100)
+    account_name: Optional[str] = Field(None, max_length=200)
+    account_number: Optional[str] = Field(None, max_length=40)
+    active: Optional[bool] = None
+
+
+@router.get("/hospitality/properties/{property_id}/payment-accounts")
+def list_accounts(property_id: UUID, active: bool = False, db=Depends(get_supabase), org=Depends(get_current_org)):
+    try:
+        return ok(data=folio.list_accounts(db, _org_id(org), property_id, active_only=active))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/properties/{property_id}/payment-accounts")
+def create_account(property_id: UUID, body: AccountIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return _deny()
+    try:
+        return ok(data=folio.create_account(db, _org_id(org), _user_id(org), property_id, body.model_dump(exclude_unset=True)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.patch("/hospitality/payment-accounts/{account_id}")
+def update_account(account_id: UUID, body: AccountPatch, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return _deny()
+    try:
+        return ok(data=folio.update_account(db, _org_id(org), _user_id(org), account_id, body.model_dump(exclude_unset=True)))
     except hosp.HospError as e:
         return _fail(e)

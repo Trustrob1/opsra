@@ -254,3 +254,113 @@ def test_bodies_are_strict(client):
     assert client.post(f"{base}/payments", json={"amount_kobo": 100, "method": "paystack"}).status_code == 422
     assert client.post(f"{base}/payments", json={"amount_kobo": -1, "method": "cash"}).status_code == 422
     assert client.post(f"{base}/charges", json={"kind": "refund", "description": "x", "amount_kobo": 1}).status_code == 422
+
+
+# ------------------------------------------------------------------ HOSP-2c: bank accounts and POS terminals
+def _acct(env, **kw):
+    db, prop = env[0], env[1]
+    body = {"kind": "bank", "bank_name": "GTBank", "account_name": "Palm Hotel", "account_number": "0123456789", **kw}
+    return folio.create_account(db, ORG, USER, prop["id"], body)
+
+
+def test_accounts_are_checked_and_kept_per_property(env):
+    db, prop = env[0], env[1]
+    a = _acct(env)
+    assert a["label"] == "GTBank 6789" and a["active"] is True
+    p = folio.create_account(db, ORG, USER, prop["id"], {"kind": "pos", "label": "Front desk Moniepoint", "account_number": "TID-77"})
+    assert p["account_number"] == "TID-77" and p["bank_name"] is None
+    assert [x["kind"] for x in folio.list_accounts(db, ORG, prop["id"])] == ["bank", "pos"]
+    for bad in ({"kind": "bank", "bank_name": "", "account_number": "0123456789"},
+                {"kind": "bank", "bank_name": "GTB", "account_number": "12ab"},
+                {"kind": "pos", "label": ""}, {"kind": "card"}):
+        with pytest.raises(hosp.HospError):
+            folio.create_account(db, ORG, USER, prop["id"], bad)
+
+
+def test_a_transfer_needs_one_of_the_properties_banks_once_some_are_set_up(env):
+    db = env[0]
+    r = stay(env)
+    folio.record_payment(db, ORG, USER, r["id"], 100_000, "bank_transfer")            # none set up yet: still allowed
+    a, b = _acct(env), _acct(env, bank_name="Zenith", account_number="2000000001")
+    with pytest.raises(hosp.HospError) as e:
+        folio.record_payment(db, ORG, USER, r["id"], 100_000, "bank_transfer")
+    assert e.value.field == "payment_account_id"
+    out = folio.record_payment(db, ORG, USER, r["id"], 200_000, "bank_transfer", payment_account_id=b["id"])
+    assert out["receipt"]["payment_account_id"] == b["id"] and out["receipt"]["payment_account_label"] == "Zenith 0001"
+    assert "via Zenith 0001" in out["receipt"]["description"]
+    assert out["folio"]["payments"][-1]["payment_account_label"] == "Zenith 0001"
+
+
+def test_pos_takes_a_terminal_and_a_bank_cannot_be_used_for_pos(env):
+    db, prop = env[0], env[1]
+    r = stay(env)
+    bank = _acct(env)
+    term = folio.create_account(db, ORG, USER, prop["id"], {"kind": "pos", "label": "Bar terminal"})
+    with pytest.raises(hosp.HospError):
+        folio.record_payment(db, ORG, USER, r["id"], 100_000, "pos")                    # must pick the terminal
+    with pytest.raises(hosp.HospError):
+        folio.record_payment(db, ORG, USER, r["id"], 100_000, "pos", payment_account_id=bank["id"])
+    assert folio.record_payment(db, ORG, USER, r["id"], 100_000, "pos", payment_account_id=term["id"])["receipt"]["payment_account_label"] == "Bar terminal"
+
+
+def test_cash_takes_no_account_and_retired_or_foreign_accounts_are_refused(env):
+    db, prop = env[0], env[1]
+    r = stay(env)
+    a = _acct(env)
+    with pytest.raises(hosp.HospError):
+        folio.record_payment(db, ORG, USER, r["id"], 100_000, "cash", payment_account_id=a["id"])
+    assert folio.record_payment(db, ORG, USER, r["id"], 100_000, "cash")["receipt"]["payment_account_id"] is None
+    folio.update_account(db, ORG, USER, a["id"], {"active": False})                      # retired: gone from the cashier's list
+    assert folio.list_accounts(db, ORG, prop["id"], active_only=True) == []
+    folio.record_payment(db, ORG, USER, r["id"], 100_000, "bank_transfer")               # none active: allowed again
+    other = hosp.create_property(db, ORG, {"name": "Other House"})
+    mine = _acct(env)
+    r2 = stay(env, name="Bola")
+    folio.create_account(db, ORG, USER, other["id"], {"kind": "bank", "bank_name": "UBA", "account_number": "1111111111"})
+    foreign = [x for x in folio.list_accounts(db, ORG, other["id"])][0]
+    with pytest.raises(hosp.HospError):
+        folio.record_payment(db, ORG, USER, r2["id"], 100_000, "bank_transfer", payment_account_id=foreign["id"])
+
+
+def test_account_updates_keep_history_and_cannot_change_kind(env):
+    db = env[0]
+    r = stay(env)
+    a = _acct(env)
+    folio.record_payment(db, ORG, USER, r["id"], 100_000, "bank_transfer", payment_account_id=a["id"])
+    folio.update_account(db, ORG, USER, a["id"], {"label": "Main GTBank"})
+    assert db.t["receipts"][0]["payment_account_label"] == "GTBank 6789"                 # the receipt keeps what it said
+    with pytest.raises(hosp.HospError):
+        folio.update_account(db, ORG, USER, a["id"], {"kind": "pos"})
+    with pytest.raises(hosp.HospError):
+        folio.update_account(db, ORG, USER, "00000000-0000-0000-0000-0000000000f8", {"label": "x"})
+
+
+def test_refund_records_the_account_too(env):
+    db = env[0]
+    r = stay(env)
+    a = _acct(env)
+    folio.record_payment(db, ORG, USER, r["id"], 500_000, "bank_transfer", payment_account_id=a["id"])
+    f = folio.refund(db, ORG, USER, r["id"], 100_000, "bank_transfer", "Goodwill", payment_account_id=a["id"])
+    assert f["entries"][-1]["payment_account_label"] == "GTBank 6789"
+    with pytest.raises(hosp.HospError):
+        folio.refund(db, ORG, USER, r["id"], 100_000, "bank_transfer", "Goodwill")
+
+
+def test_accounts_over_http_managers_manage_staff_only_see(client):
+    db, prop, *_ = client.env
+    base = f"/api/v1/hospitality/properties/{prop['id']}/payment-accounts"
+    made = client.post(base, json={"kind": "bank", "bank_name": "GTBank", "account_number": "0123456789"})
+    assert made.status_code == 200
+    aid = made.json()["data"]["id"]
+    assert client.patch(f"/api/v1/hospitality/payment-accounts/{aid}", json={"label": "Main"}).json()["data"]["label"] == "Main"
+    rid = client.post(f"/api/v1/hospitality/properties/{prop['id']}/reservations", json=_booking_body(client.env)).json()["data"]["id"]
+    p = client.post(f"/api/v1/hospitality/reservations/{rid}/payments", json={"amount_kobo": 100_000, "method": "bank_transfer", "payment_account_id": aid})
+    assert p.status_code == 200 and p.json()["data"]["receipt"]["payment_account_label"] == "Main"
+    client.state["org"] = _payload("sales_agent", {"front_desk": True})
+    assert len(client.get(base, params={"active": True}).json()["data"]) == 1
+    assert client.post(base, json={"kind": "pos", "label": "x"}).status_code == 403
+    assert client.patch(f"/api/v1/hospitality/payment-accounts/{aid}", json={"active": False}).status_code == 403
+    client.state["org"] = _payload("owner", org=OTHER_ORG)
+    assert client.get(base).status_code == 404
+    assert client.patch(f"/api/v1/hospitality/payment-accounts/{aid}", json={"label": "Stolen"}).status_code == 404
+    assert client.post(base, json={"kind": "bank", "bank_name": "X", "account_number": "0123456789", "org_id": OTHER_ORG}).status_code == 422

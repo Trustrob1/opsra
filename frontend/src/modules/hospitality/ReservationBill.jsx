@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, btnG, disabled, errBox, nairaShort } from '../inventory/stockUi'
 import {
-  getFolio, addCharge, takePayment, refundGuest, voidEntry, voidPayment, getConfirmation,
+  getFolio, addCharge, takePayment, refundGuest, voidEntry, voidPayment, getConfirmation, getPaymentAccounts,
   hospError, hospErrorField, toKobo, toNaira,
 } from '../../services/hospitality.service'
 
@@ -18,7 +18,7 @@ const cleanAmt = (v) => { const t = String(v).replace(/[^0-9.]/g, ''); const i =
 const fmtAmt = (v) => { const [w, f] = String(v ?? '').split('.'); const n = w.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, ','); return f === undefined ? n : `${n}.${f}` }
 const row = { display: 'flex', justifyContent: 'space-between', gap: 12, padding: '4px 0', color: ds.dark, fontSize: 14.5 }
 
-export default function ReservationBill({ reservationId, status, canAct, canManage, onChanged }) {
+export default function ReservationBill({ reservationId, propertyId, status, canAct, canManage, onChanged }) {
   const [f, setF] = useState(null)
   const [err, setErr] = useState('')
   const [field, setField] = useState('')
@@ -28,10 +28,23 @@ export default function ReservationBill({ reservationId, status, canAct, canMana
   const [target, setTarget] = useState(null)   // { type: 'entry'|'payment', id, label }
   const [msg, setMsg] = useState(null)
   const [copied, setCopied] = useState(false)
+  const [accounts, setAccounts] = useState([])   // the property's active banks and POS terminals
+  const [acct, setAcct] = useState('')
 
   const load = useCallback(() => { getFolio(reservationId).then(setF).catch((e) => setErr(hospError(e))) }, [reservationId])
   useEffect(() => { load() }, [load])
+  useEffect(() => { getPaymentAccounts(propertyId, true).then(setAccounts).catch(() => setAccounts([])) }, [propertyId])
   const set = (k, v) => setForm((x) => ({ ...x, [k]: v }))
+  // Bank transfers pick a bank account and POS picks a terminal, once the property has set some up
+  const wantKind = form.method === 'bank_transfer' ? 'bank' : form.method === 'pos' ? 'pos' : null
+  const options = wantKind ? accounts.filter((a) => a.kind === wantKind) : []
+  const needAcct = options.length > 0
+  const acctId = needAcct && options.some((a) => a.id === acct) ? acct : (options.length === 1 ? options[0].id : '')
+  const acctPicker = needAcct && (
+    <div><label style={lab} htmlFor="bill-acct">{wantKind === 'bank' ? 'Which bank account' : 'Which POS terminal'}</label>
+      <select id="bill-acct" style={{ ...inp, ...(field === 'payment_account_id' ? { borderColor: '#C53030' } : {}) }} value={acctId} onChange={(e) => setAcct(e.target.value)}>
+        <option value="">Choose…</option>{options.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</select></div>)
+
   const close = () => { setMode(''); setTarget(null); setErr(''); setField('') }
 
   const run = async (fn) => {
@@ -71,11 +84,11 @@ export default function ReservationBill({ reservationId, status, canAct, canMana
       <div style={{ ...row, fontWeight: 700, borderTop: `1px solid ${ds.border}`, marginTop: 6, paddingTop: 8 }}><span>Total</span><span>{money(f.charges_kobo)}</span></div>
       {goodPayments.map((p) => (
         <div key={p.id} style={row}>
-          <span>Paid {String(p.method).replace('_', ' ')} · {p.number}
+          <span>Paid {String(p.method).replace('_', ' ')}{p.payment_account_label ? ` (${p.payment_account_label})` : ''} · {p.number}
             {canManage && <button type="button" style={{ ...btnG, minHeight: 28, marginLeft: 8, padding: '0 8px', fontSize: 12 }} onClick={() => { setMode('void'); setTarget({ type: 'payment', id: p.id, label: p.number }) }}>Void</button>}</span>
           <span>−{money(Math.round(Number(p.amount) * 100))}</span>
         </div>))}
-      {live.filter((e) => e.kind === 'refund').map((e) => <div key={e.id} style={row}><span>Refunded: {e.description}</span><span>{money(e.amount_kobo)}</span></div>)}
+      {live.filter((e) => e.kind === 'refund').map((e) => <div key={e.id} style={row}><span>Refunded{e.payment_account_label ? ` (${e.payment_account_label})` : ''}: {e.description}</span><span>{money(e.amount_kobo)}</span></div>)}
       <div style={{ ...row, fontWeight: 700, fontSize: 16 }}>
         <span>{f.balance_kobo < 0 ? 'Owed to guest' : 'Balance due'}</span><span>{money(Math.abs(f.balance_kobo))}</span>
       </div>
@@ -97,9 +110,10 @@ export default function ReservationBill({ reservationId, status, canAct, canMana
         <div style={{ marginTop: 12, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, alignItems: 'end' }}>
           <div><label style={lab} htmlFor="pay-a">Amount (₦)</label><input id="pay-a" style={{ ...inp, ...(field === 'amount' ? { borderColor: '#C53030' } : {}) }} inputMode="decimal" value={fmtAmt(form.amount)} onChange={(e) => set('amount', cleanAmt(e.target.value))} /></div>
           <div><label style={lab} htmlFor="pay-m">How they paid</label><select id="pay-m" style={inp} value={form.method} onChange={(e) => set('method', e.target.value)}>{METHODS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
+          {acctPicker}
           <div><label style={lab} htmlFor="pay-r">Reference (optional)</label><input id="pay-r" style={inp} maxLength={200} value={form.reference} onChange={(e) => set('reference', e.target.value)} /></div>
           <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" style={disabled(btnP, busy || amountKobo < 1)} disabled={busy || amountKobo < 1} onClick={() => run(() => takePayment(reservationId, { amount_kobo: amountKobo, method: form.method, reference: form.reference.trim() || null }))}>Save payment</button>
+            <button type="button" style={disabled(btnP, busy || amountKobo < 1 || (needAcct && !acctId))} disabled={busy || amountKobo < 1 || (needAcct && !acctId)} onClick={() => run(() => takePayment(reservationId, { amount_kobo: amountKobo, method: form.method, reference: form.reference.trim() || null, payment_account_id: acctId || null }))}>Save payment</button>
             <button type="button" style={btnG} onClick={close}>Back</button>
           </div>
         </div>)}
@@ -119,9 +133,10 @@ export default function ReservationBill({ reservationId, status, canAct, canMana
         <div style={{ marginTop: 12, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, alignItems: 'end' }}>
           <div><label style={lab} htmlFor="rf-a">Amount (₦, up to {money(f.net_paid_kobo)})</label><input id="rf-a" style={{ ...inp, ...(field === 'amount' ? { borderColor: '#C53030' } : {}) }} inputMode="decimal" value={fmtAmt(form.amount)} onChange={(e) => set('amount', cleanAmt(e.target.value))} /></div>
           <div><label style={lab} htmlFor="rf-m">Paid back by</label><select id="rf-m" style={inp} value={form.method} onChange={(e) => set('method', e.target.value)}>{METHODS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
+          {acctPicker}
           <div><label style={lab} htmlFor="rf-r">Reason</label><input id="rf-r" style={{ ...inp, ...(field === 'reason' ? { borderColor: '#C53030' } : {}) }} maxLength={200} value={form.reason} onChange={(e) => set('reason', e.target.value)} /></div>
           <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" style={disabled(btnP, busy || amountKobo < 1 || form.reason.trim().length < 3)} disabled={busy || amountKobo < 1 || form.reason.trim().length < 3} onClick={() => run(() => refundGuest(reservationId, { amount_kobo: amountKobo, method: form.method, reason: form.reason.trim() }))}>Record refund</button>
+            <button type="button" style={disabled(btnP, busy || amountKobo < 1 || form.reason.trim().length < 3 || (needAcct && !acctId))} disabled={busy || amountKobo < 1 || form.reason.trim().length < 3 || (needAcct && !acctId)} onClick={() => run(() => refundGuest(reservationId, { amount_kobo: amountKobo, method: form.method, reason: form.reason.trim(), payment_account_id: acctId || null }))}>Record refund</button>
             <button type="button" style={btnG} onClick={close}>Back</button>
           </div>
           <p style={{ gridColumn: '1 / -1', margin: 0, fontSize: 13, color: ds.gray }}>This records money you have already handed back. It does not move any money by itself.</p>

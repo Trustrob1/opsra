@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 PAY_METHODS = ("cash", "pos", "bank_transfer", "ussd", "other")
 BILLABLE = ("confirmed", "held", "checked_in", "checked_out")
 MAX_KOBO = 1_000_000_000          # N10,000,000 in one entry is a typing mistake
-ENTRY_COLS = "id, kind, description, amount_kobo, method, created_by, created_at, voided_at, void_reason"
+ENTRY_COLS = "id, kind, description, amount_kobo, method, payment_account_label, created_by, created_at, voided_at, void_reason"
 
 
 def _kobo(v: Any, field: str) -> int:
@@ -47,7 +47,7 @@ def _entries(db, org_id: str, reservation_id: str) -> list:
 
 
 def _receipts(db, org_id: str, reservation_id: str) -> list:
-    rows = rs._rows(db.table("receipts").select(pay.RECEIPT_LIST_COLS + ", public_token").eq("org_id", org_id)
+    rows = rs._rows(db.table("receipts").select(pay.RECEIPT_LIST_COLS + ", public_token, payment_account_label").eq("org_id", org_id)
                     .eq("reservation_id", str(reservation_id)).order("paid_at").execute())
     rows.sort(key=lambda r: str(r.get("paid_at")))
     return rows
@@ -92,6 +92,99 @@ def get_folio(db, org_id: str, reservation_id: Any) -> dict:
 def _need_open(r: dict, what: str) -> None:
     if r.get("status") not in BILLABLE:
         raise hosp.HospError("INVALID_STATE", f"{what} is not possible on a booking that is {str(r.get('status')).replace('_', ' ')}.", 409)
+
+
+# ---------------------------------------------------------------- bank accounts and POS terminals (per property)
+
+ACCOUNT_KINDS = ("bank", "pos")
+MAX_ACCOUNTS = 20
+_ACCT_NO = re.compile(r"^\d{6,20}$")
+ACCOUNT_COLS = "id, property_id, kind, label, bank_name, account_name, account_number, active, created_at"
+
+
+def list_accounts(db, org_id: str, property_id: Any, active_only: bool = False) -> list:
+    rs._property(db, org_id, property_id)
+    rows = rs._rows(db.table("payment_accounts").select(ACCOUNT_COLS).eq("org_id", org_id).eq("property_id", str(property_id)).execute())
+    if active_only:
+        rows = [a for a in rows if a.get("active")]
+    rows.sort(key=lambda a: (a.get("kind") != "bank", str(a.get("label")).lower()))
+    return rows
+
+
+def _clean_account(body: dict, current: Optional[dict] = None) -> dict:
+    cur = current or {}
+    kind = body.get("kind", cur.get("kind"))
+    if kind not in ACCOUNT_KINDS:
+        raise rs._bad("Choose bank account or POS terminal.", "kind")
+    if current and kind != cur.get("kind"):
+        raise rs._bad("An account cannot change between bank and POS. Add a new one instead.", "kind")
+    out = {"kind": kind}
+    label = hosp._text(body.get("label", cur.get("label")), "label", 60)
+    bank = hosp._text(body.get("bank_name", cur.get("bank_name")), "bank_name", 100)
+    name = hosp._text(body.get("account_name", cur.get("account_name")), "account_name", 200)
+    number = re.sub(r"\s+", "", str(body.get("account_number", cur.get("account_number")) or ""))
+    if kind == "bank":
+        if not bank:
+            raise rs._bad("Enter the bank name.", "bank_name")
+        if not _ACCT_NO.match(number):
+            raise rs._bad("The account number must be 6 to 20 digits.", "account_number")
+        out.update(bank_name=bank, account_name=name, account_number=number)
+        out["label"] = label or f"{bank} {number[-4:]}"
+    else:
+        if not label:
+            raise rs._bad("Give the terminal a name the cashier will recognise.", "label")
+        if len(number) > 40:
+            raise rs._bad("Keep the terminal ID to 40 characters or fewer.", "account_number")
+        out.update(label=label, bank_name=bank, account_name=None, account_number=number or None)
+    return out
+
+
+def create_account(db, org_id: str, user_id: Optional[str], property_id: Any, body: dict) -> dict:
+    rs._property(db, org_id, property_id)
+    if len(list_accounts(db, org_id, property_id)) >= MAX_ACCOUNTS:
+        raise rs._bad(f"A property can have up to {MAX_ACCOUNTS} accounts and terminals.")
+    row = {**_clean_account(body), "org_id": org_id, "property_id": str(property_id), "active": True,
+           "created_at": rs._now(), "updated_at": rs._now()}
+    out = rs._rows(db.table("payment_accounts").insert(row).execute())
+    if not out:
+        raise hosp.HospError("INTEGRATION_ERROR", "Could not save that. Please try again.", 503)
+    return out[0]
+
+
+def update_account(db, org_id: str, user_id: Optional[str], account_id: Any, body: dict) -> dict:
+    rows = rs._rows(db.table("payment_accounts").select("*").eq("org_id", org_id).eq("id", str(account_id)).limit(1).execute())
+    if not rows:
+        raise hosp._missing("Account")
+    cur = rows[0]
+    patch = _clean_account(body, cur)
+    if "active" in body:
+        if not isinstance(body["active"], bool):
+            raise rs._bad("Choose on or off.", "active")
+        patch["active"] = body["active"]
+    patch["updated_at"] = rs._now()
+    db.table("payment_accounts").update(patch).eq("org_id", org_id).eq("id", cur["id"]).execute()
+    return {**cur, **patch}
+
+
+def _pick_account(db, org_id: str, property_id: str, method: str, account_id: Any) -> Optional[dict]:
+    """Bank transfer needs one of the property's bank accounts and POS one of its terminals - but only when the
+    property has set some up, so a hotel that has not set them up yet can still take money. Cash, USSD and other
+    never take one."""
+    want = {"bank_transfer": "bank", "pos": "pos"}.get(method)
+    if not want:
+        if account_id:
+            raise rs._bad("An account or terminal only applies to bank transfers and POS.", "payment_account_id")
+        return None
+    options = [a for a in list_accounts(db, org_id, property_id, active_only=True) if a["kind"] == want]
+    if account_id:
+        hit = next((a for a in options if a["id"] == str(account_id)), None)
+        if not hit:
+            raise rs._bad("Choose one of this property's " + ("bank accounts." if want == "bank" else "POS terminals."), "payment_account_id")
+        return hit
+    if options:
+        raise rs._bad("Choose which bank account the money went to." if want == "bank" else "Choose which POS terminal was used.",
+                      "payment_account_id")
+    return None
 
 
 # ---------------------------------------------------------------- extras and discounts
@@ -142,12 +235,13 @@ def void_entry(db, org_id: str, user_id: Optional[str], entry_id: Any, reason: A
 # ---------------------------------------------------------------- payments
 
 def record_payment(db, org_id: str, user_id: Optional[str], reservation_id: Any, amount_kobo: Any, method: Any,
-                   reference: Any = None, note: Any = None) -> dict:
+                   reference: Any = None, note: Any = None, payment_account_id: Any = None) -> dict:
     r = rs._reservation(db, org_id, reservation_id)
     _need_open(r, "Taking a payment")
     if method not in PAY_METHODS:
         raise rs._bad("Choose how the guest paid.", "method")
     amt = _kobo(amount_kobo, "amount")
+    acct = _pick_account(db, org_id, r["property_id"], method, payment_account_id)
     f = _view(db, org_id, r)
     if amt > max(0, f["balance_kobo"]):
         left = max(0, f["balance_kobo"])
@@ -155,20 +249,23 @@ def record_payment(db, org_id: str, user_id: Optional[str], reservation_id: Any,
     unit = rs._rows(db.table("units").select("number").eq("org_id", org_id).eq("id", r["unit_id"]).limit(1).execute())
     room = unit[0]["number"] if unit else ""
     kind = "Deposit" if r.get("status") in ("confirmed", "held") else "Payment"
-    desc = hosp._text(note, "note", 200) or f"{kind} for room {room}, {r['check_in']} to {r['check_out']}"
+    desc = hosp._text(note, "note", 200) or (f"{kind} for room {room}, {r['check_in']} to {r['check_out']}"
+                                             + (f" via {acct['label']}" if acct else ""))
     receipt = pay._insert_receipt(db, org_id, {
         "invoice_id": None, "lead_id": None, "customer_id": None, "customer_name": r.get("guest_name"),
         "amount": amt / 100, "currency": "NGN", "method": method,
         "reference": (str(reference).strip()[:200] or None) if reference else None,
         "description": desc[:500], "paid_at": rs._now(), "recorded_by": user_id, "owner_id": user_id,
         "reservation_id": r["id"],
+        "payment_account_id": acct["id"] if acct else None, "payment_account_label": acct["label"] if acct else None,
     })
     try:   # Sales Record (never raises on its own; guarded again here)
         from app.services import invoice_sales_service as sales
         sales.sync_receipt(db, org_id, {**receipt, "_contact": {"customer_phone": r.get("guest_phone"), "customer_email": r.get("guest_email")}})
     except Exception:
         logger.warning("hosp payment: sales record sync failed res=%s", r["id"], exc_info=True)
-    rs._event(db, org_id, r["id"], "payment_taken", user_id, {"amount_kobo": amt, "method": method, "receipt": receipt.get("number")})
+    rs._event(db, org_id, r["id"], "payment_taken", user_id, {"amount_kobo": amt, "method": method, "receipt": receipt.get("number"),
+                                                                    "account": acct["label"] if acct else None})
     return {"receipt": receipt, "folio": _view(db, org_id, r)}
 
 
@@ -190,11 +287,13 @@ def void_payment(db, org_id: str, user_id: Optional[str], receipt_id: Any, reaso
 
 # ---------------------------------------------------------------- refunds
 
-def refund(db, org_id: str, user_id: Optional[str], reservation_id: Any, amount_kobo: Any, method: Any, reason: Any) -> dict:
+def refund(db, org_id: str, user_id: Optional[str], reservation_id: Any, amount_kobo: Any, method: Any, reason: Any,
+           payment_account_id: Any = None) -> dict:
     r = rs._reservation(db, org_id, reservation_id)
     if method not in PAY_METHODS:
         raise rs._bad("Choose how the money goes back.", "method")
     amt = _kobo(amount_kobo, "amount")
+    acct = _pick_account(db, org_id, r["property_id"], method, payment_account_id)
     why = hosp._text(reason, "reason", 200)
     if not why or len(why) < 3:
         raise rs._bad("Say why this is being refunded.", "reason")
@@ -202,8 +301,11 @@ def refund(db, org_id: str, user_id: Optional[str], reservation_id: Any, amount_
     if amt > f["net_paid_kobo"]:
         raise rs._bad(f"The guest has paid {_money(max(0, f['net_paid_kobo']))} net, so you cannot refund more than that.", "amount")
     db.table("folio_entries").insert({"org_id": org_id, "reservation_id": r["id"], "kind": "refund", "description": why,
-                                      "amount_kobo": amt, "method": method, "created_by": user_id, "created_at": rs._now()}).execute()
-    rs._event(db, org_id, r["id"], "refund_paid", user_id, {"amount_kobo": amt, "method": method, "reason": why})
+                                      "amount_kobo": amt, "method": method, "created_by": user_id, "created_at": rs._now(),
+                                      "payment_account_id": acct["id"] if acct else None,
+                                      "payment_account_label": acct["label"] if acct else None}).execute()
+    rs._event(db, org_id, r["id"], "refund_paid", user_id, {"amount_kobo": amt, "method": method, "reason": why,
+                                                            "account": acct["label"] if acct else None})
     return _view(db, org_id, r)
 
 

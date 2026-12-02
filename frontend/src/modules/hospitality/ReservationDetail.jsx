@@ -71,7 +71,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
               {r.notes && <div style={{ color: ds.gray, fontSize: 14, marginTop: 6 }}>{r.notes}</div>}
             </div>
 
-            <ReservationBill key={`${r.check_in}-${r.check_out}-${r.status}-${r.unit_id}`} reservationId={r.id} status={r.status} canAct={canAct} canManage={canManage} onChanged={onChanged} />
+            <ReservationBill key={`${r.check_in}-${r.check_out}-${r.status}-${r.unit_id}`} reservationId={r.id} propertyId={r.property_id} status={r.status} canAct={canAct} canManage={canManage} onChanged={onChanged} />
 
             {canAct && live && !mode && (
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>

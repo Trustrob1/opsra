@@ -70,3 +70,8 @@ export const refundGuest       = (rid, body) => api.post(`${R(rid)}/refunds`, bo
 export const getConfirmation   = (rid) => api.get(`${R(rid)}/confirmation`).then(d)
 export const voidEntry         = (eid, reason) => api.post(`/api/v1/hospitality/folio-entries/${eid}/void`, { reason }).then(d)
 export const voidPayment       = (receiptId, reason) => api.post(`/api/v1/hospitality/payments/${receiptId}/void`, { reason }).then(d)
+
+// HOSP-2c: bank accounts and POS terminals per property (backend: routers/hospitality_folio.py)
+export const getPaymentAccounts    = (id, activeOnly = false) => api.get(`${P(id)}/payment-accounts`, { params: activeOnly ? { active: true } : {} }).then(d)
+export const createPaymentAccount  = (id, body) => api.post(`${P(id)}/payment-accounts`, body).then(d)
+export const updatePaymentAccount  = (aid, body) => api.patch(`/api/v1/hospitality/payment-accounts/${aid}`, body).then(d)

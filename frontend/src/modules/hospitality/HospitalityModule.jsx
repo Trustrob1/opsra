@@ -12,8 +12,9 @@ import { getOverview, getProperties, hospError } from '../../services/hospitalit
 import HospitalityOnboarding from './HospitalityOnboarding'
 import HospitalityRooms from './HospitalityRooms'
 import HospitalitySettings from './HospitalitySettings'
+import HospitalityAccounts from './HospitalityAccounts'   // HOSP-2c
 
-const TABS = [['overview', 'Overview'], ['rooms', 'Rooms and prices'], ['settings', 'Settings']]
+const TABS = [['overview', 'Overview'], ['rooms', 'Rooms and prices'], ['settings', 'Settings'], ['accounts', 'Payment accounts']]
 const SOON = [
   [CalendarDays, 'Reservations', 'Bookings, check-in and check-out, and the room chart.'],
   [Sparkles, 'Housekeeping', 'Cleaning tasks, room status and inspections.'],
@@ -96,6 +97,7 @@ export default function HospitalityModule() {
       )}
       {property && tab === 'rooms' && <HospitalityRooms key={property.id} property={property} canManage={canManage} />}
       {property && tab === 'settings' && <HospitalitySettings key={property.id} property={property} canManage={canManage} />}
+      {property && tab === 'accounts' && <HospitalityAccounts key={property.id} property={property} canManage={canManage} />}
     </div>
   )
 }
