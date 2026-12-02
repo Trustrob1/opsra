@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Search } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { pickProducts } from '../../services/invoices.service'
+import { lookupCode } from '../../services/inventory.service'
 import { naira, inp } from '../invoices/invoiceUi'
 
 const useDebounced = (value, ms = 250) => {
@@ -25,6 +26,7 @@ export default function PosGrid({ onAdd, onProducts, left, inCart, compact }) {
   const [q, setQ] = useState('')
   const [rows, setRows] = useState(null)
   const [open, setOpen] = useState(null)   // product id whose sizes are showing
+  const [miss, setMiss] = useState('')
   const dq = useDebounced(q)
   const box = useRef(null)
   useEffect(() => {
@@ -41,15 +43,28 @@ export default function PosGrid({ onAdd, onProducts, left, inCart, compact }) {
     return p.sizes?.length ? p.sizes.reduce((s, z) => s + (m[z.title] ?? 0), 0) : (m[''] ?? 0)
   }
   const tap = (p) => { if (p.sizes?.length > 1) setOpen(open === p.id ? null : p.id); else onAdd(p, p.sizes?.[0] || null) }
-  const onKey = (e) => { if (e.key === 'Enter' && rows?.length === 1) { e.preventDefault(); tap(rows[0]); setQ('') } }
+  const onKey = (e) => {
+    if (e.key !== 'Enter') return
+    e.preventDefault()
+    const code = q.trim()
+    if (!code) return
+    if (rows?.length === 1) { tap(rows[0]); setQ(''); return }
+    // not a name: try it as a scanned barcode or SKU
+    lookupCode(code).then((r) => {
+      if (!r?.product) { setMiss(`Nothing found for "${code}".`); return }
+      const size = r.variant ? (r.product.sizes || []).find((z) => z.title === r.variant) || null : null
+      onAdd(r.product, size); setQ(''); setMiss('')
+    }).catch(() => setMiss('Could not look that up. Try again.'))
+  }
 
   return (
     <div style={{ display: 'grid', gap: 12 }} ref={box}>
       <div style={{ position: 'relative' }}>
         <Search size={16} color={ds.gray} style={{ position: 'absolute', left: 12, top: 14 }} />
         <input style={{ ...inp, paddingLeft: 34 }} autoFocus={!compact} placeholder="Search or scan a product" aria-label="Search or scan a product"
-          value={q} maxLength={100} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} />
+          value={q} maxLength={100} onChange={(e) => { setQ(e.target.value); setMiss('') }} onKeyDown={onKey} />
       </div>
+      {miss && <div role="status" style={{ color: ds.red, fontSize: 13.5 }}>{miss}</div>}
       {rows === null && <div style={{ color: ds.gray }}>Loading products…</div>}
       {rows && rows.length === 0 && <div style={{ color: ds.gray }}>No products found. Add products in Inventory.</div>}
       <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${compact ? 150 : 170}px, 1fr))`, gap: 10 }}>
