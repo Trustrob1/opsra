@@ -49,6 +49,12 @@ class ItemNewIn(_Strict):
     cost_unit: Optional[Literal["pcs", "g", "kg", "ml", "l"]] = None
 
 
+class ItemEditIn(_Strict):
+    name: Optional[str] = Field(None, max_length=80)
+    kind: Optional[Literal["ingredient", "drink", "consumable"]] = None
+    unit: Optional[Literal["pcs", "g", "ml"]] = None
+
+
 class ItemReceiveIn(_Strict):
     product_id: UUID
     quantity: Num
@@ -91,9 +97,9 @@ def _dump(model: BaseModel) -> dict:
 
 @router.get("/hospitality/properties/{property_id}/stock-items")
 def stock_items(property_id: UUID, kind: Optional[Literal["ingredient", "drink", "consumable"]] = Query(None),
-                db=Depends(get_supabase), org=Depends(get_current_org)):
+                archived: bool = Query(False), db=Depends(get_supabase), org=Depends(get_current_org)):
     try:
-        return ok(data=hs.list_items(db, _org_id(org), property_id, kind))
+        return ok(data=hs.list_items(db, _org_id(org), property_id, kind, archived=archived))
     except hosp.HospError as e:
         return _fail(e)
 
@@ -114,6 +120,36 @@ def stock_item_receive(property_id: UUID, body: ItemReceiveIn, db=Depends(get_su
         return _deny()
     try:
         return ok(data=hs.receive_item(db, _org_id(org), _user_id(org), property_id, _dump(body)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.patch("/hospitality/stock-items/{product_id}")
+def stock_item_edit(product_id: UUID, body: ItemEditIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_stock(org):
+        return _deny()
+    try:
+        return ok(data=hs.update_item(db, _org_id(org), _user_id(org), product_id, _dump(body)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/stock-items/{product_id}/archive")
+def stock_item_archive(product_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_stock(org):
+        return _deny()
+    try:
+        return ok(data=hs.archive_item(db, _org_id(org), _user_id(org), product_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/stock-items/{product_id}/restore")
+def stock_item_restore(product_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_stock(org):
+        return _deny()
+    try:
+        return ok(data=hs.restore_item(db, _org_id(org), _user_id(org), product_id))
     except hosp.HospError as e:
         return _fail(e)
 

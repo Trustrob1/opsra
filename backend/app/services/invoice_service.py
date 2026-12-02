@@ -913,8 +913,9 @@ def search_products(db, org_id: str, q: Optional[str] = None, limit: int = 20, c
     if needle:
         query = query.ilike("title", f"%{needle}%")
     res = query.order("title").limit(200).execute()
-    rows = [r for r in ((res.data or []) if res else []) if r.get("is_active") is not False and not (r.get("custom_fields") or {}).get("internal_supply")]
     cats, links = pcats.lookup(db, org_id), pcats.product_links(db, org_id)
+    hidden = pcats.hidden_ids(db, org_id)      # hotel stock, items and categories marked not for sale are never sold
+    rows = [r for r in ((res.data or []) if res else []) if r.get("is_active") is not False and not pcats.not_sold(r, hidden, links)]
     shaped = []
     for r in rows:
         names, sub = _till_categories(db, org_id, r, cats, links)
@@ -936,7 +937,8 @@ def product_category_tree(db, org_id: str) -> list:
         from app.services.catalog_category_service import names_in
         cats, links = pcats.lookup(db, org_id), pcats.product_links(db, org_id)
         res = db.table("products").select("id, is_active, tags, custom_fields").eq("org_id", org_id).execute()
-        live = [r for r in (getattr(res, "data", None) or []) if r.get("is_active") is not False and not (r.get("custom_fields") or {}).get("internal_supply")]
+        hidden = pcats.hidden_ids(db, org_id)
+        live = [r for r in (getattr(res, "data", None) or []) if r.get("is_active") is not False and not pcats.not_sold(r, hidden, links)]
         used_top, used_sub, tag_used = set(), {}, set()
         for r in live:
             cat_id, sub_id = links.get(r["id"], (None, None))

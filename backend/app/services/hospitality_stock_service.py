@@ -83,9 +83,10 @@ def label_qty(n: Optional[int], base: str) -> str:
     return f"{n}"
 
 
-def _rows_all(db, org_id: str) -> list:
+def _rows_all(db, org_id: str, archived: bool = False) -> list:
+    """The hotel's stock items: the active ones, or (archived=True) the archived ones."""
     rows = rs._rows(db.table("products").select("id, title, variants, is_active, custom_fields").eq("org_id", org_id).execute())
-    return [r for r in rows if (r.get("custom_fields") or {}).get("internal_supply") and r.get("is_active") is not False]
+    return [r for r in rows if (r.get("custom_fields") or {}).get("internal_supply") and (r.get("is_active") is False) == archived]
 
 
 def meta(row: dict) -> dict:
@@ -121,9 +122,9 @@ def available_map(db, org_id: str, location_id: Any, product_ids: list) -> dict:
             for r in lv if r.get("item_id") in by_item}
 
 
-def list_items(db, org_id: str, property_id: Any, kind: Optional[str] = None) -> list:
+def list_items(db, org_id: str, property_id: Any, kind: Optional[str] = None, archived: bool = False) -> list:
     s = hosp.get_settings(db, org_id, property_id)
-    rows = _rows_all(db, org_id)
+    rows = _rows_all(db, org_id, archived)
     out, maps = [], {}
     for r in rows:
         m = meta(r)
@@ -135,7 +136,7 @@ def list_items(db, org_id: str, property_id: Any, kind: Optional[str] = None) ->
         avail = None if maps[m["kind"]] is None else maps[m["kind"]].get(str(r["id"]), 0)
         out.append({"product_id": r["id"], "label": r.get("title"), "variant": "", "kind": m["kind"], "unit": m["unit"],
                     "on_hand": avail, "on_hand_label": label_qty(avail, m["unit"]), "place": KIND_PLACE[m["kind"]],
-                    "place_set": loc is not None})
+                    "place_set": loc is not None, "archived": archived})
     out.sort(key=lambda r: (r["kind"], str(r["label"] or "").lower()))
     return out
 
@@ -186,3 +187,98 @@ def receive_item(db, org_id: str, user_id: Optional[str], property_id: Any, body
     res = _stock_call(stock.receive, db, org_id, user_id, {"location_id": loc, "note": note or f"Received: {prod.get('title')}", "lines": [line]})
     on_hand = res["lines"][0].get("on_hand")
     return {"product_id": prod["id"], "label": prod.get("title"), "on_hand": on_hand, "on_hand_label": label_qty(on_hand, m["unit"])}
+
+
+# ───────────────────────────── edit, archive, restore ─────────────────────────────
+
+def _find(db, org_id: str, product_id: Any, archived: bool = False) -> dict:
+    row = next((r for r in _rows_all(db, org_id, archived) if str(r["id"]) == str(product_id)), None)
+    if not row:
+        raise hosp._missing("Item")
+    return row
+
+
+def _stock_item_ids(db, org_id: str, product_id: Any) -> list:
+    return [i["id"] for i in rs._rows(db.table("stock_items").select("id").eq("org_id", org_id).eq("product_id", str(product_id)).execute())]
+
+
+def _has_moves(db, org_id: str, product_id: Any) -> bool:
+    ids = _stock_item_ids(db, org_id, product_id)
+    if not ids:
+        return False
+    return bool(rs._rows(db.table("stock_moves").select("id").eq("org_id", org_id).in_("item_id", ids).limit(1).execute()))
+
+
+def _menu_uses(db, org_id: str, product_id: Any) -> list:
+    """Names of the menu items whose recipe uses this item."""
+    lines = rs._rows(db.table("recipe_lines").select("menu_item_id").eq("org_id", org_id).eq("product_id", str(product_id)).execute())
+    ids = sorted({str(ln["menu_item_id"]) for ln in lines})
+    if not ids:
+        return []
+    items = rs._rows(db.table("menu_items").select("id, name").eq("org_id", org_id).in_("id", ids).execute())
+    return sorted(str(i.get("name") or "") for i in items)
+
+
+def _hk_uses(db, org_id: str, product_id: Any) -> bool:
+    rows = rs._rows(db.table("hospitality_settings").select("hk_default_supplies").eq("org_id", org_id).execute())
+    return any(str(ln.get("product_id")) == str(product_id) for r in rows for ln in (r.get("hk_default_supplies") or []) if isinstance(ln, dict))
+
+
+def _name_taken(db, org_id: str, name: str, except_id: Any = None) -> bool:
+    return any(str(r.get("title") or "").lower() == name.lower() and str(r["id"]) != str(except_id) for r in _rows_all(db, org_id))
+
+
+def update_item(db, org_id: str, user_id: Optional[str], product_id: Any, body: dict) -> dict:
+    """Rename an item. Its type (ingredient, drink, supply) and what it is counted in can be changed only while it has never had
+    stock and is in no recipe or usual-supplies list: those decide where the stock sits and how quantities are read."""
+    prod = _find(db, org_id, product_id)
+    m = meta(prod)
+    patch_cf = dict(prod.get("custom_fields") or {})
+    patch: dict = {}
+    if body.get("name") is not None:
+        name = hosp._text(body.get("name"), "name", 80, required=True)
+        if _name_taken(db, org_id, name, prod["id"]):
+            raise hosp._bad("You already have an item with this name.", "name")
+        if name != prod.get("title"):
+            patch["title"] = name
+    new_kind = body.get("kind") or m["kind"]
+    new_unit = body.get("unit") or m["unit"]
+    if new_kind not in KINDS:
+        raise hosp._bad("Choose ingredient, drink or housekeeping supply.", "kind")
+    if new_unit not in BASE_UNITS:
+        raise hosp._bad("Choose pieces, grams or millilitres.", "unit")
+    if (new_kind, new_unit) != (m["kind"], m["unit"]):
+        if _has_moves(db, org_id, prod["id"]):
+            raise hosp._bad("This item already has stock records, so its type and unit can't change. Archive it and add it again with the right ones.", "kind")
+        uses = _menu_uses(db, org_id, prod["id"])
+        if uses:
+            raise hosp._bad("It is in the recipe for " + ", ".join(uses[:3]) + (" and more" if len(uses) > 3 else "") + ". Take it out of the recipe first.", "kind")
+        if _hk_uses(db, org_id, prod["id"]):
+            raise hosp._bad("It is in the usual housekeeping supplies. Take it out in Settings first.", "kind")
+        patch_cf["item_kind"], patch_cf["unit"] = new_kind, new_unit
+        patch["custom_fields"] = patch_cf
+    if not patch:
+        return {"product_id": prod["id"], "label": prod.get("title"), "kind": m["kind"], "unit": m["unit"], "changed": False}
+    patch["updated_at"] = rs._now()
+    db.table("products").update(patch).eq("org_id", org_id).eq("id", prod["id"]).execute()
+    return {"product_id": prod["id"], "label": patch.get("title", prod.get("title")), "kind": new_kind, "unit": new_unit, "changed": True}
+
+
+def archive_item(db, org_id: str, user_id: Optional[str], product_id: Any) -> dict:
+    """Take an item out of use. It must not be in a menu recipe or the usual-supplies list. Its stock history stays; restore brings it back."""
+    prod = _find(db, org_id, product_id)
+    uses = _menu_uses(db, org_id, prod["id"])
+    if uses:
+        raise hosp._bad("It is in the recipe for " + ", ".join(uses[:3]) + (" and more" if len(uses) > 3 else "") + ". Take it out of the recipe first.", "product_id")
+    if _hk_uses(db, org_id, prod["id"]):
+        raise hosp._bad("It is in the usual housekeeping supplies. Take it out in Settings first.", "product_id")
+    db.table("products").update({"is_active": False, "status": "archived", "updated_at": rs._now()}).eq("org_id", org_id).eq("id", prod["id"]).execute()
+    return {"product_id": prod["id"], "label": prod.get("title"), "archived": True}
+
+
+def restore_item(db, org_id: str, user_id: Optional[str], product_id: Any) -> dict:
+    prod = _find(db, org_id, product_id, archived=True)
+    if _name_taken(db, org_id, str(prod.get("title") or "")):
+        raise hosp._bad("You already have an item with this name. Rename one of them first.", "name")
+    db.table("products").update({"is_active": True, "status": "active", "updated_at": rs._now()}).eq("org_id", org_id).eq("id", prod["id"]).execute()
+    return {"product_id": prod["id"], "label": prod.get("title"), "archived": False}

@@ -336,6 +336,15 @@ class CategoryAssignIn(_Strict):
     subcategory_id: Optional[UUID] = None
 
 
+class CategorySaleIn(_Strict):
+    not_for_sale: bool
+
+
+class ProductsSaleIn(_Strict):
+    product_ids: List[UUID] = Field(..., min_length=1, max_length=300)
+    not_for_sale: bool
+
+
 @router.get("/inventory/categories")
 async def get_categories_tree(org: dict = Depends(get_current_org), db=Depends(get_supabase)):
     return ok(data=pcats.tree(db, _org_id(org)))
@@ -359,6 +368,23 @@ async def post_category_assign(body: CategoryAssignIn, org: dict = Depends(_mana
     try:
         return ok(data=pcats.assign(db, _org_id(org), [str(p) for p in body.product_ids],
                                     str(body.category_id) if body.category_id else None, str(body.subcategory_id) if body.subcategory_id else None))
+    except stock.StockError as e:
+        return _fail(e)
+
+
+@router.post("/inventory/categories/products/sale")
+async def post_products_sale(body: ProductsSaleIn, org: dict = Depends(_manager), db=Depends(get_supabase)):
+    """Mark products as not for sale (kept in stock and inventory, never offered at the till, on invoices, to the AI or on WhatsApp), or sellable again."""
+    try:
+        return ok(data=pcats.set_products_sale(db, _org_id(org), [str(p) for p in body.product_ids], body.not_for_sale))
+    except stock.StockError as e:
+        return _fail(e)
+
+
+@router.patch("/inventory/categories/{cat_id}/sale")
+async def patch_category_sale(cat_id: UUID, body: CategorySaleIn, org: dict = Depends(_manager), db=Depends(get_supabase)):
+    try:
+        return ok(data=pcats.set_category_sale(db, _org_id(org), str(cat_id), body.not_for_sale))
     except stock.StockError as e:
         return _fail(e)
 

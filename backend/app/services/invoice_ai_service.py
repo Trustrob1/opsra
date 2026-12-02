@@ -67,8 +67,10 @@ def _words(text: str) -> set:
 def _products(db, org_id: str, chat_text: str) -> list:
     res = db.table("products").select("id, title, price, is_active, custom_fields").eq("org_id", org_id).order("created_at", desc=True) \
         .limit(500).execute()
+    from app.services import product_category_service as pcats
+    hidden, links = pcats.hidden_ids(db, org_id), pcats.product_links(db, org_id)
     prods = [p for p in _rows(res) if (p.get("title") or "").strip() and p.get("is_active") is not False
-             and not (p.get("custom_fields") or {}).get("internal_supply")]
+             and not pcats.not_sold(p, hidden, links)]
     words = _words(chat_text)
     scored = sorted(((len(_words(p["title"]) & words), i, p) for i, p in enumerate(prods)), key=lambda x: (-x[0], x[1]))
     picked = [p for s, _, p in scored if s > 0][:MAX_PRODUCTS]

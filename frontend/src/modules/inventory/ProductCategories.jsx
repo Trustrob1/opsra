@@ -7,7 +7,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { ds } from '../../utils/ds'
-import { getCategoryTree, getCategoryProducts, createCategory, renameCategory, deleteCategory, assignCategory, stockError } from '../../services/inventory.service'
+import { getCategoryTree, getCategoryProducts, createCategory, renameCategory, deleteCategory, assignCategory, setCategorySale, setProductsSale, stockError } from '../../services/inventory.service'
 import { card, inp, btnP, btnG, btnDanger, disabled, errBox } from './stockUi'
 import CategoryPicker from './CategoryPicker'
 
@@ -49,6 +49,11 @@ export default function ProductCategories({ onChanged }) {
   const shown = useMemo(() => (items || []).filter((p) => !q.trim() || `${p.title} ${p.category}`.toLowerCase().includes(q.trim().toLowerCase())), [items, q])
   const toggle = (id) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
   const allShown = shown.length > 0 && shown.every((p) => picked.has(p.id))
+  const markSale = async (notForSale) => {
+    const ids = [...picked]
+    const ok = await run(async () => { const r = await setProductsSale(ids, notForSale); setMsg(`${r?.updated || 0} product${r?.updated === 1 ? '' : 's'} ${notForSale ? 'marked not for sale' : 'can be sold again'}.${r?.skipped_hotel_items ? ` ${r.skipped_hotel_items} hotel stock item${r.skipped_hotel_items === 1 ? ' is' : 's are'} never for sale, so ${r.skipped_hotel_items === 1 ? 'it was' : 'they were'} left as they are.` : ''}`) }, '')
+    if (ok) setPicked(new Set())
+  }
   const apply = async () => {
     const ids = [...picked]
     const none = !target.categoryId && !target.subcategoryId
@@ -84,6 +89,11 @@ export default function ProductCategories({ onChanged }) {
       ) : (
         <>
           <b style={{ color: ds.dark, flex: '1 1 160px', fontWeight: isSub ? 500 : 700 }}>{c.name} <span style={{ color: ds.gray, fontWeight: 400, fontSize: 13 }}>· {c.count} product{c.count === 1 ? '' : 's'}</span></b>
+          {c.not_for_sale && <span style={{ background: '#FEF3C7', color: '#92400E', borderRadius: 999, padding: '2px 10px', fontSize: 12.5, fontWeight: 600 }}>Not for sale</span>}
+          <button type="button" style={small} aria-label={c.not_for_sale ? `Make ${c.name} sellable` : `Mark ${c.name} not for sale`} disabled={busy}
+            onClick={() => run(async () => { const r = await setCategorySale(c.id, !c.not_for_sale); setMsg(!c.not_for_sale ? `${c.name} is now not for sale.${r?.products_hidden_from_website ? ` ${r.products_hidden_from_website} product${r.products_hidden_from_website === 1 ? ' was' : 's were'} also taken off your website.` : ''}` : `${c.name} can be sold again.`) }, '')}>
+            {c.not_for_sale ? 'Make sellable' : 'Not for sale'}
+          </button>
           {!isSub && <button type="button" style={small} onClick={() => setEdit({ parent_id: c.id, name: '' })}><Plus size={14} />Sub-category</button>}
           <button type="button" style={small} aria-label={`Rename ${c.name}`} onClick={() => setEdit({ id: c.id, name: c.name, parent_id: c.parent_id })}><Pencil size={14} /></button>
           <button type="button" style={small} aria-label={`Delete ${c.name}`} onClick={() => setConfirmDel(c.id)}><Trash2 size={14} /></button>
@@ -134,6 +144,7 @@ export default function ProductCategories({ onChanged }) {
               <label key={p.id} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '9px 12px', borderBottom: `1px solid ${ds.border}`, cursor: 'pointer', fontSize: 14 }}>
                 <input type="checkbox" checked={picked.has(p.id)} onChange={() => toggle(p.id)} />
                 <span style={{ flex: 1, color: ds.dark }}>{p.title}</span>
+                {p.not_for_sale && <span style={{ background: '#FEF3C7', color: '#92400E', borderRadius: 999, padding: '1px 9px', fontSize: 12, fontWeight: 600 }}>{p.sale_note || 'Not for sale'}</span>}
                 <span style={{ color: p.category ? ds.tealDark : ds.gray, fontSize: 13 }}>{p.category || 'No category'}</span>
               </label>
             ))}
@@ -143,6 +154,13 @@ export default function ProductCategories({ onChanged }) {
           <div style={{ display: 'grid', gap: 10 }}>
             <CategoryPicker value={target} onChange={setTarget} canCreate />
             <div><button type="button" style={disabled(btnP, busy)} onClick={() => { if (!busy) apply() }}>{busy ? 'Saving…' : `Apply to ${picked.size} product${picked.size === 1 ? '' : 's'}`}</button></div>
+            <div style={{ borderTop: `1px solid ${ds.border}`, paddingTop: 10 }}>
+              <div style={{ color: ds.gray, fontSize: 13.5, marginBottom: 6 }}>Things you use but never sell (soap, towels, tissues): mark them not for sale. They stay in stock and inventory but never show at the till, on invoices, on your website or to the AI and WhatsApp.</div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" style={disabled(btnG, busy)} onClick={() => { if (!busy) markSale(true) }}>Mark not for sale</button>
+                <button type="button" style={disabled(btnG, busy)} onClick={() => { if (!busy) markSale(false) }}>Make sellable</button>
+              </div>
+            </div>
           </div>
         )}
       </div>

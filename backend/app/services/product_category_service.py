@@ -40,7 +40,10 @@ def _name(v) -> str:
 
 
 def _all(db, org_id: str) -> list:
-    rows = _rows(db.table("product_categories").select("id, name, parent_id, position").eq("org_id", org_id).execute())
+    try:
+        rows = _rows(db.table("product_categories").select("id, name, parent_id, position, not_for_sale").eq("org_id", org_id).execute())
+    except Exception:       # the not_for_sale column is not there yet (migration not run): categories still work
+        rows = _rows(db.table("product_categories").select("id, name, parent_id, position").eq("org_id", org_id).execute())
     rows.sort(key=lambda r: (int(r.get("position") or 0), str(r["name"]).lower()))
     return rows
 
@@ -67,6 +70,84 @@ def product_links(db, org_id: str) -> dict:
         return {}
 
 
+def hidden_ids(db, org_id: str) -> set:
+    """Ids of the categories marked not for sale, plus the sub-categories under them. Empty (never an error) if the column is not there yet."""
+    try:
+        rows = _rows(db.table("product_categories").select("id, parent_id, not_for_sale").eq("org_id", org_id).execute())
+    except Exception:
+        return set()
+    flagged = {r["id"] for r in rows if r.get("not_for_sale")}
+    return flagged | {r["id"] for r in rows if r.get("parent_id") in flagged}
+
+
+def not_sold(row: dict, hidden: set, links: Optional[dict] = None) -> bool:
+    """True when a product must never be offered for sale (till, invoices, AI, WhatsApp): a hotel stock item, a product marked
+    not for sale, or a product in a category or sub-category marked not for sale. `links` is product_links(); a row that
+    carries category_id / subcategory_id works without it."""
+    cf = row.get("custom_fields") or {}
+    if cf.get("internal_supply") or cf.get("not_for_sale"):
+        return True
+    if hidden:
+        c, s = (links or {}).get(row.get("id")) or (row.get("category_id"), row.get("subcategory_id"))
+        return bool((c and c in hidden) or (s and s in hidden))
+    return False
+
+
+def sale_note(row: dict, hidden: set, links: Optional[dict] = None) -> str:
+    cf = row.get("custom_fields") or {}
+    if cf.get("internal_supply"):
+        return "Hotel stock item"
+    if cf.get("not_for_sale"):
+        return "Marked not for sale"
+    return "Its category is not for sale" if not_sold(row, hidden, links) else ""
+
+
+def set_category_sale(db, org_id: str, cat_id: str, not_for_sale: bool) -> dict:
+    """Mark a category (and so its sub-categories) as not for sale, or sellable again. Turning it on also takes its products off
+    the public catalogue; turning it off does not put them back, because the owner may have hidden some on purpose."""
+    cur = _one(db, org_id, cat_id)
+    try:
+        db.table("product_categories").update({"not_for_sale": bool(not_for_sale)}).eq("org_id", org_id).eq("id", cur["id"]).execute()
+    except Exception:
+        logger.warning("not_for_sale column missing", exc_info=True)
+        raise _bad("Run the latest database update first, then try again.", "not_for_sale")
+    hidden_products = 0
+    if not_for_sale:
+        ids = {cur["id"]} | {r["id"] for r in _all(db, org_id) if r.get("parent_id") == cur["id"]}
+        mine = [pid for pid, (c, s) in product_links(db, org_id).items() if c in ids or s in ids]
+        if mine:
+            db.table("products").update({"catalog_visible": False}).eq("org_id", org_id).in_("id", mine).execute()
+            hidden_products = len(mine)
+    return {"id": cur["id"], "name": cur["name"], "not_for_sale": bool(not_for_sale), "products_hidden_from_website": hidden_products}
+
+
+def set_products_sale(db, org_id: str, product_ids: list, not_for_sale: bool) -> dict:
+    """Mark products as not for sale (or sellable again). Hotel stock items stay unsellable whatever you choose here."""
+    ids = [str(p) for p in product_ids]
+    if not ids:
+        raise _bad("Choose at least one product.", "product_ids")
+    if len(ids) > MAX_ASSIGN:
+        raise _bad(f"Choose up to {MAX_ASSIGN} products at a time.", "product_ids")
+    rows = _rows(db.table("products").select("id, custom_fields").eq("org_id", org_id).in_("id", ids).execute())
+    if not rows:
+        raise StockError("NOT_FOUND", "Product not found.", 404, "product_ids")
+    done = 0
+    for r in rows:
+        if (r.get("custom_fields") or {}).get("internal_supply"):
+            continue
+        cf = dict(r.get("custom_fields") or {})
+        if not_for_sale:
+            cf["not_for_sale"] = True
+        else:
+            cf.pop("not_for_sale", None)
+        patch = {"custom_fields": cf}
+        if not_for_sale:
+            patch["catalog_visible"] = False
+        db.table("products").update(patch).eq("org_id", org_id).eq("id", r["id"]).execute()
+        done += 1
+    return {"updated": done, "skipped_hotel_items": len(rows) - done}
+
+
 def label(links: tuple, cats: dict) -> str:
     """'Mattresses › Hybrid', 'Mattresses', or ''."""
     cat, sub = links if links else (None, None)
@@ -85,8 +166,10 @@ def tree(db, org_id: str) -> dict:
     kids: dict = {}
     for r in rows:
         if r.get("parent_id"):
-            kids.setdefault(r["parent_id"], []).append({"id": r["id"], "name": r["name"], "count": counts.get(r["id"], 0)})
-    top = [{"id": r["id"], "name": r["name"], "count": counts.get(r["id"], 0), "children": kids.get(r["id"], [])}
+            kids.setdefault(r["parent_id"], []).append({"id": r["id"], "name": r["name"], "count": counts.get(r["id"], 0),
+                                                        "not_for_sale": bool(r.get("not_for_sale"))})
+    top = [{"id": r["id"], "name": r["name"], "count": counts.get(r["id"], 0), "not_for_sale": bool(r.get("not_for_sale")),
+            "children": kids.get(r["id"], [])}
            for r in rows if not r.get("parent_id")]
     return {"categories": top}
 
@@ -138,8 +221,9 @@ def delete(db, org_id: str, cat_id: str) -> dict:
 def products(db, org_id: str, q: Optional[str] = None, limit: int = 500) -> dict:
     cats = lookup(db, org_id)
     links = product_links(db, org_id)
-    rows = [r for r in _rows(db.table("products").select("id, title, is_active").eq("org_id", org_id).order("title").limit(max(1, min(limit, 1000))).execute())
+    rows = [r for r in _rows(db.table("products").select("id, title, is_active, custom_fields").eq("org_id", org_id).order("title").limit(max(1, min(limit, 1000))).execute())
             if r.get("is_active") is not False]
+    hidden = hidden_ids(db, org_id)
     needle = " ".join(str(q or "").split()).lower()
     out = []
     for r in rows:
@@ -147,7 +231,8 @@ def products(db, org_id: str, q: Optional[str] = None, limit: int = 500) -> dict
         text = label(lk, cats)
         if needle and needle not in f"{r.get('title') or ''} {text}".lower():
             continue
-        out.append({"id": r["id"], "title": r.get("title"), "category_id": lk[0] if lk else None, "subcategory_id": lk[1] if lk else None, "category": text})
+        out.append({"id": r["id"], "title": r.get("title"), "category_id": lk[0] if lk else None, "subcategory_id": lk[1] if lk else None, "category": text,
+                    "not_for_sale": not_sold(r, hidden, links), "sale_note": sale_note(r, hidden, links)})
     return {"items": out}
 
 

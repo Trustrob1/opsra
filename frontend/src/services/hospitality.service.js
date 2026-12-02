@@ -97,9 +97,12 @@ export const returnToService   = (uid, note) => api.post(`${U(uid)}/return-to-se
 export const resolveIssue      = (iid, note) => api.post(`/api/v1/hospitality/issues/${iid}/resolve`, { note: note || null }).then(d)
 
 // HOSP-6a: Restaurant & Bar set-up (backend: routers/hospitality_restaurant.py)
-export const getStockItems     = (id, kind) => api.get(`${P(id)}/stock-items`, { params: kind ? { kind } : {} }).then(d)
+export const getStockItems     = (id, kind, archived = false) => api.get(`${P(id)}/stock-items`, { params: { ...(kind ? { kind } : {}), ...(archived ? { archived: true } : {}) } }).then(d)
 export const createStockItem   = (id, body) => api.post(`${P(id)}/stock-items`, body).then(d)
 export const receiveStockItem  = (id, body) => api.post(`${P(id)}/stock-items/receive`, body).then(d)
+export const updateStockItem   = (pid, body) => api.patch(`/api/v1/hospitality/stock-items/${pid}`, body).then(d)
+export const archiveStockItem  = (pid) => api.post(`/api/v1/hospitality/stock-items/${pid}/archive`).then(d)
+export const restoreStockItem  = (pid) => api.post(`/api/v1/hospitality/stock-items/${pid}/restore`).then(d)
 export const getMenu           = (id, all = false) => api.get(`${P(id)}/menu`, { params: all ? { all: true } : {} }).then(d)
 export const createMenuItem    = (id, body) => api.post(`${P(id)}/menu`, body).then(d)
 export const updateMenuItem    = (mid, body) => api.patch(`/api/v1/hospitality/menu/${mid}`, body).then(d)

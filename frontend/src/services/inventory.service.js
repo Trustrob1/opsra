@@ -141,4 +141,6 @@ export const createCategory       = (name, parentId) => api.post('/api/v1/invent
 export const renameCategory       = (id, name) => api.patch(`/api/v1/inventory/categories/${id}`, { name }).then(d)
 export const deleteCategory       = (id) => api.delete(`/api/v1/inventory/categories/${id}`).then(d)
 export const assignCategory       = (productIds, categoryId, subcategoryId) => api.post('/api/v1/inventory/categories/assign', { product_ids: productIds, category_id: categoryId || null, subcategory_id: subcategoryId || null }).then(d)
+export const setCategorySale      = (id, notForSale) => api.patch(`/api/v1/inventory/categories/${id}/sale`, { not_for_sale: !!notForSale }).then(d)   // not-for-sale switch
+export const setProductsSale      = (productIds, notForSale) => api.post('/api/v1/inventory/categories/products/sale', { product_ids: productIds, not_for_sale: !!notForSale }).then(d)
 export const importBarcodes        = (rows, replace) => api.post('/api/v1/inventory/barcodes/import', { rows, replace: !!replace }).then(d)   // BARCODE-2

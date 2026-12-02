@@ -10,7 +10,7 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import useAuthStore from '../../store/authStore'
 import { card, lab, inp, btnP, btnG, disabled, errBox, naira } from '../inventory/stockUi'
 import {
-  getOverview, getProperties, getStockItems, createStockItem, receiveStockItem, getMenu, createMenuItem, updateMenuItem,
+  getOverview, getProperties, getStockItems, createStockItem, receiveStockItem, updateStockItem, archiveStockItem, restoreStockItem, getMenu, createMenuItem, updateMenuItem,
   getTables, createTable, updateTable, hospError, hospErrorField, toKobo, toNaira,
 } from '../../services/hospitality.service'
 
@@ -37,7 +37,11 @@ function StockTab({ property, canStock, setErr }) {
   const [a, setA] = useState({ qty: '', unit: '', cost: '' })
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
-  const load = useCallback(() => { getStockItems(property.id).then(setItems).catch((e) => setErr(hospError(e))) }, [property.id, setErr])
+  const [view, setView] = useState('active')            // active | archived
+  const [editId, setEditId] = useState('')
+  const [ed, setEd] = useState({ name: '', kind: 'ingredient', unit: 'g' })
+  const [confirmId, setConfirmId] = useState('')
+  const load = useCallback(() => { setItems(null); getStockItems(property.id, undefined, view === 'archived').then(setItems).catch((e) => setErr(hospError(e))) }, [property.id, setErr, view])
   useEffect(() => { load() }, [load])
   const run = async (fn, done) => { setBusy(true); setErr(''); setMsg(''); try { await fn(); done(); load() } catch (e) { setErr(hospError(e)) } finally { setBusy(false) } }
   const setUnit = (unit) => setF((x) => ({ ...x, unit, qtyUnit: UNIT_CHOICES[unit][0][0] }))
@@ -80,13 +84,42 @@ function StockTab({ property, canStock, setErr }) {
         {[['all', 'All'], ['ingredient', 'Ingredients'], ['drink', 'Drinks'], ['consumable', 'Supplies']].map(([k, v]) => (
           <button key={k} type="button" aria-pressed={filter === k} style={{ ...(filter === k ? btnP : btnG), minHeight: 40 }} onClick={() => setFilter(k)}>{v}</button>))}
       </div>
-      {shown.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>Nothing here yet.</p> : shown.map((i) => (
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        {[['active', 'In use'], ['archived', 'Archived']].map(([k, v]) => (
+          <button key={k} type="button" aria-pressed={view === k} style={{ ...(view === k ? btnP : btnG), minHeight: 40 }} onClick={() => { setView(k); setEditId(''); setConfirmId('') }}>{v}</button>))}
+      </div>
+      {shown.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>{view === 'archived' ? 'No archived items.' : 'Nothing here yet.'}</p> : shown.map((i) => (
         <div key={i.product_id} style={{ ...card, padding: 14 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
             <div><strong style={{ color: ds.dark }}>{i.label}</strong> <span style={{ color: ds.gray, fontSize: 13 }}>· {KIND_LABEL[i.kind]}</span></div>
             <span style={{ color: ds.dark, fontWeight: 600 }}>{i.on_hand === null ? '—' : `${i.on_hand_label || 0}${i.unit === 'pcs' ? ' pcs' : ''}`}</span>
           </div>
-          {canStock && i.place_set && (addFor === i.product_id ? (
+          {canStock && view === 'archived' && (
+            <div style={{ marginTop: 10 }}><button type="button" style={{ ...btnG, minHeight: 40 }} disabled={busy}
+              onClick={() => run(() => restoreStockItem(i.product_id), () => setMsg(`${i.label} is back in use.`))}>Restore</button></div>)}
+          {canStock && view === 'active' && editId === i.product_id && (
+            <div style={{ marginTop: 10 }}><Row>
+              <div style={{ flex: 2, minWidth: 170 }}><label style={lab} htmlFor={`en-${i.product_id}`}>Name</label>
+                <input id={`en-${i.product_id}`} style={{ ...inp, ...tap }} maxLength={80} value={ed.name} onChange={(e) => setEd({ ...ed, name: e.target.value })} /></div>
+              <div style={{ minWidth: 150 }}><label style={lab} htmlFor={`ek-${i.product_id}`}>Type</label>
+                <select id={`ek-${i.product_id}`} style={{ ...inp, ...tap }} value={ed.kind} onChange={(e) => setEd({ ...ed, kind: e.target.value })}>
+                  <option value="ingredient">Ingredient (kitchen)</option><option value="drink">Drink (bar)</option><option value="consumable">Housekeeping supply</option></select></div>
+              <div style={{ minWidth: 150 }}><label style={lab} htmlFor={`eu-${i.product_id}`}>Counted in</label>
+                <select id={`eu-${i.product_id}`} style={{ ...inp, ...tap }} value={ed.unit} onChange={(e) => setEd({ ...ed, unit: e.target.value })}>
+                  <option value="pcs">Pieces</option><option value="g">Weight (kg / g)</option><option value="ml">Volume (L / ml)</option></select></div>
+              <button type="button" style={disabled({ ...btnP, ...tap }, busy || !ed.name.trim())} disabled={busy || !ed.name.trim()}
+                onClick={() => run(() => updateStockItem(i.product_id, { name: ed.name.trim(), kind: ed.kind, unit: ed.unit }), () => { setMsg('Saved.'); setEditId('') })}>Save</button>
+              <button type="button" style={{ ...btnG, ...tap }} onClick={() => setEditId('')}>Cancel</button>
+            </Row>
+            <div style={{ color: ds.gray, fontSize: 13, marginTop: 6 }}>You can always rename. The type and unit can change only until the item has had stock added or is used in a recipe.</div></div>)}
+          {canStock && view === 'active' && confirmId === i.product_id && (
+            <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span style={{ color: ds.dark, fontSize: 14, flex: '1 1 240px' }}>Archive {i.label}? It leaves your lists and can't be used in recipes. Its stock history stays, and you can restore it later.</span>
+              <button type="button" style={{ ...btnG, minHeight: 40 }} disabled={busy}
+                onClick={() => run(() => archiveStockItem(i.product_id), () => { setMsg(`${i.label} was archived.`); setConfirmId('') })}>Archive</button>
+              <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => setConfirmId('')}>Keep</button>
+            </div>)}
+          {canStock && view === 'active' && i.place_set && editId !== i.product_id && confirmId !== i.product_id && (addFor === i.product_id ? (
             <div style={{ marginTop: 10 }}><Row>
               <div style={{ width: 130 }}><label style={lab} htmlFor={`ra-${i.product_id}`}>How many received</label>
                 <input id={`ra-${i.product_id}`} inputMode="decimal" style={{ ...inp, ...tap }} value={a.qty} onChange={(e) => setA({ ...a, qty: num(e.target.value, true) })} /></div>
@@ -99,7 +132,14 @@ function StockTab({ property, canStock, setErr }) {
                   () => { setMsg(`Added ${a.qty} ${a.unit} to ${i.label}.`); setAddFor('') })}>Add stock</button>
               <button type="button" style={{ ...btnG, ...tap }} onClick={() => setAddFor('')}>Cancel</button>
             </Row></div>
-          ) : <div style={{ marginTop: 10 }}><button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setAddFor(i.product_id); setA({ qty: '', unit: UNIT_CHOICES[i.unit][0][0], cost: '' }) }}>Add stock</button></div>)}
+          ) : <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setAddFor(i.product_id); setA({ qty: '', unit: UNIT_CHOICES[i.unit][0][0], cost: '' }) }}>Add stock</button>
+            <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setEditId(i.product_id); setEd({ name: i.label, kind: i.kind, unit: i.unit }); setConfirmId('') }}>Edit</button>
+            <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setConfirmId(i.product_id); setEditId('') }}>Archive</button></div>)}
+          {canStock && view === 'active' && !i.place_set && editId !== i.product_id && confirmId !== i.product_id && (
+            <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setEditId(i.product_id); setEd({ name: i.label, kind: i.kind, unit: i.unit }); setConfirmId('') }}>Edit</button>
+              <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setConfirmId(i.product_id); setEditId('') }}>Archive</button></div>)}
         </div>))}
     </div>
   )

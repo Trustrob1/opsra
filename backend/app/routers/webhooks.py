@@ -4487,8 +4487,10 @@ def _fetch_product(db, org_id: str, product_id: str) -> dict:
         d = r.data
         if isinstance(d, list):
             d = d[0] if d else None
-        if d and (d.get("custom_fields") or {}).get("internal_supply"):
-            return {}      # HOSP-4b: housekeeping supplies are never sold
+        if d:
+            from app.services import product_category_service as pcats
+            if pcats.not_sold(d, pcats.hidden_ids(db, org_id)):
+                return {}      # hotel stock, and anything marked not for sale (or in such a category), is never sold
         return d or {}
     except Exception as exc:
         logger.warning("_fetch_product failed org=%s product=%s: %s", org_id, product_id, exc)
@@ -4501,7 +4503,11 @@ def _fetch_products(db, org_id: str) -> list:
             db.table("products").select("*")
             .eq("org_id", org_id).eq("is_active", True).order("title").execute()
         )
-        return [p for p in r.data if not (p.get("custom_fields") or {}).get("internal_supply")] if isinstance(r.data, list) else []
+        if not isinstance(r.data, list):
+            return []
+        from app.services import product_category_service as pcats
+        hidden = pcats.hidden_ids(db, org_id)
+        return [p for p in r.data if not pcats.not_sold(p, hidden)]
     except Exception as exc:
         logger.warning("_fetch_products failed org=%s: %s", org_id, exc)
         return []
