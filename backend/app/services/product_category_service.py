@@ -40,12 +40,47 @@ def _name(v) -> str:
 
 
 def _all(db, org_id: str) -> list:
-    try:
-        rows = _rows(db.table("product_categories").select("id, name, parent_id, position, not_for_sale").eq("org_id", org_id).execute())
-    except Exception:       # the not_for_sale column is not there yet (migration not run): categories still work
-        rows = _rows(db.table("product_categories").select("id, name, parent_id, position").eq("org_id", org_id).execute())
+    rows = None
+    for cols in ("id, name, parent_id, position, not_for_sale, system_key", "id, name, parent_id, position, not_for_sale", "id, name, parent_id, position"):
+        try:       # newer columns may not be there yet (migration not run): categories still work
+            rows = _rows(db.table("product_categories").select(cols).eq("org_id", org_id).execute())
+            break
+        except Exception:
+            continue
+    if rows is None:
+        raise StockError("NOT_SET_UP", "Run the latest database update first, then try again.", 409)
     rows.sort(key=lambda r: (int(r.get("position") or 0), str(r["name"]).lower()))
     return rows
+
+
+# Built-in categories for hotel stock items: key -> name. Locked (no rename or delete), not for sale.
+SYSTEM_CATS = {"ingredient": ("ingredients", "Ingredients"), "drink": ("drinks", "Drinks"), "consumable": ("housekeeping", "Housekeeping supplies")}
+
+
+def ensure_system(db, org_id: str, kind: str) -> Optional[str]:
+    """The id of the built-in category for a hotel stock kind, made if missing. None (never an error) if the feature is not set up yet."""
+    try:
+        key, name = SYSTEM_CATS[kind]
+        rows = _all(db, org_id)
+        hit = next((r for r in rows if r.get("system_key") == key), None)
+        if hit:
+            return hit["id"]
+        top = [r for r in rows if not r.get("parent_id")]
+        same = next((r for r in top if str(r["name"]).lower() == name.lower()), None)
+        if same:       # the hotel already made one with this name: adopt it
+            db.table("product_categories").update({"system_key": key, "not_for_sale": True}).eq("org_id", org_id).eq("id", same["id"]).execute()
+            return same["id"]
+        pos = max([int(r.get("position") or 0) for r in top], default=0) + 1
+        made = _rows(db.table("product_categories").insert({"org_id": org_id, "name": name, "parent_id": None, "position": pos,
+                                                            "not_for_sale": True, "system_key": key}).execute())
+        return made[0]["id"]
+    except Exception:
+        logger.warning("built-in category failed", exc_info=True)
+        return None
+
+
+def _locked(row: dict) -> bool:
+    return bool(row.get("system_key"))
 
 
 def lookup(db, org_id: str) -> dict:
@@ -168,7 +203,7 @@ def tree(db, org_id: str) -> dict:
         if r.get("parent_id"):
             kids.setdefault(r["parent_id"], []).append({"id": r["id"], "name": r["name"], "count": counts.get(r["id"], 0),
                                                         "not_for_sale": bool(r.get("not_for_sale"))})
-    top = [{"id": r["id"], "name": r["name"], "count": counts.get(r["id"], 0), "not_for_sale": bool(r.get("not_for_sale")),
+    top = [{"id": r["id"], "name": r["name"], "count": counts.get(r["id"], 0), "not_for_sale": bool(r.get("not_for_sale")), "locked": _locked(r),
             "children": kids.get(r["id"], [])}
            for r in rows if not r.get("parent_id")]
     return {"categories": top}
@@ -203,6 +238,8 @@ def _one(db, org_id: str, cat_id: str) -> dict:
 def rename(db, org_id: str, cat_id: str, name) -> dict:
     n = _name(name)
     cur = _one(db, org_id, cat_id)
+    if _locked(cur):
+        raise _bad("This is a built-in category, so it can't be renamed.", "name")
     for r in _all(db, org_id):
         if r["id"] != cur["id"] and (r.get("parent_id") or None) == (cur.get("parent_id") or None) and str(r["name"]).lower() == n.lower():
             raise _bad(f"You already have one called {n}.", "name")
@@ -212,6 +249,8 @@ def rename(db, org_id: str, cat_id: str, name) -> dict:
 
 def delete(db, org_id: str, cat_id: str) -> dict:
     cur = _one(db, org_id, cat_id)
+    if _locked(cur):
+        raise _bad("This is a built-in category, so it can't be deleted.", "category_id")
     ids = {cur["id"]} | {r["id"] for r in _all(db, org_id) if r.get("parent_id") == cur["id"]}   # its sub-categories go with it
     freed = sum(1 for _p, (c, s) in product_links(db, org_id).items() if c in ids or s in ids)
     db.table("product_categories").delete().eq("org_id", org_id).eq("id", cur["id"]).execute()    # children cascade; products are set to none

@@ -49,7 +49,7 @@ function StockTab({ property, canStock, setErr }) {
   const setUnit = (unit) => setF((x) => ({ ...x, unit, qtyUnit: UNIT_CHOICES[unit][0][0] }))
   const setKind = (kind) => setF((x) => ({ ...x, kind, ...(kind === 'drink' ? { unit: 'pcs', qtyUnit: 'pcs' } : {}) }))
   if (!items) return <div style={{ color: ds.gray }}>Loading…</div>
-  const shown = items.filter((i) => filter === 'all' || i.kind === filter)
+  const shown = items.filter((i) => i.kind !== 'consumable' && (filter === 'all' || i.kind === filter))
   const missing = [...new Set(items.filter((i) => !i.place_set).map((i) => i.place))]
   const cu = UNIT_CHOICES[f.unit]
   return (
@@ -64,7 +64,7 @@ function StockTab({ property, canStock, setErr }) {
               <input id="si-name" style={{ ...inp, ...tap }} maxLength={80} placeholder="e.g. Rice, Star beer" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
             <div style={{ minWidth: 150 }}><label style={lab} htmlFor="si-kind">Type</label>
               <select id="si-kind" style={{ ...inp, ...tap }} value={f.kind} onChange={(e) => setKind(e.target.value)}>
-                <option value="ingredient">Ingredient (kitchen)</option><option value="drink">Drink (bar)</option><option value="consumable">Housekeeping supply</option></select></div>
+                <option value="ingredient">Ingredient (kitchen)</option><option value="drink">Drink (bar)</option></select></div>
             <div style={{ minWidth: 150 }}><label style={lab} htmlFor="si-unit">Counted in</label>
               <select id="si-unit" style={{ ...inp, ...tap }} value={f.unit} onChange={(e) => setUnit(e.target.value)}>
                 <option value="pcs">Pieces</option><option value="g">Weight (kg / g)</option><option value="ml">Volume (L / ml)</option></select></div>
@@ -83,7 +83,7 @@ function StockTab({ property, canStock, setErr }) {
         </div>)}
       {missing.length > 0 && <div style={{ color: '#9A4B00', fontSize: 14 }}>Choose the {missing.join(' and ')} stock place in settings to see and add stock there.</div>}
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-        {[['all', 'All'], ['ingredient', 'Ingredients'], ['drink', 'Drinks'], ['consumable', 'Supplies']].map(([k, v]) => (
+        {[['all', 'All'], ['ingredient', 'Ingredients'], ['drink', 'Drinks']].map(([k, v]) => (
           <button key={k} type="button" aria-pressed={filter === k} style={{ ...(filter === k ? btnP : btnG), minHeight: 40 }} onClick={() => setFilter(k)}>{v}</button>))}
       </div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -105,7 +105,7 @@ function StockTab({ property, canStock, setErr }) {
                 <input id={`en-${i.product_id}`} style={{ ...inp, ...tap }} maxLength={80} value={ed.name} onChange={(e) => setEd({ ...ed, name: e.target.value })} /></div>
               <div style={{ minWidth: 150 }}><label style={lab} htmlFor={`ek-${i.product_id}`}>Type</label>
                 <select id={`ek-${i.product_id}`} style={{ ...inp, ...tap }} value={ed.kind} onChange={(e) => setEd({ ...ed, kind: e.target.value })}>
-                  <option value="ingredient">Ingredient (kitchen)</option><option value="drink">Drink (bar)</option><option value="consumable">Housekeeping supply</option></select></div>
+                  <option value="ingredient">Ingredient (kitchen)</option><option value="drink">Drink (bar)</option></select></div>
               <div style={{ minWidth: 150 }}><label style={lab} htmlFor={`eu-${i.product_id}`}>Counted in</label>
                 <select id={`eu-${i.product_id}`} style={{ ...inp, ...tap }} value={ed.unit} onChange={(e) => setEd({ ...ed, unit: e.target.value })}>
                   <option value="pcs">Pieces</option><option value="g">Weight (kg / g)</option><option value="ml">Volume (L / ml)</option></select></div>

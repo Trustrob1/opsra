@@ -89,14 +89,15 @@ export default function ProductCategories({ onChanged }) {
       ) : (
         <>
           <b style={{ color: ds.dark, flex: '1 1 160px', fontWeight: isSub ? 500 : 700 }}>{c.name} <span style={{ color: ds.gray, fontWeight: 400, fontSize: 13 }}>· {c.count} product{c.count === 1 ? '' : 's'}</span></b>
+          {c.locked && <span style={{ background: '#E0E7FF', color: '#3730A3', borderRadius: 999, padding: '2px 10px', fontSize: 12.5, fontWeight: 600 }}>Built in</span>}
           {c.not_for_sale && <span style={{ background: '#FEF3C7', color: '#92400E', borderRadius: 999, padding: '2px 10px', fontSize: 12.5, fontWeight: 600 }}>Not for sale</span>}
-          <button type="button" style={small} aria-label={c.not_for_sale ? `Make ${c.name} sellable` : `Mark ${c.name} not for sale`} disabled={busy}
+          {!c.locked && <button type="button" style={small} aria-label={c.not_for_sale ? `Make ${c.name} sellable` : `Mark ${c.name} not for sale`} disabled={busy}
             onClick={() => run(async () => { const r = await setCategorySale(c.id, !c.not_for_sale); setMsg(!c.not_for_sale ? `${c.name} is now not for sale.${r?.products_hidden_from_website ? ` ${r.products_hidden_from_website} product${r.products_hidden_from_website === 1 ? ' was' : 's were'} also taken off your website.` : ''}` : `${c.name} can be sold again.`) }, '')}>
             {c.not_for_sale ? 'Make sellable' : 'Not for sale'}
-          </button>
+          </button>}
           {!isSub && <button type="button" style={small} onClick={() => setEdit({ parent_id: c.id, name: '' })}><Plus size={14} />Sub-category</button>}
-          <button type="button" style={small} aria-label={`Rename ${c.name}`} onClick={() => setEdit({ id: c.id, name: c.name, parent_id: c.parent_id })}><Pencil size={14} /></button>
-          <button type="button" style={small} aria-label={`Delete ${c.name}`} onClick={() => setConfirmDel(c.id)}><Trash2 size={14} /></button>
+          {!c.locked && <button type="button" style={small} aria-label={`Rename ${c.name}`} onClick={() => setEdit({ id: c.id, name: c.name, parent_id: c.parent_id })}><Pencil size={14} /></button>}
+          {!c.locked && <button type="button" style={small} aria-label={`Delete ${c.name}`} onClick={() => setConfirmDel(c.id)}><Trash2 size={14} /></button>}
         </>
       )}
     </div>

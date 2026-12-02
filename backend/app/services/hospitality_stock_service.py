@@ -162,7 +162,17 @@ def create_item(db, org_id: str, user_id: Optional[str], property_id: Any, body:
            "available": False, "price": None, "tags": {}, "custom_fields": {"internal_supply": True, "item_kind": kind, "unit": base},
            "catalog_images": [], "extra_catalog_images": [], "variants": [], "catalog_views": 0, "is_active": True,
            "status": "active", "created_at": now, "updated_at": now}
-    made = rs._rows(db.table("products").insert(row).execute())[0]
+    from app.services import product_category_service as pcats
+    cat_id = pcats.ensure_system(db, org_id, kind)
+    if cat_id:
+        row["category_id"] = cat_id
+    try:
+        made = rs._rows(db.table("products").insert(row).execute())[0]
+    except Exception:
+        if "category_id" not in row:
+            raise
+        row.pop("category_id")          # the categories columns are not there yet: the item still works
+        made = rs._rows(db.table("products").insert(row).execute())[0]
     if start:
         _stock_call(stock.receive, db, org_id, user_id, {"location_id": loc, "note": f"Starting stock: {name}",
                     "lines": [{"product_id": made["id"], "variant": "", "quantity": start, **({"unit_cost": str(cost)} if cost is not None else {})}]})
@@ -257,6 +267,17 @@ def update_item(db, org_id: str, user_id: Optional[str], product_id: Any, body: 
             raise hosp._bad("It is in the usual housekeeping supplies. Take it out in Settings first.", "kind")
         patch_cf["item_kind"], patch_cf["unit"] = new_kind, new_unit
         patch["custom_fields"] = patch_cf
+        if new_kind != m["kind"]:        # follow the type, unless the hotel put it in a category of its own
+            from app.services import product_category_service as pcats
+            old_id = pcats.ensure_system(db, org_id, m["kind"])
+            try:
+                cur_cat = (rs._rows(db.table("products").select("category_id").eq("org_id", org_id).eq("id", prod["id"]).execute()) or [{}])[0].get("category_id")
+            except Exception:
+                cur_cat = old_id
+            if not cur_cat or cur_cat == old_id:
+                new_id = pcats.ensure_system(db, org_id, new_kind)
+                if new_id:
+                    patch["category_id"] = new_id
     if not patch:
         return {"product_id": prod["id"], "label": prod.get("title"), "kind": m["kind"], "unit": m["unit"], "changed": False}
     patch["updated_at"] = rs._now()

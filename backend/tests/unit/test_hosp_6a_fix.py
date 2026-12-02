@@ -195,3 +195,47 @@ def test_item_routes_and_permissions(client, fake_stock):
     assert client.post(f"{base}/restore").status_code == 403
     client.state["org"] = _payload("sales_agent", {"storekeeper": True})
     assert client.patch(base, json={"name": "Basmati rice"}).status_code == 200
+
+
+# ───────────── HOSP-6c: built-in categories for hotel stock items ─────────────
+
+def test_built_in_categories_are_made_locked_and_adopted(env):
+    """Built-in categories are made on first use, not for sale and locked; a category the hotel made with that name is adopted."""
+    pc = pcats
+    db, *_ = env
+    org = ORG
+    # the hotel already made a "Drinks" category of its own: it is adopted, not duplicated
+    db.table("product_categories").insert({"org_id": org, "name": "Drinks", "parent_id": None, "position": 1}).execute()
+    drinks = pc.ensure_system(db, org, "drink")
+    assert drinks == pc.ensure_system(db, org, "drink")
+    cats = {r["name"]: r for r in pc._all(db, org)}
+    assert len(cats) == 1 and cats["Drinks"]["system_key"] == "drinks" and cats["Drinks"]["not_for_sale"] is True
+    hk = pc.ensure_system(db, org, "consumable")
+    row = next(r for r in pc._all(db, org) if r["id"] == hk)
+    assert row["name"] == "Housekeeping supplies" and row["not_for_sale"] is True
+    tree = {c["name"]: c for c in pc.tree(db, org)["categories"]}
+    assert tree["Housekeeping supplies"]["locked"] is True
+    for fn, args in ((pc.rename, (hk, "Other")), (pc.delete, (hk,))):
+        try:
+            fn(db, org, *args)
+            assert False, "a built-in category must not change"
+        except Exception as e:                     # StockError: built-in
+            assert "built-in" in str(getattr(e, "message", e))
+    # the hotel's own categories are still free to add, rename and delete
+    mine = pc.create(db, org, "Linen")
+    pc.rename(db, org, mine["id"], "Bed linen")
+    assert pc.delete(db, org, mine["id"])["deleted"] is True
+
+
+def test_a_new_hotel_stock_item_is_filed_in_its_built_in_category(env, fake_stock):
+    db, prop, *_ = env
+    places(db, prop)
+    out = hs.create_item(db, ORG, USER, prop["id"], {"name": "Rice", "kind": "ingredient", "unit": "g"})
+    out2 = hs.create_item(db, ORG, USER, prop["id"], {"name": "Soap", "kind": "consumable", "unit": "pcs"})
+    cats = {r["system_key"]: r["id"] for r in db.t["product_categories"]}
+    rows = {p["id"]: p for p in db.t["products"]}
+    assert rows[out["product_id"]]["category_id"] == cats["ingredients"]
+    assert rows[out2["product_id"]]["category_id"] == cats["housekeeping"]
+    # changing a supply to a drink moves it to the Drinks category too
+    hs.update_item(db, ORG, USER, out2["product_id"], {"kind": "drink"})
+    assert {p["id"]: p for p in db.t["products"]}[out2["product_id"]]["category_id"] == {r["system_key"]: r["id"] for r in db.t["product_categories"]}["drinks"]

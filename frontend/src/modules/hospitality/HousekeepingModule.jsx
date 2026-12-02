@@ -13,7 +13,7 @@ import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stock
 import SupplyLines from './SupplyLines'
 import {
   getOverview, getProperties, getHousekeeping, getIssues, markRoomDirty, startCleaning, tickChecklist, finishCleaning,
-  approveRoom, sendRoomBack, markRoomClean, returnToService, getHkStaff, assignRoom, getSupplies, createSupply, receiveSupply, reportIssue, resolveIssue, hospError, hospErrorField, isoToday, addDays, niceDay,
+  approveRoom, sendRoomBack, markRoomClean, returnToService, getHkStaff, assignRoom, getSupplies, createSupply, receiveSupply, updateStockItem, archiveStockItem, reportIssue, resolveIssue, hospError, hospErrorField, isoToday, addDays, niceDay,
 } from '../../services/hospitality.service'
 
 const STATUS = {
@@ -226,6 +226,9 @@ function SuppliesTab({ property, setErr, onChanged }) {
   const [addFor, setAddFor] = useState('')
   const [addQty, setAddQty] = useState('')
   const [addCost, setAddCost] = useState('')
+  const [editId, setEditId] = useState('')
+  const [editName, setEditName] = useState('')
+  const [confirmId, setConfirmId] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   const load = useCallback(() => { getSupplies(property.id).then(setData).catch((e) => setErr(hospError(e))) }, [property.id, setErr])
@@ -271,7 +274,27 @@ function SuppliesTab({ property, setErr, onChanged }) {
                 onClick={() => run(() => receiveSupply(property.id, { product_id: i.product_id, quantity: Number(addQty), ...(addCost ? { unit_cost: addCost } : {}) }), () => { setMsg(`Added ${addQty} to ${i.label}.`); setAddFor(''); setAddQty(''); setAddCost('') })}>Add stock</button>
               <button type="button" style={{ ...btnG, ...tap }} onClick={() => setAddFor('')}>Cancel</button>
             </div>
-          ) : <div style={{ marginTop: 10 }}><button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setAddFor(i.product_id); setAddQty(''); setAddCost('') }}>Add stock</button></div>}
+          ) : editId === i.product_id ? (
+            <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap', alignItems: 'end' }}>
+              <div style={{ flex: 2, minWidth: 180 }}><label style={lab} htmlFor={`en-${i.product_id}`}>Name</label>
+                <input id={`en-${i.product_id}`} style={{ ...inp, ...tap }} maxLength={80} value={editName} onChange={(e) => setEditName(e.target.value)} /></div>
+              <button type="button" style={disabled({ ...btnP, ...tap }, busy || !editName.trim())} disabled={busy || !editName.trim()}
+                onClick={() => run(() => updateStockItem(i.product_id, { name: editName.trim() }), () => { setMsg('Saved.'); setEditId('') })}>Save</button>
+              <button type="button" style={{ ...btnG, ...tap }} onClick={() => setEditId('')}>Cancel</button>
+            </div>
+          ) : confirmId === i.product_id ? (
+            <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span style={{ color: ds.dark, fontSize: 14 }}>Archive {i.label}? Its stock records are kept, and you can restore it later.</span>
+              <button type="button" style={disabled({ ...btnP, ...tap }, busy)} disabled={busy}
+                onClick={() => run(() => archiveStockItem(i.product_id), () => { setMsg(`${i.label} archived.`); setConfirmId('') })}>Archive</button>
+              <button type="button" style={{ ...btnG, ...tap }} onClick={() => setConfirmId('')}>Keep</button>
+            </div>
+          ) : (
+            <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setAddFor(i.product_id); setAddQty(''); setAddCost('') }}>Add stock</button>
+              <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setEditId(i.product_id); setEditName(i.label) }}>Edit</button>
+              <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => setConfirmId(i.product_id)}>Archive</button>
+            </div>)}
         </div>))}
     </div>
   )
