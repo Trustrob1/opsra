@@ -283,6 +283,10 @@ def receipt_doc(db, org_id: str, r: dict) -> dict:
         doc = inv._one(db, "invoices", org_id, r["invoice_id"])
         if doc:
             out["invoice_number"] = doc.get("number")
+            goods = [ln.strip()[len("Goods:"):].strip() for ln in str(doc.get("notes") or "").splitlines()
+                     if ln.strip().startswith("Goods:")]   # POS-2: goods taken from another location, and how
+            if goods:
+                out["goods_note"] = "\n".join(goods)
             upto = [x for x in receipts_for_invoice(db, org_id, r["invoice_id"])
                     if not x.get("voided_at") and (str(x.get("paid_at") or ""), str(x.get("created_at") or ""))
                     <= (str(r.get("paid_at") or ""), str(r.get("created_at") or ""))]

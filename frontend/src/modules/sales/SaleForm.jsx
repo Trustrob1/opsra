@@ -60,11 +60,23 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
 
   const addLine = (p, size) => {   // a tap on a tile: one more of the same line, or a new line
     const sizes = p.sizes || []
-    const at = f.items.findIndex((l) => l.product_id === p.id && (l.variant || '') === (size?.title || ''))
+    const at = f.items.findIndex((l) => l.product_id === p.id && (l.variant || '') === (size?.title || '') && !l.source_id)
     if (at >= 0) { setLine(at, { quantity: num(f.items[at].quantity) + 1 }); return }
     set({ items: [...f.items, { key: `${p.id}-${Date.now()}`, product_id: p.id, description: p.title, sizes, quantity: 1,
       variant: size ? size.title : '', unit_price: size && size.price != null ? size.price : (p.price ?? '') }] })
   }
+  const addPicks = (p, picks) => setF((x) => {   // POS-2: the size sheet adds several sizes at once
+    const items = [...x.items]
+    picks.forEach((k) => {
+      const title = k.size?.title || ''
+      const at = items.findIndex((l) => l.product_id === p.id && (l.variant || '') === title && (l.source_id || '') === (k.source_id || ''))
+      if (at >= 0) { items[at] = { ...items[at], quantity: num(items[at].quantity) + k.qty, ...(k.fulfil ? { fulfil: k.fulfil } : {}) }; return }
+      items.push({ key: `${p.id}-${title}-${k.source_id || 'here'}-${Date.now()}`, product_id: p.id, description: p.title, sizes: p.sizes || [], quantity: k.qty,
+        variant: title, unit_price: k.size && k.size.price != null ? k.size.price : (p.price ?? ''),
+        ...(k.source_id ? { source_id: k.source_id, source_name: k.source_name, fulfil: k.fulfil || 'collect' } : {}) })
+    })
+    return { ...x, items }
+  })
   const inCart = (id) => f.items.filter((l) => l.product_id === id).reduce((s, l) => s + num(l.quantity), 0)
   const setLine = (i, patch) => set({ items: f.items.map((l, n) => (n === i ? { ...l, ...patch } : l)) })
   const pickSize = (i, title) => {
@@ -76,6 +88,7 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
     if (!f.customer_name.trim()) return "Add the customer's name."
     if (f.customer_phone.replace(/\D/g, '').length < 7) return "Add the customer's phone number."
     if (!f.items.length) return 'Add at least one product.'
+    if (f.items.some((l) => l.source_id && num(l.quantity) < 1)) return 'Quantities must be whole numbers.'
     const noSize = f.items.find((l) => l.sizes?.length && !l.variant)
     if (noSize) return `Choose the size for ${noSize.description}.`
     if (f.items.some((l) => num(l.quantity) < 1 || !Number.isInteger(num(l.quantity)))) return 'Quantities must be whole numbers.'
@@ -83,7 +96,7 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
     if (regions.length && !f.region) return 'Choose the region.'
     if (!f.location_id) return 'Choose where the goods come from.'
     if (f.pay === 'part' && (num(f.amount) <= 0 || num(f.amount) >= totals.total)) return 'Enter what the customer paid, less than the total.'
-    if (f.pay === 'paid' && f.delivered === null) return 'Choose whether the customer is taking the goods now or they are to be delivered.'
+    if (f.pay === 'paid' && f.delivered === null && !hasAway) return 'Choose whether the customer is taking the goods now or they are to be delivered.'
     return ''
   }
 
@@ -91,6 +104,24 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
     status: f.pay, method: f.method, paid_at: f.paid_at || null, reference: f.reference.trim() || null,
     ...(f.pay === 'part' ? { amount: String(num(f.amount)) } : {}),
   })
+
+  const hereName = stock.locations.find((l) => l.id === f.location_id)?.name || 'this location'
+  const hasAway = f.items.some((l) => l.source_id)
+  const goodsLines = () => f.items.filter((l) => l.source_id).map((l) => {   // POS-2: printed on the invoice and receipt
+    const how = l.fulfil === 'deliver' ? `delivered from ${l.source_name}` : l.fulfil === 'transfer' ? `moved to ${hereName} first` : `customer collects from ${l.source_name}`
+    return `${num(l.quantity)} x ${l.description}${l.variant ? ` - ${l.variant}` : ''} from ${l.source_name}, ${how}.`
+  })
+  const goodsNote = () => goodsLines().map((t) => `Goods: ${t}`).join('\n')
+  const delivered = () => (hasAway ? false : f.pay === 'paid' && f.delivered === true)
+  const awaySources = (check) => {   // every short line was already given a location in the size sheet
+    const out = {}
+    for (const l of check.lines.filter((x) => x.short)) {
+      const mine = f.items.find((x) => x.source_id && (x.variant || '') === (l.variant || '') && String(l.description || '').toLowerCase().startsWith(String(x.description || '').toLowerCase()))
+      if (!mine || !l.others.some((o) => o.location_id === mine.source_id && o.available >= l.needed)) return null
+      out[l.item_id] = mine.source_id
+    }
+    return Object.keys(out).length ? out : null
+  }
 
   const finished = (out) => { setDone(out); setShort(null); setF(blank()); setView('items'); onSaved?.() }
 
@@ -105,32 +136,37 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
         customer_phone: f.customer_phone.trim(),
         location_id: f.location_id, ...(f.region ? { region: f.region } : {}),
         ...(num(f.discount) > 0 ? { discount: String(num(f.discount)) } : {}),
+        ...(hasAway ? { notes: goodsNote() } : {}),
         items: f.items.map((l) => ({ product_id: l.product_id, quantity: String(num(l.quantity)),
           ...(l.unit_price !== '' ? { unit_price: String(num(l.unit_price)) } : {}), ...(l.variant ? { variant: l.variant } : {}) })),
-        payment: payment(), delivered: f.pay === 'paid' && f.delivered === true,
+        payment: payment(), delivered: delivered(),
       }))
     } catch (e) {
       const docId = errorData(e)?.doc_id
       if (errorCode(e) === 'STOCK_SHORT' && docId) {
         try {
           const check = await getStockCheck(docId)
-          if (check?.short) setShort({ check, docId }); else setErr(apiError(e))
+          const auto = check?.short && hasAway ? awaySources(check) : null
+          if (auto && check.can_approve) await issueFrom(auto, docId)
+          else if (auto) await requestFrom(auto, goodsLines().join(' '), docId)
+          else if (check?.short) setShort({ check, docId })
+          else setErr(apiError(e))
         } catch { setErr(apiError(e)) }
       } else setErr(apiError(e, 'Could not save the sale. Please try again.'))
     } finally { setBusy(false) }
   }
 
-  const issueFrom = async (sources) => {
+  const issueFrom = async (sources, docId = short?.docId) => {
     setBusy(true); setErr('')
     try {
-      await issueDoc(short.docId, sources)
-      finished(await finishSale(short.docId, { payment: payment(), delivered: f.pay === 'paid' && f.delivered === true }))
+      await issueDoc(docId, sources)
+      finished(await finishSale(docId, { payment: payment(), delivered: delivered() }))
     } catch (e) { setErr(apiError(e)) } finally { setBusy(false) }
   }
-  const requestFrom = async (sources, note) => {
+  const requestFrom = async (sources, note, docId = short?.docId) => {
     setBusy(true); setErr('')
     try {
-      const d = await requestStock(short.docId, sources, note || null)
+      const d = await requestStock(docId, sources, note || null)
       finished({ invoice: d, receipt: null, pending_payment: null, delivered: false, stock_request: true })
     } catch (e) { setErr(apiError(e)) } finally { setBusy(false) }
   }
@@ -180,7 +216,7 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><ShoppingCart size={16} color={ds.tealDark} /><b style={{ color: ds.dark }}>Current sale</b></div>
       {f.items.length === 0 && <div style={{ color: ds.gray, fontSize: 14 }}>Nothing yet. Tap a product to add it.</div>}
       {f.items.map((l, i) => {
-        const have = l.sizes?.length && !l.variant ? null : leftFor(l)
+        const have = l.source_id || (l.sizes?.length && !l.variant) ? null : leftFor(l)
         const over = have !== null && num(l.quantity) > have
         return (
           <div key={l.key} style={{ borderTop: i ? `1px solid ${ds.border}` : 'none', paddingTop: i ? 10 : 0, display: 'grid', gap: 6 }}>
@@ -202,6 +238,7 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
               <span style={{ color: ds.gray }}>×</span>
               <input aria-label={`Price of ${l.description}`} style={{ ...inp, width: 110, minHeight: 40 }} inputMode="decimal" placeholder="Price" value={l.unit_price} onChange={(e) => setLine(i, { unit_price: e.target.value })} />
             </div>
+            {l.source_id && <small style={{ color: '#9A4A00' }}>From {l.source_name} · {l.fulfil === 'deliver' ? 'delivered from there' : l.fulfil === 'transfer' ? 'moved here first' : 'customer collects there'} · a manager approves</small>}
             {have !== null && <small style={{ color: over ? ds.red : ds.gray }}>{over ? `Only ${have} left here. Saving will offer another location.` : `${have} left here`}</small>}
           </div>
         )
@@ -238,7 +275,10 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
             <input id="sale-ref" style={inp} maxLength={200} placeholder="e.g. transfer reference" value={f.reference} onChange={(e) => set({ reference: e.target.value })} /></div>
         </div>
       )}
-      {f.pay === 'paid' && (
+      {f.pay === 'paid' && hasAway && (
+        <div style={{ color: ds.gray, fontSize: 13.5 }}>Some goods come from another location, so this sale goes to Deliveries and the choice is printed on the receipt.</div>
+      )}
+      {f.pay === 'paid' && !hasAway && (
         <fieldset style={{ border: 'none', margin: 0, padding: 0, display: 'grid', gap: 8 }}>
           <legend style={{ ...lab, marginBottom: 8 }}>The goods</legend>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -269,7 +309,7 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
     </div>
   )
 
-  const grid = <PosGrid onAdd={addLine} onProducts={setGridIds} left={left} inCart={inCart} compact={isMobile} />
+  const grid = <PosGrid onAdd={addLine} onAddPicks={addPicks} here={stock.locations.find((l) => l.id === f.location_id)} locations={stock.locations} onProducts={setGridIds} left={left} inCart={inCart} compact={isMobile} />
   const dialog = short && <ShortStockDialog check={short.check} busy={busy} error={err} onIssue={issueFrom} onRequest={requestFrom}
     onClose={() => { setShort(null); setErr('') }} />
 

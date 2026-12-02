@@ -183,6 +183,8 @@ def build_html(doc: dict, settings: dict, kind: str) -> str:
         extra.append(f'<div class="box"><div class="label">Notes</div><div>{_br(doc.get("notes"))}</div></div>')
     if kind != "receipt" and doc.get("terms"):
         extra.append(f'<div class="box"><div class="label">Terms</div><div>{_br(doc.get("terms"))}</div></div>')
+    if kind == "receipt" and doc.get("goods_note"):   # POS-2
+        extra.append(f'<div class="box"><div class="label">Goods</div><div>{_br(doc.get("goods_note"))}</div></div>')
     if kind == "receipt":
         extra.append('<div class="thanks">Thank you for your payment.</div>')
 

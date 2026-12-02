@@ -1,7 +1,7 @@
 /**
  * frontend/src/modules/sales/PosGrid.jsx
  * POS-1 — the till's product grid: search, big tiles with price and what is left here, tap to add. A product that comes
- * in sizes opens a small size chooser. Pressing Enter with one match adds it (a barcode scanner types and presses Enter).
+ * in sizes opens the size sheet (POS-2). Pressing Enter with one match adds it (a barcode scanner types and presses Enter).
  */
 import { useEffect, useRef, useState } from 'react'
 import { Search } from 'lucide-react'
@@ -9,6 +9,7 @@ import { ds } from '../../utils/ds'
 import { pickProducts } from '../../services/invoices.service'
 import { lookupCode } from '../../services/inventory.service'
 import { naira, inp } from '../invoices/invoiceUi'
+import SizeSheet from './SizeSheet'   // POS-2
 
 const useDebounced = (value, ms = 250) => {
   const [v, setV] = useState(value)
@@ -22,10 +23,10 @@ const priceText = (p) => {
   return one > 0 ? naira(one) : 'No price'
 }
 
-export default function PosGrid({ onAdd, onProducts, left, inCart, compact }) {
+export default function PosGrid({ onAdd, onAddPicks, onProducts, left, inCart, compact, here, locations }) {
   const [q, setQ] = useState('')
   const [rows, setRows] = useState(null)
-  const [open, setOpen] = useState(null)   // product id whose sizes are showing
+  const [open, setOpen] = useState(null)   // POS-2: the product whose size sheet is open
   const [miss, setMiss] = useState('')
   const dq = useDebounced(q)
   const box = useRef(null)
@@ -42,7 +43,7 @@ export default function PosGrid({ onAdd, onProducts, left, inCart, compact }) {
     const m = left[p.id] || {}
     return p.sizes?.length ? p.sizes.reduce((s, z) => s + (m[z.title] ?? 0), 0) : (m[''] ?? 0)
   }
-  const tap = (p) => { if (p.sizes?.length > 1) setOpen(open === p.id ? null : p.id); else onAdd(p, p.sizes?.[0] || null) }
+  const tap = (p) => { if (p.sizes?.length > 1) setOpen(p); else onAdd(p, p.sizes?.[0] || null) }
   const onKey = (e) => {
     if (e.key !== 'Enter') return
     e.preventDefault()
@@ -84,23 +85,12 @@ export default function PosGrid({ onAdd, onProducts, left, inCart, compact }) {
                 <span style={{ color: ds.dark, fontSize: 13.5 }}>{priceText(p)}</span>
                 {n !== null && <small style={{ color: n <= 0 ? ds.red : ds.gray }}>{n <= 0 ? 'Out of stock here' : `${n} left here`}</small>}
               </button>
-              {open === p.id && (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, padding: '8px 2px 0' }}>
-                  {p.sizes.map((z) => {
-                    const sz = left?.[p.id]?.[z.title]
-                    return (
-                      <button key={z.title} type="button" onClick={() => { onAdd(p, z); setOpen(null) }}
-                        style={{ border: `1.5px solid ${ds.border}`, background: '#fff', borderRadius: 999, padding: '6px 12px', minHeight: 40, cursor: 'pointer', fontFamily: ds.fontDm, fontSize: 13.5, color: ds.dark }}>
-                        <b>{z.title}</b> · {naira(z.price ?? p.price)}{sz !== undefined ? ` · ${sz}` : ''}
-                      </button>
-                    )
-                  })}
-                </div>
-              )}
             </div>
           )
         })}
       </div>
+      {open && <SizeSheet product={open} here={here} locations={locations || []} left={left}
+        onAdd={(picks) => { onAddPicks(open, picks); setOpen(null) }} onClose={() => setOpen(null)} />}
     </div>
   )
 }
