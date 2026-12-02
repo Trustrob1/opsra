@@ -146,7 +146,25 @@ def build_html(doc: dict, settings: dict, kind: str) -> str:
         if doc.get(k):
             bill.append(f"<div>{_br(doc.get(k))}</div>")
 
-    if kind == "receipt":
+    if kind == "receipt" and doc.get("items"):   # RECEIPT-1: the goods, then what was paid
+        rows = "".join(
+            f'<tr><td>{_e(it.get("description"))}</td><td class="r">{_qty(it.get("quantity"))}</td>'
+            f'<td class="r">{money(it.get("unit_price"), cur)}</td><td class="r">{money(it.get("line_total"), cur)}</td></tr>'
+            for it in doc["items"])
+        tot = []
+        if float(doc.get("invoice_discount") or 0):
+            tot.append(("Discount", "-" + money(doc.get("invoice_discount"), cur)))
+        if float(doc.get("invoice_vat_amount") or 0):
+            tot.append((f"VAT ({_qty(doc.get('invoice_vat_rate'))}%)", money(doc.get("invoice_vat_amount"), cur)))
+        tot.append(("Invoice total", money(doc.get("invoice_total"), cur)))
+        tot_html = "".join(f"<tr><th>{k}</th><td>{v}</td></tr>" for k, v in tot)
+        tot_html += f'<tr class="grand"><th>Amount paid</th><td>{money(doc.get("amount"), cur)}</td></tr>'
+        body = (f'<table class="items"><thead><tr><th>Description</th><th class="r">Qty</th><th class="r">Unit price</th>'
+                f'<th class="r">Amount</th></tr></thead><tbody>{rows}</tbody></table><table class="totals">{tot_html}')
+        if doc.get("invoice_balance") is not None:
+            body += f'<tr><th>Balance still due</th><td>{money(doc.get("invoice_balance"), cur)}</td></tr>'
+        body += "</table>"
+    elif kind == "receipt":
         body = (f'<table class="items"><thead><tr><th>Description</th><th class="r">Amount</th></tr></thead><tbody>'
                 f'<tr><td>{_e(doc.get("description") or "Payment received")}</td>'
                 f'<td class="r">{money(doc.get("amount"), cur)}</td></tr></tbody></table>'
@@ -227,6 +245,55 @@ table.totals tr.grand th, table.totals tr.grand td {{ font-weight: bold; font-si
 {body}
 {''.join(extra)}
 </body></html>"""
+
+
+def build_slip_html(doc: dict, settings: dict, copy: bool = False) -> str:
+    """RECEIPT-1: the receipt on 80 mm till paper. Printed from the browser (no PDF), every value escaped."""
+    iss = _issuer(doc, settings)
+    cur = doc.get("currency") or "NGN"
+    voided = bool(doc.get("voided_at")) or doc.get("status") == "void"
+    head = [f'<div class="c big">{_e(iss.get("business_name") or "")}</div>']
+    for k in ("address", "phone"):
+        if iss.get(k):
+            head.append(f'<div class="c">{_br(iss.get(k))}</div>')
+    meta = [("Receipt", doc.get("number")), ("Date", _nice_date(doc.get("paid_at"))),
+            ("Customer", doc.get("customer_name")),
+            ("Paid by", METHOD_LABELS.get(doc.get("method"), doc.get("method") or ""))]
+    if doc.get("reference"):
+        meta.append(("Ref", doc.get("reference")))
+    if doc.get("invoice_number"):
+        meta.append(("Invoice", doc.get("invoice_number")))
+    meta_html = "".join(f'<div class="row"><span>{k}</span><b>{_e(v)}</b></div>' for k, v in meta if v)
+    items = "".join(
+        f'<div class="it"><div>{_e(it.get("description"))}</div>'
+        f'<div class="row"><span>{_qty(it.get("quantity"))} x {money(it.get("unit_price"), cur)}</span>'
+        f'<span>{money(it.get("line_total"), cur)}</span></div></div>' for it in (doc.get("items") or []))
+    if not items:
+        items = f'<div class="it"><div>{_e(doc.get("description") or "Payment received")}</div></div>'
+    tot = ""
+    if float(doc.get("invoice_discount") or 0):
+        tot += f'<div class="row"><span>Discount</span><span>-{money(doc.get("invoice_discount"), cur)}</span></div>'
+    if float(doc.get("invoice_vat_amount") or 0):
+        tot += f'<div class="row"><span>VAT</span><span>{money(doc.get("invoice_vat_amount"), cur)}</span></div>'
+    if doc.get("invoice_total") is not None:
+        tot += f'<div class="row"><span>Invoice total</span><span>{money(doc.get("invoice_total"), cur)}</span></div>'
+    tot += f'<div class="row grand"><span>PAID</span><span>{money(doc.get("amount"), cur)}</span></div>'
+    if doc.get("invoice_balance") is not None:
+        tot += f'<div class="row"><span>Balance due</span><span>{money(doc.get("invoice_balance"), cur)}</span></div>'
+    goods = f'<div class="sep"></div><div><b>Goods</b><br>{_br(doc.get("goods_note"))}</div>' if doc.get("goods_note") else ""
+    mark = "VOID" if voided else ("COPY" if copy else "")
+    mark_html = f'<div class="c big">*** {mark} ***</div>' if mark else ""
+    return f"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>Receipt {_e(doc.get("number"))}</title><style>
+@page {{ size: 80mm auto; margin: 0; }}
+* {{ box-sizing: border-box; }}
+body {{ margin: 0; width: 80mm; padding: 4mm 4mm 8mm; font-family: Arial, 'DejaVu Sans', sans-serif; font-size: 12px; color: #000; }}
+.c {{ text-align: center; }} .big {{ font-size: 15px; font-weight: bold; }}
+.row {{ display: flex; justify-content: space-between; gap: 8px; }}
+.row span:last-child, .row b {{ text-align: right; }}
+.sep {{ border-top: 1px dashed #000; margin: 6px 0; }}
+.it {{ margin: 3px 0; }} .grand {{ font-weight: bold; font-size: 14px; margin-top: 3px; }}
+</style></head><body>{''.join(head)}{mark_html}<div class="sep"></div>{meta_html}<div class="sep"></div>{items}<div class="sep"></div>{tot}{goods}
+<div class="sep"></div><div class="c">Thank you for your purchase.</div></body></html>"""
 
 
 def filename(doc: dict, kind: str) -> str:

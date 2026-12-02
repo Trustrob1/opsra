@@ -274,6 +274,16 @@ def void_receipt(db, org_id: str, user_id: Optional[str], receipt_id: str, reaso
 
 # ───────────────────────────── receipt PDF ─────────────────────────────
 
+def _invoice_items(db, org_id: str, invoice_id: str) -> list:
+    try:
+        res = db.table("invoice_items").select("description, quantity, unit_price, line_total").eq("invoice_id", invoice_id) \
+            .eq("org_id", org_id).order("position").execute()
+        return list(getattr(res, "data", None) or [])
+    except Exception as exc:   # S14: a receipt still prints without its item list
+        logger.warning("invoice_payment: receipt items failed invoice=%s: %s", invoice_id, exc)
+        return []
+
+
 def receipt_doc(db, org_id: str, r: dict) -> dict:
     """What the receipt PDF needs: the receipt plus the invoice number and the balance left after this payment."""
     out = dict(r)
@@ -287,6 +297,9 @@ def receipt_doc(db, org_id: str, r: dict) -> dict:
                      if ln.strip().startswith("Goods:")]   # POS-2: goods taken from another location, and how
             if goods:
                 out["goods_note"] = "\n".join(goods)
+            out["items"] = _invoice_items(db, org_id, r["invoice_id"])   # RECEIPT-1: what was bought
+            for k in ("total", "discount", "vat_amount", "vat_rate"):
+                out["invoice_" + k] = doc.get(k)
             upto = [x for x in receipts_for_invoice(db, org_id, r["invoice_id"])
                     if not x.get("voided_at") and (str(x.get("paid_at") or ""), str(x.get("created_at") or ""))
                     <= (str(r.get("paid_at") or ""), str(r.get("created_at") or ""))]
@@ -305,6 +318,14 @@ def render_receipt(db, org_id: str, r: dict) -> tuple[bytes, str]:
     if not data:
         raise inv.InvoiceError("INTEGRATION_ERROR", "Could not make the PDF. Please try again.", 503)
     return data, name
+
+
+def render_slip(db, org_id: str, r: dict, copy: bool = False) -> str:
+    """RECEIPT-1: the 80 mm till slip as HTML for the browser's print dialog (same receipt, narrower layout)."""
+    from app.services import invoice_pdf_service as pdf
+    d = receipt_doc(db, org_id, r)
+    settings = inv.get_settings(db, org_id) if not d.get("issuer") else {}
+    return pdf.build_slip_html(d, settings, copy)
 
 
 # ───────────────────────────── Paystack ─────────────────────────────

@@ -54,6 +54,7 @@ export const createReceipt = (body) => api.post('/api/v1/receipts', body).then(d
 export const voidReceipt = (id, reason) => api.post(`/api/v1/receipts/${id}/void`, { reason }).then(d)
 export const getReceiptSendOptions = (id) => api.get(`/api/v1/receipts/${id}/send-options`).then(d)
 export const sendReceipt = (id, channel, email) => api.post(`/api/v1/receipts/${id}/send`, { channel, ...(email ? { email } : {}) }).then(d)
+export const getReceiptSlip = (id, copy) => api.get(`/api/v1/receipts/${id}/slip`, { params: copy ? { copy: true } : {} }).then(d)   // RECEIPT-1
 export const downloadReceiptPdf = (id, filename) => savePdf(`/api/v1/receipts/${id}/pdf`, filename)
 
 // INV-SALES-2: regions (Data Sources) and the part-paid card on Sales Record

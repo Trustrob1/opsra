@@ -7,7 +7,7 @@
  * POS-1 — laid out like a till: product tiles on the left, the sale on the right (phone: tiles, then a Review step).
  */
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, CheckCircle2, Clock, Minus, Plus, ShoppingCart, Trash2, X } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, Clock, Minus, Plus, Printer, ShoppingCart, Trash2, X } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import {
   makeSale, finishSale, getStockCheck, issueDoc, requestStock, getInvoiceSettings, apiError, errorCode, errorData,
@@ -20,6 +20,7 @@ import { useStock, startLocation, rememberLocation, useAvailability } from '../i
 import ShortStockDialog from '../invoices/ShortStockDialog'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import PosGrid from './PosGrid'   // POS-1
+import { printSlip } from '../invoices/printSlip'   // RECEIPT-1
 
 const MANUAL = ['bank_transfer', 'cash', 'pos', 'ussd', 'other']
 const num = (v) => { const n = parseFloat(String(v ?? '').replace(/,/g, '')); return Number.isFinite(n) ? n : 0 }
@@ -338,6 +339,12 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
 
 function Done({ out, onOpen, onAgain }) {
   const d = out.invoice || {}
+  const [printing, setPrinting] = useState(false)
+  const [printErr, setPrintErr] = useState('')
+  const print = async () => {
+    setPrinting(true); setPrintErr('')
+    try { await printSlip(out.receipt.id) } catch (e) { setPrintErr(apiError(e, 'Could not make the receipt slip.')) } finally { setPrinting(false) }
+  }
   const lines = []
   if (out.stock_request) lines.push('Sent to an admin to approve taking the goods from another location. They are held for this customer. Once approved, open the invoice from My sales to record the payment.')
   else {
@@ -356,7 +363,9 @@ function Done({ out, onOpen, onAgain }) {
       </div>
       {lines.map((t) => <div key={t} style={{ color: ds.dark, fontSize: 14.5 }}>{t}</div>)}
       {!out.stock_request && <small style={{ color: ds.gray }}>Open the invoice to send it{out.receipt ? ' and the receipt' : ''} to the customer.</small>}
+      {printErr && <div role="alert" style={{ color: ds.red, fontSize: 14 }}>{printErr}</div>}
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+        {out.receipt?.id && <button type="button" style={disabled(btnP, printing)} disabled={printing} onClick={print}><Printer size={16} />{printing ? 'Preparing…' : 'Print receipt'}</button>}
         <button type="button" style={btnG} onClick={onOpen}>Open invoice</button>
         <button type="button" style={btnP} onClick={onAgain}><Plus size={16} />Make another sale</button>
       </div>

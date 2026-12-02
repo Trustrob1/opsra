@@ -969,6 +969,18 @@ async def receipt_pdf(receipt_id: UUID, org: dict = Depends(get_current_org), db
         "Content-Disposition": f'inline; filename="{name}"', "Cache-Control": "no-store"})
 
 
+@router.get("/receipts/{receipt_id}/slip", dependencies=_OWN_RECEIPT)
+async def receipt_slip(receipt_id: UUID, copy: bool = Query(False), org: dict = Depends(get_current_org),
+                       db=Depends(get_supabase)):
+    """RECEIPT-1: the 80 mm till slip (HTML) for the browser to print."""
+    from app.services import invoice_payment_service as pay
+    org_id = org["org_id"]
+    try:
+        return ok({"html": pay.render_slip(db, org_id, pay.get_receipt(db, org_id, str(receipt_id)), copy)})
+    except inv.InvoiceError as e:
+        return _fail(e)
+
+
 @router.get("/receipts/{receipt_id}/send-options", dependencies=_OWN_RECEIPT)
 async def receipt_send_options(receipt_id: UUID, org: dict = Depends(get_current_org), db=Depends(get_supabase)):
     from app.services import invoice_delivery_service as delivery

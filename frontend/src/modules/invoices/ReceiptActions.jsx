@@ -4,10 +4,11 @@
  * greyed out with the reason when a way can't be used), and (admin) void it with a reason.
  */
 import { useState } from 'react'
-import { Download, Send, Ban, Mail, MessageCircle, MessagesSquare } from 'lucide-react'
+import { Download, Send, Ban, Mail, MessageCircle, MessagesSquare, Printer } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { downloadReceiptPdf, getReceiptSendOptions, sendReceipt, voidReceipt, apiError } from '../../services/invoices.service'
 import { inp, btnG, btnDanger, disabled } from './invoiceUi'
+import { printSlip } from './printSlip'   // RECEIPT-1
 import WhyDisabled from '../../shared/WhyDisabled'   // HINT-1
 
 const NAMES = { whatsapp: 'WhatsApp', webchat: 'web chat', email: 'email' }
@@ -44,6 +45,11 @@ export default function ReceiptActions({ receipt, isAdmin, onChanged }) {
     try { await downloadReceiptPdf(receipt.id) } catch (e) { setMsg({ ok: false, text: apiError(e, 'Could not make the PDF.') }) } finally { setBusy('') }
   }
 
+  const slip = async () => {   // a reprint is marked COPY
+    setBusy('slip'); setMsg(null)
+    try { await printSlip(receipt.id, true) } catch (e) { setMsg({ ok: false, text: apiError(e, 'Could not make the receipt slip.') }) } finally { setBusy('') }
+  }
+
   const ch = opts?.channels || {}
   const chButton = (key, Icon, label) => {
     const c = ch[key] || {}
@@ -61,6 +67,7 @@ export default function ReceiptActions({ receipt, isAdmin, onChanged }) {
     <div style={{ display: 'grid', gap: 8 }}>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         <button type="button" style={disabled(small, !!busy)} disabled={!!busy} onClick={pdf}><Download size={14} />{busy === 'pdf' ? 'Preparing…' : 'PDF'}</button>
+        <button type="button" style={disabled(small, !!busy)} disabled={!!busy} onClick={slip}><Printer size={14} />{busy === 'slip' ? 'Preparing…' : 'Print 80mm'}</button>
         {!voided && <button type="button" style={disabled(small, !!busy)} disabled={!!busy} onClick={() => (mode === 'send' ? setMode('') : openSend())}><Send size={14} />Send</button>}
         {!voided && isAdmin && <button type="button" style={{ ...btnDanger, minHeight: 36, padding: '0 10px', fontSize: 13 }} onClick={() => setMode(mode === 'void' ? '' : 'void')}><Ban size={14} />Void</button>}
       </div>
