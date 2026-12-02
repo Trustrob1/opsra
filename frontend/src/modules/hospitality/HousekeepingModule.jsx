@@ -1,0 +1,248 @@
+/**
+ * frontend/src/modules/hospitality/HousekeepingModule.jsx
+ * HOSP-4a — Housekeeping: the room board (dirty, being cleaned, to inspect, clean, out of service), the phone-friendly
+ * cleaning checklist, supervisor approval, and damaged / missing / needs-repair reports.
+ * Cleaners start, tick and finish a room; front desk marks rooms dirty; supervisors and managers approve, send back,
+ * mark clean, take a room out of sale and resolve reports. The server decides; the buttons just follow it.
+ */
+import { useCallback, useEffect, useState } from 'react'
+import { ds } from '../../utils/ds'
+import { useIsMobile } from '../../hooks/useIsMobile'
+import useAuthStore from '../../store/authStore'
+import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
+import {
+  getOverview, getProperties, getHousekeeping, getIssues, markRoomDirty, startCleaning, tickChecklist, finishCleaning,
+  approveRoom, sendRoomBack, markRoomClean, reportIssue, resolveIssue, hospError, hospErrorField, isoToday, addDays, niceDay,
+} from '../../services/hospitality.service'
+
+const STATUS = {
+  dirty: ['Needs cleaning', '#C47A00', '#FFF3CC'], cleaning: ['Being cleaned', '#2467E3', '#DCE8FF'],
+  inspect: ['To inspect', '#6B46C1', '#EDE4FF'], clean: ['Clean', '#2F9E5B', '#CDEFD8'], out_of_service: ['Out of service', '#9B2C2C', '#FADADA'],
+}
+const FILTERS = [['all', 'All'], ['dirty', 'Needs cleaning'], ['cleaning', 'Being cleaned'], ['inspect', 'To inspect'], ['clean', 'Clean'], ['out_of_service', 'Out of service']]
+const KINDS = { damaged: 'Damaged', missing: 'Missing', maintenance: 'Needs repair' }
+const tap = { minHeight: 46 }
+
+function Badge({ s }) {
+  const [label, fg, bg] = STATUS[s] || [s, ds.dark, '#eee']
+  return <span style={{ background: bg, color: fg, fontWeight: 700, fontSize: 12.5, padding: '3px 10px', borderRadius: 999, whiteSpace: 'nowrap' }}>{label}</span>
+}
+
+function IssueForm({ unit, canSign, onDone, onCancel, setErr }) {
+  const [f, setF] = useState({ kind: 'damaged', title: '', details: '', blocks_room: false, back_on: addDays(isoToday(), 1) })
+  const [field, setField] = useState('')
+  const [busy, setBusy] = useState(false)
+  const set = (k, v) => setF((x) => ({ ...x, [k]: v }))
+  const save = async () => {
+    setBusy(true); setErr(''); setField('')
+    try {
+      await reportIssue(unit.id, { kind: f.kind, title: f.title.trim(), details: f.details.trim() || null, blocks_room: !!f.blocks_room, back_on: f.blocks_room ? f.back_on : null })
+      onDone()
+    } catch (e) { setErr(hospError(e)); setField(hospErrorField(e) || '') } finally { setBusy(false) }
+  }
+  return (
+    <div style={{ marginTop: 10, display: 'grid', gap: 10 }}>
+      <div><label style={lab} htmlFor={`is-k-${unit.id}`}>What kind of problem</label>
+        <select id={`is-k-${unit.id}`} style={{ ...inp, ...tap }} value={f.kind} onChange={(e) => set('kind', e.target.value)}>{Object.entries(KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
+      <div><label style={lab} htmlFor={`is-t-${unit.id}`}>What is wrong</label>
+        <input id={`is-t-${unit.id}`} style={{ ...inp, ...tap, ...(field === 'title' ? { borderColor: '#C53030' } : {}) }} maxLength={120} placeholder="e.g. TV remote missing, tap leaking" value={f.title} onChange={(e) => set('title', e.target.value)} /></div>
+      <div><label style={lab} htmlFor={`is-d-${unit.id}`}>More detail (optional)</label>
+        <input id={`is-d-${unit.id}`} style={{ ...inp, ...tap }} maxLength={1000} value={f.details} onChange={(e) => set('details', e.target.value)} /></div>
+      {canSign && (
+        <>
+          <label style={{ display: 'flex', gap: 10, alignItems: 'center', minHeight: 44, color: ds.dark }}><input type="checkbox" checked={f.blocks_room} onChange={(e) => set('blocks_room', e.target.checked)} />Take this room out of sale</label>
+          {f.blocks_room && <div><label style={lab} htmlFor={`is-b-${unit.id}`}>Expected back in sale on</label>
+            <input id={`is-b-${unit.id}`} style={{ ...inp, ...tap, ...(field === 'back_on' ? { borderColor: '#C53030' } : {}) }} type="date" min={addDays(isoToday(), 1)} value={f.back_on} onChange={(e) => set('back_on', e.target.value)} /></div>}
+        </>)}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <button type="button" style={disabled({ ...btnP, ...tap }, busy || !f.title.trim())} disabled={busy || !f.title.trim()} onClick={save}>{busy ? 'Saving…' : 'Report problem'}</button>
+        <button type="button" style={{ ...btnG, ...tap }} onClick={onCancel}>Back</button>
+      </div>
+    </div>
+  )
+}
+
+function RoomCard({ unit, perms, reload, setErr }) {
+  const { canFront, canClean, canSign } = perms
+  const [mode, setMode] = useState('')   // '' | checklist | report | back
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const t = unit.task
+  const run = async (fn, after) => {
+    setBusy(true); setErr('')
+    try { await fn(); if (after) after(); reload() } catch (e) { setErr(hospError(e)) } finally { setBusy(false) }
+  }
+  const done = t ? t.checklist.filter((x) => x.done).length : 0
+  const total = t ? t.checklist.length : 0
+  const open = mode === 'checklist' || (unit.hk_status === 'cleaning' && mode === '')
+
+  return (
+    <div style={{ ...card, padding: 14 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div>
+          <strong style={{ fontSize: 18, color: ds.dark }}>{unit.number}</strong>
+          <span style={{ color: ds.gray, fontSize: 13.5 }}> · {unit.type_name}</span>
+        </div>
+        <Badge s={unit.hk_status} />
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 6, fontSize: 13, color: ds.gray }}>
+        {unit.arrival_today && <span style={{ color: '#9A4B00', fontWeight: 700 }}>Guest arriving today</span>}
+        {unit.occupied && <span>Guest in room{unit.due_out_today ? ' (leaving today)' : ''}</span>}
+        {unit.open_issues > 0 && <span style={{ color: '#9B2C2C' }}>{unit.open_issues} open problem{unit.open_issues === 1 ? '' : 's'}</span>}
+        {t?.cleaner && <span>Cleaner: {t.cleaner}</span>}
+        {t?.note && <span>{t.note}</span>}
+      </div>
+
+      {unit.hk_status === 'dirty' && canClean && mode === '' && (
+        <div style={{ marginTop: 10 }}><button type="button" style={disabled({ ...btnP, ...tap }, busy)} disabled={busy} onClick={() => run(() => startCleaning(unit.id), () => setMode('checklist'))}>Start cleaning</button></div>)}
+
+      {unit.hk_status === 'cleaning' && t && open && (
+        <div style={{ marginTop: 10 }}>
+          <div style={{ ...lab, marginBottom: 6 }}>Checklist · {done} of {total}</div>
+          {t.checklist.map((x, i) => (
+            <label key={x.label} style={{ display: 'flex', gap: 12, alignItems: 'center', minHeight: 48, borderTop: `1px solid ${ds.border}`, color: ds.dark, fontSize: 15, cursor: canClean ? 'pointer' : 'default' }}>
+              <input type="checkbox" style={{ width: 22, height: 22 }} disabled={!canClean || busy} checked={!!x.done}
+                onChange={(e) => run(() => tickChecklist(unit.id, i, e.target.checked))} />{x.label}
+            </label>))}
+          {canClean && (
+            <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
+              <input aria-label="Note (optional)" style={{ ...inp, ...tap }} maxLength={300} placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" style={disabled({ ...btnP, ...tap }, busy || done < total)} disabled={busy || done < total} onClick={() => run(() => finishCleaning(unit.id, note.trim()), () => { setNote(''); setMode('') })}>Finish room</button>
+                {done < total && <span style={{ alignSelf: 'center', color: ds.gray, fontSize: 13.5 }}>Tick every item to finish.</span>}
+              </div>
+            </div>)}
+        </div>)}
+
+      {unit.hk_status === 'inspect' && (
+        <div style={{ marginTop: 10 }}>
+          {canSign ? (
+            mode === 'back' ? (
+              <div style={{ display: 'grid', gap: 8 }}>
+                <label style={lab} htmlFor={`bk-${unit.id}`}>What still needs doing</label>
+                <input id={`bk-${unit.id}`} style={{ ...inp, ...tap }} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button type="button" style={disabled({ ...btnP, ...tap }, busy || note.trim().length < 3)} disabled={busy || note.trim().length < 3} onClick={() => run(() => sendRoomBack(unit.id, note.trim()), () => { setNote(''); setMode('') })}>Send back</button>
+                  <button type="button" style={{ ...btnG, ...tap }} onClick={() => setMode('')}>Cancel</button>
+                </div>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="button" style={disabled({ ...btnP, ...tap }, busy)} disabled={busy} onClick={() => run(() => approveRoom(unit.id))}>Approve — room is clean</button>
+                <button type="button" style={{ ...btnG, ...tap }} onClick={() => { setMode('back'); setNote('') }}>Send back</button>
+              </div>)
+          ) : <span style={{ color: ds.gray, fontSize: 14 }}>Waiting for a supervisor to check it.</span>}
+        </div>)}
+
+      {mode === 'report' && <IssueForm unit={unit} canSign={canSign} setErr={setErr} onCancel={() => setMode('')} onDone={() => { setMode(''); reload() }} />}
+
+      {mode !== 'report' && unit.hk_status !== 'out_of_service' && (
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+          {canClean && <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => setMode('report')}>Report a problem</button>}
+          {canFront && unit.hk_status === 'clean' && !unit.occupied && <button type="button" style={{ ...btnG, minHeight: 40 }} disabled={busy} onClick={() => run(() => markRoomDirty(unit.id))}>Mark as dirty</button>}
+          {canFront && unit.hk_status === 'clean' && unit.occupied && <button type="button" style={{ ...btnG, minHeight: 40 }} disabled={busy} onClick={() => run(() => markRoomDirty(unit.id))}>Needs cleaning now</button>}
+          {canSign && ['dirty', 'cleaning', 'inspect'].includes(unit.hk_status) && <button type="button" style={{ ...btnG, minHeight: 40 }} disabled={busy} onClick={() => run(() => markRoomClean(unit.id, 'Marked clean by a supervisor'))}>Mark clean</button>}
+        </div>)}
+    </div>
+  )
+}
+
+function IssuesTab({ property, canSign, setErr }) {
+  const [rows, setRows] = useState(null)
+  const [show, setShow] = useState('open')
+  const [openId, setOpenId] = useState('')
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const load = useCallback(() => { getIssues(property.id, show).then(setRows).catch((e) => setErr(hospError(e))) }, [property.id, show, setErr])
+  useEffect(() => { load() }, [load])
+  const resolve = async (id) => {
+    setBusy(true); setErr('')
+    try { await resolveIssue(id, note.trim()); setOpenId(''); setNote(''); load() } catch (e) { setErr(hospError(e)) } finally { setBusy(false) }
+  }
+  return (
+    <div style={{ display: 'grid', gap: 10 }}>
+      <div style={{ display: 'flex', gap: 6 }}>
+        {[['open', 'Open'], ['resolved', 'Resolved']].map(([k, v]) => <button key={k} type="button" aria-pressed={show === k} style={{ ...(show === k ? btnP : btnG), minHeight: 40 }} onClick={() => setShow(k)}>{v}</button>)}
+      </div>
+      {!rows ? <div style={{ color: ds.gray }}>Loading…</div> : rows.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>{show === 'open' ? 'No open problems.' : 'Nothing resolved yet.'}</p> : rows.map((i) => (
+        <div key={i.id} style={{ ...card, padding: 14 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+            <strong style={{ color: ds.dark }}>Room {i.unit_number} · {i.title}</strong>
+            <span style={{ color: ds.gray, fontSize: 13.5 }}>{KINDS[i.kind]}{i.blocks_room ? ' · room out of sale' : ''}</span>
+          </div>
+          {i.details && <div style={{ color: ds.gray, fontSize: 14, marginTop: 4 }}>{i.details}</div>}
+          <div style={{ color: ds.gray, fontSize: 13, marginTop: 4 }}>Reported {niceDay(i.created_at)}{i.reported_by_name ? ` by ${i.reported_by_name}` : ''}{i.status === 'resolved' && i.resolve_note ? ` · Fixed: ${i.resolve_note}` : ''}</div>
+          {i.status === 'open' && canSign && (openId === i.id ? (
+            <div style={{ display: 'grid', gap: 8, marginTop: 10 }}>
+              <input aria-label="What was done" style={{ ...inp, ...tap }} maxLength={500} placeholder="What was done (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button type="button" style={disabled({ ...btnP, ...tap }, busy)} disabled={busy} onClick={() => resolve(i.id)}>Mark resolved</button>
+                <button type="button" style={{ ...btnG, ...tap }} onClick={() => setOpenId('')}>Back</button>
+              </div>
+            </div>
+          ) : <div style={{ marginTop: 10 }}><button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setOpenId(i.id); setNote('') }}>Resolve</button></div>)}
+        </div>))}
+    </div>
+  )
+}
+
+export default function HousekeepingModule() {
+  const isMobile = useIsMobile()
+  const pad = { padding: isMobile ? 16 : 28, fontFamily: ds.fontDm }
+  const [overview, setOverview] = useState(null)
+  const [properties, setProperties] = useState([])
+  const [propertyId, setPropertyId] = useState('')
+  const [tab, setTab] = useState('rooms')
+  const [filter, setFilter] = useState('all')
+  const [board, setBoard] = useState(null)
+  const [err, setErr] = useState('')
+
+  useEffect(() => {
+    Promise.all([getOverview(), getProperties()]).then(([o, p]) => { setOverview(o); setProperties(p); setPropertyId(p[0]?.id || '') }).catch((e) => setErr(hospError(e)))
+  }, [])
+  const reload = useCallback(() => {
+    if (!propertyId) return
+    getHousekeeping(propertyId).then((b) => { setBoard(b); setErr('') }).catch((e) => setErr(hospError(e)))
+  }, [propertyId])
+  useEffect(() => { reload() }, [reload])
+
+  if (!overview) return <div style={{ ...pad, color: ds.gray }}>{err ? <div style={errBox} role="alert">{err}</div> : 'Loading…'}</div>
+  const property = properties.find((p) => p.id === propertyId)
+  if (!property) return <div style={pad}><div style={card}>Set up your property first under Hotel &amp; Shortlets.</div></div>
+
+  const has = (k) => useAuthStore.getState().hasPermission(k)
+  const canManage = !!overview.can_manage
+  const canFront = canManage || has('front_desk')
+  const perms = { canFront, canClean: canFront || has('housekeeping') || has('hk_supervisor'), canSign: canManage || has('hk_supervisor') }
+  const units = (board?.units || []).filter((u) => filter === 'all' || u.hk_status === filter)
+
+  return (
+    <div style={pad}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
+        <h1 style={{ margin: 0, fontSize: 22, color: ds.dark }}>Housekeeping</h1>
+        {properties.length > 1 && (
+          <select aria-label="Property" value={propertyId} onChange={(e) => { setPropertyId(e.target.value); setBoard(null) }} style={{ minHeight: 42, borderRadius: 10, border: `1.5px solid ${ds.border}`, padding: '0 12px', fontSize: 14 }}>
+            {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
+      </div>
+      <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16 }}>
+        {[['rooms', 'Rooms'], ['issues', 'Problems']].map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} style={{ ...(tab === id ? btnP : btnG), minHeight: 42 }}>{label}</button>))}
+      </div>
+      {err && <div style={errBox} role="alert">{err}</div>}
+
+      {tab === 'rooms' && (!board ? <div style={{ color: ds.gray }}>Loading…</div> : (
+        <>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
+            {FILTERS.map(([k, v]) => (
+              <button key={k} type="button" aria-pressed={filter === k} style={{ ...(filter === k ? btnP : btnG), minHeight: 40 }} onClick={() => setFilter(k)}>
+                {v}{k !== 'all' ? ` (${board.counts[k] || 0})` : ''}</button>))}
+          </div>
+          {units.length === 0 && <p style={{ color: ds.gray }}>No rooms in this view.</p>}
+          <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(340px, 1fr))', gap: 12 }}>
+            {units.map((u) => <RoomCard key={`${u.id}-${u.hk_status}-${u.task?.status || ''}`} unit={u} perms={perms} reload={reload} setErr={setErr} />)}
+          </div>
+        </>))}
+      {tab === 'issues' && <IssuesTab key={property.id} property={property} canSign={perms.canSign} setErr={setErr} />}
+    </div>
+  )
+}

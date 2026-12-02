@@ -80,6 +80,7 @@ class SettingsIn(_Strict):
     same_day_online: Optional[Literal["off", "ready_by_arrival", "always"]] = None
     stock_deduct_on: Optional[Dict[str, Literal["sent", "paid"]]] = None
     id_details_enabled: Optional[bool] = None
+    hk_requires_inspection: Optional[bool] = None
     id_photo_enabled: Optional[bool] = None
     id_photo_retention_days: Optional[int] = Field(None, ge=1, le=3650)
 

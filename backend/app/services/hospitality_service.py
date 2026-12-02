@@ -32,6 +32,7 @@ SETTING_DEFAULTS: dict = {
     "refund_rule": "full_before_cutoff", "same_day_online": "ready_by_arrival",
     "stock_deduct_on": {"kitchen": "sent", "bar": "sent"},
     "id_details_enabled": False, "id_photo_enabled": False, "id_photo_retention_days": 90,
+    "hk_requires_inspection": True,
 }
 _TIME = re.compile(r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
 _DEPOSIT_TYPES = ("percent", "fixed", "first_night")
@@ -220,7 +221,7 @@ def _clean_settings(body: dict) -> dict:
         out["currency"] = cur
     if body.get("charge_lines") is not None:
         out["charge_lines"] = _clean_charge_lines(body["charge_lines"])
-    for key in ("deposit_required", "id_details_enabled", "id_photo_enabled"):
+    for key in ("deposit_required", "id_details_enabled", "id_photo_enabled", "hk_requires_inspection"):
         if body.get(key) is not None:
             out[key] = bool(body[key])
     if body.get("deposit_type") is not None:

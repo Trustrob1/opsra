@@ -567,6 +567,8 @@ def check_out(db, org_id: str, user_id: Optional[str], reservation_id: Any, toda
     db.table("reservations").update(patch).eq("org_id", org_id).eq("id", r["id"]).execute()
     db.table("units").update({"hk_status": "dirty", "updated_at": _now()}).eq("org_id", org_id).eq("id", r["unit_id"]).execute()
     _event(db, org_id, r["id"], "checked_out", user_id, {"early": "check_out" in patch})
+    from app.services import housekeeping_service as hk      # HOSP-4a: the room gets its cleaning job (never undoes the check-out)
+    hk.on_check_out(db, org_id, r["unit_id"], r["id"])
     return {**r, **patch}
 
 

@@ -1,0 +1,287 @@
+"""
+app/services/housekeeping_service.py
+------------------------------------
+HOSP-4a - housekeeping and room problem reports.
+
+  Rooms     units.hk_status is the room's state: dirty -> cleaning -> inspect -> clean (or out_of_service). The booking
+            side already reads it (check-in needs clean/inspect, "available soon" estimates), so this module only has to
+            move it along honestly.
+  Jobs      hk_tasks: one live cleaning job per room (the database refuses a second). A check-out makes one on its own.
+            The cleaner starts it, ticks the checklist, finishes it. With the property setting
+            hk_requires_inspection on (default) it then waits for a supervisor's OK; off, finishing makes it clean.
+  Reports   hk_issues: damaged / missing / needs-repair. A supervisor or manager can take the room out of sale with it;
+            resolving puts the room back (dirty, with a new cleaning job).
+
+Who may do what is decided in the router (cleaners: start/tick/finish/report; front desk: mark a room dirty; supervisor
+or manager: approve, send back, mark clean, take a room out of sale, resolve). Every id is checked against the org.
+"""
+from __future__ import annotations
+
+import logging
+from datetime import timedelta
+from typing import Any, Optional
+
+from app.services import hospitality_service as hosp
+from app.services import invoice_service as inv
+from app.services import reservation_service as rs
+
+logger = logging.getLogger(__name__)
+
+LIVE = ("open", "cleaning", "inspect")
+STATUS_ORDER = {"dirty": 0, "cleaning": 1, "inspect": 2, "out_of_service": 3, "clean": 4}
+ISSUE_KINDS = ("damaged", "missing", "maintenance")
+DEFAULT_CHECKLIST = (
+    "Bed made with fresh linen", "Bathroom cleaned and restocked", "Floors cleaned", "Bins emptied",
+    "Surfaces dusted", "Minibar and amenities checked", "Lights, AC and TV working",
+)
+
+
+def _checklist() -> list:
+    return [{"label": x, "done": False} for x in DEFAULT_CHECKLIST]
+
+
+def _unit(db, org_id: str, unit_id: Any) -> dict:
+    rows = rs._rows(db.table("units").select("*").eq("org_id", org_id).eq("id", str(unit_id)).limit(1).execute())
+    if not rows:
+        raise hosp._missing("Room")
+    return rows[0]
+
+
+def _set_unit(db, org_id: str, unit_id: str, status: str) -> None:
+    db.table("units").update({"hk_status": status, "updated_at": rs._now()}).eq("org_id", org_id).eq("id", str(unit_id)).execute()
+
+
+def _live_task(db, org_id: str, unit_id: Any) -> Optional[dict]:
+    rows = [t for t in rs._rows(db.table("hk_tasks").select("*").eq("org_id", org_id).eq("unit_id", str(unit_id)).execute())
+            if t.get("status") in LIVE]
+    return rows[0] if rows else None
+
+
+def _patch_task(db, org_id: str, task_id: str, patch: dict) -> None:
+    db.table("hk_tasks").update(patch).eq("org_id", org_id).eq("id", task_id).execute()
+
+
+def ensure_task(db, org_id: str, unit: dict, source: str = "checkout", reservation_id: Any = None) -> dict:
+    """The room's live cleaning job, made if there is none. Safe to call twice (a second live job is refused by the database)."""
+    live = _live_task(db, org_id, unit["id"])
+    if live:
+        return live
+    row = {"org_id": org_id, "property_id": unit["property_id"], "unit_id": unit["id"], "reservation_id": reservation_id,
+           "source": source, "status": "open", "checklist": _checklist(), "created_at": rs._now()}
+    try:
+        return rs._rows(db.table("hk_tasks").insert(row).execute())[0]
+    except Exception:
+        again = _live_task(db, org_id, unit["id"])      # a competing request made it first
+        if again:
+            return again
+        raise
+
+
+def on_check_out(db, org_id: str, unit_id: Any, reservation_id: Any) -> None:
+    """Called by check-out. A failure here must never undo the check-out."""
+    try:
+        unit = _unit(db, org_id, unit_id)
+        ensure_task(db, org_id, unit, "checkout", reservation_id)
+    except Exception:
+        logger.warning("housekeeping: could not make the cleaning job unit=%s", unit_id, exc_info=True)
+
+
+def _needs_inspection(db, org_id: str, property_id: str) -> bool:
+    s = {**hosp.SETTING_DEFAULTS, **hosp.ensure_settings(db, org_id, property_id)}
+    return bool(s.get("hk_requires_inspection", True))
+
+
+# ---------------------------------------------------------------- the board
+def board(db, org_id: str, property_id: Any) -> dict:
+    prop = rs._property(db, org_id, property_id)
+    today = rs.today_for(prop)
+    units = [u for u in rs._all_units(db, org_id, prop["id"]) if u.get("is_active", True)]
+    types = {t["id"]: t["name"] for t in hosp.list_unit_types(db, org_id, prop["id"])}
+    tasks = {str(t["unit_id"]): t for t in rs._rows(db.table("hk_tasks").select("*").eq("org_id", org_id)
+                                                     .eq("property_id", str(prop["id"])).execute()) if t.get("status") in LIVE}
+    issues = [i for i in rs._rows(db.table("hk_issues").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"])).execute())
+              if i.get("status") == "open"]
+    res = [r for r in rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"])).execute())
+           if r.get("status") in ("confirmed", "held", "checked_in")]
+    arrivals = {str(r["unit_id"]) for r in res if r["status"] != "checked_in" and str(r["check_in"]) == today.isoformat()}
+    occupied = {str(r["unit_id"]) for r in res if r["status"] == "checked_in"}
+    due_out = {str(r["unit_id"]) for r in res if r["status"] == "checked_in" and str(r["check_out"]) == today.isoformat()}
+    names = inv.staff_names(db, org_id, [t.get("started_by") for t in tasks.values()])
+    out, counts = [], {"dirty": 0, "cleaning": 0, "inspect": 0, "clean": 0, "out_of_service": 0}
+    for u in units:
+        uid, st = str(u["id"]), u.get("hk_status") or "clean"
+        counts[st] = counts.get(st, 0) + 1
+        t = tasks.get(uid)
+        out.append({
+            "id": u["id"], "number": u["number"], "floor": u.get("floor"), "type_name": types.get(u.get("unit_type_id"), ""),
+            "hk_status": st, "arrival_today": uid in arrivals, "occupied": uid in occupied, "due_out_today": uid in due_out,
+            "open_issues": sum(1 for i in issues if str(i["unit_id"]) == uid),
+            "blocking_issue": any(str(i["unit_id"]) == uid and i.get("blocks_room") for i in issues),
+            "task": ({"id": t["id"], "status": t["status"], "source": t["source"], "checklist": t.get("checklist") or [],
+                      "started_at": t.get("started_at"), "cleaner": names.get(t.get("started_by")), "note": t.get("note")} if t else None),
+        })
+    out.sort(key=lambda x: (not x["arrival_today"], STATUS_ORDER.get(x["hk_status"], 9), hosp._unit_sort_key(x) if hasattr(hosp, "_unit_sort_key") else x["number"]))
+    return {"property_id": prop["id"], "date": today.isoformat(), "counts": counts, "units": out,
+            "requires_inspection": _needs_inspection(db, org_id, prop["id"])}
+
+
+# ---------------------------------------------------------------- cleaning
+def mark_dirty(db, org_id: str, user_id: Optional[str], unit_id: Any) -> dict:
+    unit = _unit(db, org_id, unit_id)
+    if unit.get("hk_status") == "out_of_service":
+        raise hosp.HospError("INVALID_STATE", "This room is out of service. Resolve its problem report first.", 409)
+    _set_unit(db, org_id, unit["id"], "dirty")
+    return {"unit_id": unit["id"], "task": ensure_task(db, org_id, unit, "manual")}
+
+
+def start(db, org_id: str, user_id: Optional[str], unit_id: Any) -> dict:
+    unit = _unit(db, org_id, unit_id)
+    if unit.get("hk_status") != "dirty":
+        raise hosp.HospError("INVALID_STATE", f"Room {unit['number']} is not waiting to be cleaned.", 409)
+    task = ensure_task(db, org_id, unit, "manual")
+    if task["status"] != "open":
+        raise hosp.HospError("INVALID_STATE", "Someone has already started this room.", 409)
+    patch = {"status": "cleaning", "started_by": user_id, "started_at": rs._now()}
+    _patch_task(db, org_id, task["id"], patch)
+    _set_unit(db, org_id, unit["id"], "cleaning")
+    return {**task, **patch}
+
+
+def _cleaning_task(db, org_id: str, unit_id: Any) -> tuple:
+    unit = _unit(db, org_id, unit_id)
+    task = _live_task(db, org_id, unit["id"])
+    if not task or task["status"] != "cleaning":
+        raise hosp.HospError("INVALID_STATE", f"Room {unit['number']} is not being cleaned. Start it first.", 409)
+    return unit, task
+
+
+def tick(db, org_id: str, user_id: Optional[str], unit_id: Any, index: Any, done: Any) -> dict:
+    unit, task = _cleaning_task(db, org_id, unit_id)
+    items = list(task.get("checklist") or [])
+    i = hosp._int(index, "index", 0, max(0, len(items) - 1)) if items else 0
+    if not items:
+        raise rs._bad("This job has no checklist.")
+    items[i] = {**items[i], "done": bool(done)}
+    _patch_task(db, org_id, task["id"], {"checklist": items})
+    return {**task, "checklist": items}
+
+
+def finish(db, org_id: str, user_id: Optional[str], unit_id: Any, note: Any = None) -> dict:
+    unit, task = _cleaning_task(db, org_id, unit_id)
+    if not all(x.get("done") for x in (task.get("checklist") or [])):
+        raise rs._bad("Tick every item on the checklist before finishing.", "checklist")
+    text = hosp._text(note, "note", 300)
+    inspect = _needs_inspection(db, org_id, unit["property_id"])
+    patch = {"status": "inspect" if inspect else "done", "finished_by": user_id, "finished_at": rs._now(), "note": text}
+    _patch_task(db, org_id, task["id"], patch)
+    _set_unit(db, org_id, unit["id"], "inspect" if inspect else "clean")
+    return {**task, **patch}
+
+
+def _inspect_task(db, org_id: str, unit_id: Any) -> tuple:
+    unit = _unit(db, org_id, unit_id)
+    task = _live_task(db, org_id, unit["id"])
+    if not task or task["status"] != "inspect":
+        raise hosp.HospError("INVALID_STATE", f"Room {unit['number']} is not waiting for inspection.", 409)
+    return unit, task
+
+
+def approve(db, org_id: str, user_id: Optional[str], unit_id: Any) -> dict:
+    unit, task = _inspect_task(db, org_id, unit_id)
+    patch = {"status": "done", "signed_off_by": user_id, "signed_off_at": rs._now()}
+    _patch_task(db, org_id, task["id"], patch)
+    _set_unit(db, org_id, unit["id"], "clean")
+    return {**task, **patch}
+
+
+def reject(db, org_id: str, user_id: Optional[str], unit_id: Any, reason: Any) -> dict:
+    unit, task = _inspect_task(db, org_id, unit_id)
+    why = hosp._text(reason, "reason", 300)
+    if not why or len(why) < 3:
+        raise rs._bad("Say what still needs doing.", "reason")
+    items = [{**x, "done": False} for x in (task.get("checklist") or [])]
+    patch = {"status": "cleaning", "note": f"Sent back: {why}", "checklist": items, "finished_by": None, "finished_at": None}
+    _patch_task(db, org_id, task["id"], patch)
+    _set_unit(db, org_id, unit["id"], "cleaning")
+    return {**task, **patch}
+
+
+def mark_clean(db, org_id: str, user_id: Optional[str], unit_id: Any, reason: Any = None) -> dict:
+    """Supervisor or manager: the room is clean now, whatever step it was at."""
+    unit = _unit(db, org_id, unit_id)
+    if unit.get("hk_status") == "out_of_service":
+        raise hosp.HospError("INVALID_STATE", "This room is out of service. Resolve its problem report first.", 409)
+    task = _live_task(db, org_id, unit["id"])
+    if task:
+        _patch_task(db, org_id, task["id"], {"status": "done", "signed_off_by": user_id, "signed_off_at": rs._now(),
+                                             "note": hosp._text(reason, "reason", 300) or "Marked clean by a supervisor"})
+    _set_unit(db, org_id, unit["id"], "clean")
+    return {"unit_id": unit["id"], "hk_status": "clean"}
+
+
+# ---------------------------------------------------------------- problem reports
+def report_issue(db, org_id: str, user_id: Optional[str], unit_id: Any, body: dict, can_block: bool = False,
+                 today=None) -> dict:
+    unit = _unit(db, org_id, unit_id)
+    kind = body.get("kind")
+    if kind not in ISSUE_KINDS:
+        raise rs._bad("Choose damaged, missing or needs repair.", "kind")
+    title = hosp._text(body.get("title"), "title", 120)
+    if not title:
+        raise rs._bad("Say what the problem is.", "title")
+    details = hosp._text(body.get("details"), "details", 1000)
+    blocks = bool(body.get("blocks_room"))
+    if blocks and not can_block:
+        raise hosp.HospError("FORBIDDEN", "Only a supervisor or manager can take a room out of sale.", 403)
+    row = {"org_id": org_id, "property_id": unit["property_id"], "unit_id": unit["id"], "kind": kind, "title": title,
+           "details": details, "status": "open", "blocks_room": False, "reported_by": user_id, "created_at": rs._now()}
+    if blocks:
+        prop = rs._property(db, org_id, unit["property_id"])
+        start = today or rs.today_for(prop)
+        back = rs._date(body.get("back_on"), "back_on") if body.get("back_on") else start + timedelta(days=1)
+        if back <= start:
+            raise rs._bad("Choose a day after today for when the room is back.", "back_on")
+        block = rs.create_block(db, org_id, user_id, unit["id"], start.isoformat(), back.isoformat(), "maintenance", title)
+        row.update(blocks_room=True, block_id=block["id"])
+        _set_unit(db, org_id, unit["id"], "out_of_service")
+        live = _live_task(db, org_id, unit["id"])
+        if live:
+            _patch_task(db, org_id, live["id"], {"status": "cancelled", "note": "Room taken out of sale"})
+    return rs._rows(db.table("hk_issues").insert(row).execute())[0]
+
+
+def list_issues(db, org_id: str, property_id: Any, status: Optional[str] = None) -> list:
+    prop = rs._property(db, org_id, property_id)
+    rows = rs._rows(db.table("hk_issues").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"])).execute())
+    if status:
+        rows = [r for r in rows if r.get("status") == status]
+    units = {str(u["id"]): u["number"] for u in rs._all_units(db, org_id, prop["id"])}
+    names = inv.staff_names(db, org_id, [r.get("reported_by") for r in rows])
+    for r in rows:
+        r["unit_number"] = units.get(str(r["unit_id"]), "?")
+        r["reported_by_name"] = names.get(r.get("reported_by"))
+    rows.sort(key=lambda r: (r.get("status") != "open", str(r.get("created_at"))), reverse=False)
+    return rows
+
+
+def resolve_issue(db, org_id: str, user_id: Optional[str], issue_id: Any, note: Any = None) -> dict:
+    rows = rs._rows(db.table("hk_issues").select("*").eq("org_id", org_id).eq("id", str(issue_id)).limit(1).execute())
+    if not rows:
+        raise hosp._missing("Problem report")
+    issue = rows[0]
+    if issue.get("status") == "resolved":
+        raise hosp.HospError("INVALID_STATE", "This problem is already resolved.", 409)
+    patch = {"status": "resolved", "resolved_by": user_id, "resolved_at": rs._now(), "resolve_note": hosp._text(note, "note", 500)}
+    db.table("hk_issues").update(patch).eq("org_id", org_id).eq("id", issue["id"]).execute()
+    if issue.get("block_id"):
+        try:
+            rs.delete_block(db, org_id, issue["block_id"])
+        except hosp.HospError:
+            pass     # someone already removed the block from Room blocks
+        still = [i for i in rs._rows(db.table("hk_issues").select("*").eq("org_id", org_id).eq("unit_id", issue["unit_id"]).execute())
+                 if i.get("status") == "open" and i.get("blocks_room") and i["id"] != issue["id"]]
+        unit = _unit(db, org_id, issue["unit_id"])
+        if not still and unit.get("hk_status") == "out_of_service":
+            _set_unit(db, org_id, unit["id"], "dirty")           # repaired: it needs a clean before the next guest
+            ensure_task(db, org_id, unit, "repair")
+    return {**issue, **patch}

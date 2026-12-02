@@ -75,3 +75,17 @@ export const voidPayment       = (receiptId, reason) => api.post(`/api/v1/hospit
 export const getPaymentAccounts    = (id, activeOnly = false) => api.get(`${P(id)}/payment-accounts`, { params: activeOnly ? { active: true } : {} }).then(d)
 export const createPaymentAccount  = (id, body) => api.post(`${P(id)}/payment-accounts`, body).then(d)
 export const updatePaymentAccount  = (aid, body) => api.patch(`/api/v1/hospitality/payment-accounts/${aid}`, body).then(d)
+
+// HOSP-4a: housekeeping (backend: routers/hospitality_housekeeping.py)
+const U = (id) => `/api/v1/hospitality/units/${id}`
+export const getHousekeeping   = (id) => api.get(`${P(id)}/housekeeping`).then(d)
+export const getIssues         = (id, status) => api.get(`${P(id)}/issues`, { params: status ? { status } : {} }).then(d)
+export const markRoomDirty     = (uid) => api.post(`${U(uid)}/dirty`).then(d)
+export const startCleaning     = (uid) => api.post(`${U(uid)}/start`).then(d)
+export const tickChecklist     = (uid, index, done) => api.post(`${U(uid)}/checklist`, { index, done }).then(d)
+export const finishCleaning    = (uid, note) => api.post(`${U(uid)}/finish`, { note: note || null }).then(d)
+export const approveRoom       = (uid) => api.post(`${U(uid)}/approve`).then(d)
+export const sendRoomBack      = (uid, reason) => api.post(`${U(uid)}/reject`, { reason }).then(d)
+export const markRoomClean     = (uid, reason) => api.post(`${U(uid)}/mark-clean`, { reason: reason || null }).then(d)
+export const reportIssue       = (uid, body) => api.post(`${U(uid)}/issues`, body).then(d)
+export const resolveIssue      = (iid, note) => api.post(`/api/v1/hospitality/issues/${iid}/resolve`, { note: note || null }).then(d)

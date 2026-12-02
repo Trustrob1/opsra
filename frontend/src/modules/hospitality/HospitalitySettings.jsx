@@ -51,6 +51,7 @@ export default function HospitalitySettings({ property, canManage }) {
         same_day_online: f.same_day_online, stock_deduct_on: f.stock_deduct_on,
         id_details_enabled: f.id_details_enabled, id_photo_enabled: f.id_details_enabled && f.id_photo_enabled,
         id_photo_retention_days: Math.round(Number(f.id_photo_retention_days) || 90),
+        hk_requires_inspection: f.hk_requires_inspection !== false,
       }
       setF(toForm(await saveHospSettings(property.id, body)))
       setMsg('Saved.')
@@ -132,6 +133,12 @@ export default function HospitalitySettings({ property, canManage }) {
                 <option value="sent">When the order is sent</option><option value="paid">When the order is paid</option></select></div>
           ))}
         </div>
+      </section>
+
+      <section style={card} aria-label="Housekeeping">
+        <h3 style={h}>Housekeeping</h3>
+        <p style={note}>After a cleaner finishes a room, it can wait for a supervisor to check it before it counts as clean.</p>
+        <label style={check}><input type="checkbox" disabled={off} checked={f.hk_requires_inspection !== false} onChange={(e) => set('hk_requires_inspection', e.target.checked)} />A supervisor checks each room before it is marked clean</label>
       </section>
 
       <section style={card} aria-label="Guest ID">

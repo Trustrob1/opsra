@@ -78,6 +78,7 @@ import InvoicesModule from './modules/invoices/InvoicesModule'          // INV-2
 import InventoryModule from './modules/inventory/InventoryModule'       // STOCK-1
 import HospitalityModule from './modules/hospitality/HospitalityModule'   // HOSP-1
 import ReservationsModule from './modules/hospitality/ReservationsModule'   // HOSP-2a
+import HousekeepingModule from './modules/hospitality/HousekeepingModule'   // HOSP-4a
 import DeliveriesModule from './modules/deliveries/DeliveriesModule'    // DELIVERY-1
 import SalesModule from './modules/sales/SalesModule'                   // SALE-1
 import { getWebchatSettings } from './services/webchat.service'          // WEBCHAT-RESULTS-1: is the chat switched on (the Web chat menu item)
@@ -127,7 +128,7 @@ const NAV = [
   { id: 'business-activities', label: 'Business Activities', icon: 'business-activities', module: '12', active: true, group: 'business_activities' },
   { id: 'hospitality', label: 'Hotel & Shortlets', icon: 'hospitality', module: '20', active: true, group: 'hospitality' },   // HOSP-1
   { id: 'hosp-res', label: 'Reservations', icon: 'hosp-res', module: '20', active: true, group: 'hospitality' },   // HOSP-2a
-  { id: 'hosp-hk', label: 'Housekeeping', icon: 'hosp-hk', module: '20', active: false, group: 'hospitality' },   // HOSP-1: coming soon
+  { id: 'hosp-hk', label: 'Housekeeping', icon: 'hosp-hk', module: '20', active: true, group: 'hospitality' },   // HOSP-4a
   { id: 'hosp-rb', label: 'Restaurant & Bar', icon: 'hosp-rb', module: '20', active: false, group: 'hospitality' },   // HOSP-1: coming soon
   { id: 'support',  label: 'Support Tickets',      icon: 'support', module: '04', active: true, group: 'operations' },
   { id: 'renewal',  label: 'Client Subscription',     icon: 'renewal', module: '05', active: true, group: 'operations' },
@@ -1260,6 +1261,9 @@ function AppShell() {
         {view === 'hosp-res' && isHospitality && _userTemplate !== 'affiliate_partner' && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><ReservationsModule /></div>
         )}
+        {view === 'hosp-hk' && isHospitality && _userTemplate !== 'affiliate_partner' && (
+          <div style={{ animation: 'fadeIn 0.25s ease' }}><HousekeepingModule /></div>
+        )}
         {view === 'inventory' && _userTemplate !== 'affiliate_partner' && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><InventoryModule /></div>
         )}
@@ -1304,7 +1308,7 @@ function AppShell() {
         {(view === 'superadmin' || view === 'superadmin_health' || view === 'superadmin_create_org') && isPlatformOrg && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><SuperadminShell initial={view === 'superadmin_create_org' ? 'create' : 'health'} /></div>
         )}
-        {!['leads', 'lead-profile', 'demo-queue', 'whatsapp', 'support', 'renewal', 'ops', 'tasks', 'admin', 'conversations', 'commissions', 'superadmin', 'superadmin_create_org', 'superadmin_health', 'reports', 'performance', 'project-planner', 'business-activities', 'event-funnels', 'sites', 'billing', 'knowledge', 'webchat', 'invoices', 'inventory', 'deliveries', 'sales', 'hospitality', 'hosp-res'].includes(view) && (
+        {!['leads', 'lead-profile', 'demo-queue', 'whatsapp', 'support', 'renewal', 'ops', 'tasks', 'admin', 'conversations', 'commissions', 'superadmin', 'superadmin_create_org', 'superadmin_health', 'reports', 'performance', 'project-planner', 'business-activities', 'event-funnels', 'sites', 'billing', 'knowledge', 'webchat', 'invoices', 'inventory', 'deliveries', 'sales', 'hospitality', 'hosp-res', 'hosp-hk'].includes(view) && (
           <ComingSoon navId={view} />
         )}
       </main>

@@ -1,0 +1,186 @@
+"""
+app/routers/hospitality_housekeeping.py
+---------------------------------------
+HOSP-4a - housekeeping board, cleaning jobs and room problem reports. Staff routes, prefix /api/v1.
+Plan feature: `hospitality` (whole router).
+
+  Housekeeping staff (permission housekeeping), front desk (permission front_desk) and managers: see the board and
+  problem reports, start / tick / finish a clean, report a problem.
+  Front desk and managers: mark a room dirty.
+  Supervisors (permission hk_supervisor) and managers: approve or send back an inspection, mark a room clean, take a
+  room out of sale with a report, resolve a report.
+
+  GET  /hospitality/properties/{id}/housekeeping           the board
+  GET  /hospitality/properties/{id}/issues?status=
+  POST /hospitality/units/{id}/dirty | start | finish | approve | reject | mark-clean
+  POST /hospitality/units/{id}/checklist                   {index, done}
+  POST /hospitality/units/{id}/issues                      {kind, title, details?, blocks_room?, back_on?}
+  POST /hospitality/issues/{id}/resolve                    {note?}
+
+S1/S2: org_id only from get_current_org; every id is checked against the org in the service.
+"""
+from __future__ import annotations
+
+from typing import Literal, Optional
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.database import get_supabase
+from app.dependencies import get_current_org
+from app.models.common import ok
+from app.routers.hospitality import _deny, _fail
+from app.routers.hospitality_reservations import _org_id, _perms, _user_id, can_front_desk
+from app.services import hospitality_service as hosp
+from app.services import housekeeping_service as hk
+from app.services import plan_gate_service as plan_gate
+
+router = APIRouter(dependencies=[Depends(plan_gate.require("hospitality"))])
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class FinishIn(_Strict):
+    note: Optional[str] = Field(None, max_length=300)
+
+
+class RejectIn(_Strict):
+    reason: str = Field(..., max_length=300)
+
+
+class MarkCleanIn(_Strict):
+    reason: Optional[str] = Field(None, max_length=300)
+
+
+class TickIn(_Strict):
+    index: int = Field(..., ge=0, le=50)
+    done: bool
+
+
+class IssueIn(_Strict):
+    kind: Literal["damaged", "missing", "maintenance"]
+    title: str = Field(..., max_length=120)
+    details: Optional[str] = Field(None, max_length=1000)
+    blocks_room: bool = False
+    back_on: Optional[str] = Field(None, max_length=10)
+
+
+class ResolveIn(_Strict):
+    note: Optional[str] = Field(None, max_length=500)
+
+
+def can_clean(org: dict) -> bool:
+    return can_front_desk(org) or _perms(org).get("housekeeping") is True or _perms(org).get("hk_supervisor") is True
+
+
+def can_sign_off(org: dict) -> bool:
+    return hosp.can_manage(org) or _perms(org).get("hk_supervisor") is True
+
+
+@router.get("/hospitality/properties/{property_id}/housekeeping")
+def board(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    try:
+        return ok(data=hk.board(db, _org_id(org), property_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.get("/hospitality/properties/{property_id}/issues")
+def issues(property_id: UUID, status: Optional[Literal["open", "resolved"]] = Query(None), db=Depends(get_supabase), org=Depends(get_current_org)):
+    try:
+        return ok(data=hk.list_issues(db, _org_id(org), property_id, status))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/units/{unit_id}/dirty")
+def dirty(unit_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_front_desk(org):
+        return _deny()
+    try:
+        return ok(data=hk.mark_dirty(db, _org_id(org), _user_id(org), unit_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/units/{unit_id}/start")
+def start(unit_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_clean(org):
+        return _deny()
+    try:
+        return ok(data=hk.start(db, _org_id(org), _user_id(org), unit_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/units/{unit_id}/checklist")
+def checklist(unit_id: UUID, body: TickIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_clean(org):
+        return _deny()
+    try:
+        return ok(data=hk.tick(db, _org_id(org), _user_id(org), unit_id, body.index, body.done))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/units/{unit_id}/finish")
+def finish(unit_id: UUID, body: FinishIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_clean(org):
+        return _deny()
+    try:
+        return ok(data=hk.finish(db, _org_id(org), _user_id(org), unit_id, body.note))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/units/{unit_id}/approve")
+def approve(unit_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_sign_off(org):
+        return _deny()
+    try:
+        return ok(data=hk.approve(db, _org_id(org), _user_id(org), unit_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/units/{unit_id}/reject")
+def reject(unit_id: UUID, body: RejectIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_sign_off(org):
+        return _deny()
+    try:
+        return ok(data=hk.reject(db, _org_id(org), _user_id(org), unit_id, body.reason))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/units/{unit_id}/mark-clean")
+def mark_clean(unit_id: UUID, body: MarkCleanIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_sign_off(org):
+        return _deny()
+    try:
+        return ok(data=hk.mark_clean(db, _org_id(org), _user_id(org), unit_id, body.reason))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/units/{unit_id}/issues")
+def report_issue(unit_id: UUID, body: IssueIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_clean(org):
+        return _deny()
+    try:
+        return ok(data=hk.report_issue(db, _org_id(org), _user_id(org), unit_id, body.model_dump(), can_block=can_sign_off(org)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/issues/{issue_id}/resolve")
+def resolve(issue_id: UUID, body: ResolveIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_sign_off(org):
+        return _deny()
+    try:
+        return ok(data=hk.resolve_issue(db, _org_id(org), _user_id(org), issue_id, body.note))
+    except hosp.HospError as e:
+        return _fail(e)
