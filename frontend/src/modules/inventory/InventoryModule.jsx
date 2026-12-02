@@ -231,7 +231,7 @@ export default function InventoryModule() {
           <OnHold locations={locations} filter={holdOf.filter} reason={holdOf.reason} compact onChanged={load} />
         </StockModal>
       )}
-      {panel && <StockItemPanel row={panel} locations={locations} canManage={canManage && enabled} onClose={() => setPanel(null)} onChanged={load}
+      {panel && <StockItemPanel row={panel} locations={locations} canManage={canManage && enabled} canPrice={canSettings} onClose={() => setPanel(null)} onChanged={load}
         onReceive={(preset) => { setPanel(null); setForm({ kind: 'receive', preset }) }}
         onAdjust={(preset) => { setPanel(null); setForm({ kind: 'adjust', preset }) }} />}
       {form?.kind === 'product' && <AddProduct onClose={() => setForm(null)} onDone={done} />}

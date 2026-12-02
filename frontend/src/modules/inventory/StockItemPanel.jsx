@@ -8,9 +8,10 @@ import { Package } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { getStockHistory, updateStockItem, stockError } from '../../services/inventory.service'
 import StockModal from './StockModal'
+import SellingPrice from './SellingPrice'   // PRICE-1
 import { lab, inp, btnP, btnG, disabled, errBox, units, signed, dateTime, naira, th, td } from './stockUi'
 
-export default function StockItemPanel({ row, locations, canManage, onClose, onChanged, onReceive, onAdjust }) {
+export default function StockItemPanel({ row, locations, canManage, canPrice, onClose, onChanged, onReceive, onAdjust }) {
   const [moves, setMoves] = useState(null)
   const [cost, setCost] = useState(row.cost_price != null ? String(row.cost_price) : '')
   const [reorder, setReorder] = useState(String(row.reorder_level ?? ''))
@@ -71,6 +72,8 @@ export default function StockItemPanel({ row, locations, canManage, onClose, onC
           </tbody>
         </table>
       </div>
+
+      {canPrice && !row.old_size && <SellingPrice productId={row.product_id} size={row.variant || ''} />}
 
       {canManage && (
         <div style={{ border: `1px solid ${ds.border}`, borderRadius: 12, padding: 14, marginBottom: 18 }}>
