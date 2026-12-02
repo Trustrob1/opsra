@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { getCategoryTree, getCategoryProducts, createCategory, renameCategory, deleteCategory, assignCategory, setCategorySale, setProductsSale, stockError } from '../../services/inventory.service'
+import { hint } from '../../utils/vertical'
 import { card, inp, btnP, btnG, btnDanger, disabled, errBox } from './stockUi'
 import CategoryPicker from './CategoryPicker'
 
@@ -65,7 +66,7 @@ export default function ProductCategories({ onChanged }) {
   const form = (parentId) => edit && (edit.parent_id || null) === (parentId || null) && !edit.id && (
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', margin: '6px 0' }}>
       <input style={{ ...inp, flex: '1 1 200px' }} autoFocus maxLength={40} aria-label={parentId ? 'New sub-category name' : 'New category name'} value={edit.name}
-        placeholder={parentId ? 'Sub-category name' : 'Category name, e.g. Mattresses'} onChange={(e) => setEdit({ ...edit, name: e.target.value })}
+        placeholder={parentId ? 'Sub-category name' : hint('Category name, e.g. Mattresses', 'Category name, e.g. Toiletries')} onChange={(e) => setEdit({ ...edit, name: e.target.value })}
         onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (!busy) save() } }} />
       <button type="button" style={disabled(btnP, busy)} onClick={() => { if (!busy) save() }}>Add</button>
       <button type="button" style={btnG} onClick={() => setEdit(null)}>Cancel</button>
@@ -111,7 +112,7 @@ export default function ProductCategories({ onChanged }) {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 6 }}>
           <div>
             <b style={{ color: ds.dark, fontSize: 16 }}>Categories</b>
-            <div style={{ color: ds.gray, fontSize: 13.5 }}>Optional. Group your goods, for example Mattresses with Hybrid and Foam inside. Products can have a category, a sub-category, both or neither.</div>
+            <div style={{ color: ds.gray, fontSize: 13.5 }}>Optional. Group your goods, for example {hint('Mattresses with Hybrid and Foam', 'Toiletries with Soap and Shampoo')} inside. Products can have a category, a sub-category, both or neither.</div>
           </div>
           <button type="button" style={btnP} onClick={() => setEdit({ parent_id: null, name: '' })}><Plus size={16} />New category</button>
         </div>

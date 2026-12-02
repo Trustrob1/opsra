@@ -13,6 +13,7 @@ import { lab, inp, btnP, btnG, disabled, errBox } from './stockUi'
 import WhyDisabled from '../../shared/WhyDisabled'
 import CategoryPicker from './CategoryPicker'            // INV-CAT-1
 import { assignCategory } from '../../services/inventory.service'
+import { hint } from '../../utils/vertical'
 
 let keySeq = 0
 const newSize = () => ({ key: `s${++keySeq}`, title: '', price: '', sku: '' })
@@ -120,7 +121,7 @@ export default function AddProduct({ onClose, onDone }) {
           <div style={{ display: 'grid', gap: 8 }}>
             {sizes.map((s, i) => (
               <div key={s.key} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto', gap: 8, alignItems: 'center' }}>
-                <input style={inp} aria-label={`Size ${i + 1} name`} placeholder="e.g. Queen: 5/6 ft." value={s.title} maxLength={100}
+                <input style={inp} aria-label={`Size ${i + 1} name`} placeholder={hint('e.g. Queen: 5/6 ft.', 'e.g. Large, or 500 ml')} value={s.title} maxLength={100}
                   onChange={(e) => setSize(s.key, { title: e.target.value })} />
                 <input style={inp} aria-label={`Size ${i + 1} price`} placeholder="Price" inputMode="decimal" value={s.price}
                   onChange={(e) => setSize(s.key, { price: e.target.value })} />

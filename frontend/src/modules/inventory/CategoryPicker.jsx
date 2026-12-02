@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { getCategoryTree, createCategory, stockError } from '../../services/inventory.service'
+import { hint } from '../../utils/vertical'
 import { lab, inp, btnG } from './stockUi'
 
 export default function CategoryPicker({ value, onChange, canCreate = true }) {
@@ -63,7 +64,7 @@ export default function CategoryPicker({ value, onChange, canCreate = true }) {
       {adding && (
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           <input style={{ ...inp, flex: '1 1 200px' }} autoFocus maxLength={40} value={name} aria-label={adding === 'sub' ? 'New sub-category name' : 'New category name'}
-            placeholder={adding === 'sub' ? `Sub-category of ${current?.name || ''}` : 'e.g. Mattresses'} onChange={(e) => setName(e.target.value)}
+            placeholder={adding === 'sub' ? `Sub-category of ${current?.name || ''}` : hint('e.g. Mattresses', 'e.g. Toiletries')} onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (!busy) add() } }} />
           <button type="button" style={{ ...link, background: ds.teal, color: '#fff', borderColor: ds.teal }} disabled={busy} onClick={add}>{busy ? 'Adding…' : 'Add'}</button>
           <button type="button" style={link} onClick={() => { setAdding(''); setErr('') }}>Cancel</button>

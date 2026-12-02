@@ -11,6 +11,7 @@
  * All interactive elements >= 44px tap target (Section 13.3).
  */
 import { useState, useEffect, useCallback } from 'react'
+import { hint } from '../../utils/vertical'
 import { getAIAgentConfig, updateAIAgentConfig } from '../../services/admin.service'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { ds } from '../../utils/ds'
@@ -262,7 +263,7 @@ export default function AIAgentConfig() {
           onChange={e => update({ expert_persona_bio: e.target.value.slice(0, 1000) })}
           rows={3}
           style={{ ...inputStyle, resize: 'vertical', minHeight: 70 }}
-          placeholder="e.g. in-house sleep and comfort specialist, sharing tips on sleep hygiene and choosing the right mattress firmness"
+          placeholder={hint('e.g. in-house sleep and comfort specialist, sharing tips on sleep hygiene and choosing the right mattress firmness', 'e.g. front-desk concierge, helping guests with bookings, check-in times and local tips')}
         />
       </Field>
 

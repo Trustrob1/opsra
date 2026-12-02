@@ -9,6 +9,7 @@ import { useState, useEffect, useRef } from 'react'
 import { ds } from '../../utils/ds'
 import * as adminSvc from '../../services/admin.service'
 import CatalogCategoryField from './CatalogCategoryField'
+import { hint } from '../../utils/vertical'
 
 const INPUT = {
   width: '100%', padding: '9px 12px', borderRadius: 8,
@@ -357,7 +358,7 @@ export default function CatalogItemDrawer({ item, config, isOpen, onClose, onSav
                   {(form.variants || []).map((v, i) => (
                     <div key={i} style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 80px 32px', gap: 8, marginBottom: 8, alignItems: 'center' }}>
                       <input style={INPUT} value={v.title} maxLength={100}
-                        placeholder="e.g. Queen: 5/6 ft."
+                        placeholder={hint('e.g. Queen: 5/6 ft.', 'e.g. Large, or 500 ml')}
                         onChange={e => updateVariant(i, 'title', e.target.value)} />
                       <input style={INPUT} type="number" value={v.price} min={0}
                         placeholder="0"
@@ -521,7 +522,7 @@ export default function CatalogItemDrawer({ item, config, isOpen, onClose, onSav
           <h3 style={{ ...SECTION_TITLE, marginTop: 20 }}>Settings</h3>
 
           <Field label="Slug">
-            <input style={INPUT} value={form.slug || ''} maxLength={200} placeholder="e.g. premium-mattress"
+            <input style={INPUT} value={form.slug || ''} maxLength={200} placeholder={hint('e.g. premium-mattress', 'e.g. hotel-branded-towel')}
               onChange={e => setField('slug', e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} />
             {form.slug && (
               <p style={{ fontFamily: ds.fontDm, fontSize: 11.5, color: '#5B6270', margin: '4px 0 0' }}>

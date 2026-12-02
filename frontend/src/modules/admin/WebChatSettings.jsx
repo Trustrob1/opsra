@@ -6,6 +6,7 @@
  * Backend: routers/webchat.py (owner / ops manager only).
  */
 import { useEffect, useState } from 'react'
+import { hint } from '../../utils/vertical'
 import { getWebchatSettings, saveWebchatSettings, getWebchatStats, testWebchatWhatsapp } from '../../services/webchat.service'
 import { ds } from '../../utils/ds'
 import { THEME_IDS, THEME_LABELS, THEME_HINTS, themeTokens, normaliseTheme } from '../../utils/webchatTheme'
@@ -142,7 +143,7 @@ export default function WebChatSettings() {
         <label style={label} htmlFor="wc-ad">Address (so Chioma can answer "where are you")</label>
         <input id="wc-ad" style={input} value={cfg.address || ''} maxLength={200} onChange={(e) => set('address', e.target.value)} />
         <label style={label} htmlFor="wc-goal">What do visitors usually come for?</label>
-        <input id="wc-goal" style={input} value={cfg.visitor_goal || ''} maxLength={40} placeholder="e.g. a new mattress, a hair appointment" onChange={(e) => set('visitor_goal', e.target.value)} aria-describedby="wc-goal-hint" />
+        <input id="wc-goal" style={input} value={cfg.visitor_goal || ''} maxLength={40} placeholder={hint('e.g. a new mattress, a hair appointment', 'e.g. a room for the weekend, a table for dinner')} onChange={(e) => set('visitor_goal', e.target.value)} aria-describedby="wc-goal-hint" />
         <p id="wc-goal-hint" style={{ fontSize: 12, color: ds.gray, margin: '4px 0 0', fontFamily: ds.fontDm }}>Chioma's welcome on your website then reads: "Good morning, welcome to {cfg.business_name || 'your business'}! Looking for {cfg.visitor_goal || 'something'}, or just browsing?"</p>
         <label style={label} htmlFor="wc-gr">Greeting (first message in the chat)</label>
         <textarea id="wc-gr" style={{ ...input, minHeight: 60 }} value={cfg.greeting} maxLength={400} onChange={(e) => set('greeting', e.target.value)} aria-describedby="wc-gr-hint" />
