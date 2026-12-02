@@ -1,0 +1,145 @@
+/**
+ * frontend/src/modules/hospitality/ReservationDetail.jsx
+ * HOSP-2a — one booking: who, which room, dates, money due, history, and the actions that fit its status
+ * (check in, check out, change dates, move room, cancel, no-show). The server decides who may do what.
+ */
+import { useCallback, useEffect, useState } from 'react'
+import { X } from 'lucide-react'
+import { ds } from '../../utils/ds'
+import { card, lab, inp, btnP, btnG, btnDanger, disabled, errBox, nairaShort } from '../inventory/stockUi'
+import {
+  getReservation, checkInGuest, checkOutGuest, changeDates, moveReservation, cancelReservation, markNoShow, getAvailability,
+  hospError, hospErrorField, errorCode, toNaira, isoToday, addDays, niceDay,
+} from '../../services/hospitality.service'
+
+const STATUS = { confirmed: 'Booked', held: 'Held', checked_in: 'In house', checked_out: 'Checked out', cancelled: 'Cancelled', no_show: 'No-show', enquiry: 'Enquiry' }
+const EVENT = { created: 'Booked', moved: 'Moved to another room', dates_changed: 'Dates changed', cancelled: 'Cancelled', no_show: 'Marked no-show', checked_in: 'Checked in', checked_out: 'Checked out' }
+const when = (v) => new Date(v).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+
+export default function ReservationDetail({ id, canAct, canManage, onClose, onChanged }) {
+  const [r, setR] = useState(null)
+  const [err, setErr] = useState('')
+  const [field, setField] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [mode, setMode] = useState('')     // '' | checkin | dates | move | cancel
+  const [form, setForm] = useState({ id_type: '', id_number: '', override_reason: '', check_in: '', check_out: '', reason: '' })
+  const [needOverride, setNeedOverride] = useState(false)
+  const [rooms, setRooms] = useState([])
+
+  const load = useCallback(() => {
+    getReservation(id).then((x) => { setR(x); setForm((f) => ({ ...f, check_in: x.check_in, check_out: x.check_out })) }).catch((e) => setErr(hospError(e)))
+  }, [id])
+  useEffect(() => { load() }, [load])
+
+  const run = async (fn, after) => {
+    setBusy(true); setErr(''); setField('')
+    try { await fn(); setMode(''); setNeedOverride(false); load(); onChanged(); if (after) after() } catch (e) {
+      setErr(hospError(e)); setField(hospErrorField(e) || '')
+      if (errorCode(e) === 'NEEDS_OVERRIDE') setNeedOverride(true)
+    } finally { setBusy(false) }
+  }
+  const set = (k, v) => setForm((f) => ({ ...f, [k]: v }))
+
+  const openMove = async () => {
+    setMode('move'); setErr('')
+    try {
+      const from = r.check_in < isoToday() ? isoToday() : r.check_in
+      const av = await getAvailability(r.property_id, from, r.check_out > from ? r.check_out : addDays(from, 1))
+      setRooms(av.types.flatMap((t) => t.units.map((u) => ({ ...u, type: t.name }))).filter((u) => u.id !== r.unit_id))
+    } catch (e) { setErr(hospError(e)) }
+  }
+
+  const live = r && ['confirmed', 'held', 'checked_in'].includes(r.status)
+  return (
+    <div role="dialog" aria-modal="true" aria-label="Booking" style={{ position: 'fixed', inset: 0, background: 'rgba(15,27,45,.45)', zIndex: 60, display: 'flex', justifyContent: 'flex-end' }} onClick={onClose}>
+      <div style={{ width: 'min(480px, 100%)', background: '#F7F8FA', height: '100%', overflowY: 'auto', padding: 20, boxSizing: 'border-box' }} onClick={(e) => e.stopPropagation()}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+          <h2 style={{ margin: 0, fontSize: 19, color: ds.dark }}>{r ? r.guest_name : 'Booking'}</h2>
+          <button type="button" style={{ ...btnG, minWidth: 42, padding: 0 }} aria-label="Close" onClick={onClose}><X size={18} /></button>
+        </div>
+        {err && <div style={errBox} role="alert">{err}</div>}
+        {!r && !err && <div style={{ color: ds.gray }}>Loading…</div>}
+        {r && (
+          <div style={{ display: 'grid', gap: 12 }}>
+            <div style={card}>
+              <div style={{ fontWeight: 600, color: ds.dark }}>{STATUS[r.status] || r.status} · Room {r.unit_number} <span style={{ color: ds.gray, fontWeight: 400 }}>({r.type_name})</span></div>
+              <div style={{ color: ds.dark, marginTop: 4 }}>{niceDay(r.check_in)} to {niceDay(r.check_out)} · {r.nights} night{r.nights === 1 ? '' : 's'}</div>
+              <div style={{ color: ds.gray, fontSize: 14, marginTop: 4 }}>{r.adults} adult{r.adults === 1 ? '' : 's'}{r.children ? `, ${r.children} child${r.children === 1 ? '' : 'ren'}` : ''}{r.guest_phone ? ` · ${r.guest_phone}` : ''}{r.guest_email ? ` · ${r.guest_email}` : ''}</div>
+              <div style={{ marginTop: 8, color: ds.dark }}>Total {nairaShort(toNaira(r.total_kobo))}{r.deposit_due_kobo > 0 ? ` · deposit due ${nairaShort(toNaira(r.deposit_due_kobo))}` : ''}</div>
+              {r.guest_id_type && <div style={{ color: ds.gray, fontSize: 14, marginTop: 4 }}>ID: {r.guest_id_type} {r.guest_id_number}</div>}
+              {r.notes && <div style={{ color: ds.gray, fontSize: 14, marginTop: 6 }}>{r.notes}</div>}
+            </div>
+
+            {canAct && live && !mode && (
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                {r.status !== 'checked_in' && <button type="button" style={btnP} onClick={() => setMode('checkin')}>Check in</button>}
+                {r.status === 'checked_in' && <button type="button" style={btnP} disabled={busy} onClick={() => run(() => checkOutGuest(r.id))}>Check out</button>}
+                <button type="button" style={btnG} onClick={() => setMode('dates')}>{r.status === 'checked_in' ? 'Change departure' : 'Change dates'}</button>
+                <button type="button" style={btnG} onClick={openMove}>Move room</button>
+                {r.status !== 'checked_in' && <button type="button" style={btnG} onClick={() => setMode('cancel')}>Cancel booking</button>}
+                {r.status !== 'checked_in' && r.check_in <= isoToday() && <button type="button" style={btnG} disabled={busy} onClick={() => run(() => markNoShow(r.id))}>No-show</button>}
+              </div>)}
+
+            {mode === 'checkin' && (
+              <div style={card}>
+                <p style={{ margin: '0 0 10px', color: ds.gray, fontSize: 14 }}>If your settings ask for the guest’s ID, enter it here.</p>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
+                  <div><label style={lab} htmlFor="ci-t">ID type</label><input id="ci-t" style={inp} maxLength={40} value={form.id_type} onChange={(e) => set('id_type', e.target.value)} /></div>
+                  <div><label style={lab} htmlFor="ci-n">ID number</label><input id="ci-n" style={{ ...inp, ...(field === 'id_number' ? { borderColor: '#C53030' } : {}) }} maxLength={60} value={form.id_number} onChange={(e) => set('id_number', e.target.value)} /></div>
+                </div>
+                {needOverride && (
+                  <div style={{ marginTop: 10 }}>
+                    <label style={lab} htmlFor="ci-o">{canManage ? 'Reason for checking in a room that isn’t ready' : 'A manager must approve this'}</label>
+                    <input id="ci-o" style={inp} maxLength={300} disabled={!canManage} value={form.override_reason} onChange={(e) => set('override_reason', e.target.value)} />
+                  </div>)}
+                <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+                  <button type="button" style={disabled(btnP, busy)} disabled={busy}
+                    onClick={() => run(() => checkInGuest(r.id, { id_type: form.id_type.trim() || null, id_number: form.id_number.trim() || null, override_reason: form.override_reason.trim() || null }))}>Check in</button>
+                  <button type="button" style={btnG} onClick={() => { setMode(''); setNeedOverride(false) }}>Back</button>
+                </div>
+              </div>)}
+
+            {mode === 'dates' && (
+              <div style={card}>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
+                  {r.status !== 'checked_in' && <div><label style={lab} htmlFor="dt-i">Check-in</label><input id="dt-i" style={inp} type="date" min={isoToday()} value={form.check_in} onChange={(e) => set('check_in', e.target.value)} /></div>}
+                  <div><label style={lab} htmlFor="dt-o">Check-out</label><input id="dt-o" style={inp} type="date" min={addDays(form.check_in || r.check_in, 1)} value={form.check_out} onChange={(e) => set('check_out', e.target.value)} /></div>
+                </div>
+                <p style={{ margin: '10px 0 0', color: ds.gray, fontSize: 13.5 }}>Nights already priced keep their price; new nights use today’s rates.</p>
+                <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+                  <button type="button" style={disabled(btnP, busy)} disabled={busy}
+                    onClick={() => run(() => changeDates(r.id, { ...(r.status !== 'checked_in' ? { check_in: form.check_in } : {}), check_out: form.check_out }))}>Save dates</button>
+                  <button type="button" style={btnG} onClick={() => setMode('')}>Back</button>
+                </div>
+              </div>)}
+
+            {mode === 'move' && (
+              <div style={card}>
+                <div style={{ ...lab, marginBottom: 8 }}>Move to a free room</div>
+                {rooms.length === 0 && <p style={{ margin: 0, color: ds.gray }}>No other room is free for these dates.</p>}
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  {rooms.map((u) => <button key={u.id} type="button" style={btnG} disabled={busy} onClick={() => run(() => moveReservation(r.id, u.id))}>{u.number} · {u.type}</button>)}
+                </div>
+                <div style={{ marginTop: 12 }}><button type="button" style={btnG} onClick={() => setMode('')}>Back</button></div>
+              </div>)}
+
+            {mode === 'cancel' && (
+              <div style={card}>
+                <label style={lab} htmlFor="cn-r">Reason (optional)</label>
+                <input id="cn-r" style={inp} maxLength={500} value={form.reason} onChange={(e) => set('reason', e.target.value)} />
+                <p style={{ margin: '10px 0 0', color: ds.gray, fontSize: 13.5 }}>The room becomes free straight away. Refunds are handled with payments, which come next.</p>
+                <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+                  <button type="button" style={disabled(btnDanger, busy)} disabled={busy} onClick={() => run(() => cancelReservation(r.id, form.reason.trim()))}>Cancel this booking</button>
+                  <button type="button" style={btnG} onClick={() => setMode('')}>Keep it</button>
+                </div>
+              </div>)}
+
+            <div style={card}>
+              <div style={{ ...lab, marginBottom: 8 }}>History</div>
+              {(r.events || []).map((e) => <div key={e.id} style={{ fontSize: 14, color: ds.dark, padding: '3px 0' }}>{EVENT[e.kind] || e.kind} <span style={{ color: ds.gray }}>· {when(e.created_at)}</span></div>)}
+            </div>
+          </div>)}
+      </div>
+    </div>
+  )
+}

@@ -2,7 +2,7 @@
 // ACCOUNT-PLANS AP-3 — superadmin view of every business's own plan: who is on what, the enforcement switch,
 // and staff actions (give a plan, pause / resume / cancel). Rendered inside HealthDashboard (same superadmin login).
 import { useCallback, useEffect, useState } from "react";
-import { getPlanOrgs, grantOrgPlan, setOrgPlanStatus, setOrgEnforced } from "../../services/superadmin.service";
+import { getPlanOrgs, grantOrgPlan, setOrgPlanStatus, setOrgEnforced, setOrgVertical } from "../../services/superadmin.service";
 import { ds } from "../../utils/ds";
 import WaSignupSettingsCard from "./WaSignupSettingsCard.jsx";
 import ChatSignupSettingsCard from "./ChatSignupSettingsCard.jsx";   // WEB-ONLY-1b
@@ -45,11 +45,14 @@ function Row({ o, onChanged, onError }) {
   }));
   const act = (action) => run(() => setOrgPlanStatus(o.org_id, { plan_id: o.plan_id, action }));
   const flip = () => run(() => setOrgEnforced(o.org_id, !o.enforced));
+  const isHotel = o.vertical === "hospitality";
+  const flipKind = () => run(() => setOrgVertical(o.org_id, isHotel ? "general" : "hospitality"));   // HOSP-1
 
   return (
     <>
       <tr>
         <td style={td}>{o.name || o.slug}</td>
+        <td style={td}>{isHotel ? "Hotel / shortlet" : "Standard"}</td>
         <td style={td}>{o.tier ? (TIER_NAME[o.tier] || o.tier) : "—"}</td>
         <td style={td}>{o.status || "—"}{o.source ? ` (${o.source})` : ""}</td>
         <td style={td}>{day(o.paid_until)}</td>
@@ -61,7 +64,7 @@ function Row({ o, onChanged, onError }) {
       </tr>
       {open && (
         <tr>
-          <td style={{ ...td, background: "#FFFFFF" }} colSpan={6}>
+          <td style={{ ...td, background: "#FFFFFF" }} colSpan={7}>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
               <select aria-label="Plan" style={field} value={tier} onChange={(e) => setTier(e.target.value)}>
                 {TIERS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -71,6 +74,8 @@ function Row({ o, onChanged, onError }) {
               </select>
               <input aria-label="Ends on (blank = no end date)" type="date" style={field} value={until} onChange={(e) => setUntil(e.target.value)} />
               <button type="button" style={btn(true)} disabled={busy} onClick={grant}>Give this plan</button>
+              <button type="button" style={btn(false)} disabled={busy} onClick={flipKind}
+                title="Switches this business's menu between the standard app and the hotel and shortlets app">{isHotel ? "Switch to standard app" : "Switch to hotel and shortlets"}</button>
               {o.plan_id && (
                 <>
                   <button type="button" style={btn(false)} disabled={busy} onClick={() => act("pause")}>Pause</button>
@@ -115,7 +120,7 @@ export default function PlansAdminPanel() {
         <input aria-label="Search businesses" placeholder="Search businesses" style={{ ...field, width: "100%", marginBottom: 10 }} value={q} onChange={(e) => setQ(e.target.value)} />
         <div style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "collapse" }}>
-            <thead><tr><th style={th}>Business</th><th style={th}>Plan</th><th style={th}>Status</th><th style={th}>Paid until</th><th style={th}>Enforced</th><th style={th} /></tr></thead>
+            <thead><tr><th style={th}>Business</th><th style={th}>Kind</th><th style={th}>Plan</th><th style={th}>Status</th><th style={th}>Paid until</th><th style={th}>Enforced</th><th style={th} /></tr></thead>
             <tbody>{rows.map((o) => <Row key={o.org_id} o={o} onChanged={load} onError={setError} />)}</tbody>
           </table>
         </div>

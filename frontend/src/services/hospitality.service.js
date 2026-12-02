@@ -37,3 +37,26 @@ export const updateUnit        = (unitId, body) => api.patch(`/api/v1/hospitalit
 export const getOnboarding     = () => api.get('/api/v1/hospitality/onboarding').then(d)
 export const saveOnboarding    = (step, answers) => api.put('/api/v1/hospitality/onboarding', { step, answers }).then(d)
 export const applyOnboarding   = () => api.post('/api/v1/hospitality/onboarding/apply').then(d)
+
+// HOSP-2a: reservations (backend: routers/hospitality_reservations.py)
+const P = (id) => `/api/v1/hospitality/properties/${id}`
+export const getAvailability   = (id, check_in, check_out) => api.get(`${P(id)}/availability`, { params: { check_in, check_out } }).then(d)
+export const getCalendar       = (id, start, days) => api.get(`${P(id)}/calendar`, { params: { start, days } }).then(d)
+export const getToday          = (id) => api.get(`${P(id)}/today`).then(d)
+export const getReservations   = (id, params = {}) => api.get(`${P(id)}/reservations`, { params }).then(d)
+export const createReservation = (id, body) => api.post(`${P(id)}/reservations`, body).then(d)
+export const getReservation    = (rid) => api.get(`/api/v1/hospitality/reservations/${rid}`).then(d)
+export const moveReservation   = (rid, unit_id) => api.post(`/api/v1/hospitality/reservations/${rid}/move`, { unit_id }).then(d)
+export const changeDates       = (rid, body) => api.post(`/api/v1/hospitality/reservations/${rid}/dates`, body).then(d)
+export const cancelReservation = (rid, reason) => api.post(`/api/v1/hospitality/reservations/${rid}/cancel`, { reason: reason || null }).then(d)
+export const markNoShow        = (rid) => api.post(`/api/v1/hospitality/reservations/${rid}/no-show`).then(d)
+export const checkInGuest      = (rid, body = {}) => api.post(`/api/v1/hospitality/reservations/${rid}/check-in`, body).then(d)
+export const checkOutGuest     = (rid) => api.post(`/api/v1/hospitality/reservations/${rid}/check-out`).then(d)
+export const getBlocks         = (id) => api.get(`${P(id)}/blocks`).then(d)
+export const createBlock       = (body) => api.post('/api/v1/hospitality/blocks', body).then(d)
+export const deleteBlock       = (bid) => api.delete(`/api/v1/hospitality/blocks/${bid}`).then(d)
+export const errorCode         = (e) => e?.response?.data?.error?.code || null
+
+export const isoToday = () => new Date().toLocaleDateString('en-CA')
+export const addDays = (iso, n) => { const x = new Date(`${iso}T00:00:00`); x.setDate(x.getDate() + n); return x.toLocaleDateString('en-CA') }
+export const niceDay = (iso) => new Date(`${String(iso).slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })

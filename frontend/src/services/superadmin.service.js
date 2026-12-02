@@ -164,6 +164,11 @@ export async function setOrgPlanStatus(orgId, payload) {
   return res.data.data;
 }
 
+export async function setOrgVertical(orgId, vertical) {   // HOSP-1: general | hospitality
+  const res = await axios.patch(`${BASE}/api/v1/superadmin/organisations/${orgId}/vertical`, { vertical }, { headers: _h() });
+  return res.data;
+}
+
 export async function setOrgEnforced(orgId, enforced) {
   const res = await axios.patch(`${AP}/orgs/${orgId}/enforce`, { enforced }, { headers: _h() });
   return res.data.data;

@@ -351,7 +351,7 @@ def overview(db: Any, now: Optional[datetime] = None) -> dict:
     """Superadmin list: every business (site workspaces left out) with its plan, status and enforcement."""
     now = now or _now()
     cfg = plan_config(db)
-    orgs = (db.table("organisations").select("id, name, slug, subscription_status, subscription_tier, plans_enforced")
+    orgs = (db.table("organisations").select("id, name, slug, subscription_status, subscription_tier, plans_enforced, vertical")
             .neq("subscription_status", "site_workspace").limit(1000).execute()).data or []
     plans = (db.table("org_plans").select("*").neq("status", "cancelled").limit(5000).execute()).data or []
     by_org: dict = {}
@@ -368,7 +368,7 @@ def overview(db: Any, now: Optional[datetime] = None) -> dict:
         if tier and eff in LIVE_STATES and tier.get("source") == "paid":
             value += int((cfg["tiers"].get(tier["key"]) or {}).get("monthly_ngn") or 0)
         out.append({"org_id": o["id"], "name": o.get("name"), "slug": o.get("slug"),
-                    "enforced": bool(o.get("plans_enforced")),
+                    "enforced": bool(o.get("plans_enforced")), "vertical": o.get("vertical") or "general",   # HOSP-1
                     "tier": tier["key"] if tier else None, "status": eff, "source": tier.get("source") if tier else None,
                     "paid_until": tier.get("paid_until") if tier else None, "plan_id": tier.get("id") if tier else None,
                     "addons": addons})
