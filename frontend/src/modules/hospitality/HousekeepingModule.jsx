@@ -12,7 +12,7 @@ import useAuthStore from '../../store/authStore'
 import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
 import {
   getOverview, getProperties, getHousekeeping, getIssues, markRoomDirty, startCleaning, tickChecklist, finishCleaning,
-  approveRoom, sendRoomBack, markRoomClean, reportIssue, resolveIssue, hospError, hospErrorField, isoToday, addDays, niceDay,
+  approveRoom, sendRoomBack, markRoomClean, returnToService, reportIssue, resolveIssue, hospError, hospErrorField, isoToday, addDays, niceDay,
 } from '../../services/hospitality.service'
 
 const STATUS = {
@@ -136,6 +136,22 @@ function RoomCard({ unit, perms, reload, setErr }) {
 
       {mode === 'report' && <IssueForm unit={unit} canSign={canSign} setErr={setErr} onCancel={() => setMode('')} onDone={() => { setMode(''); reload() }} />}
 
+      {unit.hk_status === 'out_of_service' && (
+        <div style={{ marginTop: 10 }}>
+          {canSign ? (
+            mode === 'back' ? (
+              <div style={{ display: 'grid', gap: 8 }}>
+                <label style={lab} htmlFor={`rts-${unit.id}`}>What was done (optional)</label>
+                <input id={`rts-${unit.id}`} style={{ ...inp, ...tap }} maxLength={300} placeholder="e.g. Remote replaced" value={note} onChange={(e) => setNote(e.target.value)} />
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button type="button" style={disabled({ ...btnP, ...tap }, busy)} disabled={busy} onClick={() => run(() => returnToService(unit.id, note.trim()), () => { setNote(''); setMode('') })}>Put room back in service</button>
+                  <button type="button" style={{ ...btnG, ...tap }} onClick={() => setMode('')}>Cancel</button>
+                </div>
+              </div>
+            ) : <button type="button" style={{ ...btnP, ...tap }} onClick={() => { setMode('back'); setNote('') }}>Return to service</button>
+          ) : <span style={{ color: ds.gray, fontSize: 14 }}>A supervisor puts this room back in service once it is fixed.</span>}
+        </div>)}
+
       {mode !== 'report' && unit.hk_status !== 'out_of_service' && (
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
           {canClean && <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => setMode('report')}>Report a problem</button>}
@@ -147,7 +163,7 @@ function RoomCard({ unit, perms, reload, setErr }) {
   )
 }
 
-function IssuesTab({ property, canSign, setErr }) {
+function IssuesTab({ property, canSign, setErr, onChanged }) {
   const [rows, setRows] = useState(null)
   const [show, setShow] = useState('open')
   const [openId, setOpenId] = useState('')
@@ -157,7 +173,7 @@ function IssuesTab({ property, canSign, setErr }) {
   useEffect(() => { load() }, [load])
   const resolve = async (id) => {
     setBusy(true); setErr('')
-    try { await resolveIssue(id, note.trim()); setOpenId(''); setNote(''); load() } catch (e) { setErr(hospError(e)) } finally { setBusy(false) }
+    try { await resolveIssue(id, note.trim()); setOpenId(''); setNote(''); load(); if (onChanged) onChanged() } catch (e) { setErr(hospError(e)) } finally { setBusy(false) }
   }
   return (
     <div style={{ display: 'grid', gap: 10 }}>
@@ -214,6 +230,7 @@ export default function HousekeepingModule() {
   const canManage = !!overview.can_manage
   const canFront = canManage || has('front_desk')
   const perms = { canFront, canClean: canFront || has('housekeeping') || has('hk_supervisor'), canSign: canManage || has('hk_supervisor') }
+  const openCount = (board?.units || []).reduce((n, u) => n + (u.open_issues || 0), 0)
   const units = (board?.units || []).filter((u) => filter === 'all' || u.hk_status === filter)
 
   return (
@@ -226,7 +243,10 @@ export default function HousekeepingModule() {
       </div>
       <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16 }}>
         {[['rooms', 'Rooms'], ['issues', 'Problems']].map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} style={{ ...(tab === id ? btnP : btnG), minHeight: 42 }}>{label}</button>))}
+          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} style={{ ...(tab === id ? btnP : btnG), minHeight: 42, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            {label}
+            {id === 'issues' && openCount > 0 && <span aria-label={`${openCount} open`} style={{ background: '#C53030', color: '#fff', borderRadius: 999, fontSize: 12, fontWeight: 700, minWidth: 20, height: 20, padding: '0 6px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{openCount}</span>}
+          </button>))}
       </div>
       {err && <div style={errBox} role="alert">{err}</div>}
 
@@ -242,7 +262,7 @@ export default function HousekeepingModule() {
             {units.map((u) => <RoomCard key={`${u.id}-${u.hk_status}-${u.task?.status || ''}`} unit={u} perms={perms} reload={reload} setErr={setErr} />)}
           </div>
         </>))}
-      {tab === 'issues' && <IssuesTab key={property.id} property={property} canSign={perms.canSign} setErr={setErr} />}
+      {tab === 'issues' && <IssuesTab key={property.id} property={property} canSign={perms.canSign} setErr={setErr} onChanged={reload} />}
     </div>
   )
 }

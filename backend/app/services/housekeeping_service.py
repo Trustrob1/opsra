@@ -285,3 +285,21 @@ def resolve_issue(db, org_id: str, user_id: Optional[str], issue_id: Any, note: 
             _set_unit(db, org_id, unit["id"], "dirty")           # repaired: it needs a clean before the next guest
             ensure_task(db, org_id, unit, "repair")
     return {**issue, **patch}
+
+
+def return_to_service(db, org_id: str, user_id: Optional[str], unit_id: Any, note: Any = None) -> dict:
+    """Bring a room that is out of service back into use: closes its open 'out of sale' reports, lifts the block and
+    leaves the room dirty with a cleaning job. Problems that do not block the room stay open."""
+    unit = _unit(db, org_id, unit_id)
+    if unit.get("hk_status") != "out_of_service":
+        raise hosp.HospError("INVALID_STATE", "This room is not out of service.", 409)
+    text = hosp._text(note, "note", 500) or "Returned to service"
+    open_blocking = [i for i in rs._rows(db.table("hk_issues").select("*").eq("org_id", org_id).eq("unit_id", unit["id"]).execute())
+                     if i.get("status") == "open" and i.get("blocks_room")]
+    for i in open_blocking:
+        resolve_issue(db, org_id, user_id, i["id"], text)
+    unit = _unit(db, org_id, unit["id"])
+    if unit.get("hk_status") == "out_of_service":     # nothing was holding it any more (block removed elsewhere)
+        _set_unit(db, org_id, unit["id"], "dirty")
+        ensure_task(db, org_id, unit, "repair")
+    return {"unit_id": str(unit["id"]), "closed": len(open_blocking)}

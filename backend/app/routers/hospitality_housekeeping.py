@@ -176,6 +176,16 @@ def report_issue(unit_id: UUID, body: IssueIn, db=Depends(get_supabase), org=Dep
         return _fail(e)
 
 
+@router.post("/hospitality/units/{unit_id}/return-to-service")
+def return_to_service(unit_id: UUID, body: ResolveIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_sign_off(org):
+        return _deny()
+    try:
+        return ok(data=hk.return_to_service(db, _org_id(org), _user_id(org), unit_id, body.note))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
 @router.post("/hospitality/issues/{issue_id}/resolve")
 def resolve(issue_id: UUID, body: ResolveIn, db=Depends(get_supabase), org=Depends(get_current_org)):
     if not can_sign_off(org):

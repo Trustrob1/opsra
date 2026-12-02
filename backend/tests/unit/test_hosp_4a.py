@@ -285,3 +285,25 @@ def test_bodies_are_strict(client):
     assert client.post(f"{base}/units/{uid}/issues", json={"kind": "damaged", "title": "x", "org_id": OTHER_ORG}).status_code == 422
     assert client.post(f"{base}/units/{uid}/issues", json={"kind": "stolen", "title": "x"}).status_code == 422
     assert client.post(f"{base}/units/{uid}/checklist", json={"index": -1, "done": True}).status_code == 422
+
+
+def test_return_to_service_closes_blocking_problems_and_leaves_the_room_dirty(env):
+    db, prop, std, suite, units = env
+    u = units["101"]
+    hk.report_issue(db, ORG, USER, u["id"], {"kind": "maintenance", "title": "AC", "blocks_room": True}, True, TODAY)
+    hk.report_issue(db, ORG, USER, u["id"], {"kind": "damaged", "title": "Bed frame", "blocks_room": True}, True, TODAY)
+    out = hk.return_to_service(db, ORG, USER, u["id"], "All fixed")
+    assert out["closed"] == 2
+    assert hk_of(db, u) == "dirty"
+    assert [i for i in hk.list_issues(db, ORG, prop["id"], "open")] == []
+
+
+def test_return_to_service_keeps_problems_that_do_not_block_and_refuses_a_room_in_service(env):
+    db, prop, std, suite, units = env
+    u = units["101"]
+    with pytest.raises(hosp.HospError):
+        hk.return_to_service(db, ORG, USER, u["id"])
+    hk.report_issue(db, ORG, USER, u["id"], {"kind": "missing", "title": "Remote"}, False, TODAY)
+    hk.report_issue(db, ORG, USER, u["id"], {"kind": "maintenance", "title": "AC", "blocks_room": True}, True, TODAY)
+    hk.return_to_service(db, ORG, USER, u["id"])
+    assert len(hk.list_issues(db, ORG, prop["id"], "open")) == 1
