@@ -885,15 +885,42 @@ def _needle(q: Optional[str]) -> str:
     return _re.sub(r"[%,()*\"'\\:]", " ", (q or "")).strip()[:60]
 
 
-def search_products(db, org_id: str, q: Optional[str] = None, limit: int = 20) -> list:
-    query = db.table("products").select("id, title, price, image_url, available, is_active, variants").eq("org_id", org_id)
+def _product_categories(row: dict) -> list:
+    """CATEGORY-1: the catalogue categories a product is in (tags.category), for the till's category chips."""
+    tags = row.get("tags")
+    v = tags.get("category") if isinstance(tags, dict) else None
+    vals = v if isinstance(v, list) else [v] if v else []
+    return [str(x).strip() for x in vals if str(x).strip()]
+
+
+def search_products(db, org_id: str, q: Optional[str] = None, limit: int = 20, category: Optional[str] = None) -> list:
+    query = db.table("products").select("id, title, price, image_url, available, is_active, variants, tags").eq("org_id", org_id)
     needle = _needle(q)
     if needle:
         query = query.ilike("title", f"%{needle}%")
     res = query.order("title").limit(200).execute()
     rows = [r for r in ((res.data or []) if res else []) if r.get("is_active") is not False]
+    if category:
+        want = category.strip().lower()
+        rows = [r for r in rows if want in [c.lower() for c in _product_categories(r)]]
     return [{"id": r["id"], "title": r.get("title"), "price": r.get("price"), "image_url": r.get("image_url"),
-             "available": r.get("available"), "sizes": product_sizes(r)} for r in rows[:limit]]
+             "available": r.get("available"), "sizes": product_sizes(r), "categories": _product_categories(r)} for r in rows[:limit]]
+
+
+def product_category_names(db, org_id: str) -> list:
+    """CATEGORY-1: the business's categories in the owner's order, only those with a product that can be sold."""
+    try:
+        from app.services.catalog_service import get_catalog_config
+        from app.services.catalog_category_service import names_in
+        names = names_in(get_catalog_config(db, org_id))
+        used = set()
+        res = db.table("products").select("is_active, tags").eq("org_id", org_id).execute()
+        for r in (getattr(res, "data", None) or []):
+            if r.get("is_active") is not False:
+                used.update(c.lower() for c in _product_categories(r))
+        return [n for n in names if n.lower() in used]
+    except Exception:   # chips are a convenience: never break the till
+        return []
 
 
 def search_products_by_ids(db, org_id: str, ids: list) -> list:

@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Camera, Search } from 'lucide-react'
 import { ds } from '../../utils/ds'
-import { pickProducts } from '../../services/invoices.service'
+import { pickProducts, pickProductCategories } from '../../services/invoices.service'
 import { lookupCode } from '../../services/inventory.service'
 import { naira, inp } from '../invoices/invoiceUi'
 import SizeSheet from './SizeSheet'   // POS-2
@@ -31,15 +31,18 @@ export default function PosGrid({ onAdd, onAddPicks, onProducts, left, detail, i
   const [open, setOpen] = useState(null)   // POS-2: the product whose size sheet is open
   const [miss, setMiss] = useState('')
   const [cam, setCam] = useState(false)   // SCAN-1: the camera scanner is open
+  const [cats, setCats] = useState([])    // CATEGORY-1: the business's categories (chips above the tiles)
+  const [cat, setCat] = useState('')      // the chosen category ('' = all)
   const dq = useDebounced(q)
   const box = useRef(null)
   useEffect(() => {
     let live = true
-    pickProducts(dq.trim(), 60).then((r) => { if (live) { setRows(r || []); onProducts?.((r || []).map((p) => p.id)) } })
+    pickProducts(dq.trim(), 60, cat).then((r) => { if (live) { setRows(r || []); onProducts?.((r || []).map((p) => p.id)) } })
       .catch(() => { if (live) setRows([]) })
     return () => { live = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dq])
+  }, [dq, cat])
+  useEffect(() => { pickProductCategories().then((r) => setCats(Array.isArray(r) ? r : [])).catch(() => setCats([])) }, [])
 
   const stockOf = (p) => {
     if (!left) return null
@@ -105,8 +108,16 @@ export default function PosGrid({ onAdd, onAddPicks, onProducts, left, detail, i
       </div>
       {cam && <CameraScanner title="Scan to add to the sale" onCode={fromCamera} onClose={() => setCam(false)} />}
       {miss && <div role="status" style={{ color: ds.red, fontSize: 13.5 }}>{miss}</div>}
+      {cats.length > 0 && (
+        <div role="group" aria-label="Product categories" style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 2 }}>
+          {['', ...cats].map((c) => (
+            <button key={c || 'all'} type="button" aria-pressed={cat === c} onClick={() => setCat(c)}
+              style={{ padding: '0 14px', minHeight: 36, borderRadius: 999, border: `1.5px solid ${cat === c ? ds.teal : ds.border}`, background: cat === c ? ds.mint : '#fff', color: ds.dark, fontWeight: 600, fontSize: 13.5, cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: ds.fontDm }}>{c || 'All'}</button>
+          ))}
+        </div>
+      )}
       {rows === null && <div style={{ color: ds.gray }}>Loading products…</div>}
-      {rows && rows.length === 0 && <div style={{ color: ds.gray }}>No products found. Add products in Inventory.</div>}
+      {rows && rows.length === 0 && <div style={{ color: ds.gray }}>{cat ? `No ${cat} found.` : 'No products found. Add products in Inventory.'}</div>}
       <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${compact ? 150 : 170}px, 1fr))`, gap: 10 }}>
         {(rows || []).map((p) => {
           const note = stockNote(p)
@@ -129,7 +140,7 @@ export default function PosGrid({ onAdd, onAddPicks, onProducts, left, detail, i
           )
         })}
       </div>
-      {open && <SizeSheet product={open} here={here} locations={locations || []} left={left}
+      {open && <SizeSheet product={open} here={here} locations={locations || []} left={left} detail={detail}
         onAdd={(picks) => { onAddPicks(open, picks); setOpen(null) }} onClose={() => setOpen(null)} />}
     </div>
   )

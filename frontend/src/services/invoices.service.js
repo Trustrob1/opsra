@@ -27,7 +27,8 @@ export const removeInvoiceLogo   = () => api.delete('/api/v1/invoices/settings/l
 
 // Pickers + summary
 export const getInvoiceSummary   = () => api.get('/api/v1/invoices/summary').then(d)
-export const pickProducts        = (q, limit) => api.get('/api/v1/invoices/products', { params: { ...(q ? { q } : {}), ...(limit ? { limit } : {}) } }).then(d)
+export const pickProducts        = (q, limit, category) => api.get('/api/v1/invoices/products', { params: { ...(q ? { q } : {}), ...(limit ? { limit } : {}), ...(category ? { category } : {}) } }).then(d)
+export const pickProductCategories = () => api.get('/api/v1/invoices/product-categories').then(d)   // CATEGORY-1
 export const pickContacts        = (q) => api.get('/api/v1/invoices/contacts', { params: q ? { q } : {} }).then(d)
 
 // Documents

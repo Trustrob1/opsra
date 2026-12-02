@@ -130,3 +130,9 @@ export const closePurchaseOrder    = (id) => api.post(`/api/v1/inventory/purchas
 export const cancelPurchaseOrder   = (id) => api.post(`/api/v1/inventory/purchase-orders/${id}/cancel`).then(d)
 export const makeBarcodes          = (productIds) => api.post('/api/v1/inventory/barcodes/generate', productIds?.length ? { product_ids: productIds } : {}).then(d)   // BARCODE-1
 export const getAttention          = () => api.get('/api/v1/inventory/attention').then(d)   // ATTN-1
+export const getReorderSuggestions = (locationId) => api.get('/api/v1/inventory/reorder-suggestions', { params: { location_id: locationId } }).then(d)   // PO-2
+export const getBills              = (status, poId) => api.get('/api/v1/inventory/bills', { params: { ...(status ? { status } : {}), ...(poId ? { po_id: poId } : {}) } }).then(d)
+export const createBill            = (body) => api.post('/api/v1/inventory/bills', body).then(d)
+export const payBill               = (id, body) => api.post(`/api/v1/inventory/bills/${id}/pay`, body).then(d)
+export const voidBill              = (id) => api.post(`/api/v1/inventory/bills/${id}/void`).then(d)
+export const importBarcodes        = (rows, replace) => api.post('/api/v1/inventory/barcodes/import', { rows, replace: !!replace }).then(d)   // BARCODE-2

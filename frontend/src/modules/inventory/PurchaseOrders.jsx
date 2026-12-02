@@ -5,14 +5,18 @@
  * whose rest is not coming, or cancel one before anything arrived. Also keeps the supplier list.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { Plus, Trash2 } from 'lucide-react'
+import { Mail, MessageCircle, Plus, Printer, Trash2, Wand2 } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import {
   getSuppliers, createSupplier, updateSupplier, getPurchaseOrders, getPurchaseOrder, createPurchaseOrder, updatePurchaseOrder,
   orderPurchaseOrder, receivePurchaseOrder, closePurchaseOrder, cancelPurchaseOrder, stockError,
+  getReorderSuggestions, getBills,
 } from '../../services/inventory.service'
 import { card, lab, inp, btnP, btnG, btnDanger, disabled, errBox, naira, sizeText, units } from './stockUi'
 import { ProductSearch } from './StockForms'
+import SupplierBills from './SupplierBills'   // PO-2
+import { printOrder, whatsappLink, mailLink } from './printOrder'
+import { getInvoiceSettings } from '../../services/invoices.service'
 
 const STATUS = {
   draft: ['Draft', '#F6F7FA', '#5B6270'], ordered: ['Ordered', '#E4EDFD', '#1F54B8'], part_received: ['Part received', '#FFF3E0', '#9A4A00'],
@@ -32,13 +36,16 @@ export default function PurchaseOrders({ locations, onChanged }) {
   const [suppliers, setSuppliers] = useState([])
   const [sel, setSel] = useState('')
   const [detail, setDetail] = useState(null)
-  const [mode, setMode] = useState('view')   // view | new | edit | suppliers
+  const [mode, setMode] = useState('view')   // view | new | edit | suppliers | bills
+  const [business, setBusiness] = useState('')
+  const [bill, setBill] = useState({ ok: false, open: 0, prefill: null })   // PO-2: bills are for managers; the Inventory Manager just does not see them
   const [err, setErr] = useState('')
   const [msg, setMsg] = useState('')
 
   const loadList = useCallback(() => getPurchaseOrders().then((r) => setList(r?.items || [])).catch((e) => { setList([]); setErr(stockError(e)) }), [])
   const loadSuppliers = useCallback(() => getSuppliers().then((r) => setSuppliers(r?.items || [])).catch(() => setSuppliers([])), [])
-  useEffect(() => { loadList(); loadSuppliers() }, [loadList, loadSuppliers])
+  const loadBillCount = useCallback(() => getBills('open').then((r) => setBill((b) => ({ ...b, ok: true, open: r?.open_count || 0 }))).catch(() => setBill((b) => ({ ...b, ok: false }))), [])
+  useEffect(() => { loadList(); loadSuppliers(); loadBillCount(); getInvoiceSettings().then((x) => setBusiness(x?.business_name || '')).catch(() => {}) }, [loadList, loadSuppliers, loadBillCount])
   useEffect(() => {
     if (!sel) return undefined
     let live = true
@@ -56,6 +63,7 @@ export default function PurchaseOrders({ locations, onChanged }) {
         <div style={head}>Purchase orders</div>
         <button type="button" style={btnP} onClick={() => { setMode('new'); setSel(''); setDetail(null); setErr(''); setMsg('') }}><Plus size={16} />New purchase order</button>
         <button type="button" style={btnG} onClick={() => { setMode('suppliers'); setErr('') }}>Suppliers ({activeSuppliers.length})</button>
+        {bill.ok && <button type="button" style={btnG} onClick={() => { setBill((b) => ({ ...b, prefill: null })); setMode('bills'); setErr('') }}>Supplier bills{bill.open ? ` (${bill.open} unpaid)` : ''}</button>}
         {list === null && <small style={{ color: ds.gray }}>Loading…</small>}
         {list && list.length === 0 && <small style={{ color: ds.gray }}>No orders yet. Make one when you order from a supplier, then receive it when the goods arrive.</small>}
         {(list || []).map((o) => (
@@ -71,16 +79,18 @@ export default function PurchaseOrders({ locations, onChanged }) {
         {err && <div role="alert" style={errBox}>{err}</div>}
         {msg && <div role="status" style={{ ...errBox, background: '#EAF7EE', borderColor: '#BFE3CB', color: '#1A7A40' }}>{msg}</div>}
         {mode === 'suppliers' ? <Suppliers suppliers={suppliers} onChanged={loadSuppliers} onClose={() => setMode('view')} />
+          : mode === 'bills' ? <SupplierBills key={bill.prefill?.po_id || 'list'} suppliers={suppliers} orders={list || []} prefill={bill.prefill} onChanged={loadBillCount} onClose={() => setMode('view')} />
           : mode === 'new' || mode === 'edit' ? <OrderForm key={mode + (detail?.id || '')} locations={locations} suppliers={activeSuppliers} initial={mode === 'edit' ? detail : null}
             onSaved={(o) => changed(o, mode === 'edit' ? 'Order saved.' : `${o.number} ${o.status === 'draft' ? 'saved as a draft' : 'placed'}.`)} onCancel={() => setMode('view')} onSuppliers={() => setMode('suppliers')} />
-            : detail ? <OrderView key={detail.id + detail.status + detail.units_received} order={detail} onChanged={changed} onEdit={() => setMode('edit')} onError={setErr} />
+            : detail ? <OrderView key={detail.id + detail.status + detail.units_received} order={detail} onChanged={changed} onEdit={() => setMode('edit')} onError={setErr} business={business} canBill={bill.ok}
+                onBill={(o) => { setBill((b) => ({ ...b, prefill: o })); setMode('bills'); setErr('') }} />
               : <div style={{ ...card, color: ds.gray }}>{sel ? 'Loading…' : 'Pick an order, or make a new one.'}</div>}
       </div>
     </div>
   )
 }
 
-function OrderView({ order, onChanged, onEdit, onError }) {
+function OrderView({ order, onChanged, onEdit, onError, business, canBill, onBill }) {
   const open = ['ordered', 'part_received'].includes(order.status)
   const [recv, setRecv] = useState(() => Object.fromEntries(order.items.map((i) => [i.id, String(Math.max(0, i.qty_ordered - i.qty_received))])))
   const [busy, setBusy] = useState('')
@@ -150,6 +160,16 @@ function OrderView({ order, onChanged, onEdit, onError }) {
         {['draft', 'ordered'].includes(order.status) && <button type="button" style={{ ...btnG, color: ds.red, borderColor: '#F5C2C2' }} onClick={() => setAsk('cancel')}>Cancel order</button>}
         {open && why && <small style={{ color: ds.gray }}>{why}</small>}
       </div>
+      {order.status !== 'cancelled' && (
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', borderTop: `1px solid ${ds.border}`, paddingTop: 12 }}>
+          <span style={{ color: ds.gray, fontSize: 13.5 }}>Send to the supplier:</span>
+          <button type="button" style={{ ...btnG, minHeight: 38 }} onClick={() => printOrder(order, business)}><Printer size={15} />Print or save as PDF</button>
+          <a href={whatsappLink(order, business)} target="_blank" rel="noopener noreferrer" style={{ ...btnG, minHeight: 38, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 6 }}><MessageCircle size={15} />WhatsApp</a>
+          {order.supplier_email && <a href={mailLink(order, business)} style={{ ...btnG, minHeight: 38, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 6 }}><Mail size={15} />Email</a>}
+          {canBill && order.status !== 'draft' && <button type="button" style={{ ...btnG, minHeight: 38 }} onClick={() => onBill({ po_id: order.id, supplier_id: order.supplier_id,
+            amount: order.items.reduce((s2, i) => s2 + (i.unit_cost || 0) * i.qty_received, 0) || order.total })}>Record supplier bill</button>}
+        </div>
+      )}
     </div>
   )
 }
@@ -164,6 +184,24 @@ function OrderForm({ locations, suppliers, initial, onSaved, onCancel, onSupplie
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
   const setLine = (k, patch) => setLines((ls) => ls.map((l) => (l.key === k ? { ...l, ...patch } : l)))
+  const [sugg, setSugg] = useState('')   // PO-2: message after 'Add low-stock items'
+  const addLow = async () => {
+    if (!loc) return
+    setSugg('Looking…')
+    try {
+      const r = await getReorderSuggestions(loc)
+      const found = r?.items || []
+      setLines((ls) => {
+        const next = [...ls]
+        found.forEach((x) => {
+          if (next.some((l) => l.product_id === x.product_id && (l.variant || '') === x.variant)) return
+          next.push({ key: key(), product_id: x.product_id, title: x.title, sizes: x.variant ? [x.variant] : [], variant: x.variant, quantity: String(x.suggested), unit_cost: x.unit_cost != null ? String(x.unit_cost) : '' })
+        })
+        return next
+      })
+      setSugg(found.length ? 'Added what is low here, enough to reach twice the reorder level, less what is already on order. Change any quantity.' : 'Nothing is low at this location, or it is already on order.')
+    } catch (e) { setSugg(stockError(e, 'Could not look up what is low.')) }
+  }
   const add = (p) => setLines((ls) => [...ls, { key: key(), product_id: p.id, title: p.title, sizes: p.sizes, variant: p.sizes.length === 1 ? p.sizes[0] : '', quantity: '', unit_cost: '' }])
   const costOk = (c) => c === '' || /^\d+(\.\d{1,2})?$/.test(c)
   const dupe = lines.find((l, i) => lines.findIndex((x) => x.product_id === l.product_id && x.variant === l.variant) !== i)
@@ -217,6 +255,10 @@ function OrderForm({ locations, suppliers, initial, onSaved, onCancel, onSupplie
         </div>
       ))}
       <ProductSearch onPick={add} autoFocus={!lines.length && !initial} />
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={addLow} disabled={!loc || sugg === 'Looking…'}><Wand2 size={15} />Add low-stock items for {act.find((l) => l.id === loc)?.name || 'this location'}</button>
+        {sugg && <small style={{ color: ds.gray, flex: '1 1 260px' }}>{sugg}</small>}
+      </div>
       <div><label style={lab} htmlFor="po-note">Note (optional)</label><input id="po-note" style={inp} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} /></div>
       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 18, fontWeight: 700, color: ds.dark }}><span>Order total</span><span>{naira(total)}</span></div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>

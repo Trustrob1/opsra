@@ -4,10 +4,10 @@
  * product the Catalog tab shows, so it can be invoiced, received into stock and sold straight away.
  * Owners and operations managers only (the server checks again).
  */
-import { useState } from 'react'
-import { PackagePlus, Plus, Trash2 } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ImagePlus, PackagePlus, Plus, Trash2 } from 'lucide-react'
 import { ds } from '../../utils/ds'
-import { createCatalogItem } from '../../services/admin.service'
+import { createCatalogItem, uploadCatalogImage } from '../../services/admin.service'
 import StockModal from './StockModal'
 import { lab, inp, btnP, btnG, disabled, errBox } from './stockUi'
 import WhyDisabled from '../../shared/WhyDisabled'
@@ -37,6 +37,18 @@ export default function AddProduct({ onClose, onDone }) {
   const [sizes, setSizes] = useState([newSize()])
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const [photo, setPhoto] = useState(null)       // PHOTO-1: an optional picture (jpeg, png or webp, up to 5 MB)
+  const [preview, setPreview] = useState('')
+  const pick = useRef(null)
+  useEffect(() => { if (!photo) { setPreview(''); return undefined } const u = URL.createObjectURL(photo); setPreview(u); return () => URL.revokeObjectURL(u) }, [photo])
+  const choosePhoto = (e) => {
+    const f = e.target.files?.[0]
+    e.target.value = ''
+    if (!f) return
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(f.type)) { setErr('Choose a JPEG, PNG or WebP picture.'); return }
+    if (f.size > 5 * 1024 * 1024) { setErr('That picture is over 5 MB. Choose a smaller one.'); return }
+    setErr(''); setPhoto(f)
+  }
 
   const setSize = (key, patch) => setSizes((l) => l.map((s) => (s.key === key ? { ...s, ...patch } : s)))
   const hasSizes = sizes.some((s) => s.title.trim())
@@ -51,12 +63,16 @@ export default function AddProduct({ onClose, onDone }) {
     const firstPrice = price.trim() || cleaned.variants.find((v) => v.price)?.price
     setBusy(true)
     try {
-      await createCatalogItem({
+      const made = await createCatalogItem({
         title: title.trim(),
         ...(firstPrice ? { price: Number(firstPrice) } : {}),
         ...(cleaned.variants.length ? { variants: cleaned.variants } : {}),
       })
-      onDone(`${title.trim()} was added. Use Receive stock to add its first units.`)
+      let note = ''
+      if (photo && made?.id) {   // the product exists now: a failed picture must not undo it
+        try { const f = new FormData(); f.append('file', photo); await uploadCatalogImage(made.id, f) } catch { note = ' The picture could not be saved: add it from the Catalog tab.' }
+      }
+      onDone(`${title.trim()} was added. Use Receive stock to add its first units.${note}`)
     } catch (e) {
       const d = e?.response?.data?.detail
       setErr(typeof d === 'string' ? d : 'The product could not be added. Please try again.')
@@ -81,6 +97,16 @@ export default function AddProduct({ onClose, onDone }) {
           <label style={lab} htmlFor="ap-price">Price (₦)</label>
           <input id="ap-price" style={inp} inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} />
           <small style={{ color: ds.gray }}>Used for every size that has no price of its own.</small>
+        </div>
+        <div>
+          <div style={{ ...lab, marginBottom: 8 }}>Picture (optional)</div>
+          <input ref={pick} type="file" accept="image/jpeg,image/png,image/webp" onChange={choosePhoto} style={{ display: 'none' }} aria-label="Choose a picture" />
+          <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+            {preview && <img src={preview} alt="" style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 10, border: `1px solid ${ds.border}` }} />}
+            <button type="button" style={btnG} onClick={() => pick.current?.click()}><ImagePlus size={16} />{photo ? 'Change picture' : 'Add a picture'}</button>
+            {photo && <button type="button" style={btnG} onClick={() => setPhoto(null)}>Remove</button>}
+          </div>
+          <small style={{ color: ds.gray }}>Shows on the till tile and on invoices.</small>
         </div>
         <div>
           <div style={{ ...lab, marginBottom: 8 }}>Sizes (leave empty for a product with one size)</div>

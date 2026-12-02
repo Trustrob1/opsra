@@ -109,6 +109,7 @@ def _view(po: dict, items: list, suppliers: dict, locations: dict) -> dict:
     return {"id": po["id"], "number": po["number"], "status": po["status"], "supplier_id": po["supplier_id"],
             "supplier_name": (suppliers.get(po["supplier_id"]) or {}).get("name"),
             "supplier_phone": (suppliers.get(po["supplier_id"]) or {}).get("phone"),
+            "supplier_email": (suppliers.get(po["supplier_id"]) or {}).get("email"),
             "location_id": po["location_id"], "location_name": (locations.get(po["location_id"]) or {}).get("name"),
             "expected_date": po.get("expected_date"), "note": po.get("note"), "closed_short": bool(po.get("closed_short")),
             "created_at": po.get("created_at"), "ordered_at": po.get("ordered_at"), "received_at": po.get("received_at"),
@@ -120,7 +121,7 @@ def _view(po: dict, items: list, suppliers: dict, locations: dict) -> dict:
 
 
 def _lookups(db, org_id: str) -> tuple:
-    return ({s["id"]: s for s in _rows(db.table("suppliers").select("id, name, phone").eq("org_id", org_id).execute())},
+    return ({s["id"]: s for s in _rows(db.table("suppliers").select("id, name, phone, email").eq("org_id", org_id).execute())},
             {l["id"]: l for l in stock.list_locations(db, org_id)})
 
 
@@ -314,3 +315,51 @@ def receive(db, org_id: str, user_id: Optional[str], po_id: str, body: dict) -> 
     db.table("purchase_orders").update({"status": "received" if done else "part_received", **({"received_at": _now()} if done else {})}) \
         .eq("org_id", org_id).eq("id", po["id"]).in_("status", list(OPEN)).execute()
     return get_order(db, org_id, po["id"])
+
+
+# ───────────────────────────── PO-2: what to reorder ─────────────────────────────
+
+def reorder_suggestions(db, org_id: str, location_id: str) -> list:
+    """Sizes at this location at or below their reorder level, with how many to order: enough to reach twice the
+    reorder level, less what is already on order to this location. Sizes with no reorder level (0) are not suggested."""
+    stock._location(db, org_id, location_id)
+    default = int(stock.get_settings(db, org_id).get("default_reorder_level") or 0)
+    items = _rows(db.table("stock_items").select("id, product_id, variant, reorder_level, cost_price").eq("org_id", org_id).execute())
+    if not items:
+        return []
+    avail: dict = {}
+    for lv in _rows(db.table("stock_levels").select("item_id, on_hand, held, sold_pending").eq("org_id", org_id)
+                    .eq("location_id", str(location_id)).in_("item_id", [i["id"] for i in items]).execute()):
+        avail[lv["item_id"]] = int(lv.get("on_hand") or 0) - int(lv.get("held") or 0) - int(lv.get("sold_pending") or 0)
+    on_order: dict = {}
+    pos = [p["id"] for p in _rows(db.table("purchase_orders").select("id").eq("org_id", org_id).eq("location_id", str(location_id))
+                                 .in_("status", list(OPEN)).execute())]
+    if pos:
+        for l in _rows(db.table("purchase_order_items").select("product_id, variant, qty_ordered, qty_received").eq("org_id", org_id).in_("po_id", pos).execute()):
+            k = (l["product_id"], l.get("variant") or "")
+            on_order[k] = on_order.get(k, 0) + max(0, int(l["qty_ordered"]) - int(l["qty_received"]))
+    pick = []
+    for i in items:
+        reorder = int(i["reorder_level"]) if i.get("reorder_level") is not None else default
+        if reorder <= 0:
+            continue
+        have = avail.get(i["id"], 0)
+        if have > reorder:
+            continue
+        ordered = on_order.get((i["product_id"], i.get("variant") or ""), 0)
+        want = reorder * 2 - have - ordered
+        if want > 0:
+            pick.append((i, have, reorder, ordered, want))
+    if not pick:
+        return []
+    titles = {p["id"]: p for p in stock._products(db, org_id, list({i["product_id"] for i, *_ in pick}))}
+    out = []
+    for i, have, reorder, ordered, want in pick:
+        p = titles.get(i["product_id"])
+        if not p or p.get("is_active") is False:
+            continue
+        out.append({"product_id": i["product_id"], "title": p.get("title"), "variant": i.get("variant") or "", "available": have,
+                    "reorder": reorder, "on_order": ordered, "suggested": want,
+                    "unit_cost": float(i["cost_price"]) if i.get("cost_price") is not None else None})
+    out.sort(key=lambda r: (str(r["title"]).lower(), r["variant"].lower()))
+    return out

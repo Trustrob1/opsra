@@ -20,10 +20,12 @@ const FULFIL = [
 const stepBtn = { width: 40, height: 40, borderRadius: 10, border: `1.5px solid ${ds.border}`, background: '#fff', cursor: 'pointer', display: 'grid', placeItems: 'center', color: ds.dark }
 const price = (p, z) => Number(z.price ?? p.price) || 0
 
-export default function SizeSheet({ product, here, locations, left, onAdd, onClose }) {
+export default function SizeSheet({ product, here, locations, left, detail, onAdd, onClose }) {
   const isMobile = useIsMobile()
   const sizes = product.sizes || []
   const mine = left?.[product.id] || null                       // { size: n } at this location
+  const reorder = detail?.[product.id] || {}                    // { size: { here, reorder } }: the admin's reorder level (POS-3)
+  const isLow = (size, n) => n <= (reorder[size]?.reorder ?? 2) // no reorder level known: the old 'two or fewer'
   const others = useMemo(() => locations.filter((l) => l.id !== here?.id), [locations, here])
   const [qty, setQty] = useState({})                            // { size: n } from this location
   const [away, setAway] = useState({})                          // { size: { loc, qty, fulfil } } from another location
@@ -100,7 +102,7 @@ export default function SizeSheet({ product, here, locations, left, onAdd, onClo
                   <div style={{ fontWeight: 600, color: ds.dark }}>{naira(price(product, z))}</div>
                   <div style={{ minWidth: 96, textAlign: 'right', fontSize: 13.5 }}>
                     {n === null ? null : out ? <span style={{ color: ds.red, fontWeight: 600 }}>Out here</span>
-                      : <span style={{ color: n <= 2 ? '#9A4A00' : ds.gray, fontWeight: n <= 2 ? 600 : 400 }}>{n === 1 ? 'Only 1 left' : `${n} left`}</span>}
+                      : <span style={{ color: isLow(z.title, n) ? '#9A4A00' : ds.gray, fontWeight: isLow(z.title, n) ? 600 : 400 }}>{n === 1 ? 'Only 1 left' : `${n} left`}</span>}
                   </div>
                   {out ? (
                     elsewhere === null ? <span style={{ color: ds.gray, fontSize: 13 }}>Checking…</span>

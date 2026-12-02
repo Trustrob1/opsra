@@ -270,10 +270,10 @@ def upload_catalog_image(
     current_images = list((item or {}).get("catalog_images") or [])
     updated_images = current_images + [public_url]
 
-    db.table("products").update({
-        "catalog_images": updated_images,
-        "updated_at": datetime.now(timezone.utc).isoformat(),
-    }).eq("org_id", org_id).eq("id", item_id).execute()
+    patch = {"catalog_images": updated_images, "updated_at": datetime.now(timezone.utc).isoformat()}
+    if not (item or {}).get("image_url"):
+        patch["image_url"] = public_url   # PHOTO-1: the first photo is the one the till and invoices show
+    db.table("products").update(patch).eq("org_id", org_id).eq("id", item_id).execute()
 
     return public_url
 

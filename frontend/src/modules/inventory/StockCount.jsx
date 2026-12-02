@@ -4,10 +4,11 @@
  * then Finish and adjust. Lines left empty are not counted and stay as they are. Saves as you go.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Camera, ScanLine } from 'lucide-react'
+import { Camera, Printer, ScanLine } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { listCounts, startCount, getCount, saveCountLines, finishCount, cancelCount, stockError } from '../../services/inventory.service'
 import { card, inp, btnP, btnG, disabled, errBox, dateTime } from './stockUi'
+import { printCountSheet } from './printCountSheet'   // COUNT-2
 import CameraScanner from '../../shared/CameraScanner'   // SCAN-1
 import { cameraScanSupported } from '../../shared/cameraSupport'
 
@@ -116,9 +117,12 @@ function CountScreen({ count, onBack, onDone }) {
             onChange={(e) => { setQ(e.target.value); setMsg('') }} onKeyDown={onScan}
             style={{ border: 'none', outline: 'none', font: 'inherit', fontSize: 16, flex: 1, background: 'transparent' }} />
         </label>
-        {cameraScanSupported() && (
-          <button type="button" style={{ ...btnG, justifySelf: 'start' }} onClick={() => setCam(true)}><Camera size={16} />Scan with the camera</button>
-        )}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {cameraScanSupported() && (
+            <button type="button" style={btnG} onClick={() => setCam(true)}><Camera size={16} />Scan with the camera</button>
+          )}
+          <button type="button" style={btnG} onClick={() => printCountSheet(c)}><Printer size={16} />Print count sheet</button>
+        </div>
         {cam && <CameraScanner title="Scan to count" onCode={countCode} onClose={() => setCam(false)} />}
         {msg && <div role="status" style={{ color: ds.gray, fontSize: 13.5 }}>{msg}</div>}
         {err && <div role="alert" style={errBox}>{err}</div>}

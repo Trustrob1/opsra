@@ -7,7 +7,7 @@
  * POS-1 — laid out like a till: product tiles on the left, the sale on the right (phone: tiles, then a Review step).
  */
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, CheckCircle2, Clock, Minus, Plus, Printer, ShoppingCart, Trash2, X } from 'lucide-react'
+import { ArrowLeft, CheckCircle2, Clock, Minus, Pause, Plus, Printer, ShoppingCart, Trash2, X } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import {
   makeSale, finishSale, getStockCheck, issueDoc, requestStock, getInvoiceSettings, apiError, errorCode, errorData,
@@ -20,6 +20,8 @@ import { useStock, startLocation, rememberLocation, useStockDetail } from '../in
 import ShortStockDialog from '../invoices/ShortStockDialog'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import PosGrid from './PosGrid'   // POS-1
+import useAuthStore from '../../store/authStore'
+import { useParkedSales } from './parkedSales'   // PARK-1
 import { printSlip } from '../invoices/printSlip'   // RECEIPT-1
 
 const MANUAL = ['bank_transfer', 'cash', 'pos', 'ussd', 'other']
@@ -39,6 +41,8 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
   const isMobile = useIsMobile()
   const [view, setView] = useState('items')   // phone only: 'items' | 'cart'
   const [gridIds, setGridIds] = useState([])
+  const parked = useParkedSales(useAuthStore((st) => st.user?.id))   // PARK-1
+  const [showParked, setShowParked] = useState(false)
   const set = (patch) => setF((x) => ({ ...x, ...patch }))
 
   useEffect(() => {
@@ -308,9 +312,48 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
     </section>
   )
 
+  // PARK-1: set this sale aside, serve someone else, come back to it. Resuming while a sale is open parks that one (a swap, nothing is lost).
+  const parkNow = () => {
+    if (!f.items.length) return
+    if (!parked.park(f, totals.total)) { setErr(parked.full ? 'You have 10 parked sales. Resume or delete one first.' : 'This browser would not keep the parked sale.'); return }
+    setF(blank()); setErr(''); setView('items')
+  }
+  const resume = (id) => {
+    const keep = f.items.length ? f : null
+    const form = parked.take(id)
+    if (!form) return
+    if (keep) parked.park(keep, totals.total)
+    setF({ ...blank(), ...form, paid_at: todayYmd() }); setShowParked(false); setErr('')
+  }
+  const sum = (form) => form.items.reduce((n, l) => n + num(l.quantity), 0)
+  const parkBar = (parked.list.length > 0 || f.items.length > 0) && (
+    <div style={{ display: 'grid', gap: 8 }}>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        {f.items.length > 0 && <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={parkNow}><Pause size={15} />Park this sale</button>}
+        {parked.list.length > 0 && <button type="button" aria-expanded={showParked} style={{ ...btnG, minHeight: 40 }} onClick={() => setShowParked((v) => !v)}>Parked sales ({parked.list.length})</button>}
+      </div>
+      {showParked && parked.list.length > 0 && (
+        <div style={{ border: `1.5px solid ${ds.border}`, borderRadius: 12, overflow: 'hidden' }}>
+          {parked.list.map((p) => (
+            <div key={p.id} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '10px 12px', borderTop: `1px solid ${ds.border}`, flexWrap: 'wrap' }}>
+              <div style={{ flex: '1 1 160px', minWidth: 0 }}>
+                <b style={{ color: ds.dark }}>{p.form.customer_name?.trim() || 'No name yet'}</b>
+                <div style={{ color: ds.gray, fontSize: 12.5 }}>{sum(p.form)} item{sum(p.form) === 1 ? '' : 's'} · {naira(p.total)} · {new Date(p.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</div>
+              </div>
+              <button type="button" style={{ ...btnP, minHeight: 36, padding: '0 14px' }} onClick={() => resume(p.id)}>Resume</button>
+              <button type="button" aria-label={`Delete the parked sale for ${p.form.customer_name?.trim() || 'no name'}`} style={{ ...btnG, minHeight: 36, padding: '0 10px', color: ds.red }} onClick={() => parked.drop(p.id)}><Trash2 size={15} /></button>
+            </div>
+          ))}
+          <div style={{ padding: '8px 12px', color: ds.gray, fontSize: 12.5, background: '#F9FAFC' }}>Parked sales stay on this device and do not hold the stock. It is checked again when you charge.</div>
+        </div>
+      )}
+    </div>
+  )
+
   const cart = (
     <div style={{ ...card, display: 'grid', gap: 16, ...(isMobile ? {} : { position: 'sticky', top: 8, maxHeight: 'calc(100vh - 24px)', overflowY: 'auto' }) }}>
       {isMobile && <button type="button" style={{ ...btnG, justifySelf: 'start' }} onClick={() => setView('items')}><ArrowLeft size={16} />Add more items</button>}
+      {parkBar}
       {lines}{customer}{payBox}
       {err && <div role="alert" style={{ color: ds.red, fontSize: 14 }}>{err}</div>}
       <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
@@ -327,7 +370,7 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
   if (isMobile) {
     return (
       <div style={{ display: 'grid', gap: 12, paddingBottom: view === 'items' ? 76 : 0 }}>
-        {view === 'items' ? grid : cart}
+        {view === 'items' ? <>{parkBar}{grid}</> : cart}
         {view === 'items' && (
           <div style={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 30, background: '#fff', borderTop: `1px solid ${ds.border}`, padding: '10px 14px' }}>
             <button type="button" style={disabled({ ...btnP, width: '100%', minHeight: 54, fontSize: 16 }, !count)} disabled={!count} onClick={() => setView('cart')}>
