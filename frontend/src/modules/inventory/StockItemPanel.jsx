@@ -4,11 +4,13 @@
  * and SKU, plus shortcuts to Receive and Adjust for it.
  */
 import { useEffect, useState } from 'react'
-import { Package } from 'lucide-react'
+import { Camera, Package } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { getStockHistory, updateStockItem, stockError } from '../../services/inventory.service'
 import StockModal from './StockModal'
 import SellingPrice from './SellingPrice'   // PRICE-1
+import CameraScanner from '../../shared/CameraScanner'   // SCAN-1
+import { cameraScanSupported } from '../../shared/cameraSupport'
 import { lab, inp, btnP, btnG, disabled, errBox, units, signed, dateTime, naira, th, td } from './stockUi'
 
 export default function StockItemPanel({ row, locations, canManage, canPrice, onClose, onChanged, onReceive, onAdjust }) {
@@ -17,6 +19,7 @@ export default function StockItemPanel({ row, locations, canManage, canPrice, on
   const [reorder, setReorder] = useState(String(row.reorder_level ?? ''))
   const [sku, setSku] = useState(row.sku || '')
   const [barcode, setBarcode] = useState(row.barcode || '')   // COUNT-1
+  const [cam, setCam] = useState(false)   // SCAN-1
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
@@ -86,7 +89,11 @@ export default function StockItemPanel({ row, locations, canManage, canPrice, on
             <div><label style={lab} htmlFor="it-sku">SKU</label>
               <input id="it-sku" style={inp} maxLength={100} value={sku} onChange={(e) => setSku(e.target.value)} /></div>
             <div><label style={lab} htmlFor="it-barcode">Barcode</label>
-              <input id="it-barcode" style={inp} maxLength={100} placeholder="Scan it here" value={barcode} onChange={(e) => setBarcode(e.target.value)} /></div>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <input id="it-barcode" style={inp} maxLength={100} placeholder="Scan it here" value={barcode} onChange={(e) => setBarcode(e.target.value)} />
+                {cameraScanSupported() && <button type="button" aria-label="Scan the barcode with the camera" style={{ ...btnG, minHeight: 44, padding: '0 12px' }} onClick={() => setCam(true)}><Camera size={18} /></button>}
+              </div>
+              {cam && <CameraScanner once title="Scan this product's barcode" onCode={(code) => { setBarcode(code.slice(0, 100)); return 'Barcode filled in. Press Save details.' }} onClose={() => setCam(false)} />}</div>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 12 }}>
             <button type="button" style={disabled(btnG, busy || !costOk || !reorderOk)} disabled={busy || !costOk || !reorderOk} onClick={save}>{busy ? 'Saving…' : 'Save details'}</button>

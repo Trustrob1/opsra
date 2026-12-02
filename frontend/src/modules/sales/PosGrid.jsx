@@ -4,12 +4,14 @@
  * in sizes opens the size sheet (POS-2). Pressing Enter with one match adds it (a barcode scanner types and presses Enter).
  */
 import { useEffect, useRef, useState } from 'react'
-import { Search } from 'lucide-react'
+import { Camera, Search } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { pickProducts } from '../../services/invoices.service'
 import { lookupCode } from '../../services/inventory.service'
 import { naira, inp } from '../invoices/invoiceUi'
 import SizeSheet from './SizeSheet'   // POS-2
+import CameraScanner from '../../shared/CameraScanner'   // SCAN-1
+import { cameraScanSupported } from '../../shared/cameraSupport'
 
 const useDebounced = (value, ms = 250) => {
   const [v, setV] = useState(value)
@@ -28,6 +30,7 @@ export default function PosGrid({ onAdd, onAddPicks, onProducts, left, detail, i
   const [rows, setRows] = useState(null)
   const [open, setOpen] = useState(null)   // POS-2: the product whose size sheet is open
   const [miss, setMiss] = useState('')
+  const [cam, setCam] = useState(false)   // SCAN-1: the camera scanner is open
   const dq = useDebounced(q)
   const box = useRef(null)
   useEffect(() => {
@@ -66,6 +69,14 @@ export default function PosGrid({ onAdd, onAddPicks, onProducts, left, detail, i
     return { text: `${n} left here`, color: ds.gray }
   }
   const tap = (p) => { if (p.sizes?.length > 1) setOpen(p); else onAdd(p, p.sizes?.[0] || null) }
+  const fromCamera = async (code) => {   // SCAN-1: same as typing a scanned code and pressing Enter
+    const r = await lookupCode(code)
+    if (!r?.product) return `Nothing found for "${code}".`
+    const size = r.variant ? (r.product.sizes || []).find((z) => z.title === r.variant) || null : null
+    if (!size && r.product.sizes?.length > 1) { setCam(false); setOpen(r.product); return '' }   // no size on the barcode: choose it
+    onAdd(r.product, size || r.product.sizes?.[0] || null)
+    return `Added ${r.product.title}${size ? ` · ${size.title}` : ''}`
+  }
   const onKey = (e) => {
     if (e.key !== 'Enter') return
     e.preventDefault()
@@ -84,9 +95,15 @@ export default function PosGrid({ onAdd, onAddPicks, onProducts, left, detail, i
     <div style={{ display: 'grid', gap: 12 }} ref={box}>
       <div style={{ position: 'relative' }}>
         <Search size={16} color={ds.gray} style={{ position: 'absolute', left: 12, top: 14 }} />
-        <input style={{ ...inp, paddingLeft: 34 }} autoFocus={!compact} placeholder="Search or scan a product" aria-label="Search or scan a product"
+        <input style={{ ...inp, paddingLeft: 34, ...(cameraScanSupported() ? { paddingRight: 52 } : {}) }} autoFocus={!compact} placeholder="Search or scan a product" aria-label="Search or scan a product"
           value={q} maxLength={100} onChange={(e) => { setQ(e.target.value); setMiss('') }} onKeyDown={onKey} />
+        {cameraScanSupported() && (
+          <button type="button" aria-label="Scan with the camera" onClick={() => setCam(true)}
+            style={{ position: 'absolute', right: 4, top: 4, width: 44, height: 44, borderRadius: 10, border: 'none', background: ds.mint, color: ds.tealDark, display: 'grid', placeItems: 'center', cursor: 'pointer' }}>
+            <Camera size={20} /></button>
+        )}
       </div>
+      {cam && <CameraScanner title="Scan to add to the sale" onCode={fromCamera} onClose={() => setCam(false)} />}
       {miss && <div role="status" style={{ color: ds.red, fontSize: 13.5 }}>{miss}</div>}
       {rows === null && <div style={{ color: ds.gray }}>Loading products…</div>}
       {rows && rows.length === 0 && <div style={{ color: ds.gray }}>No products found. Add products in Inventory.</div>}

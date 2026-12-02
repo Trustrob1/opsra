@@ -4,10 +4,12 @@
  * then Finish and adjust. Lines left empty are not counted and stay as they are. Saves as you go.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ScanLine } from 'lucide-react'
+import { Camera, ScanLine } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { listCounts, startCount, getCount, saveCountLines, finishCount, cancelCount, stockError } from '../../services/inventory.service'
 import { card, inp, btnP, btnG, disabled, errBox, dateTime } from './stockUi'
+import CameraScanner from '../../shared/CameraScanner'   // SCAN-1
+import { cameraScanSupported } from '../../shared/cameraSupport'
 
 const pill = (d) => {
   if (d == null) return <span style={{ background: '#F6F7FA', color: ds.gray, borderRadius: 999, padding: '4px 10px', fontSize: 12.5, fontWeight: 700 }}>Not counted</span>
@@ -68,24 +70,30 @@ function CountScreen({ count, onBack, onDone }) {
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const scan = useRef(null)
+  const [cam, setCam] = useState(false)   // SCAN-1
 
   const merge = (res) => setC(res)
   const payload = () => c.lines.map((l) => ({ line_id: l.id, counted: vals[l.id] === '' || vals[l.id] == null ? null : Number(vals[l.id]) }))
   const save = () => saveCountLines(c.id, payload()).then(merge)
   const diffOf = (l) => (vals[l.id] === '' || vals[l.id] == null ? null : Number(vals[l.id]) - l.on_hand_now)
 
-  const onScan = (e) => {
-    if (e.key !== 'Enter') return
-    e.preventDefault()
-    const code = q.trim().toLowerCase()
-    if (!code) return
+  const countCode = (raw) => {   // a scanned code (handheld, typed or camera): add one to the matching line; returns what to tell the user
+    const code = String(raw).trim().toLowerCase()
+    if (!code) return ''
     const hit = c.lines.find((l) => (l.barcode || '').toLowerCase() === code) || c.lines.find((l) => (l.sku || '').toLowerCase() === code)
     const only = c.lines.filter((l) => `${l.title} ${l.variant}`.toLowerCase().includes(code))
     const line = hit || (only.length === 1 ? only[0] : null)
-    if (!line) { setMsg(`Nothing matches "${q.trim()}".`); return }
-    setMsg(`${line.title}${line.variant ? ` · ${line.variant}` : ''}: ${Number(vals[line.id] || 0) + 1}`)
+    if (!line) return `Nothing matches "${String(raw).trim()}".`
     setVals((v) => ({ ...v, [line.id]: String(Number(v[line.id] || 0) + 1) }))
-    setQ('')
+    return `${line.title}${line.variant ? ` · ${line.variant}` : ''}: ${Number(vals[line.id] || 0) + 1}`
+  }
+  const onScan = (e) => {
+    if (e.key !== 'Enter') return
+    e.preventDefault()
+    if (!q.trim()) return
+    const out = countCode(q)
+    setMsg(out)
+    if (!out.startsWith('Nothing matches')) setQ('')
   }
   const shown = c.lines.filter((l) => !q.trim() || `${l.title} ${l.variant} ${l.sku || ''} ${l.barcode || ''}`.toLowerCase().includes(q.trim().toLowerCase()))
   const counted = c.lines.filter((l) => vals[l.id] !== '' && vals[l.id] != null).length
@@ -108,6 +116,10 @@ function CountScreen({ count, onBack, onDone }) {
             onChange={(e) => { setQ(e.target.value); setMsg('') }} onKeyDown={onScan}
             style={{ border: 'none', outline: 'none', font: 'inherit', fontSize: 16, flex: 1, background: 'transparent' }} />
         </label>
+        {cameraScanSupported() && (
+          <button type="button" style={{ ...btnG, justifySelf: 'start' }} onClick={() => setCam(true)}><Camera size={16} />Scan with the camera</button>
+        )}
+        {cam && <CameraScanner title="Scan to count" onCode={countCode} onClose={() => setCam(false)} />}
         {msg && <div role="status" style={{ color: ds.gray, fontSize: 13.5 }}>{msg}</div>}
         {err && <div role="alert" style={errBox}>{err}</div>}
         <div style={{ overflowX: 'auto', border: `1.5px solid ${ds.border}`, borderRadius: 12 }}>
