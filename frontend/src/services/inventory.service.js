@@ -129,3 +129,4 @@ export const receivePurchaseOrder  = (id, body) => api.post(`/api/v1/inventory/p
 export const closePurchaseOrder    = (id) => api.post(`/api/v1/inventory/purchase-orders/${id}/close`).then(d)
 export const cancelPurchaseOrder   = (id) => api.post(`/api/v1/inventory/purchase-orders/${id}/cancel`).then(d)
 export const makeBarcodes          = (productIds) => api.post('/api/v1/inventory/barcodes/generate', productIds?.length ? { product_ids: productIds } : {}).then(d)   // BARCODE-1
+export const getAttention          = () => api.get('/api/v1/inventory/attention').then(d)   // ATTN-1

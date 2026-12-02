@@ -13,7 +13,7 @@ import { Boxes, PackagePlus, Plus, Search, SlidersHorizontal, Truck } from 'luci
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import useAuthStore from '../../store/authStore'
-import { getStock, getHolds, stockError, isPlanBlocked } from '../../services/inventory.service'
+import { getStock, getHolds, getAttention, stockError, isPlanBlocked } from '../../services/inventory.service'
 import { card, inp, btnP, btnG, units, nairaShort, sizeText, th, td } from './stockUi'
 import { ReceiveStock, AdjustStock } from './StockForms'
 import StockItemPanel from './StockItemPanel'
@@ -48,6 +48,7 @@ export default function InventoryModule() {
   const [note, setNote] = useState('')
   const [moved, setMoved] = useState(0)           // bumps the Moves list after Move stock
   const [check, setCheck] = useState(null)        // HOLDS-1: on hand = available + held + to deliver
+  const [att, setAtt] = useState({})              // ATTN-1: numbers on the tab pills
   const [holdOf, setHoldOf] = useState(null)      // HOLDS-1: { filter, reason } behind a Held / To deliver number
 
   useEffect(() => { const t = setTimeout(() => setDq(q.trim()), 300); return () => clearTimeout(t) }, [q])
@@ -62,6 +63,12 @@ export default function InventoryModule() {
       setData((d) => d || { items: [], locations: [], settings: {}, summary: {} })
     }), [dq, locationId, low])
   useEffect(() => { load() }, [load])
+  const loadAtt = useCallback(() => getAttention().then((a) => setAtt(a || {})).catch(() => {}), [])   // a failed badge is just no badge
+  useEffect(() => {
+    loadAtt()
+    const t = setInterval(() => { if (!document.hidden) loadAtt() }, 90000)
+    return () => clearInterval(t)
+  }, [loadAtt, tab, moved])
 
   if (blocked) {
     return (
@@ -82,9 +89,12 @@ export default function InventoryModule() {
   const enabled = !!data?.settings?.enabled
   const locations = data?.locations || []
   const s = data?.summary || {}
-  const chip = (active, text, onClick) => (
-    <button key={text} type="button" onClick={onClick} aria-pressed={active}
-      style={{ padding: '0 14px', minHeight: 36, borderRadius: 999, border: `1.5px solid ${active ? ds.teal : ds.border}`, background: active ? ds.mint : '#fff', color: ds.dark, fontWeight: 600, fontSize: 13.5, cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: ds.fontDm }}>{text}</button>
+  const chip = (active, text, onClick, n = 0) => (
+    <button key={text} type="button" onClick={onClick} aria-pressed={active} aria-label={n ? `${text}, ${n} waiting` : undefined}
+      style={{ padding: '0 14px', minHeight: 36, borderRadius: 999, border: `1.5px solid ${active ? ds.teal : ds.border}`, background: active ? ds.mint : '#fff', color: ds.dark, fontWeight: 600, fontSize: 13.5, cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: ds.fontDm, display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+      {text}
+      {n > 0 && <span aria-hidden="true" style={{ minWidth: 20, height: 20, padding: '0 6px', borderRadius: 999, background: '#D9480F', color: '#fff', fontSize: 11.5, fontWeight: 700, lineHeight: '20px', textAlign: 'center' }}>{n > 99 ? '99+' : n}</span>}
+    </button>
   )
   const tile = (label, value, sub, tone) => (
     <div style={{ ...card, padding: '14px 16px', flex: '1 1 160px' }}>
@@ -117,15 +127,15 @@ export default function InventoryModule() {
 
       <div style={{ display: 'flex', gap: 8, marginBottom: 16, overflowX: 'auto' }}>
         {chip(tab === 'stock', 'Stock', () => setTab('stock'))}
-        {enabled && chip(tab === 'deliver', 'To deliver', () => setTab('deliver'))}
+        {enabled && chip(tab === 'deliver', 'To deliver', () => setTab('deliver'), att.to_deliver || 0)}
         {enabled && chip(tab === 'held', 'Held', () => setTab('held'))}
         {enabled && chip(tab === 'hold', 'On hold', () => setTab('hold'))}
-        {enabled && (canManage || isOwner) && chip(tab === 'requests', `Requests${(isOwner ? waiting : toSend) ? ` (${isOwner ? waiting : toSend})` : ''}`, () => setTab('requests'))}
-        {enabled && canSettings && chip(tab === 'approvals', 'Approvals', () => setTab('approvals'))}
-        {enabled && locations.length > 1 && chip(tab === 'moves', 'Moves', () => setTab('moves'))}
+        {enabled && (canManage || isOwner) && chip(tab === 'requests', 'Requests', () => setTab('requests'), isOwner ? waiting : toSend)}
+        {enabled && canSettings && chip(tab === 'approvals', 'Approvals', () => setTab('approvals'), att.approvals || 0)}
+        {enabled && locations.length > 1 && chip(tab === 'moves', 'Moves', () => setTab('moves'), att.moves || 0)}
         {enabled && chip(tab === 'history', 'History', () => setTab('history'))}
-        {enabled && canManage && chip(tab === 'count', 'Count', () => setTab('count'))}
-        {enabled && canManage && chip(tab === 'orders', 'Orders', () => setTab('orders'))}
+        {enabled && canManage && chip(tab === 'count', 'Count', () => setTab('count'), att.counts || 0)}
+        {enabled && canManage && chip(tab === 'orders', 'Orders', () => setTab('orders'), att.orders || 0)}
         {enabled && canManage && chip(tab === 'barcodes', 'Barcodes', () => setTab('barcodes'))}
         {enabled && (canManage || isOwner) && chip(tab === 'records', 'Records', () => setTab('records'))}
         {enabled && isAdmin && chip(tab === 'report', 'Report', () => setTab('report'))}

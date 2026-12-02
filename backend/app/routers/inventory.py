@@ -306,6 +306,42 @@ async def put_settings(body: SettingsIn, org: dict = Depends(_manager), db=Depen
         return _fail(e)
 
 
+def _count_rows(db, table: str, org_id: str, **eq) -> int:
+    try:
+        q = db.table(table).select("id").eq("org_id", org_id)
+        for k, v in eq.items():
+            q = q.in_(k, v) if isinstance(v, list) else q.eq(k, v)
+        return len(stock._rows(q.limit(500).execute()))
+    except Exception:   # a badge must never break the page
+        logger.warning("attention count failed for %s", table, exc_info=True)
+        return 0
+
+
+@router.get("/inventory/attention")
+async def get_attention(org: dict = Depends(get_current_org), db=Depends(get_supabase)):
+    """ATTN-1: how many things in each Inventory tab are waiting for someone (shown as a number on the tab). Only what this person may open."""
+    from app.services import invoice_stock_service as inv_stock
+    from app.services import stock_scope
+    org_id = _org_id(org)
+    out = {"to_deliver": 0, "approvals": 0, "moves": 0, "orders": 0, "counts": 0}
+    try:
+        items = inv_stock.to_deliver_list(db, org_id)
+        own = stock_scope.own_uid(db, org)   # SCOPE-1: a rep counts only their own sales
+        out["to_deliver"] = len([i for i in items if not own or i.get("created_by") == own])
+    except Exception:
+        logger.warning("attention to_deliver failed", exc_info=True)
+    if stock.is_manager(org):
+        try:
+            out["approvals"] = len(inv_stock.approvals_list(db, org_id))
+        except Exception:
+            logger.warning("attention approvals failed", exc_info=True)
+    if stock.can_handle(org):
+        out["moves"] = _count_rows(db, "stock_transfers", org_id, status="in_transit")
+        out["orders"] = _count_rows(db, "purchase_orders", org_id, status=["ordered", "part_received"])
+        out["counts"] = _count_rows(db, "stock_counts", org_id, status="open")
+    return ok(data=out)
+
+
 @router.get("/inventory/locations")
 async def get_locations(org: dict = Depends(get_current_org), db=Depends(get_supabase)):
     return ok(data={"locations": stock.list_locations(db, _org_id(org)), "regions": sales.regions(db, _org_id(org)),
