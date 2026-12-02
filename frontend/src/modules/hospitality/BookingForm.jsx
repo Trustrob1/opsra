@@ -24,9 +24,9 @@ export default function BookingForm({ property, prefill, onBooked }) {
   const [field, setField] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const load = useCallback(() => {
+  const load = useCallback((keepErr = false) => {
     if (!ci || !co || co <= ci) { setAv(null); return }
-    setErr('')
+    if (!keepErr) setErr('')
     getAvailability(property.id, ci, co).then(setAv).catch((e) => { setAv(null); setErr(hospError(e)) })
   }, [property.id, ci, co])
   useEffect(() => { load() }, [load])
@@ -34,6 +34,8 @@ export default function BookingForm({ property, prefill, onBooked }) {
   const setG = (k, v) => setGuest((g) => ({ ...g, [k]: v }))
   const chosen = av?.types.find((t) => t.unit_type_id === pick?.typeId)
   const chosenUnit = chosen?.units.find((u) => u.id === pick?.unitId)
+  const guests = (Number(guest.adults) || 0) + (Number(guest.children) || 0)
+  const tooMany = !!chosen && guests > Number(chosen.max_guests || 0)
   const canCheckInNow = ci === today && (pick?.unitId ? chosenUnit?.state === 'ready' : (chosen?.available || 0) > 0)
 
   const submit = async () => {
@@ -48,7 +50,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
         id_type: guest.id_type.trim() || null, id_number: guest.id_number.trim() || null,
       })
       onBooked(r)
-    } catch (e) { setErr(hospError(e, 'Could not save the booking.')); setField(hospErrorField(e) || ''); load() } finally { setBusy(false) }
+    } catch (e) { setErr(hospError(e, 'Could not save the booking.')); setField(hospErrorField(e) || ''); load(true); window.scrollTo({ top: 0, behavior: 'smooth' }) } finally { setBusy(false) }
   }
 
   return (
@@ -118,7 +120,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
             <div><label style={lab} htmlFor="gs-e">Email (optional)</label>
               <input id="gs-e" style={inp} type="email" maxLength={200} value={guest.guest_email} onChange={(e) => setG('guest_email', e.target.value)} /></div>
             <div><label style={lab} htmlFor="gs-a">Adults</label>
-              <input id="gs-a" style={inp} type="number" min="1" max="50" value={guest.adults} onChange={(e) => setG('adults', e.target.value)} /></div>
+              <input id="gs-a" style={{ ...inp, ...(tooMany || field === 'adults' ? { borderColor: '#C53030' } : {}) }} type="number" min="1" max="50" value={guest.adults} onChange={(e) => setG('adults', e.target.value)} /></div>
             <div><label style={lab} htmlFor="gs-c">Children</label>
               <input id="gs-c" style={inp} type="number" min="0" max="50" value={guest.children} onChange={(e) => setG('children', e.target.value)} /></div>
             <div><label style={lab} htmlFor="gs-s">How did they book</label>
@@ -127,6 +129,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
             <div style={{ gridColumn: '1 / -1' }}><label style={lab} htmlFor="gs-t">Notes (optional)</label>
               <input id="gs-t" style={inp} maxLength={2000} value={guest.notes} onChange={(e) => setG('notes', e.target.value)} /></div>
           </div>
+          {tooMany && <p role="alert" style={{ margin: '8px 0 0', color: '#C53030', fontSize: 14 }}>{chosen.name} sleeps up to {chosen.max_guests}. Reduce the number of guests or pick a bigger room type.</p>}
           {canCheckInNow && (
             <label style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 42, marginTop: 8, color: ds.dark }}>
               <input type="checkbox" checked={guest.check_in_now} onChange={(e) => setG('check_in_now', e.target.checked)} />Check them in now
@@ -139,7 +142,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
                 <input id="gs-in" style={{ ...inp, ...(field === 'id_number' ? { borderColor: '#C53030' } : {}) }} maxLength={60} value={guest.id_number} onChange={(e) => setG('id_number', e.target.value)} /></div>
             </div>)}
           <div style={{ marginTop: 14 }}>
-            <button type="button" style={disabled(btnP, busy || !guest.guest_name.trim())} disabled={busy || !guest.guest_name.trim()} onClick={submit}>
+            <button type="button" style={disabled(btnP, busy || !guest.guest_name.trim() || tooMany)} disabled={busy || !guest.guest_name.trim() || tooMany} onClick={submit}>
               {busy ? 'Saving…' : guest.check_in_now && canCheckInNow ? 'Book and check in' : 'Save booking'}
             </button>
           </div>

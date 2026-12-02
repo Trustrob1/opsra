@@ -404,9 +404,19 @@ def create_reservation(db, org_id: str, user_id: Optional[str], body: dict, toda
         raise _conflict("The last room of this type was just taken.")
     _event(db, org_id, created["id"], "created", user_id, {"source": source, "unit_id": created["unit_id"]})
     if body.get("check_in_now"):
-        return check_in(db, org_id, user_id, created["id"], {"id_type": body.get("id_type"), "id_number": body.get("id_number"),
-                                                              "override_reason": body.get("override_reason")},
-                        today=today, is_manager=is_manager)
+        try:
+            return check_in(db, org_id, user_id, created["id"], {"id_type": body.get("id_type"), "id_number": body.get("id_number"),
+                                                                  "override_reason": body.get("override_reason")},
+                            today=today, is_manager=is_manager)
+        except HospError:
+            # The check-in was refused (room not ready, ID missing...). Do not leave a booking behind that the person was
+            # told did not work: take the new booking back out so they can fix the problem and try once more.
+            try:
+                db.table("reservation_events").delete().eq("org_id", org_id).eq("reservation_id", created["id"]).execute()
+                db.table("reservations").delete().eq("org_id", org_id).eq("id", created["id"]).execute()
+            except Exception:
+                logger.warning("could not take back booking %s after a refused check-in", created["id"], exc_info=True)
+            raise
     return created
 
 

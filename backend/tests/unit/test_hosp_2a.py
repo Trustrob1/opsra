@@ -462,3 +462,14 @@ def test_body_cannot_carry_org_id_or_a_bad_source(client):
     base = f"/api/v1/hospitality/properties/{prop['id']}/reservations"
     assert client.post(base, json=_booking_body(client.env, org_id=OTHER_ORG)).status_code == 422
     assert client.post(base, json=_booking_body(client.env, source="online")).status_code == 422
+
+
+def test_a_refused_check_in_now_leaves_no_booking_behind(env):
+    db, prop, std, suite, units = env
+    hosp.update_settings(db, ORG, prop["id"], {"id_details_enabled": True})
+    with pytest.raises(hosp.HospError) as e:        # the ID is required but not given
+        book(db, prop, std, d(0), d(1), check_in_now=True)
+    assert e.value.field == "id_number"
+    assert db.t.get("reservations", []) == [] and db.t.get("reservation_events", []) == []
+    ok = book(db, prop, std, d(0), d(1), check_in_now=True, id_type="NIN", id_number="123")      # fixed: it books and checks in
+    assert ok["status"] == "checked_in" and len(db.t["reservations"]) == 1
