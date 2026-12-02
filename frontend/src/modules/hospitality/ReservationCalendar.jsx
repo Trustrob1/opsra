@@ -66,10 +66,10 @@ export default function ReservationCalendar({ property, refreshKey, onOpen, onBo
           <option value={7}>7 days</option><option value={14}>14 days</option><option value={30}>30 days</option></select>
       </div>
       <div style={{ overflowX: 'auto' }}>
-        <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: days * 52 + 120, tableLayout: 'fixed' }}>
+        <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: days * 52 + 210, tableLayout: 'fixed' }}>
           <thead>
             <tr>
-              <th style={{ width: 120, textAlign: 'left', fontSize: 12, color: ds.gray, padding: '4px 6px' }}>Room</th>
+              <th style={{ width: 210, textAlign: 'left', fontSize: 12, color: ds.gray, padding: '4px 6px' }}>Room</th>
               {data.days.map((d) => <th key={d} style={{ fontSize: 11.5, fontWeight: d === today ? 700 : 500, color: d === today ? ds.dark : ds.gray, padding: '4px 2px', borderBottom: `1px solid ${ds.border}` }}>{dayLabel(d)}</th>)}
             </tr>
           </thead>
@@ -77,7 +77,7 @@ export default function ReservationCalendar({ property, refreshKey, onOpen, onBo
             {data.units.length === 0 && <tr><td colSpan={days + 1} style={{ padding: 16, color: ds.gray }}>No rooms yet.</td></tr>}
             {data.units.map((u) => (
               <tr key={u.id}>
-                <th scope="row" style={{ textAlign: 'left', fontSize: 13, color: ds.dark, padding: '0 6px', whiteSpace: 'nowrap' }}>
+                <th scope="row" style={{ textAlign: 'left', fontSize: 13, color: ds.dark, padding: '0 6px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   <span aria-hidden="true" style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 4, background: HK[u.hk_status] || '#999', marginRight: 6 }} title={u.hk_status} />
                   {u.number} <span style={{ color: ds.gray, fontWeight: 400, fontSize: 12 }}>{u.type_name}</span>
                 </th>
