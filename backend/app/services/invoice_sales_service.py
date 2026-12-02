@@ -245,9 +245,12 @@ def sync_invoice(db, org_id: str, invoice_id: str) -> dict:
             return {"action": "none"}
         if doc.get("status") != "paid":
             n = _delete(db, org_id, "invoice_id", doc["id"])
+            if n:   # RETURNS-1: its refund rows would otherwise be left behind as a minus with no sale
+                db.table("direct_sales").delete().eq("org_id", org_id).eq("invoice_id", doc["id"]) \
+                    .eq("import_source", "invoice_refund").execute()
             return {"action": "removed" if n else "none", "rows": n}
         existing = _rows(db.table("direct_sales").select("id").eq("org_id", org_id).eq("invoice_id", doc["id"])
-                         .limit(1).execute())
+                         .eq("import_source", SOURCE).limit(1).execute())
         if existing:
             return {"action": "none"}
         s = _settings(db, org_id)

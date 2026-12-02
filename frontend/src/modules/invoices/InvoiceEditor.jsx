@@ -25,6 +25,7 @@ import { naira, niceDate, todayYmd, TYPE_LABEL, lab, inp, btnP, btnG, btnDanger,
 import StatusPill from './StatusPill'
 import SendPanel from './SendPanel'   // INV-3
 import PaymentsPanel from './PaymentsPanel'   // INV-4
+import ReturnsPanel from './ReturnsPanel'   // RETURNS-1
 import RegionSelect from './RegionSelect'   // INV-SALES-2
 import { useRegions, lastRegion } from './useRegions'
 import StockPanel from './StockPanel'   // STOCK-2
@@ -651,6 +652,7 @@ function IssuedView({ doc, isAdmin, onPaid }) {
       {doc.converted_from_id && <div style={{ color: ds.gray, fontSize: 13 }}>Made from a quote.</div>}
       {kind === 'invoice' && <PaymentsPanel doc={doc} isAdmin={isAdmin} onChanged={onPaid} />}
       {kind === 'invoice' && doc.stock_tracked && <StockPanel doc={doc} onChanged={onPaid} />}
+      {kind === 'invoice' && ['paid', 'part_paid'].includes(doc.status) && <ReturnsPanel doc={doc} onChanged={onPaid} />}
       {doc.status !== 'void' && <SendPanel doc={doc} />}
       <p style={{ color: ds.gray, fontSize: 13, margin: 0 }}>Issued documents can't be changed. To fix a mistake on an unpaid one, use Revise: it voids this one and opens a copy to correct and issue again.</p>
     </div>

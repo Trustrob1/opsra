@@ -172,6 +172,7 @@ def test_invoice_sync_removes_the_sheet_copy(monkeypatch):
     db = MagicMock()
     db.table.return_value.select.return_value.eq.return_value.eq.return_value.limit.return_value.execute.return_value = MagicMock(data=[])
     db.table.return_value.select.return_value.eq.return_value.eq.return_value.execute.return_value = MagicMock(data=[])
+    db.table.return_value.select.return_value.eq.return_value.eq.return_value.eq.return_value.limit.return_value.execute.return_value = MagicMock(data=[])
     out = iss.sync_invoice(db, "org", "inv1")
     assert out["action"] == "added"
     assert calls["rows"] is rows

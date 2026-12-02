@@ -111,3 +111,11 @@ async function savePdf(path, filename) {
   a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 10000)
 }
+
+// RETURNS-1 — returns and refunds against a paid invoice
+export const getReturnable   = (id) => api.get(`/api/v1/invoices/${id}/returnable`).then(d)
+export const requestReturn   = (id, body) => api.post(`/api/v1/invoices/${id}/returns`, body).then(d)
+export const listReturns     = (params) => api.get('/api/v1/returns', { params }).then(d)
+export const approveReturn   = (id) => api.post(`/api/v1/returns/${id}/approve`).then(d)
+export const rejectReturn    = (id, note) => api.post(`/api/v1/returns/${id}/reject`, note ? { note } : {}).then(d)
+export const cancelReturn    = (id) => api.post(`/api/v1/returns/${id}/cancel`).then(d)

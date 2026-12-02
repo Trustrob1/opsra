@@ -14,6 +14,7 @@ import { naira, niceDate, card, inp, btnG } from '../invoices/invoiceUi'
 import StatusPill from '../invoices/StatusPill'
 import InvoiceEditor from '../invoices/InvoiceEditor'
 import { PendingPaymentRow } from '../invoices/PendingPayments'
+import { ReturnsList } from '../invoices/ReturnsPanel'   // RETURNS-1
 import SaleForm from './SaleForm'
 import SalesReport from './SalesReport'
 
@@ -40,6 +41,7 @@ export default function SalesModule() {
 
   const tabs = [['new', 'Make a sale'], ['mine', manager ? 'All sales' : 'My sales'],
     ['waiting', `${canConfirm ? 'Payments to confirm' : 'Waiting for an admin'}${waiting ? ` (${waiting})` : ''}`],
+    ['returns', 'Returns'],
     ...(reports ? [['report', 'Report']] : [])]
   return (
     <div style={{ padding: 'clamp(14px, 3vw, 28px)', maxWidth: 1000, margin: '0 auto', display: 'grid', gap: 16, fontFamily: ds.fontDm }}>
@@ -56,6 +58,7 @@ export default function SalesModule() {
       {tab === 'new' && <SaleForm onOpenInvoice={setOpenId} onSaved={refresh} />}
       {tab === 'mine' && <SalesList key={tick} onOpen={setOpenId} />}
       {tab === 'waiting' && <Approvals key={tick} manager={canConfirm} onChanged={refresh} />}
+      {tab === 'returns' && <ReturnsList key={tick} onChanged={refresh} />}
       {tab === 'report' && reports && <SalesReport />}
       {openId && <InvoiceEditor docId={openId} onClose={() => setOpenId(null)} onChanged={refresh} />}
     </div>

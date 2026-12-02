@@ -692,6 +692,85 @@ async def revise_doc(doc_id: UUID, body: Optional[ReviseIn] = None, org: dict = 
         return _fail(e)
 
 
+# ───────────────────────────── RETURNS-1: returns and refunds ─────────────────────────────
+
+class ReturnLineIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    invoice_item_id: UUID
+    quantity: int = Field(..., ge=0, le=100_000)
+    condition: Literal["restock", "damaged"] = "restock"
+
+
+class ReturnIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: List[ReturnLineIn] = Field(..., min_length=1, max_length=100)
+    reason: Literal["wrong_size", "changed_mind", "faulty", "other"]
+    refund_method: Literal["bank_transfer", "cash", "pos", "credit"]
+    note: Optional[str] = Field(None, max_length=500)
+    location_id: Optional[UUID] = None
+
+
+class ReturnDecisionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    note: Optional[str] = Field(None, max_length=300)
+
+
+@router.get("/invoices/{doc_id}/returnable", dependencies=_OWN_DOC)
+async def get_returnable(doc_id: UUID, org: dict = Depends(get_current_org), db=Depends(get_supabase)):
+    """RETURNS-1: what of a paid invoice can still come back, and the most that can be refunded."""
+    from app.services import sale_return_service as ret
+    try:
+        return ok(ret.returnable(db, org["org_id"], str(doc_id)))
+    except inv.InvoiceError as e:
+        return _fail(e)
+
+
+@router.post("/invoices/{doc_id}/returns", status_code=201, dependencies=_OWN_DOC)
+async def post_return(doc_id: UUID, body: ReturnIn, org: dict = Depends(get_current_org), db=Depends(get_supabase)):
+    """RETURNS-1: ask for a return. A manager's is approved at once; a rep's waits for one."""
+    from app.services import sale_return_service as ret
+    try:
+        return ok(ret.request_return(db, org, str(doc_id), body.model_dump(mode="json")))
+    except inv.InvoiceError as e:
+        return _fail(e)
+
+
+@router.get("/returns")
+async def get_returns(status: Optional[Literal["pending", "approved", "rejected", "cancelled"]] = None,
+                      invoice_id: Optional[UUID] = None, limit: int = Query(100, ge=1, le=200),
+                      org: dict = Depends(get_current_org), db=Depends(get_supabase)):
+    from app.services import sale_return_service as ret
+    return ok(ret.list_returns(db, org, status, str(invoice_id) if invoice_id else None, limit))
+
+
+@router.post("/returns/{return_id}/approve")
+async def approve_return(return_id: UUID, org: dict = Depends(get_current_org), db=Depends(get_supabase)):
+    from app.services import sale_return_service as ret
+    try:
+        return ok(ret.approve(db, org, str(return_id)))
+    except inv.InvoiceError as e:
+        return _fail(e)
+
+
+@router.post("/returns/{return_id}/reject")
+async def reject_return(return_id: UUID, body: Optional[ReturnDecisionIn] = None, org: dict = Depends(get_current_org),
+                        db=Depends(get_supabase)):
+    from app.services import sale_return_service as ret
+    try:
+        return ok(ret.reject(db, org, str(return_id), body.note if body else None))
+    except inv.InvoiceError as e:
+        return _fail(e)
+
+
+@router.post("/returns/{return_id}/cancel")
+async def cancel_return(return_id: UUID, org: dict = Depends(get_current_org), db=Depends(get_supabase)):
+    from app.services import sale_return_service as ret
+    try:
+        return ok(ret.cancel(db, org, str(return_id)))
+    except inv.InvoiceError as e:
+        return _fail(e)
+
+
 @router.post("/invoices/{doc_id}/accept", dependencies=_OWN_DOC)
 async def accept_quote(doc_id: UUID, org: dict = Depends(get_current_org), db=Depends(get_supabase)):
     org_id, user_id = _ids(org)
