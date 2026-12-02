@@ -29,6 +29,7 @@ import OnHold, { CheckLine } from './OnHold'                    // HOLDS-1
 import StockModal from './StockModal'
 import AddProduct from './AddProduct'                           // TRACE-1
 import StockCount from './StockCount'                           // COUNT-1
+import PurchaseOrders from './PurchaseOrders'                   // PO-1
 
 export default function InventoryModule() {
   const isMobile = useIsMobile()
@@ -123,6 +124,7 @@ export default function InventoryModule() {
         {enabled && locations.length > 1 && chip(tab === 'moves', 'Moves', () => setTab('moves'))}
         {enabled && chip(tab === 'history', 'History', () => setTab('history'))}
         {enabled && canManage && chip(tab === 'count', 'Count', () => setTab('count'))}
+        {enabled && canManage && chip(tab === 'orders', 'Orders', () => setTab('orders'))}
         {enabled && (canManage || isOwner) && chip(tab === 'records', 'Records', () => setTab('records'))}
         {enabled && isAdmin && chip(tab === 'report', 'Report', () => setTab('report'))}
         {canSettings && chip(tab === 'settings', 'Settings', () => setTab('settings'))}
@@ -139,6 +141,7 @@ export default function InventoryModule() {
       {tab === 'settings' && canSettings ? <InventorySettings onChanged={load} />
         : tab === 'requests' && enabled ? <StockRequests onChanged={load} reloadKey={moved} />
         : tab === 'count' && enabled && canManage ? <StockCount locations={locations} onChanged={load} />
+        : tab === 'orders' && enabled && canManage ? <PurchaseOrders locations={locations} onChanged={load} />
         : tab === 'records' && enabled ? <MoveRecords locations={locations} />
         : tab === 'history' && enabled ? <StockHistory locations={locations} />
         : tab === 'report' && enabled && isAdmin ? <InventoryReport locations={locations} />

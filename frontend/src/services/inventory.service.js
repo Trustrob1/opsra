@@ -115,3 +115,16 @@ export const getCount         = (id) => api.get(`/api/v1/inventory/counts/${id}`
 export const saveCountLines   = (id, counts) => api.put(`/api/v1/inventory/counts/${id}/lines`, { counts }).then(d)
 export const finishCount      = (id) => api.post(`/api/v1/inventory/counts/${id}/finish`).then(d)
 export const cancelCount      = (id) => api.post(`/api/v1/inventory/counts/${id}/cancel`).then(d)
+
+// PO-1: suppliers and purchase orders
+export const getSuppliers          = () => api.get('/api/v1/inventory/suppliers').then(d)
+export const createSupplier        = (body) => api.post('/api/v1/inventory/suppliers', body).then(d)
+export const updateSupplier        = (id, body) => api.patch(`/api/v1/inventory/suppliers/${id}`, body).then(d)
+export const getPurchaseOrders     = (status) => api.get('/api/v1/inventory/purchase-orders', { params: status ? { status } : {} }).then(d)
+export const getPurchaseOrder      = (id) => api.get(`/api/v1/inventory/purchase-orders/${id}`).then(d)
+export const createPurchaseOrder   = (body) => api.post('/api/v1/inventory/purchase-orders', body).then(d)
+export const updatePurchaseOrder   = (id, body) => api.put(`/api/v1/inventory/purchase-orders/${id}`, body).then(d)
+export const orderPurchaseOrder    = (id) => api.post(`/api/v1/inventory/purchase-orders/${id}/order`).then(d)
+export const receivePurchaseOrder  = (id, body) => api.post(`/api/v1/inventory/purchase-orders/${id}/receive`, body).then(d)
+export const closePurchaseOrder    = (id) => api.post(`/api/v1/inventory/purchase-orders/${id}/close`).then(d)
+export const cancelPurchaseOrder   = (id) => api.post(`/api/v1/inventory/purchase-orders/${id}/cancel`).then(d)

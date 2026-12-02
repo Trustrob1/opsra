@@ -55,6 +55,7 @@ from app.services import invoice_sales_service as sales
 from app.services import stock_transfer_service as transfers
 from app.services import stock_request_service as move_requests   # STOCK-4
 from app.services import stock_count_service as counts   # COUNT-1
+from app.services import purchase_order_service as po   # PO-1
 from app.services import plan_gate_service as plan_gate
 
 logger = logging.getLogger(__name__)
@@ -506,6 +507,140 @@ async def post_count_finish(count_id: UUID, org: dict = Depends(_handler), db=De
 async def post_count_cancel(count_id: UUID, org: dict = Depends(_handler), db=Depends(get_supabase)):
     try:
         return ok(data=counts.cancel(db, _org_id(org), str(count_id)))
+    except stock.StockError as e:
+        return _fail(e)
+
+
+# ───────────────────────────── PO-1: suppliers and purchase orders ─────────────────────────────
+
+class SupplierIn(_Strict):
+    name: str = Field(..., min_length=1, max_length=120)
+    phone: Optional[str] = Field(None, max_length=40)
+    email: Optional[str] = Field(None, max_length=254)
+    notes: Optional[str] = Field(None, max_length=500)
+
+
+class SupplierPatch(_Strict):
+    name: Optional[str] = Field(None, min_length=1, max_length=120)
+    phone: Optional[str] = Field(None, max_length=40)
+    email: Optional[str] = Field(None, max_length=254)
+    notes: Optional[str] = Field(None, max_length=500)
+    is_active: Optional[bool] = None
+
+
+class PoLine(_Strict):
+    product_id: UUID
+    variant: Optional[str] = Field(None, max_length=100)
+    quantity: int = Field(..., ge=1, le=1_000_000)
+    unit_cost: Optional[Decimal] = Field(None, ge=0, le=100_000_000_000)
+
+
+class PoIn(_Strict):
+    supplier_id: UUID
+    location_id: UUID
+    expected_date: Optional[date] = None
+    note: Optional[str] = Field(None, max_length=500)
+    lines: List[PoLine] = Field(..., min_length=1, max_length=100)
+    place: bool = False     # True = mark as ordered straight away
+
+
+class PoPatch(_Strict):
+    supplier_id: Optional[UUID] = None
+    location_id: Optional[UUID] = None
+    expected_date: Optional[date] = None
+    note: Optional[str] = Field(None, max_length=500)
+    lines: Optional[List[PoLine]] = Field(None, min_length=1, max_length=100)
+
+
+class PoReceiveLine(_Strict):
+    item_id: UUID
+    quantity: int = Field(..., ge=0, le=1_000_000)
+
+
+class PoReceiveIn(_Strict):
+    lines: List[PoReceiveLine] = Field(..., min_length=1, max_length=100)
+    note: Optional[str] = Field(None, max_length=400)
+
+
+@router.get("/inventory/suppliers")
+async def get_suppliers(org: dict = Depends(_handler), db=Depends(get_supabase)):
+    return ok(data={"items": po.list_suppliers(db, _org_id(org))})
+
+
+@router.post("/inventory/suppliers", status_code=201)
+async def post_supplier(body: SupplierIn, org: dict = Depends(_handler), db=Depends(get_supabase)):
+    try:
+        return ok(data=po.save_supplier(db, _org_id(org), body.model_dump(mode="json")))
+    except stock.StockError as e:
+        return _fail(e)
+
+
+@router.patch("/inventory/suppliers/{supplier_id}")
+async def patch_supplier(supplier_id: UUID, body: SupplierPatch, org: dict = Depends(_handler), db=Depends(get_supabase)):
+    try:
+        return ok(data=po.save_supplier(db, _org_id(org), body.model_dump(mode="json", exclude_unset=True), str(supplier_id)))
+    except stock.StockError as e:
+        return _fail(e)
+
+
+@router.get("/inventory/purchase-orders")
+async def get_purchase_orders(status_: Optional[Literal["draft", "ordered", "part_received", "received", "cancelled"]] = Query(None, alias="status"),
+                              org: dict = Depends(_handler), db=Depends(get_supabase)):
+    return ok(data={"items": po.list_orders(db, _org_id(org), status_)})
+
+
+@router.post("/inventory/purchase-orders", status_code=201)
+async def post_purchase_order(body: PoIn, org: dict = Depends(_handler), db=Depends(get_supabase)):
+    try:
+        return ok(data=po.create(db, _org_id(org), _uid(org), body.model_dump(mode="json")))
+    except stock.StockError as e:
+        return _fail(e)
+
+
+@router.get("/inventory/purchase-orders/{po_id}")
+async def get_purchase_order(po_id: UUID, org: dict = Depends(_handler), db=Depends(get_supabase)):
+    try:
+        return ok(data=po.get_order(db, _org_id(org), str(po_id)))
+    except stock.StockError as e:
+        return _fail(e)
+
+
+@router.put("/inventory/purchase-orders/{po_id}")
+async def put_purchase_order(po_id: UUID, body: PoPatch, org: dict = Depends(_handler), db=Depends(get_supabase)):
+    try:
+        return ok(data=po.update(db, _org_id(org), str(po_id), body.model_dump(mode="json", exclude_unset=True)))
+    except stock.StockError as e:
+        return _fail(e)
+
+
+@router.post("/inventory/purchase-orders/{po_id}/order")
+async def post_po_order(po_id: UUID, org: dict = Depends(_handler), db=Depends(get_supabase)):
+    try:
+        return ok(data=po.place(db, _org_id(org), str(po_id)))
+    except stock.StockError as e:
+        return _fail(e)
+
+
+@router.post("/inventory/purchase-orders/{po_id}/receive")
+async def post_po_receive(po_id: UUID, body: PoReceiveIn, org: dict = Depends(_handler), db=Depends(get_supabase)):
+    try:
+        return ok(data=po.receive(db, _org_id(org), _uid(org), str(po_id), body.model_dump(mode="json")))
+    except stock.StockError as e:
+        return _fail(e)
+
+
+@router.post("/inventory/purchase-orders/{po_id}/close")
+async def post_po_close(po_id: UUID, org: dict = Depends(_handler), db=Depends(get_supabase)):
+    try:
+        return ok(data=po.close(db, _org_id(org), str(po_id)))
+    except stock.StockError as e:
+        return _fail(e)
+
+
+@router.post("/inventory/purchase-orders/{po_id}/cancel")
+async def post_po_cancel(po_id: UUID, org: dict = Depends(_handler), db=Depends(get_supabase)):
+    try:
+        return ok(data=po.cancel(db, _org_id(org), str(po_id)))
     except stock.StockError as e:
         return _fail(e)
 
