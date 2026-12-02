@@ -95,7 +95,7 @@ export default function ReservationBill({ reservationId, status, canAct, canMana
           <div><label style={lab} htmlFor="pay-a">Amount (₦)</label><input id="pay-a" style={{ ...inp, ...(field === 'amount' ? { borderColor: '#C53030' } : {}) }} inputMode="decimal" value={form.amount} onChange={(e) => set('amount', e.target.value)} /></div>
           <div><label style={lab} htmlFor="pay-m">How they paid</label><select id="pay-m" style={inp} value={form.method} onChange={(e) => set('method', e.target.value)}>{METHODS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
           <div><label style={lab} htmlFor="pay-r">Reference (optional)</label><input id="pay-r" style={inp} maxLength={200} value={form.reference} onChange={(e) => set('reference', e.target.value)} /></div>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button type="button" style={disabled(btnP, busy || amountKobo < 1)} disabled={busy || amountKobo < 1} onClick={() => run(() => takePayment(reservationId, { amount_kobo: amountKobo, method: form.method, reference: form.reference.trim() || null }))}>Save payment</button>
             <button type="button" style={btnG} onClick={close}>Back</button>
           </div>
@@ -106,7 +106,7 @@ export default function ReservationBill({ reservationId, status, canAct, canMana
           <div><label style={lab} htmlFor="ch-k">Type</label><select id="ch-k" style={inp} value={form.kind} onChange={(e) => set('kind', e.target.value)}><option value="extra">Extra (adds to bill)</option><option value="discount">Discount (reduces bill)</option></select></div>
           <div><label style={lab} htmlFor="ch-d">What for</label><input id="ch-d" style={{ ...inp, ...(field === 'description' ? { borderColor: '#C53030' } : {}) }} maxLength={200} placeholder="Laundry, minibar, airport pickup…" value={form.description} onChange={(e) => set('description', e.target.value)} /></div>
           <div><label style={lab} htmlFor="ch-a">Amount (₦)</label><input id="ch-a" style={{ ...inp, ...(field === 'amount' ? { borderColor: '#C53030' } : {}) }} inputMode="decimal" value={form.amount} onChange={(e) => set('amount', e.target.value)} /></div>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button type="button" style={disabled(btnP, busy || amountKobo < 1 || !form.description.trim())} disabled={busy || amountKobo < 1 || !form.description.trim()} onClick={() => run(() => addCharge(reservationId, { kind: form.kind, description: form.description.trim(), amount_kobo: amountKobo }))}>Add to bill</button>
             <button type="button" style={btnG} onClick={close}>Back</button>
           </div>
@@ -117,7 +117,7 @@ export default function ReservationBill({ reservationId, status, canAct, canMana
           <div><label style={lab} htmlFor="rf-a">Amount (₦, up to {money(f.net_paid_kobo)})</label><input id="rf-a" style={{ ...inp, ...(field === 'amount' ? { borderColor: '#C53030' } : {}) }} inputMode="decimal" value={form.amount} onChange={(e) => set('amount', e.target.value)} /></div>
           <div><label style={lab} htmlFor="rf-m">Paid back by</label><select id="rf-m" style={inp} value={form.method} onChange={(e) => set('method', e.target.value)}>{METHODS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
           <div><label style={lab} htmlFor="rf-r">Reason</label><input id="rf-r" style={{ ...inp, ...(field === 'reason' ? { borderColor: '#C53030' } : {}) }} maxLength={200} value={form.reason} onChange={(e) => set('reason', e.target.value)} /></div>
-          <div style={{ display: 'flex', gap: 8 }}>
+          <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button type="button" style={disabled(btnP, busy || amountKobo < 1 || form.reason.trim().length < 3)} disabled={busy || amountKobo < 1 || form.reason.trim().length < 3} onClick={() => run(() => refundGuest(reservationId, { amount_kobo: amountKobo, method: form.method, reason: form.reason.trim() }))}>Record refund</button>
             <button type="button" style={btnG} onClick={close}>Back</button>
           </div>
