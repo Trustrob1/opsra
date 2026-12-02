@@ -20,7 +20,7 @@ const STATUS = {
 }
 const Pill = ({ s }) => {
   const [t, bg, fg] = STATUS[s] || STATUS.draft
-  return <span style={{ display: 'inline-block', padding: '4px 10px', borderRadius: 999, background: bg, color: fg, fontSize: 12.5, fontWeight: 700, whiteSpace: 'nowrap' }}>{t}</span>
+  return <span style={{ display: 'inline-block', alignSelf: 'flex-start', lineHeight: 1.2, padding: '4px 12px', borderRadius: 999, background: bg, color: fg, fontSize: 12.5, fontWeight: 700, whiteSpace: 'nowrap' }}>{t}</span>
 }
 const niceDate = (v) => (v ? new Date(`${String(v).slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '')
 const head = { fontSize: 12, fontWeight: 700, color: ds.gray, letterSpacing: 0.5, textTransform: 'uppercase' }
@@ -62,7 +62,7 @@ export default function PurchaseOrders({ locations, onChanged }) {
           <button key={o.id} type="button" onClick={() => open(o.id)} aria-current={sel === o.id && mode !== 'new' ? 'true' : undefined}
             style={{ textAlign: 'left', cursor: 'pointer', fontFamily: ds.fontDm, background: sel === o.id && mode === 'view' ? '#E4F4F1' : '#fff', borderRadius: 12, padding: 12, display: 'grid', gap: 4, minHeight: 64,
               border: `${sel === o.id && mode === 'view' ? 2 : 1.5}px solid ${sel === o.id && mode === 'view' ? ds.teal : ds.border}` }}>
-            <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><b style={{ color: ds.dark }}>{o.number}</b><Pill s={o.status} /></span>
+            <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}><b style={{ color: ds.dark }}>{o.number}</b><Pill s={o.status} /></span>
             <span style={{ color: ds.gray, fontSize: 13.5 }}>{o.supplier_name || 'Supplier'}{o.expected_date && ['ordered', 'part_received'].includes(o.status) ? ` · due ${niceDate(o.expected_date)}` : ''}</span>
           </button>
         ))}
@@ -99,7 +99,7 @@ function OrderView({ order, onChanged, onEdit, onError }) {
 
   return (
     <div style={{ ...card, display: 'grid', gap: 14 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 8 }}>
         <div>
           <div style={{ fontSize: 22, fontWeight: 700, color: ds.dark }}>{order.number}</div>
           <div style={{ color: ds.gray }}>{order.supplier_name} · deliver to {order.location_name}{order.expected_date ? ` · expected ${niceDate(order.expected_date)}` : ''}</div>
