@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { X } from 'lucide-react'
+import ReservationBill from './ReservationBill'
 import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, btnG, btnDanger, disabled, errBox, nairaShort } from '../inventory/stockUi'
 import {
@@ -70,6 +71,8 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
               {r.notes && <div style={{ color: ds.gray, fontSize: 14, marginTop: 6 }}>{r.notes}</div>}
             </div>
 
+            <ReservationBill key={`${r.check_in}-${r.check_out}-${r.status}-${r.unit_id}`} reservationId={r.id} status={r.status} canAct={canAct} canManage={canManage} onChanged={onChanged} />
+
             {canAct && live && !mode && (
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 {r.status !== 'checked_in' && <button type="button" style={btnP} onClick={() => setMode('checkin')}>Check in</button>}
@@ -127,7 +130,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
               <div style={card}>
                 <label style={lab} htmlFor="cn-r">Reason (optional)</label>
                 <input id="cn-r" style={inp} maxLength={500} value={form.reason} onChange={(e) => set('reason', e.target.value)} />
-                <p style={{ margin: '10px 0 0', color: ds.gray, fontSize: 13.5 }}>The room becomes free straight away. Refunds are handled with payments, which come next.</p>
+                <p style={{ margin: '10px 0 0', color: ds.gray, fontSize: 13.5 }}>The room becomes free straight away. Any money already paid stays on the bill; a manager can record a refund there.</p>
                 <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
                   <button type="button" style={disabled(btnDanger, busy)} disabled={busy} onClick={() => run(() => cancelReservation(r.id, form.reason.trim()))}>Cancel this booking</button>
                   <button type="button" style={btnG} onClick={() => setMode('')}>Keep it</button>

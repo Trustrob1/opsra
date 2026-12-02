@@ -60,3 +60,13 @@ export const errorCode         = (e) => e?.response?.data?.error?.code || null
 export const isoToday = () => new Date().toLocaleDateString('en-CA')
 export const addDays = (iso, n) => { const x = new Date(`${iso}T00:00:00`); x.setDate(x.getDate() + n); return x.toLocaleDateString('en-CA') }
 export const niceDay = (iso) => new Date(`${String(iso).slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+
+// HOSP-2b: the guest's bill and payments (backend: routers/hospitality_folio.py)
+const R = (id) => `/api/v1/hospitality/reservations/${id}`
+export const getFolio          = (rid) => api.get(`${R(rid)}/folio`).then(d)
+export const addCharge         = (rid, body) => api.post(`${R(rid)}/charges`, body).then(d)
+export const takePayment       = (rid, body) => api.post(`${R(rid)}/payments`, body).then(d)
+export const refundGuest       = (rid, body) => api.post(`${R(rid)}/refunds`, body).then(d)
+export const getConfirmation   = (rid) => api.get(`${R(rid)}/confirmation`).then(d)
+export const voidEntry         = (eid, reason) => api.post(`/api/v1/hospitality/folio-entries/${eid}/void`, { reason }).then(d)
+export const voidPayment       = (receiptId, reason) => api.post(`/api/v1/hospitality/payments/${receiptId}/void`, { reason }).then(d)

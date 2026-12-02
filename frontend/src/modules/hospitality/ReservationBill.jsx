@@ -1,0 +1,151 @@
+/**
+ * frontend/src/modules/hospitality/ReservationBill.jsx
+ * HOSP-2b — the guest's bill inside a booking: room, extras, discounts, payments (receipts), balance, deposit,
+ * refunds, voiding (managers) and the confirmation message for WhatsApp. Money is typed in naira, sent as kobo.
+ */
+import { useCallback, useEffect, useState } from 'react'
+import { ds } from '../../utils/ds'
+import { card, lab, inp, btnP, btnG, disabled, errBox, nairaShort } from '../inventory/stockUi'
+import {
+  getFolio, addCharge, takePayment, refundGuest, voidEntry, voidPayment, getConfirmation,
+  hospError, hospErrorField, toKobo, toNaira,
+} from '../../services/hospitality.service'
+
+const METHODS = [['cash', 'Cash'], ['pos', 'POS'], ['bank_transfer', 'Bank transfer'], ['ussd', 'USSD'], ['other', 'Other']]
+const money = (k) => nairaShort(toNaira(k))
+const row = { display: 'flex', justifyContent: 'space-between', gap: 12, padding: '4px 0', color: ds.dark, fontSize: 14.5 }
+
+export default function ReservationBill({ reservationId, status, canAct, canManage, onChanged }) {
+  const [f, setF] = useState(null)
+  const [err, setErr] = useState('')
+  const [field, setField] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [mode, setMode] = useState('')   // '' | pay | charge | refund | void
+  const [form, setForm] = useState({ amount: '', method: 'cash', reference: '', description: '', kind: 'extra', reason: '' })
+  const [target, setTarget] = useState(null)   // { type: 'entry'|'payment', id, label }
+  const [msg, setMsg] = useState(null)
+  const [copied, setCopied] = useState(false)
+
+  const load = useCallback(() => { getFolio(reservationId).then(setF).catch((e) => setErr(hospError(e))) }, [reservationId])
+  useEffect(() => { load() }, [load])
+  const set = (k, v) => setForm((x) => ({ ...x, [k]: v }))
+  const close = () => { setMode(''); setTarget(null); setErr(''); setField('') }
+
+  const run = async (fn) => {
+    setBusy(true); setErr(''); setField('')
+    try {
+      const out = await fn()
+      setF(out?.folio || out)
+      setMode(''); setTarget(null); setForm((x) => ({ ...x, amount: '', reference: '', description: '', reason: '' }))
+      onChanged()
+    } catch (e) { setErr(hospError(e)); setField(hospErrorField(e) || '') } finally { setBusy(false) }
+  }
+
+  const openPay = () => { setMode('pay'); setErr(''); set('amount', f && f.balance_kobo > 0 ? String(toNaira(f.deposit_outstanding_kobo || f.balance_kobo)) : '') }
+  const showMessage = async () => {
+    setErr('')
+    try { setMsg(await getConfirmation(reservationId)); setCopied(false) } catch (e) { setErr(hospError(e)) }
+  }
+  const copy = async () => { try { await navigator.clipboard.writeText(msg.text); setCopied(true) } catch { setErr('Could not copy. Select the text and copy it.') } }
+
+  if (!f) return <div style={card}>{err ? <div style={errBox} role="alert">{err}</div> : 'Loading the bill…'}</div>
+  const open = ['confirmed', 'held', 'checked_in', 'checked_out'].includes(status)
+  const live = f.entries.filter((e) => !e.voided_at)
+  const goodPayments = f.payments.filter((p) => !p.voided_at)
+  const amountKobo = toKobo(form.amount)
+
+  return (
+    <div style={card} aria-label="Bill">
+      <div style={{ ...lab, marginBottom: 8 }}>Bill</div>
+      {err && <div style={errBox} role="alert">{err}</div>}
+      <div style={row}><span>Room</span><span>{money(f.room_kobo)}</span></div>
+      {live.filter((e) => e.kind !== 'refund').map((e) => (
+        <div key={e.id} style={row}>
+          <span>{e.kind === 'discount' ? 'Discount: ' : ''}{e.description}
+            {canManage && <button type="button" style={{ ...btnG, minHeight: 28, marginLeft: 8, padding: '0 8px', fontSize: 12 }} onClick={() => { setMode('void'); setTarget({ type: 'entry', id: e.id, label: e.description }) }}>Void</button>}</span>
+          <span>{e.kind === 'discount' ? '−' : ''}{money(e.amount_kobo)}</span>
+        </div>))}
+      <div style={{ ...row, fontWeight: 700, borderTop: `1px solid ${ds.border}`, marginTop: 6, paddingTop: 8 }}><span>Total</span><span>{money(f.charges_kobo)}</span></div>
+      {goodPayments.map((p) => (
+        <div key={p.id} style={row}>
+          <span>Paid {String(p.method).replace('_', ' ')} · {p.number}
+            {canManage && <button type="button" style={{ ...btnG, minHeight: 28, marginLeft: 8, padding: '0 8px', fontSize: 12 }} onClick={() => { setMode('void'); setTarget({ type: 'payment', id: p.id, label: p.number }) }}>Void</button>}</span>
+          <span>−{money(Math.round(Number(p.amount) * 100))}</span>
+        </div>))}
+      {live.filter((e) => e.kind === 'refund').map((e) => <div key={e.id} style={row}><span>Refunded: {e.description}</span><span>{money(e.amount_kobo)}</span></div>)}
+      <div style={{ ...row, fontWeight: 700, fontSize: 16 }}>
+        <span>{f.balance_kobo < 0 ? 'Owed to guest' : 'Balance due'}</span><span>{money(Math.abs(f.balance_kobo))}</span>
+      </div>
+      {f.deposit_due_kobo > 0 && (
+        <div style={{ fontSize: 13.5, color: f.deposit_paid ? '#2F9E5B' : '#C47A00', marginTop: 2 }}>
+          {f.deposit_paid ? 'Deposit paid' : `Deposit still due: ${money(f.deposit_outstanding_kobo)} of ${money(f.deposit_due_kobo)}`}
+        </div>)}
+
+      {canAct && open && !mode && (
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+          {f.balance_kobo > 0 && <button type="button" style={btnP} onClick={openPay}>Take payment</button>}
+          <button type="button" style={btnG} onClick={() => { setMode('charge'); setErr('') }}>Add extra or discount</button>
+          <button type="button" style={btnG} onClick={showMessage}>Booking message</button>
+        </div>)}
+      {canManage && !mode && f.net_paid_kobo > 0 && (
+        <div style={{ marginTop: 8 }}><button type="button" style={btnG} onClick={() => { setMode('refund'); setErr(''); set('amount', '') }}>Refund guest</button></div>)}
+
+      {mode === 'pay' && (
+        <div style={{ marginTop: 12, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, alignItems: 'end' }}>
+          <div><label style={lab} htmlFor="pay-a">Amount (₦)</label><input id="pay-a" style={{ ...inp, ...(field === 'amount' ? { borderColor: '#C53030' } : {}) }} inputMode="decimal" value={form.amount} onChange={(e) => set('amount', e.target.value)} /></div>
+          <div><label style={lab} htmlFor="pay-m">How they paid</label><select id="pay-m" style={inp} value={form.method} onChange={(e) => set('method', e.target.value)}>{METHODS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
+          <div><label style={lab} htmlFor="pay-r">Reference (optional)</label><input id="pay-r" style={inp} maxLength={200} value={form.reference} onChange={(e) => set('reference', e.target.value)} /></div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" style={disabled(btnP, busy || amountKobo < 1)} disabled={busy || amountKobo < 1} onClick={() => run(() => takePayment(reservationId, { amount_kobo: amountKobo, method: form.method, reference: form.reference.trim() || null }))}>Save payment</button>
+            <button type="button" style={btnG} onClick={close}>Back</button>
+          </div>
+        </div>)}
+
+      {mode === 'charge' && (
+        <div style={{ marginTop: 12, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, alignItems: 'end' }}>
+          <div><label style={lab} htmlFor="ch-k">Type</label><select id="ch-k" style={inp} value={form.kind} onChange={(e) => set('kind', e.target.value)}><option value="extra">Extra (adds to bill)</option><option value="discount">Discount (reduces bill)</option></select></div>
+          <div><label style={lab} htmlFor="ch-d">What for</label><input id="ch-d" style={{ ...inp, ...(field === 'description' ? { borderColor: '#C53030' } : {}) }} maxLength={200} placeholder="Laundry, minibar, airport pickup…" value={form.description} onChange={(e) => set('description', e.target.value)} /></div>
+          <div><label style={lab} htmlFor="ch-a">Amount (₦)</label><input id="ch-a" style={{ ...inp, ...(field === 'amount' ? { borderColor: '#C53030' } : {}) }} inputMode="decimal" value={form.amount} onChange={(e) => set('amount', e.target.value)} /></div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" style={disabled(btnP, busy || amountKobo < 1 || !form.description.trim())} disabled={busy || amountKobo < 1 || !form.description.trim()} onClick={() => run(() => addCharge(reservationId, { kind: form.kind, description: form.description.trim(), amount_kobo: amountKobo }))}>Add to bill</button>
+            <button type="button" style={btnG} onClick={close}>Back</button>
+          </div>
+        </div>)}
+
+      {mode === 'refund' && (
+        <div style={{ marginTop: 12, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, alignItems: 'end' }}>
+          <div><label style={lab} htmlFor="rf-a">Amount (₦, up to {money(f.net_paid_kobo)})</label><input id="rf-a" style={{ ...inp, ...(field === 'amount' ? { borderColor: '#C53030' } : {}) }} inputMode="decimal" value={form.amount} onChange={(e) => set('amount', e.target.value)} /></div>
+          <div><label style={lab} htmlFor="rf-m">Paid back by</label><select id="rf-m" style={inp} value={form.method} onChange={(e) => set('method', e.target.value)}>{METHODS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
+          <div><label style={lab} htmlFor="rf-r">Reason</label><input id="rf-r" style={{ ...inp, ...(field === 'reason' ? { borderColor: '#C53030' } : {}) }} maxLength={200} value={form.reason} onChange={(e) => set('reason', e.target.value)} /></div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" style={disabled(btnP, busy || amountKobo < 1 || form.reason.trim().length < 3)} disabled={busy || amountKobo < 1 || form.reason.trim().length < 3} onClick={() => run(() => refundGuest(reservationId, { amount_kobo: amountKobo, method: form.method, reason: form.reason.trim() }))}>Record refund</button>
+            <button type="button" style={btnG} onClick={close}>Back</button>
+          </div>
+          <p style={{ gridColumn: '1 / -1', margin: 0, fontSize: 13, color: ds.gray }}>This records money you have already handed back. It does not move any money by itself.</p>
+        </div>)}
+
+      {mode === 'void' && target && (
+        <div style={{ marginTop: 12 }}>
+          <label style={lab} htmlFor="vd-r">Why void {target.label}?</label>
+          <input id="vd-r" style={{ ...inp, ...(field === 'reason' ? { borderColor: '#C53030' } : {}) }} maxLength={300} value={form.reason} onChange={(e) => set('reason', e.target.value)} />
+          <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+            <button type="button" style={disabled(btnP, busy || form.reason.trim().length < 3)} disabled={busy || form.reason.trim().length < 3}
+              onClick={() => run(() => (target.type === 'entry' ? voidEntry(target.id, form.reason.trim()) : voidPayment(target.id, form.reason.trim())))}>Void it</button>
+            <button type="button" style={btnG} onClick={close}>Keep it</button>
+          </div>
+        </div>)}
+
+      {msg && (
+        <div style={{ marginTop: 12, background: '#F7F8FA', border: `1px solid ${ds.border}`, borderRadius: 10, padding: 12 }}>
+          <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontFamily: ds.fontDm, fontSize: 14, color: ds.dark }}>{msg.text}</pre>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
+            <button type="button" style={btnG} onClick={copy}>{copied ? 'Copied' : 'Copy message'}</button>
+            {msg.wa_link
+              ? <a href={`${msg.wa_link}?text=${encodeURIComponent(msg.text)}`} target="_blank" rel="noopener noreferrer" style={{ ...btnP, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>Open in WhatsApp</a>
+              : <span style={{ color: ds.gray, fontSize: 13.5, alignSelf: 'center' }}>Add the guest’s phone number to send by WhatsApp.</span>}
+            <button type="button" style={btnG} onClick={() => setMsg(null)}>Close</button>
+          </div>
+        </div>)}
+    </div>
+  )
+}
