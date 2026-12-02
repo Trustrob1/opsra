@@ -1,0 +1,155 @@
+/**
+ * frontend/src/modules/hospitality/HospitalitySettings.jsx
+ * HOSP-1 — Settings › Hospitality, per property: times, tax and service charges, deposit and cancellation,
+ * same-day online bookings, when kitchen and bar stock is deducted, and the optional guest-ID switches.
+ * The business decides every one of these; defaults are filled in.
+ */
+import { useEffect, useState } from 'react'
+import { ds } from '../../utils/ds'
+import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
+import { getHospSettings, saveHospSettings, hospError, toKobo, toNaira } from '../../services/hospitality.service'
+
+const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }
+const h = { margin: '0 0 12px', fontSize: 16, color: ds.dark }
+const note = { margin: '0 0 12px', color: ds.gray, fontSize: 13.5 }
+const check = { display: 'flex', alignItems: 'center', gap: 10, minHeight: 42, fontSize: 15, color: ds.dark }
+
+function toForm(s) {
+  return {
+    ...s,
+    deposit_value: s.deposit_type === 'fixed' ? String(toNaira(s.deposit_value)) : String(s.deposit_value ?? 0),
+    charge_lines: (s.charge_lines || []).map((c) => ({ ...c, percent: String(c.percent) })),
+  }
+}
+
+export default function HospitalitySettings({ property, canManage }) {
+  const [f, setF] = useState(null)
+  const [err, setErr] = useState('')
+  const [msg, setMsg] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    let live = true
+    getHospSettings(property.id).then((s) => { if (live) setF(toForm(s)) }).catch((e) => { if (live) setErr(hospError(e)) })
+    return () => { live = false }
+  }, [property.id])
+
+  if (!f) return err ? <div style={errBox} role="alert">{err}</div> : <div style={{ padding: 24, color: ds.gray }}>Loading…</div>
+
+  const set = (k, v) => { setF((x) => ({ ...x, [k]: v })); setMsg('') }
+  const setLine = (i, k, v) => set('charge_lines', f.charge_lines.map((c, j) => (j === i ? { ...c, [k]: v } : c)))
+
+  const save = async () => {
+    setBusy(true); setErr(''); setMsg('')
+    try {
+      const body = {
+        check_in_time: f.check_in_time, check_out_time: f.check_out_time,
+        charge_lines: f.charge_lines.map((c) => ({ name: c.name.trim(), percent: Number(c.percent) || 0, applies_to: c.applies_to, inclusive: !!c.inclusive })),
+        deposit_required: f.deposit_required, deposit_type: f.deposit_type,
+        deposit_value: f.deposit_type === 'fixed' ? toKobo(f.deposit_value) : Math.round(Number(f.deposit_value) || 0),
+        cancel_cutoff_hours: Math.round(Number(f.cancel_cutoff_hours) || 0), refund_rule: f.refund_rule,
+        same_day_online: f.same_day_online, stock_deduct_on: f.stock_deduct_on,
+        id_details_enabled: f.id_details_enabled, id_photo_enabled: f.id_details_enabled && f.id_photo_enabled,
+        id_photo_retention_days: Math.round(Number(f.id_photo_retention_days) || 90),
+      }
+      setF(toForm(await saveHospSettings(property.id, body)))
+      setMsg('Saved.')
+    } catch (e) { setErr(hospError(e, 'Could not save the settings.')) } finally { setBusy(false) }
+  }
+
+  const off = !canManage
+  return (
+    <div style={{ display: 'grid', gap: 16 }}>
+      {err && <div style={errBox} role="alert">{err}</div>}
+      {off && <p style={note}>Only the owner, an admin or a manager can change these.</p>}
+
+      <section style={card} aria-label="Check-in and check-out">
+        <h3 style={h}>Check-in and check-out</h3>
+        <div style={grid}>
+          <div><label style={lab} htmlFor="hs-in">Check-in from</label>
+            <input id="hs-in" style={inp} type="time" disabled={off} value={f.check_in_time} onChange={(e) => set('check_in_time', e.target.value)} /></div>
+          <div><label style={lab} htmlFor="hs-out">Check-out by</label>
+            <input id="hs-out" style={inp} type="time" disabled={off} value={f.check_out_time} onChange={(e) => set('check_out_time', e.target.value)} /></div>
+        </div>
+      </section>
+
+      <section style={card} aria-label="Taxes and service charges">
+        <h3 style={h}>Tax and service charge</h3>
+        <p style={note}>Add any charge you put on a bill, like VAT or a service charge. Leave empty if you charge none.</p>
+        {f.charge_lines.map((c, i) => (
+          <div key={i} style={{ ...grid, alignItems: 'end', padding: '8px 0' }}>
+            <div><label style={lab} htmlFor={`cl-n-${i}`}>Name</label>
+              <input id={`cl-n-${i}`} style={inp} maxLength={40} disabled={off} value={c.name} onChange={(e) => setLine(i, 'name', e.target.value)} /></div>
+            <div><label style={lab} htmlFor={`cl-p-${i}`}>Percent (%)</label>
+              <input id={`cl-p-${i}`} style={inp} type="number" min="0" max="100" step="0.1" disabled={off} value={c.percent} onChange={(e) => setLine(i, 'percent', e.target.value)} /></div>
+            <div><label style={lab} htmlFor={`cl-a-${i}`}>Applies to</label>
+              <select id={`cl-a-${i}`} style={inp} disabled={off} value={c.applies_to} onChange={(e) => setLine(i, 'applies_to', e.target.value)}>
+                <option value="all">Everything</option><option value="room">Rooms</option><option value="food">Food</option><option value="drinks">Drinks</option></select></div>
+            <label style={check}><input type="checkbox" disabled={off} checked={!!c.inclusive} onChange={(e) => setLine(i, 'inclusive', e.target.checked)} />Already in the price</label>
+            {!off && <div><button type="button" style={btnG} onClick={() => set('charge_lines', f.charge_lines.filter((_, j) => j !== i))}>Remove</button></div>}
+          </div>
+        ))}
+        {!off && f.charge_lines.length < 10 && (
+          <button type="button" style={btnG} onClick={() => set('charge_lines', [...f.charge_lines, { name: '', percent: '', applies_to: 'all', inclusive: false }])}>Add a charge</button>)}
+      </section>
+
+      <section style={card} aria-label="Deposit and cancellation">
+        <h3 style={h}>Deposit and cancellation</h3>
+        <label style={check}><input type="checkbox" disabled={off} checked={f.deposit_required} onChange={(e) => set('deposit_required', e.target.checked)} />Ask for a deposit when a booking is made</label>
+        {f.deposit_required && (
+          <div style={{ ...grid, marginTop: 8 }}>
+            <div><label style={lab} htmlFor="hs-dt">Deposit is</label>
+              <select id="hs-dt" style={inp} disabled={off} value={f.deposit_type} onChange={(e) => set('deposit_type', e.target.value)}>
+                <option value="percent">A percentage of the stay</option><option value="fixed">A fixed amount</option><option value="first_night">The first night</option></select></div>
+            {f.deposit_type !== 'first_night' && (
+              <div><label style={lab} htmlFor="hs-dv">{f.deposit_type === 'fixed' ? 'Amount (₦)' : 'Percent (%)'}</label>
+                <input id="hs-dv" style={inp} type="number" min="0" disabled={off} value={f.deposit_value} onChange={(e) => set('deposit_value', e.target.value)} /></div>)}
+          </div>
+        )}
+        <div style={{ ...grid, marginTop: 12 }}>
+          <div><label style={lab} htmlFor="hs-co">Free cancellation until (hours before check-in)</label>
+            <input id="hs-co" style={inp} type="number" min="0" max="720" disabled={off} value={f.cancel_cutoff_hours} onChange={(e) => set('cancel_cutoff_hours', e.target.value)} /></div>
+          <div><label style={lab} htmlFor="hs-rf">If the guest cancels</label>
+            <select id="hs-rf" style={inp} disabled={off} value={f.refund_rule} onChange={(e) => set('refund_rule', e.target.value)}>
+              <option value="full_before_cutoff">Full refund before the cut-off</option><option value="deposit_kept">We keep the deposit</option><option value="no_refund">No refund</option></select></div>
+        </div>
+      </section>
+
+      <section style={card} aria-label="Online bookings">
+        <h3 style={h}>Same-day online bookings</h3>
+        <label style={lab} htmlFor="hs-sd">A guest booking on the website for today</label>
+        <select id="hs-sd" style={inp} disabled={off} value={f.same_day_online} onChange={(e) => set('same_day_online', e.target.value)}>
+          <option value="off">Not allowed</option><option value="ready_by_arrival">Only rooms that will be ready by their arrival</option><option value="always">Always allowed</option></select>
+      </section>
+
+      <section style={card} aria-label="Kitchen and bar stock">
+        <h3 style={h}>When food and drink stock goes down</h3>
+        <div style={grid}>
+          {[['kitchen', 'Kitchen'], ['bar', 'Bar']].map(([k, label]) => (
+            <div key={k}><label style={lab} htmlFor={`sd-${k}`}>{label}</label>
+              <select id={`sd-${k}`} style={inp} disabled={off} value={f.stock_deduct_on?.[k] || 'sent'}
+                onChange={(e) => set('stock_deduct_on', { ...f.stock_deduct_on, [k]: e.target.value })}>
+                <option value="sent">When the order is sent</option><option value="paid">When the order is paid</option></select></div>
+          ))}
+        </div>
+      </section>
+
+      <section style={card} aria-label="Guest ID">
+        <h3 style={h}>Guest ID (optional)</h3>
+        <p style={note}>Both are off unless you turn them on. A photo of the ID is deleted automatically after the days you choose.</p>
+        <label style={check}><input type="checkbox" disabled={off} checked={f.id_details_enabled} onChange={(e) => set('id_details_enabled', e.target.checked)} />Record the guest&apos;s ID type and number</label>
+        <label style={check}><input type="checkbox" disabled={off || !f.id_details_enabled} checked={f.id_details_enabled && f.id_photo_enabled} onChange={(e) => set('id_photo_enabled', e.target.checked)} />Also keep a photo of the ID</label>
+        {f.id_details_enabled && f.id_photo_enabled && (
+          <div style={{ maxWidth: 260, marginTop: 8 }}><label style={lab} htmlFor="hs-ret">Delete the photo after (days)</label>
+            <input id="hs-ret" style={inp} type="number" min="1" max="3650" disabled={off} value={f.id_photo_retention_days} onChange={(e) => set('id_photo_retention_days', e.target.value)} /></div>)}
+      </section>
+
+      {!off && (
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
+          <button type="button" style={disabled(btnP, busy)} disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save settings'}</button>
+          {msg && <span role="status" style={{ color: ds.tealDark, fontSize: 14 }}>{msg}</span>}
+        </div>
+      )}
+    </div>
+  )
+}

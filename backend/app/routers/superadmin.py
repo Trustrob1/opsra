@@ -276,6 +276,25 @@ async def set_product_mode(
     return _pm.set_mode(db, org_id, payload.product_mode)
 
 
+class VerticalPayload(BaseModel):
+    vertical: Literal["general", "hospitality"]
+
+
+@router.patch("/superadmin/organisations/{org_id}/vertical")
+async def set_vertical(
+    org_id: str,
+    payload: VerticalPayload,
+    _: None = Depends(require_superadmin),
+    db=Depends(get_supabase),
+):
+    """HOSP-1: switch a business between the normal app ('general') and the hotels and shortlets app ('hospitality')."""
+    from app.services import hospitality_service as _hosp
+    try:
+        return _hosp.set_vertical(db, org_id, payload.vertical)
+    except _hosp.HospError as e:
+        raise HTTPException(status_code=e.status, detail=e.message)
+
+
 @router.post("/superadmin/organisations")
 async def provision_organisation(
     payload: OrgProvisionPayload,

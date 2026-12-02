@@ -76,6 +76,7 @@ import SitesModule from './modules/sites/SitesModule'                   // SITE-
 import WebChatModule from './modules/webchat/WebChatModule'             // WEBCHAT-RESULTS-1
 import InvoicesModule from './modules/invoices/InvoicesModule'          // INV-2
 import InventoryModule from './modules/inventory/InventoryModule'       // STOCK-1
+import HospitalityModule from './modules/hospitality/HospitalityModule'   // HOSP-1
 import DeliveriesModule from './modules/deliveries/DeliveriesModule'    // DELIVERY-1
 import SalesModule from './modules/sales/SalesModule'                   // SALE-1
 import { getWebchatSettings } from './services/webchat.service'          // WEBCHAT-RESULTS-1: is the chat switched on (the Web chat menu item)
@@ -88,6 +89,7 @@ import {
   CheckSquare, Briefcase, ClipboardList, Settings, Bell, Circle,
   Menu, X, Eye, EyeOff, Lock, Mail, Lightbulb, Zap, AlertTriangle,
   ChevronRight, ChevronLeft, FolderKanban, Layers, CalendarClock, Globe, CreditCard, BookOpen, MessagesSquare, Receipt, Boxes, ShoppingCart, Truck,
+  Hotel, CalendarDays, Sparkles, UtensilsCrossed,   // HOSP-1
 } from 'lucide-react'
 import OwnerDashboardPage from './pages/OwnerDashboardPage'
 import SiteLandingPage from './pages/SiteLandingPage'   // SITE-LANDING
@@ -122,6 +124,10 @@ const NAV = [
   { id: 'event-funnels', label: 'Event Funnels', icon: 'event-funnels', module: '13', active: true, group: 'sales_marketing' },   // FUNNEL-1B
   { id: 'sites', label: 'Sites', icon: 'sites', module: '14', active: true, group: 'sales_marketing' },   // SITE-1A
   { id: 'business-activities', label: 'Business Activities', icon: 'business-activities', module: '12', active: true, group: 'business_activities' },
+  { id: 'hospitality', label: 'Hotel & Shortlets', icon: 'hospitality', module: '20', active: true, group: 'hospitality' },   // HOSP-1
+  { id: 'hosp-res', label: 'Reservations', icon: 'hosp-res', module: '20', active: false, group: 'hospitality' },   // HOSP-1: coming soon
+  { id: 'hosp-hk', label: 'Housekeeping', icon: 'hosp-hk', module: '20', active: false, group: 'hospitality' },   // HOSP-1: coming soon
+  { id: 'hosp-rb', label: 'Restaurant & Bar', icon: 'hosp-rb', module: '20', active: false, group: 'hospitality' },   // HOSP-1: coming soon
   { id: 'support',  label: 'Support Tickets',      icon: 'support', module: '04', active: true, group: 'operations' },
   { id: 'renewal',  label: 'Client Subscription',     icon: 'renewal', module: '05', active: true, group: 'operations' },
   { id: 'ops',      label: 'Operations Hub',     icon: 'ops', module: '06', active: true, group: 'operations' },
@@ -137,6 +143,7 @@ const NAV = [
 ]
 
 const NAV_GROUPS = [
+  { id: 'hospitality', label: 'Hotel & Shortlets' },   // HOSP-1 (only shown to hospitality businesses)
   { id: 'sales_marketing', label: 'Sales & Marketing' },
   { id: 'business_activities', label: 'Business Activities' },
   { id: 'operations',      label: 'Operations' },
@@ -164,6 +171,7 @@ const NAV_ICONS = {
   sites: Globe,   // SITE-1A
   invoices: Receipt,   // INV-2
   inventory: Boxes,   // STOCK-1
+  hospitality: Hotel, 'hosp-res': CalendarDays, 'hosp-hk': Sparkles, 'hosp-rb': UtensilsCrossed,   // HOSP-1
   deliveries: Truck,   // DELIVERY-1
   sales: ShoppingCart,   // SALE-1
 }
@@ -756,6 +764,11 @@ function AppShell() {
   const [productMode, setProductMode] = useState(() => {
     try { const v = localStorage.getItem('opsra_product_mode'); return v === 'wa_automation' || v === 'web_chat' ? v : 'full' } catch { return 'full' }
   })
+  // HOSP-1: a business switched to the hospitality vertical gets the hotel menu; remembered locally for the first paint, the server is the real gate.
+  const [vertical, setVertical] = useState(() => {
+    try { return localStorage.getItem('opsra_vertical') === 'hospitality' ? 'hospitality' : 'general' } catch { return 'general' }
+  })
+  const isHospitality = vertical === 'hospitality'
   const isWaOnly = productMode === 'wa_automation'
   const isChatOnly = productMode === 'web_chat'
   const isNoCrm = isWaOnly || isChatOnly
@@ -785,6 +798,9 @@ function AppShell() {
       const m = r?.product_mode === 'wa_automation' || r?.product_mode === 'web_chat' ? r.product_mode : 'full'
       setProductMode(m)
       try { localStorage.setItem('opsra_product_mode', m) } catch {}
+      const vt = r?.vertical === 'hospitality' ? 'hospitality' : 'general'   // HOSP-1
+      setVertical(vt)
+      try { localStorage.setItem('opsra_vertical', vt) } catch { /* storage unavailable */ }
     }).catch(() => { if (live) setIsPlatformOrg(false) })
     return () => { live = false }
   }, [user?.id])
@@ -794,6 +810,9 @@ function AppShell() {
   // and actual page access never disagree.
   const _departmentId = user?.roles?.department_id ?? null
   const visibleNav = NAV.filter(item => {
+    // HOSP-1: the hotel menu belongs to hospitality businesses; they see it instead of the sales-and-marketing items
+    if (item.group === 'hospitality') return isHospitality && _userTemplate !== 'affiliate_partner' && _userTemplate !== 'inventory_manager'
+    if (isHospitality && ['sales_marketing', 'business_activities'].includes(item.group) && item.id !== 'conversations') return false
     // STOCK-4: the Inventory Manager sees Inventory and nothing else (the server answers 403 everywhere else)
     if (_userTemplate === 'inventory_manager') return item.id === 'inventory' || item.id === 'deliveries'
     // SCOPE-1: everyone but affiliates; reps see only their own sales there
@@ -830,6 +849,10 @@ function AppShell() {
   useEffect(() => {
     if (_userTemplate === 'inventory_manager' && !['inventory', 'deliveries'].includes(view)) { setView('inventory'); setActiveNav('inventory') }
   }, [_userTemplate, view])
+  // HOSP-1: a hospitality business opens on its own home screen instead of the Lead Center.
+  useEffect(() => {
+    if (isHospitality && view === 'leads') { setView('hospitality'); setActiveNav('hospitality') }
+  }, [isHospitality, view])
   // WA-AUTO-1: keep wa_automation orgs on screens they own (WEB-ONLY-1b: and web_chat orgs).
   useEffect(() => {
     if (!isNoCrm) return
@@ -1230,6 +1253,9 @@ function AppShell() {
         {view === 'invoices' && _userTemplate !== 'affiliate_partner' && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><InvoicesModule /></div>
         )}
+        {view === 'hospitality' && isHospitality && _userTemplate !== 'affiliate_partner' && (
+          <div style={{ animation: 'fadeIn 0.25s ease' }}><HospitalityModule /></div>
+        )}
         {view === 'inventory' && _userTemplate !== 'affiliate_partner' && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><InventoryModule /></div>
         )}
@@ -1274,7 +1300,7 @@ function AppShell() {
         {(view === 'superadmin' || view === 'superadmin_health' || view === 'superadmin_create_org') && isPlatformOrg && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><SuperadminShell initial={view === 'superadmin_create_org' ? 'create' : 'health'} /></div>
         )}
-        {!['leads', 'lead-profile', 'demo-queue', 'whatsapp', 'support', 'renewal', 'ops', 'tasks', 'admin', 'conversations', 'commissions', 'superadmin', 'superadmin_create_org', 'superadmin_health', 'reports', 'performance', 'project-planner', 'business-activities', 'event-funnels', 'sites', 'billing', 'knowledge', 'webchat', 'invoices', 'inventory', 'deliveries', 'sales'].includes(view) && (
+        {!['leads', 'lead-profile', 'demo-queue', 'whatsapp', 'support', 'renewal', 'ops', 'tasks', 'admin', 'conversations', 'commissions', 'superadmin', 'superadmin_create_org', 'superadmin_health', 'reports', 'performance', 'project-planner', 'business-activities', 'event-funnels', 'sites', 'billing', 'knowledge', 'webchat', 'invoices', 'inventory', 'deliveries', 'sales', 'hospitality'].includes(view) && (
           <ComingSoon navId={view} />
         )}
       </main>

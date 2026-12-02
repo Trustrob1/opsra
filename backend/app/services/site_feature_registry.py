@@ -53,6 +53,7 @@ _F = {
     "payment_links": ("Paystack payment links in chat", "convert", None, True),
     "invoices": ("Quotes, invoices and receipts", "convert", None, True),   # INV-1
     "inventory": ("Stock and inventory across locations", "convert", None, True),   # STOCK-1
+    "hospitality": ("Hotels and shortlets: properties, rooms, rates", "convert", None, True),   # HOSP-1
     "fb_ig_leads": ("Facebook and Instagram lead ads tagged by ad", "convert", None, True),
     "own_wa_number": ("Own WhatsApp number", "convert", None, True),
     # PLANS-1: plan-page features. built=False until the phase that gates them flips it (listing a key does nothing yet).
