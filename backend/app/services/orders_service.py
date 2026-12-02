@@ -1,0 +1,499 @@
+"""
+backend/app/services/orders_service.py
+HOSP-6b - orders at a table or the bar, sent to the kitchen or bar, then paid or charged to a guest's room.
+
+An order is a list of lines copied from the menu (name and price are kept, so a later menu change never rewrites a bill).
+  new      added, not yet sent. Can be changed or removed freely. Nothing has left stock.
+  sent     sent to the kitchen or bar. Stock leaves here by default (property setting stock_deduct_on: "sent" or "paid",
+           set separately for the kitchen and the bar).
+  preparing / ready / served    the kitchen's own progress. They never touch stock or money.
+  void     taken off. Voiding a line that was never sent costs nothing. Voiding a sent line is wastage: the food was made, so
+           the stock stays out (or, when stock leaves on payment, it is taken out now) and the line is marked wasted with
+           its reason, for the wastage report.
+
+Stock leaves through stock.adjust_many (reason Other / Damaged with a note naming the order): no new kinds of stock move.
+A dish with no recipe takes nothing out. All needed stock is checked before anything is taken, per place, all or nothing.
+
+Settling: pay = an ordinary numbered receipt linked to the order (same as a hotel payment; it shows in Day close and the Sales
+Record), or room = a charge on the checked-in guest's bill. A room charge is refused if the guest is not checked in.
+Money is in kobo. VAT / service charge lines come from the property's charge lines (food, drinks or all).
+"""
+from __future__ import annotations
+
+import logging
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Any, Optional
+
+from app.services import folio_service as folio
+from app.services import hospitality_service as hosp
+from app.services import hospitality_stock_service as hs
+from app.services import inventory_service as stock
+from app.services import invoice_payment_service as pay
+from app.services import reservation_service as rs
+from app.services import restaurant_service as rest
+
+logger = logging.getLogger(__name__)
+
+OUTLETS = ("restaurant", "bar", "room_service")
+KITCHEN_STEPS = ("sent", "preparing", "ready", "served")
+MAX_LINES = 60
+MAX_OPEN_LIST = 200
+MAX_CLOSED_LIST = 60
+
+
+# ───────────────────────────── helpers ─────────────────────────────
+
+def _now() -> str:
+    return rs._now()
+
+
+def _bad(message: str, field: Optional[str] = None) -> hosp.HospError:
+    return hosp._bad(message, field)
+
+
+def _state(message: str) -> hosp.HospError:
+    return hosp.HospError("INVALID_STATE", message, 409)
+
+
+def _place_of(outlet: str) -> str:
+    """Which place makes it: the bar, or the kitchen (restaurant and room service)."""
+    return "bar" if outlet == "bar" else "kitchen"
+
+
+def _order(db, org_id: str, order_id: Any) -> dict:
+    rows = rs._rows(db.table("pos_orders").select("*").eq("org_id", org_id).eq("id", str(order_id)).limit(1).execute())
+    if not rows:
+        raise hosp._missing("Order")
+    return rows[0]
+
+
+def _lines(db, org_id: str, order_id: Any) -> list:
+    rows = rs._rows(db.table("pos_order_lines").select("*").eq("org_id", org_id).eq("order_id", str(order_id)).execute())
+    rows.sort(key=lambda r: (str(r.get("created_at") or ""), str(r.get("id"))))
+    return rows
+
+
+def _line(db, org_id: str, line_id: Any) -> dict:
+    rows = rs._rows(db.table("pos_order_lines").select("*").eq("org_id", org_id).eq("id", str(line_id)).limit(1).execute())
+    if not rows:
+        raise hosp._missing("Order line")
+    return rows[0]
+
+
+def _need_open(order: dict) -> None:
+    if order.get("status") != "open":
+        raise _state(f"This order is {'paid' if order.get('status') == 'paid' else 'charged to a room' if order.get('status') == 'charged' else 'void'}, so it can't be changed.")
+
+
+def _patch_order(db, org_id: str, order_id: Any, patch: dict) -> None:
+    db.table("pos_orders").update({**patch, "updated_at": _now()}).eq("org_id", org_id).eq("id", str(order_id)).execute()
+
+
+def _patch_lines(db, org_id: str, ids: list, patch: dict) -> None:
+    if ids:
+        db.table("pos_order_lines").update(patch).eq("org_id", org_id).in_("id", [str(i) for i in ids]).execute()
+
+
+# ───────────────────────────── money ─────────────────────────────
+
+def _half_up(x: Decimal) -> int:
+    return int(x.quantize(Decimal(1), rounding=ROUND_HALF_UP))
+
+
+def totals(lines: list, charge_lines: list) -> dict:
+    """{subtotal_kobo, charges: [{name, percent, amount_kobo, inclusive}], total_kobo}. Void lines are ignored. A charge line set to
+    'room' never applies to food and drink. Inclusive lines show the tax already inside the prices and add nothing."""
+    live = [ln for ln in lines if ln.get("status") != "void"]
+    amount = lambda ln: int(ln.get("price_kobo") or 0) * int(ln.get("quantity") or 0)    # noqa: E731
+    sub = sum(amount(ln) for ln in live)
+    food = sum(amount(ln) for ln in live if ln.get("outlet") != "bar")
+    drinks = sum(amount(ln) for ln in live if ln.get("outlet") == "bar")
+    out, extra = [], 0
+    for c in charge_lines or []:
+        applies = c.get("applies_to") or "all"
+        if applies == "room":
+            continue
+        base = {"food": food, "drinks": drinks}.get(applies, sub)
+        pct = Decimal(str(c.get("percent") or 0))
+        if c.get("inclusive"):
+            amt = _half_up(Decimal(base) * pct / (Decimal(100) + pct))
+        else:
+            amt = _half_up(Decimal(base) * pct / Decimal(100))
+            extra += amt
+        if amt:
+            out.append({"name": c.get("name"), "percent": float(pct), "amount_kobo": amt, "inclusive": bool(c.get("inclusive"))})
+    return {"subtotal_kobo": sub, "charges": out, "total_kobo": sub + extra}
+
+
+def _line_view(ln: dict) -> dict:
+    return {"id": ln["id"], "menu_item_id": ln.get("menu_item_id"), "name": ln.get("name"), "outlet": ln.get("outlet"),
+            "price_kobo": int(ln.get("price_kobo") or 0), "quantity": int(ln.get("quantity") or 0),
+            "amount_kobo": int(ln.get("price_kobo") or 0) * int(ln.get("quantity") or 0), "note": ln.get("note"),
+            "status": ln.get("status"), "wasted": bool(ln.get("wasted")), "void_reason": ln.get("void_reason"),
+            "sent_at": ln.get("sent_at"), "ready_at": ln.get("ready_at"), "served_at": ln.get("served_at")}
+
+
+def _view(db, org_id: str, order: dict, lines: Optional[list] = None, settings: Optional[dict] = None) -> dict:
+    lines = _lines(db, org_id, order["id"]) if lines is None else lines
+    if order.get("status") == "open":
+        s = settings if settings is not None else hosp.get_settings(db, org_id, order["property_id"])
+        t = totals(lines, s.get("charge_lines") or [])
+    else:                                                    # settled: the frozen figures, so the bill never changes
+        sub = totals(lines, [])["subtotal_kobo"]
+        t = {"subtotal_kobo": sub, "charges": order.get("charges") or [], "total_kobo": int(order.get("total_kobo") or 0)}
+    live = [ln for ln in lines if ln.get("status") != "void"]
+    return {"id": order["id"], "property_id": order["property_id"], "number": order["number"], "outlet": order["outlet"],
+            "table_id": order.get("table_id"), "table_name": order.get("table_name"), "guest_name": order.get("guest_name"),
+            "note": order.get("note"), "status": order["status"], "reservation_id": order.get("reservation_id"),
+            "receipt_id": order.get("receipt_id"), "void_reason": order.get("void_reason"),
+            "opened_at": order.get("opened_at"), "settled_at": order.get("settled_at"),
+            "lines": [_line_view(ln) for ln in lines], "unsent": sum(1 for ln in live if ln["status"] == "new"),
+            "in_kitchen": sum(1 for ln in live if ln["status"] in ("sent", "preparing", "ready")), **t}
+
+
+# ───────────────────────────── stock ─────────────────────────────
+
+def _deduct_mode(settings: dict, outlet: str) -> str:
+    return (settings.get("stock_deduct_on") or {}).get(_place_of(outlet), "sent")
+
+
+def _need(db, org_id: str, lines: list) -> dict:
+    """{stock item id: smallest-unit quantity} for these order lines, from their menu items' recipes."""
+    ids = sorted({str(ln["menu_item_id"]) for ln in lines if ln.get("menu_item_id")})
+    if not ids:
+        return {}
+    rec = rs._rows(db.table("recipe_lines").select("menu_item_id, product_id, quantity").eq("org_id", org_id).in_("menu_item_id", ids).execute())
+    per: dict = {}
+    for r in rec:
+        per.setdefault(str(r["menu_item_id"]), []).append(r)
+    need: dict = {}
+    for ln in lines:
+        for r in per.get(str(ln.get("menu_item_id")), []):
+            pid = str(r["product_id"])
+            need[pid] = need.get(pid, 0) + int(r["quantity"]) * int(ln["quantity"])
+    return need
+
+
+def _take(db, org_id: str, user_id: Optional[str], property_id: Any, lines: list, reason: str, note: str) -> None:
+    """Take the recipe quantities for these lines out of stock (all or nothing per stock place, everything checked first),
+    then mark the lines stock_taken. Lines with no recipe take nothing but are still marked."""
+    todo = [ln for ln in lines if not ln.get("stock_taken")]
+    if not todo:
+        return
+    need = _need(db, org_id, todo)
+    if need:
+        items = {str(r["id"]): r for r in hs._rows_all(db, org_id)}
+        by_place: dict = {}
+        for pid, qty in need.items():
+            row = items.get(pid)
+            if not row:
+                raise _bad("A dish uses a stock item that is no longer in use. Fix its recipe on the Menu tab.", "stock")
+            loc = hs.require_place(db, org_id, property_id, hs.meta(row)["kind"])
+            by_place.setdefault(loc, []).append((pid, qty, row))
+        for loc, group in by_place.items():                                   # check everything before taking anything
+            have = hs.available_map(db, org_id, loc, [pid for pid, _q, _r in group])
+            for pid, qty, row in group:
+                free = have.get(pid, 0)
+                unit = hs.meta(row)["unit"]
+                if qty > free:
+                    raise hosp.HospError("STOCK_SHORT", f"Not enough {row.get('title')}: {hs.label_qty(free, unit)}{' pcs' if unit == 'pcs' else ''} left, "
+                                                        f"{hs.label_qty(qty, unit)}{' pcs' if unit == 'pcs' else ''} needed.", 422, "stock")
+        for loc, group in by_place.items():
+            hs._stock_call(stock.adjust_many, db, org_id, user_id, {
+                "location_id": loc, "reason": reason, "note": note,
+                "lines": [{"product_id": pid, "variant": "", "quantity": qty, "mode": "remove"} for pid, qty, _r in group]})
+    _patch_lines(db, org_id, [ln["id"] for ln in todo], {"stock_taken": True})
+    for ln in todo:
+        ln["stock_taken"] = True
+
+
+def _check_portions(db, org_id: str, menu_item_id: Any, wanted: int, name: str) -> None:
+    """Refuse more portions than the stock allows (dishes with no recipe are not limited)."""
+    shaped = rest.get_item(db, org_id, menu_item_id)
+    p = shaped.get("portions")
+    if p is None:
+        return
+    if p <= 0:
+        raise hosp.HospError("STOCK_SHORT", f"{name} is out: {shaped.get('limited_by') or 'an ingredient'} has run out.", 422, "quantity")
+    if wanted > p:
+        raise hosp.HospError("STOCK_SHORT", f"Only {p} {'portion' if p == 1 else 'portions'} of {name} left ({shaped.get('limited_by') or 'stock'}).", 422, "quantity")
+
+
+# ───────────────────────────── orders ─────────────────────────────
+
+def _next_number(db, org_id: str, property_id: str) -> int:
+    rows = rs._rows(db.table("pos_orders").select("number").eq("org_id", org_id).eq("property_id", property_id).order("number", desc=True).limit(1).execute())
+    return max([int(r.get("number") or 0) for r in rows], default=0) + 1
+
+
+def open_order(db, org_id: str, user_id: Optional[str], property_id: Any, body: dict) -> dict:
+    prop = hosp._property(db, org_id, property_id)
+    outlet = str(body.get("outlet") or "restaurant")
+    if outlet not in OUTLETS:
+        raise _bad("Choose restaurant, bar or room service.", "outlet")
+    table_id, table_name = None, None
+    if body.get("table_id"):
+        t = rs._rows(db.table("dining_tables").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"])).eq("id", str(body["table_id"])).limit(1).execute())
+        if not t or t[0].get("is_active") is False:
+            raise hosp._missing("Table")
+        taken = rs._rows(db.table("pos_orders").select("id, number").eq("org_id", org_id).eq("table_id", str(t[0]["id"])).eq("status", "open").limit(1).execute())
+        if taken:
+            raise _state(f"{t[0]['name']} already has an open order (#{taken[0]['number']}). Open that one.")
+        table_id, table_name = t[0]["id"], t[0]["name"]
+    row = {"org_id": org_id, "property_id": str(prop["id"]), "number": _next_number(db, org_id, str(prop["id"])), "outlet": outlet,
+           "table_id": table_id, "table_name": table_name, "guest_name": hosp._text(body.get("guest_name"), "guest_name", 80),
+           "note": hosp._text(body.get("note"), "note", 300), "status": "open", "charges": [], "total_kobo": 0,
+           "opened_by": user_id, "opened_at": _now(), "updated_at": _now()}
+    made = rs._rows(db.table("pos_orders").insert(row).execute())
+    if not made:
+        raise hosp.HospError("INTEGRATION_ERROR", "Could not open the order. Please try again.", 503)
+    return _view(db, org_id, made[0], [])
+
+
+def get_order(db, org_id: str, order_id: Any) -> dict:
+    order = _order(db, org_id, order_id)
+    out = _view(db, org_id, order)
+    prop = hosp._property(db, org_id, order["property_id"])
+    out["property_name"] = prop.get("name")
+    if order.get("receipt_id"):
+        rc = rs._rows(db.table("receipts").select("number, method, payment_account_label").eq("org_id", org_id).eq("id", str(order["receipt_id"])).limit(1).execute())
+        if rc:
+            out["receipt_number"], out["method"], out["account"] = rc[0].get("number"), rc[0].get("method"), rc[0].get("payment_account_label")
+    return out
+
+
+def list_orders(db, org_id: str, property_id: Any, which: str = "open") -> list:
+    prop = hosp._property(db, org_id, property_id)
+    q = db.table("pos_orders").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"]))
+    if which == "open":
+        rows = rs._rows(q.eq("status", "open").order("opened_at").limit(MAX_OPEN_LIST).execute())
+    else:
+        rows = rs._rows(q.in_("status", ["paid", "charged", "void"]).order("settled_at", desc=True).limit(MAX_CLOSED_LIST).execute())
+    if not rows:
+        return []
+    all_lines = rs._rows(db.table("pos_order_lines").select("*").eq("org_id", org_id).in_("order_id", [str(r["id"]) for r in rows]).execute())
+    by: dict = {}
+    for ln in all_lines:
+        by.setdefault(str(ln["order_id"]), []).append(ln)
+    s = hosp.get_settings(db, org_id, prop["id"])
+    out = []
+    for r in rows:
+        v = _view(db, org_id, r, by.get(str(r["id"]), []), s)
+        out.append({k: v[k] for k in ("id", "number", "outlet", "table_name", "guest_name", "status", "total_kobo", "unsent", "in_kitchen", "opened_at", "settled_at")}
+                   | {"item_count": sum(x["quantity"] for x in v["lines"] if x["status"] != "void")})
+    return out
+
+
+def add_line(db, org_id: str, user_id: Optional[str], order_id: Any, body: dict) -> dict:
+    order = _order(db, org_id, order_id)
+    _need_open(order)
+    item = rs._rows(db.table("menu_items").select("*").eq("org_id", org_id).eq("property_id", str(order["property_id"])).eq("id", str(body.get("menu_item_id"))).limit(1).execute())
+    if not item or item[0].get("is_active") is False:
+        raise hosp._missing("Menu item")
+    item = item[0]
+    qty = hosp._int(body.get("quantity", 1), "quantity", 1, 99)
+    note = hosp._text(body.get("note"), "note", 200)
+    lines = _lines(db, org_id, order["id"])
+    live = [ln for ln in lines if ln["status"] != "void"]
+    same = next((ln for ln in live if ln["status"] == "new" and str(ln.get("menu_item_id")) == str(item["id"]) and (ln.get("note") or None) == note), None)
+    unsent_same = sum(int(ln["quantity"]) for ln in live if ln["status"] == "new" and str(ln.get("menu_item_id")) == str(item["id"]))
+    if not same and len(live) >= MAX_LINES:
+        raise _bad(f"An order can have up to {MAX_LINES} lines. Start a second order.", "menu_item_id")
+    if (same["quantity"] if same else 0) + qty > 99:
+        raise _bad("That is more than 99 of one dish.", "quantity")
+    _check_portions(db, org_id, item["id"], unsent_same + qty, item["name"])
+    if same:
+        db.table("pos_order_lines").update({"quantity": int(same["quantity"]) + qty}).eq("org_id", org_id).eq("id", same["id"]).execute()
+    else:
+        db.table("pos_order_lines").insert({"org_id": org_id, "order_id": order["id"], "menu_item_id": item["id"], "name": item["name"],
+                                            "outlet": item["outlet"], "price_kobo": int(item.get("price_kobo") or 0), "quantity": qty, "note": note,
+                                            "status": "new", "created_at": _now()}).execute()
+    return _view(db, org_id, order)
+
+
+def set_quantity(db, org_id: str, user_id: Optional[str], line_id: Any, quantity: Any) -> dict:
+    ln = _line(db, org_id, line_id)
+    order = _order(db, org_id, ln["order_id"])
+    _need_open(order)
+    if ln["status"] != "new":
+        raise _state("This item has already been sent. Void it and add it again to change it.")
+    qty = hosp._int(quantity, "quantity", 1, 99)
+    if ln.get("menu_item_id"):
+        others = sum(int(x["quantity"]) for x in _lines(db, org_id, order["id"]) if x["id"] != ln["id"] and x["status"] == "new" and str(x.get("menu_item_id")) == str(ln["menu_item_id"]))
+        _check_portions(db, org_id, ln["menu_item_id"], others + qty, ln["name"])
+    db.table("pos_order_lines").update({"quantity": qty}).eq("org_id", org_id).eq("id", ln["id"]).execute()
+    return _view(db, org_id, order)
+
+
+def void_line(db, org_id: str, user_id: Optional[str], line_id: Any, reason: Any = None) -> dict:
+    """A line that was never sent is simply removed. A sent line needs a reason and is recorded as wastage."""
+    ln = _line(db, org_id, line_id)
+    order = _order(db, org_id, ln["order_id"])
+    _need_open(order)
+    if ln["status"] == "void":
+        raise _state("That item is already voided.")
+    if ln["status"] == "new":
+        db.table("pos_order_lines").delete().eq("org_id", org_id).eq("id", ln["id"]).execute()
+        return _view(db, org_id, order)
+    why = hosp._text(reason, "reason", 200)
+    if not why or len(why) < 3:
+        raise rs._bad("Say why it is being voided.", "reason")
+    _waste(db, org_id, user_id, order, [ln], why)
+    return _view(db, org_id, order)
+
+
+def _waste(db, org_id: str, user_id: Optional[str], order: dict, lines: list, why: str) -> None:
+    """Sent lines being voided: the food was made. Stock already out stays out; stock not yet out (it leaves on payment) leaves now."""
+    _take(db, org_id, user_id, order["property_id"], lines, "damaged", f"Wastage, order #{order['number']}: {why}"[:380])
+    _patch_lines(db, org_id, [ln["id"] for ln in lines], {"status": "void", "wasted": True, "void_reason": why, "voided_by": user_id, "voided_at": _now()})
+
+
+def send(db, org_id: str, user_id: Optional[str], order_id: Any) -> dict:
+    order = _order(db, org_id, order_id)
+    _need_open(order)
+    if not _send_new(db, org_id, user_id, order):
+        raise _state("There is nothing new to send.")
+    return _view(db, org_id, order)
+
+
+def _send_new(db, org_id: str, user_id: Optional[str], order: dict) -> int:
+    lines = _lines(db, org_id, order["id"])
+    new = [ln for ln in lines if ln["status"] == "new"]
+    if not new:
+        return 0
+    s = hosp.get_settings(db, org_id, order["property_id"])
+    due = [ln for ln in new if _deduct_mode(s, ln["outlet"]) == "sent"]
+    _take(db, org_id, user_id, order["property_id"], due, "other", f"Restaurant order #{order['number']}" + (f", {order['table_name']}" if order.get("table_name") else ""))
+    _patch_lines(db, org_id, [ln["id"] for ln in new], {"status": "sent", "sent_at": _now()})
+    return len(new)
+
+
+# ───────────────────────────── kitchen and bar tickets ─────────────────────────────
+
+def set_line_status(db, org_id: str, user_id: Optional[str], line_id: Any, status: Any) -> dict:
+    ln = _line(db, org_id, line_id)
+    if status not in ("preparing", "ready", "served"):
+        raise _bad("Choose preparing, ready or served.", "status")
+    if ln["status"] not in ("sent", "preparing", "ready"):
+        raise _state("Only items that were sent to the kitchen or bar can move on.")
+    if KITCHEN_STEPS.index(status) <= KITCHEN_STEPS.index(ln["status"]):
+        raise _state(f"That item is already {ln['status']}.")
+    patch = {"status": status}
+    if status == "ready":
+        patch["ready_at"] = _now()
+    if status == "served":
+        patch["served_at"] = _now()
+        patch.setdefault("ready_at", ln.get("ready_at") or _now())
+    _patch_lines(db, org_id, [ln["id"]], patch)
+    return _line_view({**ln, **patch})
+
+
+def kitchen(db, org_id: str, property_id: Any, place: str = "kitchen") -> list:
+    """Tickets still being worked on, one per order, oldest first. place: kitchen (restaurant and room service) or bar."""
+    prop = hosp._property(db, org_id, property_id)
+    if place not in ("kitchen", "bar"):
+        raise _bad("Choose kitchen or bar.", "place")
+    live = [ln for ln in rs._rows(db.table("pos_order_lines").select("*").eq("org_id", org_id).in_("status", ["sent", "preparing", "ready"]).execute())
+            if _place_of(ln["outlet"]) == place]
+    if not live:
+        return []
+    orders = {str(o["id"]): o for o in rs._rows(db.table("pos_orders").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"]))
+                                                 .in_("id", sorted({str(ln["order_id"]) for ln in live})).execute()) if o.get("status") != "void"}
+    lines = [ln for ln in live if str(ln["order_id"]) in orders]
+    by: dict = {}
+    for ln in lines:
+        by.setdefault(str(ln["order_id"]), []).append(ln)
+    out = []
+    for oid, ls in by.items():
+        o = orders[oid]
+        ls.sort(key=lambda x: (str(x.get("sent_at") or ""), str(x.get("created_at") or "")))
+        out.append({"order_id": oid, "number": o["number"], "outlet": o["outlet"], "table_name": o.get("table_name"), "guest_name": o.get("guest_name"),
+                    "note": o.get("note"), "sent_at": ls[0].get("sent_at"), "lines": [_line_view(x) for x in ls]})
+    out.sort(key=lambda t: str(t["sent_at"] or ""))
+    return out
+
+
+# ───────────────────────────── settle ─────────────────────────────
+
+def in_house(db, org_id: str, property_id: Any) -> list:
+    """Guests checked in now, with their room, for 'charge to room'."""
+    prop = hosp._property(db, org_id, property_id)
+    res = [r for r in rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"])).eq("status", "checked_in").execute())]
+    if not res:
+        return []
+    units = {str(u["id"]): u for u in rs._rows(db.table("units").select("id, number").eq("org_id", org_id).execute())}
+    out = [{"reservation_id": r["id"], "guest_name": r.get("guest_name"), "room": (units.get(str(r.get("unit_id"))) or {}).get("number")} for r in res]
+    out.sort(key=lambda x: str(x["room"] or ""))
+    return out
+
+
+def settle(db, org_id: str, user_id: Optional[str], order_id: Any, body: dict) -> dict:
+    order = _order(db, org_id, order_id)
+    _need_open(order)
+    lines = _lines(db, org_id, order["id"])
+    if not [ln for ln in lines if ln["status"] != "void"]:
+        raise _bad("Add something to the order first.", "lines")
+    mode = body.get("mode")
+    if mode not in ("pay", "room"):
+        raise _bad("Choose pay now or charge to a room.", "mode")
+    s = hosp.get_settings(db, org_id, order["property_id"])
+    t = totals(lines, s.get("charge_lines") or [])
+    if t["total_kobo"] <= 0:
+        raise _bad("There is nothing to pay on this order.", "lines")
+    acct, res = None, None
+    if mode == "pay":                                                           # every check before anything is saved
+        method = body.get("method")
+        if method not in folio.PAY_METHODS:
+            raise _bad("Choose how the guest paid.", "method")
+        acct = folio._pick_account(db, org_id, order["property_id"], method, body.get("payment_account_id"))
+    else:
+        if not body.get("reservation_id"):
+            raise _bad("Choose the guest's room.", "reservation_id")
+        res = rs._reservation(db, org_id, body["reservation_id"])
+        if str(res.get("property_id")) != str(order["property_id"]):
+            raise hosp._missing("Booking")
+        if res.get("status") != "checked_in":
+            raise _state("Room charges are only possible for guests who are checked in.")
+    _send_new(db, org_id, user_id, order)                                       # anything still unsent goes to the kitchen / bar now
+    lines = _lines(db, org_id, order["id"])
+    due = [ln for ln in lines if ln["status"] != "void" and _deduct_mode(s, ln["outlet"]) == "paid"]
+    _take(db, org_id, user_id, order["property_id"], due, "other", f"Restaurant order #{order['number']}" + (f", {order['table_name']}" if order.get("table_name") else ""))
+    label = f"Restaurant order #{order['number']}" + (f", {order['table_name']}" if order.get("table_name") else "")
+    patch = {"total_kobo": t["total_kobo"], "charges": t["charges"], "settled_by": user_id, "settled_at": _now()}
+    if mode == "pay":
+        receipt = pay._insert_receipt(db, org_id, {
+            "invoice_id": None, "lead_id": None, "customer_id": None, "customer_name": order.get("guest_name") or "Walk-in",
+            "amount": t["total_kobo"] / 100, "currency": "NGN", "method": body["method"],
+            "reference": (str(body.get("reference")).strip()[:200] or None) if body.get("reference") else None,
+            "description": (label + (f" via {acct['label']}" if acct else ""))[:500], "paid_at": _now(), "recorded_by": user_id, "owner_id": user_id,
+            "pos_order_id": order["id"],
+            "payment_account_id": acct["id"] if acct else None, "payment_account_label": acct["label"] if acct else None})
+        try:   # Sales Record: never stops a payment
+            from app.services import invoice_sales_service as sales
+            sales.sync_receipt(db, org_id, {**receipt, "_contact": {}})
+        except Exception:
+            logger.warning("restaurant payment: sales record sync failed order=%s", order["id"], exc_info=True)
+        patch.update({"status": "paid", "receipt_id": receipt["id"]})
+    else:
+        unit = rs._rows(db.table("units").select("number").eq("org_id", org_id).eq("id", str(res.get("unit_id"))).limit(1).execute())
+        room = unit[0]["number"] if unit else ""
+        made = folio.add_entry(db, org_id, user_id, res["id"], "extra", f"{label} (room {room})", t["total_kobo"])
+        patch.update({"status": "charged", "reservation_id": res["id"], "folio_entry_id": made["entry"]["id"]})
+    _patch_order(db, org_id, order["id"], patch)
+    return get_order(db, org_id, order["id"])
+
+
+def void_order(db, org_id: str, user_id: Optional[str], order_id: Any, reason: Any = None) -> dict:
+    """Cancel a whole open order. Nothing sent: nothing happens to stock. Anything sent is wastage and needs a reason."""
+    order = _order(db, org_id, order_id)
+    _need_open(order)
+    lines = _lines(db, org_id, order["id"])
+    sent = [ln for ln in lines if ln["status"] in ("sent", "preparing", "ready", "served")]
+    why = hosp._text(reason, "reason", 200)
+    if sent and (not why or len(why) < 3):
+        raise rs._bad("Say why the order is being cancelled.", "reason")
+    if sent:
+        _waste(db, org_id, user_id, order, sent, why)
+    db.table("pos_order_lines").delete().eq("org_id", org_id).eq("order_id", order["id"]).eq("status", "new").execute()
+    _patch_order(db, org_id, order["id"], {"status": "void", "void_reason": why, "settled_by": user_id, "settled_at": _now(), "total_kobo": 0, "charges": []})
+    return get_order(db, org_id, order["id"])

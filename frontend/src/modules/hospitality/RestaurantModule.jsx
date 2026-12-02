@@ -1,14 +1,16 @@
 /**
  * frontend/src/modules/hospitality/RestaurantModule.jsx
  * HOSP-6a — Restaurant & Bar set-up: the menu with recipes (and portions left), the kitchen / bar / housekeeping stock
- * (ingredients, drinks, supplies with units and cost each) and tables. Taking orders is HOSP-6b.
- * Managers change the menu and tables; managers and the storekeeper add stock; everyone with access can read.
+ * (ingredients, drinks, supplies with units and cost each) and tables.
+ * HOSP-6b adds Orders (take an order, send it, pay or charge to a room) and Kitchen (tickets). Managers, front desk and cashiers take
+ * orders; kitchen staff see tickets. Managers change the menu and tables; managers and the storekeeper add stock.
  */
 import { useCallback, useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import useAuthStore from '../../store/authStore'
 import { card, lab, inp, btnP, btnG, disabled, errBox, naira } from '../inventory/stockUi'
+import { OrdersTab, KitchenTab } from './OrdersModule'
 import {
   getOverview, getProperties, getStockItems, createStockItem, receiveStockItem, updateStockItem, archiveStockItem, restoreStockItem, getMenu, createMenuItem, updateMenuItem,
   getTables, createTable, updateTable, hospError, hospErrorField, toKobo, toNaira,
@@ -294,7 +296,7 @@ export default function RestaurantModule() {
   const [overview, setOverview] = useState(null)
   const [properties, setProperties] = useState([])
   const [propertyId, setPropertyId] = useState('')
-  const [tab, setTab] = useState('menu')
+  const [tab, setTab] = useState('')
   const [err, setErr] = useState('')
   useEffect(() => { Promise.all([getOverview(), getProperties()]).then(([o, p]) => { setOverview(o); setProperties(p); setPropertyId(p[0]?.id || '') }).catch((e) => setErr(hospError(e))) }, [])
   if (!overview) return <div style={{ ...pad, color: ds.gray }}>{err ? <div style={errBox} role="alert">{err}</div> : 'Loading…'}</div>
@@ -303,6 +305,10 @@ export default function RestaurantModule() {
   const has = (k) => useAuthStore.getState().hasPermission(k)
   const canManage = !!overview.can_manage
   const canStock = canManage || has('storekeeper')
+  const canOrder = canManage || has('front_desk') || has('pos_cashier')
+  const canKitchen = canOrder || has('kitchen')
+  const tabs = [...(canOrder ? [['orders', 'Orders']] : []), ...(canKitchen ? [['kitchen', 'Kitchen']] : []), ['menu', 'Menu'], ['stock', 'Stock'], ['tables', 'Tables']]
+  const active = tab || tabs[0][0]
   return (
     <div style={pad}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
@@ -312,13 +318,15 @@ export default function RestaurantModule() {
             {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
       </div>
       <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16 }}>
-        {[['menu', 'Menu'], ['stock', 'Stock'], ['tables', 'Tables']].map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => { setTab(id); setErr('') }} style={{ ...(tab === id ? btnP : btnG), minHeight: 42 }}>{label}</button>))}
+        {tabs.map(([id, label]) => (
+          <button key={id} type="button" role="tab" aria-selected={active === id} onClick={() => { setTab(id); setErr('') }} style={{ ...(active === id ? btnP : btnG), minHeight: 42 }}>{label}</button>))}
       </div>
       {err && <div style={errBox} role="alert">{err}</div>}
-      {tab === 'menu' && <MenuTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
-      {tab === 'stock' && <StockTab key={property.id} property={property} canStock={canStock} setErr={setErr} />}
-      {tab === 'tables' && <TablesTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
+      {active === 'orders' && <OrdersTab key={property.id} property={property} setErr={setErr} />}
+      {active === 'kitchen' && <KitchenTab key={property.id} property={property} setErr={setErr} />}
+      {active === 'menu' && <MenuTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
+      {active === 'stock' && <StockTab key={property.id} property={property} canStock={canStock} setErr={setErr} />}
+      {active === 'tables' && <TablesTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
     </div>
   )
 }

@@ -1,0 +1,203 @@
+"""
+backend/app/routers/hospitality_orders.py
+HOSP-6b - orders at a table or the bar, the kitchen / bar ticket screen, paying and charging to a room.
+
+  GET   /hospitality/properties/{id}/orders?which=open|closed      POST .../orders {outlet, table_id?, guest_name?, note?}
+  GET   /hospitality/orders/{id}                                    the order with its lines, totals and bill
+  POST  /hospitality/orders/{id}/lines {menu_item_id, quantity, note?}
+  PATCH /hospitality/order-lines/{id} {quantity}                    only before it is sent
+  POST  /hospitality/order-lines/{id}/void {reason?}                a reason is needed once it has been sent (wastage)
+  POST  /hospitality/orders/{id}/send                               to the kitchen / bar; stock leaves per the property setting
+  POST  /hospitality/orders/{id}/settle {mode: pay|room, method?, payment_account_id?, reference?, reservation_id?}
+  POST  /hospitality/orders/{id}/void {reason?}
+  GET   /hospitality/properties/{id}/kitchen?place=kitchen|bar     tickets being worked on
+  POST  /hospitality/order-lines/{id}/status {status: preparing|ready|served}
+  GET   /hospitality/properties/{id}/in-house                       checked-in guests, for charge to room
+
+Who: managers, front desk and cashiers (permission pos_cashier) take and settle orders. Kitchen staff (permission kitchen) can
+see the tickets and move them on. Nobody else is let in. Costs are never returned.
+"""
+from __future__ import annotations
+
+from typing import Literal, Optional
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.database import get_supabase
+from app.dependencies import get_current_org
+from app.models.common import ok
+from app.routers.hospitality import _deny, _fail
+from app.routers.hospitality_reservations import _org_id, _perms, _user_id
+from app.services import hospitality_service as hosp
+from app.services import orders_service as orders
+from app.services import plan_gate_service as plan_gate
+
+router = APIRouter(dependencies=[Depends(plan_gate.require("hospitality"))])
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class OrderNewIn(_Strict):
+    outlet: Literal["restaurant", "bar", "room_service"] = "restaurant"
+    table_id: Optional[UUID] = None
+    guest_name: Optional[str] = Field(None, max_length=80)
+    note: Optional[str] = Field(None, max_length=300)
+
+
+class LineNewIn(_Strict):
+    menu_item_id: UUID
+    quantity: int = Field(1, ge=1, le=99)
+    note: Optional[str] = Field(None, max_length=200)
+
+
+class LineQtyIn(_Strict):
+    quantity: int = Field(..., ge=1, le=99)
+
+
+class ReasonIn(_Strict):
+    reason: Optional[str] = Field(None, max_length=200)
+
+
+class SettleIn(_Strict):
+    mode: Literal["pay", "room"]
+    method: Optional[Literal["cash", "pos", "bank_transfer", "ussd", "other"]] = None
+    payment_account_id: Optional[UUID] = None
+    reference: Optional[str] = Field(None, max_length=200)
+    reservation_id: Optional[UUID] = None
+
+
+class StatusIn(_Strict):
+    status: Literal["preparing", "ready", "served"]
+
+
+def can_order(org: dict) -> bool:
+    p = _perms(org)
+    return hosp.can_manage(org) or p.get("front_desk") is True or p.get("pos_cashier") is True
+
+
+def can_kitchen(org: dict) -> bool:
+    return can_order(org) or _perms(org).get("kitchen") is True
+
+
+@router.get("/hospitality/properties/{property_id}/orders")
+def order_list(property_id: UUID, which: Literal["open", "closed"] = Query("open"), db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_kitchen(org):
+        return _deny()
+    try:
+        return ok(data=orders.list_orders(db, _org_id(org), property_id, which))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/properties/{property_id}/orders")
+def order_new(property_id: UUID, body: OrderNewIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_order(org):
+        return _deny()
+    try:
+        return ok(data=orders.open_order(db, _org_id(org), _user_id(org), property_id, body.model_dump(mode="json")))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.get("/hospitality/orders/{order_id}")
+def order_get(order_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_kitchen(org):
+        return _deny()
+    try:
+        return ok(data=orders.get_order(db, _org_id(org), order_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/orders/{order_id}/lines")
+def line_new(order_id: UUID, body: LineNewIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_order(org):
+        return _deny()
+    try:
+        return ok(data=orders.add_line(db, _org_id(org), _user_id(org), order_id, body.model_dump(mode="json")))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.patch("/hospitality/order-lines/{line_id}")
+def line_qty(line_id: UUID, body: LineQtyIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_order(org):
+        return _deny()
+    try:
+        return ok(data=orders.set_quantity(db, _org_id(org), _user_id(org), line_id, body.quantity))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/order-lines/{line_id}/void")
+def line_void(line_id: UUID, body: ReasonIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_order(org):
+        return _deny()
+    try:
+        return ok(data=orders.void_line(db, _org_id(org), _user_id(org), line_id, body.reason))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/order-lines/{line_id}/status")
+def line_status(line_id: UUID, body: StatusIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_kitchen(org):
+        return _deny()
+    try:
+        return ok(data=orders.set_line_status(db, _org_id(org), _user_id(org), line_id, body.status))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/orders/{order_id}/send")
+def order_send(order_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_order(org):
+        return _deny()
+    try:
+        return ok(data=orders.send(db, _org_id(org), _user_id(org), order_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/orders/{order_id}/settle")
+def order_settle(order_id: UUID, body: SettleIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_order(org):
+        return _deny()
+    try:
+        return ok(data=orders.settle(db, _org_id(org), _user_id(org), order_id, body.model_dump(mode="json")))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/orders/{order_id}/void")
+def order_void(order_id: UUID, body: ReasonIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_order(org):
+        return _deny()
+    try:
+        return ok(data=orders.void_order(db, _org_id(org), _user_id(org), order_id, body.reason))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.get("/hospitality/properties/{property_id}/kitchen")
+def kitchen(property_id: UUID, place: Literal["kitchen", "bar"] = Query("kitchen"), db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_kitchen(org):
+        return _deny()
+    try:
+        return ok(data=orders.kitchen(db, _org_id(org), property_id, place))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.get("/hospitality/properties/{property_id}/in-house")
+def in_house(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_order(org):
+        return _deny()
+    try:
+        return ok(data=orders.in_house(db, _org_id(org), property_id))
+    except hosp.HospError as e:
+        return _fail(e)

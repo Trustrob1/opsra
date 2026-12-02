@@ -206,6 +206,7 @@ from app.routers import hospitality_reservations as hospitality_reservations_rou
 from app.routers import hospitality_folio as hospitality_folio_router  # HOSP-2b
 from app.routers import hospitality_housekeeping as hospitality_housekeeping_router  # HOSP-4a
 from app.routers import hospitality_restaurant as hospitality_restaurant_router  # HOSP-6a
+from app.routers import hospitality_orders as hospitality_orders_router  # HOSP-6b
 from app.routers import public_invoices as public_invoices_router  # INV-3 - the customer's /i/{token} page
 from app.routers import webchat as webchat_router  # WEBCHAT-1
 from app.routers import credits as credits_router  # CREDITS-2
@@ -323,6 +324,7 @@ app.include_router(hospitality_reservations_router.router,        prefix="/api/v
 app.include_router(hospitality_folio_router.router,              prefix="/api/v1",    tags=["hospitality_folio"])  # HOSP-2b - the guest bill, payments (receipts), refunds, confirmation text; plan feature hospitality
 app.include_router(hospitality_housekeeping_router.router,         prefix="/api/v1",    tags=["hospitality_housekeeping"])  # HOSP-4a - housekeeping board, cleaning jobs, room problem reports; plan feature hospitality
 app.include_router(hospitality_restaurant_router.router,            prefix="/api/v1",    tags=["hospitality_restaurant"])  # HOSP-6a - stock items, menu and recipes, tables; plan feature hospitality
+app.include_router(hospitality_orders_router.router,                prefix="/api/v1",    tags=["hospitality_orders"])  # HOSP-6b - orders, kitchen tickets, pay or charge to room; plan feature hospitality
 app.include_router(hospitality_router.router,                  prefix="/api/v1",    tags=["hospitality"])  # HOSP-1 - properties, rooms, rates, settings, onboarding; plan feature hospitality
 app.include_router(public_invoices_router.router,            prefix="/api/v1",    tags=["public_invoices"])  # INV-3 - no login; token is the key
 
