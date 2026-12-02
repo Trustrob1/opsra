@@ -18,6 +18,18 @@ const useDebounced = (value, ms = 250) => {
   useEffect(() => { const t = setTimeout(() => setV(value), ms); return () => clearTimeout(t) }, [value, ms])
   return v
 }
+// PHOTO-2: the whole picture (catalogue photos are wide shots on white), and the first letter when the picture will not load
+function TileImg({ p, h }) {
+  const [bad, setBad] = useState(false)
+  const letter = (p.title || '?').trim().charAt(0).toUpperCase()
+  return (
+    <div style={{ height: h, borderRadius: 8, background: p.image_url && !bad ? '#F4F6F8' : ds.mint, display: 'grid', placeItems: 'center', overflow: 'hidden', color: ds.tealDark, fontWeight: 700, fontSize: 20 }}>
+      {p.image_url && !bad
+        ? <img src={p.image_url} alt="" loading="lazy" onError={() => setBad(true)} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+        : letter}
+    </div>
+  )
+}
 const priceText = (p) => {
   const prices = (p.sizes || []).map((s) => Number(s.price ?? p.price)).filter((n) => n > 0)
   if (prices.length > 1 && Math.min(...prices) !== Math.max(...prices)) return `from ${naira(Math.min(...prices))}`
@@ -128,9 +140,7 @@ export default function PosGrid({ onAdd, onAddPicks, onProducts, left, detail, i
                 style={{ position: 'relative', textAlign: 'left', cursor: 'pointer', fontFamily: ds.fontDm, background: '#fff', borderRadius: ds.radius.lg, padding: 10,
                   border: `1.5px solid ${qty ? ds.teal : ds.border}`, display: 'grid', gap: 6, minHeight: 104, alignContent: 'start' }}>
                 {qty > 0 && <span style={{ position: 'absolute', top: 6, right: 6, background: ds.teal, color: '#fff', borderRadius: 999, minWidth: 22, height: 22, display: 'grid', placeItems: 'center', fontSize: 12, fontWeight: 700 }}>{qty}</span>}
-                <div style={{ height: 54, borderRadius: 8, background: ds.mint, display: 'grid', placeItems: 'center', overflow: 'hidden', color: ds.tealDark, fontWeight: 700, fontSize: 20 }}>
-                  {p.image_url ? <img src={p.image_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : (p.title || '?').trim().charAt(0).toUpperCase()}
-                </div>
+                <TileImg p={p} h={compact ? 84 : 104} />
                 <b style={{ color: ds.dark, fontSize: 14, lineHeight: 1.25 }}>{p.title}</b>
                 <span style={{ color: ds.dark, fontSize: 13.5 }}>{priceText(p)}</span>
                 {note && <small style={{ color: note.color, fontWeight: note.color === ds.gray ? 400 : 600 }}>{note.text}</small>}
