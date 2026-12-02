@@ -13,7 +13,7 @@ import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stock
 import SupplyLines from './SupplyLines'
 import {
   getOverview, getProperties, getHousekeeping, getIssues, markRoomDirty, startCleaning, tickChecklist, finishCleaning,
-  approveRoom, sendRoomBack, markRoomClean, returnToService, getHkStaff, assignRoom, reportIssue, resolveIssue, hospError, hospErrorField, isoToday, addDays, niceDay,
+  approveRoom, sendRoomBack, markRoomClean, returnToService, getHkStaff, assignRoom, getSupplies, createSupply, receiveSupply, reportIssue, resolveIssue, hospError, hospErrorField, isoToday, addDays, niceDay,
 } from '../../services/hospitality.service'
 
 const STATUS = {
@@ -120,7 +120,7 @@ function RoomCard({ unit, perms, reload, setErr, setup, staff, meId }) {
               {setup?.location_id && (
                 <div style={{ marginTop: 4 }}>
                   <div style={{ ...lab, marginBottom: 6 }}>Supplies used · from {setup.location_name}</div>
-                  <SupplyLines lines={supplies} onChange={setSupplies} disabled={busy} />
+                  <SupplyLines lines={supplies} options={setup.items || []} onChange={setSupplies} disabled={busy} />
                 </div>)}
               <input aria-label="Note (optional)" style={{ ...inp, ...tap }} maxLength={300} placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -218,6 +218,58 @@ function IssuesTab({ property, canSign, setErr, onChanged }) {
   )
 }
 
+function SuppliesTab({ property, setErr, onChanged }) {
+  const [data, setData] = useState(null)
+  const [name, setName] = useState('')
+  const [qty, setQty] = useState('')
+  const [addFor, setAddFor] = useState('')
+  const [addQty, setAddQty] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  const load = useCallback(() => { getSupplies(property.id).then(setData).catch((e) => setErr(hospError(e))) }, [property.id, setErr])
+  useEffect(() => { load() }, [load])
+  const num = (v) => v.replace(/[^0-9]/g, '').slice(0, 6)
+  const run = async (fn, done) => {
+    setBusy(true); setErr(''); setMsg('')
+    try { await fn(); done(); load(); if (onChanged) onChanged() } catch (e) { setErr(hospError(e)) } finally { setBusy(false) }
+  }
+  if (!data) return <div style={{ color: ds.gray }}>Loading…</div>
+  if (!data.location_id) return <div style={card}><p style={{ margin: 0, color: ds.dark }}>Choose where cleaning supplies are kept first: Hotel &amp; Shortlets › Settings › Housekeeping › Cleaning supplies come from.</p></div>
+  return (
+    <div style={{ display: 'grid', gap: 12 }}>
+      <div style={{ color: ds.gray, fontSize: 14 }}>Kept at {data.location_name}. These items are not for sale; they never show on the till, website or WhatsApp orders.</div>
+      {msg && <div role="status" style={{ color: ds.tealDark, fontSize: 14 }}>{msg}</div>}
+      <div style={{ ...card, padding: 14 }}>
+        <div style={{ ...lab, marginBottom: 8 }}>New supply item</div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end' }}>
+          <div style={{ flex: 2, minWidth: 180 }}><label style={lab} htmlFor="sp-name">Name</label>
+            <input id="sp-name" style={{ ...inp, ...tap }} maxLength={80} placeholder="e.g. Bath soap, Bath towel" value={name} onChange={(e) => setName(e.target.value)} /></div>
+          <div style={{ width: 150 }}><label style={lab} htmlFor="sp-qty">Starting stock</label>
+            <input id="sp-qty" inputMode="numeric" style={{ ...inp, ...tap }} placeholder="0" value={qty} onChange={(e) => setQty(num(e.target.value))} /></div>
+          <button type="button" style={disabled({ ...btnP, ...tap }, busy || !name.trim())} disabled={busy || !name.trim()}
+            onClick={() => run(() => createSupply(property.id, { name: name.trim(), quantity: qty ? Number(qty) : 0 }), () => { setMsg(`${name.trim()} added.`); setName(''); setQty('') })}>Add item</button>
+        </div>
+      </div>
+      {data.items.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>No supply items yet.</p> : data.items.map((i) => (
+        <div key={i.product_id} style={{ ...card, padding: 14 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            <strong style={{ color: ds.dark }}>{i.label}</strong>
+            <span style={{ color: ds.gray }}>{typeof i.on_hand === 'number' ? `${i.on_hand} in stock` : ''}</span>
+          </div>
+          {addFor === i.product_id ? (
+            <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap', alignItems: 'end' }}>
+              <div style={{ width: 150 }}><label style={lab} htmlFor={`rc-${i.product_id}`}>How many received</label>
+                <input id={`rc-${i.product_id}`} inputMode="numeric" style={{ ...inp, ...tap }} value={addQty} onChange={(e) => setAddQty(num(e.target.value))} /></div>
+              <button type="button" style={disabled({ ...btnP, ...tap }, busy || !Number(addQty))} disabled={busy || !Number(addQty)}
+                onClick={() => run(() => receiveSupply(property.id, { product_id: i.product_id, quantity: Number(addQty) }), () => { setMsg(`Added ${addQty} to ${i.label}.`); setAddFor(''); setAddQty('') })}>Add stock</button>
+              <button type="button" style={{ ...btnG, ...tap }} onClick={() => setAddFor('')}>Cancel</button>
+            </div>
+          ) : <div style={{ marginTop: 10 }}><button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setAddFor(i.product_id); setAddQty('') }}>Add stock</button></div>}
+        </div>))}
+    </div>
+  )
+}
+
 export default function HousekeepingModule() {
   const isMobile = useIsMobile()
   const pad = { padding: isMobile ? 16 : 28, fontFamily: ds.fontDm }
@@ -262,7 +314,7 @@ export default function HousekeepingModule() {
             {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
       </div>
       <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16 }}>
-        {[['rooms', 'Rooms'], ['issues', 'Problems']].map(([id, label]) => (
+        {[['rooms', 'Rooms'], ['issues', 'Problems'], ...(perms.canSign ? [['supplies', 'Supplies']] : [])].map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} style={{ ...(tab === id ? btnP : btnG), minHeight: 42, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
             {label}
             {id === 'issues' && openCount > 0 && <span aria-label={`${openCount} open`} style={{ background: '#C53030', color: '#fff', borderRadius: 999, fontSize: 12, fontWeight: 700, minWidth: 20, height: 20, padding: '0 6px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{openCount}</span>}
@@ -282,6 +334,7 @@ export default function HousekeepingModule() {
             {units.map((u) => <RoomCard key={`${u.id}-${u.hk_status}-${u.task?.status || ''}`} unit={u} perms={perms} reload={reload} setErr={setErr} setup={board.supplies} staff={staff} meId={meId} />)}
           </div>
         </>))}
+      {tab === 'supplies' && perms.canSign && <SuppliesTab key={property.id} property={property} setErr={setErr} onChanged={reload} />}
       {tab === 'issues' && <IssuesTab key={property.id} property={property} canSign={perms.canSign} setErr={setErr} onChanged={reload} />}
     </div>
   )

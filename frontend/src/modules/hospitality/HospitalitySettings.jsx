@@ -31,6 +31,7 @@ export default function HospitalitySettings({ property, canManage }) {
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
   const [locs, setLocs] = useState([])
+  const [supplyItems, setSupplyItems] = useState([])
 
   useEffect(() => {
     let live = true
@@ -38,7 +39,7 @@ export default function HospitalitySettings({ property, canManage }) {
     Promise.all([getHospSettings(property.id), getHousekeeping(property.id).catch(() => null)]).then(([s, b]) => {
       const labels = {}
       ;(b?.supplies?.defaults || []).forEach((x) => { labels[`${x.product_id}|${x.variant || ''}`] = x.label })
-      if (live) setF(toForm(s, labels))
+      if (live) { setSupplyItems(b?.supplies?.items || []); setF(toForm(s, labels)) }
     }).catch((e) => { if (live) setErr(hospError(e)) })
     return () => { live = false }
   }, [property.id])
@@ -159,7 +160,7 @@ export default function HospitalitySettings({ property, canManage }) {
           <div style={{ marginTop: 12 }}>
             <div style={lab}>Usual supplies for one room</div>
             <p style={note}>Cleaners see these when they finish a room and can change the amounts. They are taken out of that stock place.</p>
-            <SupplyLines lines={f.hk_default_supplies || []} disabled={off} onChange={(v) => set('hk_default_supplies', v)} />
+            <SupplyLines lines={f.hk_default_supplies || []} options={supplyItems} disabled={off} onChange={(v) => set('hk_default_supplies', v)} />
           </div>)}
       </section>
 

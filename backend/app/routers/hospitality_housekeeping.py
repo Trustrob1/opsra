@@ -54,6 +54,17 @@ class FinishIn(_Strict):
     supplies: Optional[List[SupplyIn]] = Field(None, max_length=30)
 
 
+class SupplyNewIn(_Strict):
+    name: str = Field(..., max_length=80)
+    quantity: Optional[int] = Field(None, ge=0, le=100000)
+
+
+class SupplyReceiveIn(_Strict):
+    product_id: UUID
+    quantity: int = Field(..., ge=1, le=100000)
+    note: Optional[str] = Field(None, max_length=200)
+
+
 class AssignIn(_Strict):
     user_id: Optional[UUID] = None
 
@@ -193,6 +204,36 @@ def staff_list(db=Depends(get_supabase), org=Depends(get_current_org)):
     if not can_clean(org):
         return _deny()
     return ok(data=hk.staff(db, _org_id(org)))
+
+
+@router.get("/hospitality/properties/{property_id}/supplies")
+def supplies(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_clean(org):
+        return _deny()
+    try:
+        return ok(data=hk.supplies_setup(db, _org_id(org), property_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/properties/{property_id}/supplies")
+def supply_new(property_id: UUID, body: SupplyNewIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_sign_off(org):
+        return _deny()
+    try:
+        return ok(data=hk.create_supply(db, _org_id(org), _user_id(org), property_id, body.model_dump()))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/properties/{property_id}/supplies/receive")
+def supply_receive(property_id: UUID, body: SupplyReceiveIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_sign_off(org):
+        return _deny()
+    try:
+        return ok(data=hk.receive_supply(db, _org_id(org), _user_id(org), property_id, body.model_dump(mode="json")))
+    except hosp.HospError as e:
+        return _fail(e)
 
 
 @router.post("/hospitality/units/{unit_id}/assign")

@@ -908,12 +908,12 @@ def _till_categories(db, org_id: str, row: dict, cats: dict, links: dict) -> tup
 def search_products(db, org_id: str, q: Optional[str] = None, limit: int = 20, category: Optional[str] = None,
                     subcategory: Optional[str] = None) -> list:
     from app.services import product_category_service as pcats
-    query = db.table("products").select("id, title, price, image_url, available, is_active, variants, tags").eq("org_id", org_id)
+    query = db.table("products").select("id, title, price, image_url, available, is_active, variants, tags, custom_fields").eq("org_id", org_id)
     needle = _needle(q)
     if needle:
         query = query.ilike("title", f"%{needle}%")
     res = query.order("title").limit(200).execute()
-    rows = [r for r in ((res.data or []) if res else []) if r.get("is_active") is not False]
+    rows = [r for r in ((res.data or []) if res else []) if r.get("is_active") is not False and not (r.get("custom_fields") or {}).get("internal_supply")]
     cats, links = pcats.lookup(db, org_id), pcats.product_links(db, org_id)
     shaped = []
     for r in rows:
@@ -935,8 +935,8 @@ def product_category_tree(db, org_id: str) -> list:
         from app.services.catalog_service import get_catalog_config
         from app.services.catalog_category_service import names_in
         cats, links = pcats.lookup(db, org_id), pcats.product_links(db, org_id)
-        res = db.table("products").select("id, is_active, tags").eq("org_id", org_id).execute()
-        live = [r for r in (getattr(res, "data", None) or []) if r.get("is_active") is not False]
+        res = db.table("products").select("id, is_active, tags, custom_fields").eq("org_id", org_id).execute()
+        live = [r for r in (getattr(res, "data", None) or []) if r.get("is_active") is not False and not (r.get("custom_fields") or {}).get("internal_supply")]
         used_top, used_sub, tag_used = set(), {}, set()
         for r in live:
             cat_id, sub_id = links.get(r["id"], (None, None))

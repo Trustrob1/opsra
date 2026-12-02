@@ -226,18 +226,89 @@ def supplies_setup(db, org_id: str, property_id: Any) -> dict:
     """What the cleaner's finish screen needs: the stock place and the usual supplies for one room, with names."""
     s = hosp.get_settings(db, org_id, property_id)
     loc_id, lines = s.get("hk_stock_location_id"), s.get("hk_default_supplies") or []
-    loc_name, labelled = None, []
+    loc_name, labelled, items = None, [], []
     try:
         if loc_id:
             loc_name = stock._location(db, org_id, loc_id).get("name")
-        prods = {p["id"]: p for p in stock._products(db, org_id, [l["product_id"] for l in lines])} if lines else {}
+        items = list_supplies(db, org_id, property_id)
+        names = {i["product_id"]: i["label"] for i in items}
         for l in lines:
-            p = prods.get(str(l["product_id"]))
-            if p:
-                labelled.append({**l, "label": f"{p.get('title')}{' ' + l['variant'] if l.get('variant') else ''}"})
+            if str(l["product_id"]) in names:
+                labelled.append({**l, "label": names[str(l["product_id"])]})
     except Exception:
         logger.warning("housekeeping: supplies setup failed org=%s", org_id, exc_info=True)
-    return {"location_id": loc_id, "location_name": loc_name, "defaults": labelled}
+    return {"location_id": loc_id, "location_name": loc_name, "defaults": labelled, "items": items}
+
+
+def _stock_call(fn, *a, **kw):
+    try:
+        return fn(*a, **kw)
+    except stock.StockError as e:
+        raise hosp.HospError(e.code, e.message, e.status if e.status in (404, 409, 422) else 422, e.field)
+
+
+def _supply_rows(db, org_id: str) -> list:
+    rows = rs._rows(db.table("products").select("id, title, variants, is_active, custom_fields").eq("org_id", org_id).execute())
+    return [r for r in rows if (r.get("custom_fields") or {}).get("internal_supply") and r.get("is_active") is not False]
+
+
+def list_supplies(db, org_id: str, property_id: Any) -> list:
+    """Housekeeping supply items and how many are in the property's supplies stock place (None if no place is chosen)."""
+    loc = hosp.get_settings(db, org_id, property_id).get("hk_stock_location_id")
+    out = []
+    for r in _supply_rows(db, org_id):
+        on_hand = None
+        if loc:
+            try:
+                on_hand = int(stock._level(db, org_id, r["id"], "", loc).get("on_hand") or 0)
+            except Exception:
+                on_hand = None
+        out.append({"product_id": r["id"], "label": r.get("title"), "variant": "", "on_hand": on_hand})
+    out.sort(key=lambda r: str(r["label"] or "").lower())
+    return out
+
+
+def _supplies_place(db, org_id: str, property_id: Any) -> str:
+    loc = hosp.get_settings(db, org_id, property_id).get("hk_stock_location_id")
+    if not loc:
+        raise hosp._bad("Choose where cleaning supplies are kept in the hotel settings first.", "hk_stock_location_id")
+    return loc
+
+
+def create_supply(db, org_id: str, user_id: Optional[str], property_id: Any, body: dict) -> dict:
+    """A new supply item (soap, towels...), kept out of the till, the website and WhatsApp orders. Optional starting stock."""
+    loc = _supplies_place(db, org_id, property_id)
+    name = hosp._text(body.get("name"), "name", 80, required=True)
+    if any(str(r.get("title") or "").lower() == name.lower() for r in _supply_rows(db, org_id)):
+        raise hosp._bad("You already have a supply with this name.", "name")
+    qty = body.get("quantity")
+    start = hosp._int(qty, "quantity", 0, 100000) if qty not in (None, "") else 0
+    _stock_call(stock._require_on, db, org_id)
+    from app.services import catalog_service as cat
+    now = rs._now()
+    row = {"org_id": org_id, "title": name, "slug": cat._generate_unique_slug(db, org_id, name), "catalog_visible": False,
+           "available": False, "price": None, "tags": {}, "custom_fields": {"internal_supply": True},
+           "catalog_images": [], "extra_catalog_images": [], "variants": [], "catalog_views": 0, "is_active": True,
+           "status": "active", "created_at": now, "updated_at": now}
+    made = rs._rows(db.table("products").insert(row).execute())[0]
+    if start:
+        _stock_call(stock.receive, db, org_id, user_id, {"location_id": loc, "note": f"Starting supplies: {name}",
+                    "lines": [{"product_id": made["id"], "variant": "", "quantity": start}]})
+    return {"product_id": made["id"], "label": name, "variant": "", "on_hand": start}
+
+
+def receive_supply(db, org_id: str, user_id: Optional[str], property_id: Any, body: dict) -> dict:
+    """Add stock of a supply item to the property's supplies place."""
+    loc = _supplies_place(db, org_id, property_id)
+    pid = str(body.get("product_id") or "")
+    prod = next((r for r in _supply_rows(db, org_id) if str(r["id"]) == pid), None)
+    if not prod:
+        raise hosp._missing("Supply")
+    qty = hosp._int(body.get("quantity"), "quantity", 1, 100000)
+    note = hosp._text(body.get("note"), "note", 200)
+    res = _stock_call(stock.receive, db, org_id, user_id, {"location_id": loc, "note": note or f"Supplies received: {prod.get('title')}",
+                      "lines": [{"product_id": prod["id"], "variant": "", "quantity": qty}]})
+    return {"product_id": prod["id"], "label": prod.get("title"), "on_hand": res["lines"][0].get("on_hand")}
 
 
 def use_supplies(db, org_id: str, user_id: Optional[str], unit: dict, supplies: Any) -> list:

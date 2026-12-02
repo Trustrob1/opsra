@@ -4487,6 +4487,8 @@ def _fetch_product(db, org_id: str, product_id: str) -> dict:
         d = r.data
         if isinstance(d, list):
             d = d[0] if d else None
+        if d and (d.get("custom_fields") or {}).get("internal_supply"):
+            return {}      # HOSP-4b: housekeeping supplies are never sold
         return d or {}
     except Exception as exc:
         logger.warning("_fetch_product failed org=%s product=%s: %s", org_id, product_id, exc)
@@ -4499,7 +4501,7 @@ def _fetch_products(db, org_id: str) -> list:
             db.table("products").select("*")
             .eq("org_id", org_id).eq("is_active", True).order("title").execute()
         )
-        return r.data if isinstance(r.data, list) else []
+        return [p for p in r.data if not (p.get("custom_fields") or {}).get("internal_supply")] if isinstance(r.data, list) else []
     except Exception as exc:
         logger.warning("_fetch_products failed org=%s: %s", org_id, exc)
         return []

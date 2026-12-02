@@ -30,6 +30,12 @@ def staff_and_stock(monkeypatch):
     return calls
 
 
+def seed_supplies(db):
+    db.t["products"] = [{"id": SOAP, "title": "Soap", "org_id": ORG, "variants": [], "is_active": True, "custom_fields": {"internal_supply": True}},
+                        {"id": TOWEL, "title": "Towel", "org_id": ORG, "variants": [], "is_active": True, "custom_fields": {"internal_supply": True}},
+                        {"id": "66666666-6666-4666-8666-666666666666", "title": "Rice", "org_id": ORG, "variants": [], "is_active": True, "custom_fields": {}}]
+
+
 def set_store(db, prop, lines=None):
     hosp.update_settings(db, ORG, prop["id"], {"hk_stock_location_id": LOC, **({"hk_default_supplies": lines} if lines is not None else {})})
 
@@ -127,6 +133,7 @@ def test_incomplete_checklist_deducts_nothing(env, staff_and_stock):
 
 def test_settings_for_supplies(env):
     db, prop, std, suite, units = env
+    seed_supplies(db)
     s = hosp.update_settings(db, ORG, prop["id"], {"hk_stock_location_id": LOC, "hk_default_supplies": [{"product_id": SOAP, "quantity": 2}]})
     assert s["hk_default_supplies"] == [{"product_id": SOAP, "variant": "", "quantity": 2}]
     with pytest.raises(hosp.HospError):
@@ -156,3 +163,87 @@ def test_routes_assign_staff_and_finish_with_supplies(client, staff_and_stock):
     r = client.post(f"{base}/units/{uid}/finish", json={"supplies": [{"product_id": SOAP, "quantity": -1}]})
     assert r.status_code == 422
     assert client.post(f"{base}/units/{uid}/finish", json={"supplies": [{"product_id": SOAP, "quantity": 1}]}).status_code == 409
+
+
+@pytest.fixture
+def received(monkeypatch):
+    calls = []
+    monkeypatch.setattr(hk.stock, "_require_on", lambda db, org: {})
+    monkeypatch.setattr(hk.stock, "_level", lambda db, org, pid, variant, loc: {"on_hand": 7})
+
+    def fake_receive(db, org, user, body):
+        calls.append(body)
+        return {"lines": [{"on_hand": 12}]}
+    monkeypatch.setattr(hk.stock, "receive", fake_receive)
+    return calls
+
+
+def test_supplies_list_shows_only_internal_supplies_with_stock_left(env):
+    db, prop, std, suite, units = env
+    seed_supplies(db)
+    set_store(db, prop)
+    items = hk.list_supplies(db, ORG, prop["id"])
+    assert [i["label"] for i in items] == ["Soap", "Towel"]          # not the catalog's Rice
+    assert items[0]["on_hand"] == 0 or items[0]["on_hand"] is not None
+    assert hk.board(db, ORG, prop["id"])["supplies"]["items"][0]["label"] == "Soap"
+
+
+def test_create_supply_makes_a_hidden_product_and_adds_starting_stock(env, received):
+    db, prop, std, suite, units = env
+    set_store(db, prop)
+    out = hk.create_supply(db, ORG, USER, prop["id"], {"name": "  Bath   soap ", "quantity": 20})
+    row = next(p for p in db.t["products"] if p["id"] == out["product_id"])
+    assert row["title"] == "Bath soap"
+    assert row["catalog_visible"] is False and row["available"] is False and row["custom_fields"] == {"internal_supply": True}
+    assert received[0]["location_id"] == LOC and received[0]["lines"][0]["quantity"] == 20
+    with pytest.raises(hosp.HospError):                               # same name twice
+        hk.create_supply(db, ORG, USER, prop["id"], {"name": "bath SOAP"})
+
+
+def test_create_supply_needs_a_stock_place_and_a_name(env, received):
+    db, prop, std, suite, units = env
+    with pytest.raises(hosp.HospError) as e:
+        hk.create_supply(db, ORG, USER, prop["id"], {"name": "Soap"})
+    assert e.value.field == "hk_stock_location_id"
+    set_store(db, prop)
+    with pytest.raises(hosp.HospError):
+        hk.create_supply(db, ORG, USER, prop["id"], {"name": "  "})
+    assert received == []
+
+
+def test_receive_supply_adds_stock_only_for_supply_items(env, received):
+    db, prop, std, suite, units = env
+    seed_supplies(db)
+    set_store(db, prop)
+    out = hk.receive_supply(db, ORG, USER, prop["id"], {"product_id": SOAP, "quantity": 5})
+    assert out["on_hand"] == 12 and received[0]["lines"] == [{"product_id": SOAP, "variant": "", "quantity": 5}]
+    with pytest.raises(hosp.HospError) as e:                          # a catalog product is not a supply
+        hk.receive_supply(db, ORG, USER, prop["id"], {"product_id": "66666666-6666-4666-8666-666666666666", "quantity": 5})
+    assert e.value.status == 404
+    with pytest.raises(hosp.HospError):
+        hk.receive_supply(db, ORG, USER, prop["id"], {"product_id": SOAP, "quantity": 0})
+
+
+def test_supplies_never_show_at_the_till(env):
+    from app.services import invoice_service as inv
+    db, prop, std, suite, units = env
+    seed_supplies(db)
+    db.t["products"][2].update({"price": 100})
+    titles = [p["title"] for p in inv.search_products(db, ORG, None, 50)]
+    assert "Rice" in titles and "Soap" not in titles
+
+
+def test_supply_routes_and_permissions(client, received):
+    db, prop, std, suite, units = client.env
+    seed_supplies(db)
+    set_store(db, prop)
+    base = f"/api/v1/hospitality/properties/{prop['id']}/supplies"
+    client.state["org"] = _payload("sales_agent", {"housekeeping": True})
+    assert client.get(base).status_code == 200
+    assert client.post(base, json={"name": "Mops"}).status_code == 403
+    assert client.post(f"{base}/receive", json={"product_id": SOAP, "quantity": 2}).status_code == 403
+    client.state["org"] = _payload("sales_agent", {"hk_supervisor": True})
+    assert client.post(base, json={"name": "Mops", "quantity": 3}).status_code == 200
+    assert client.post(f"{base}/receive", json={"product_id": SOAP, "quantity": 2}).status_code == 200
+    assert client.post(f"{base}/receive", json={"product_id": SOAP, "quantity": 0}).status_code == 422
+    assert client.post(base, json={"name": "x", "extra": 1}).status_code == 422
