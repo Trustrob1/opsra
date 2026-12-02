@@ -88,6 +88,8 @@ class SettingsIn(_Strict):
     id_details_enabled: Optional[bool] = None
     hk_requires_inspection: Optional[bool] = None
     hk_stock_location_id: Optional[UUID] = None
+    kitchen_stock_location_id: Optional[UUID] = None
+    bar_stock_location_id: Optional[UUID] = None
     hk_default_supplies: Optional[List[SupplyLine]] = Field(None, max_length=30)
     id_photo_enabled: Optional[bool] = None
     id_photo_retention_days: Optional[int] = Field(None, ge=1, le=3650)

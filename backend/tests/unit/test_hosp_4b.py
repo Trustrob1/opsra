@@ -194,7 +194,7 @@ def test_create_supply_makes_a_hidden_product_and_adds_starting_stock(env, recei
     out = hk.create_supply(db, ORG, USER, prop["id"], {"name": "  Bath   soap ", "quantity": 20})
     row = next(p for p in db.t["products"] if p["id"] == out["product_id"])
     assert row["title"] == "Bath soap"
-    assert row["catalog_visible"] is False and row["available"] is False and row["custom_fields"] == {"internal_supply": True}
+    assert row["catalog_visible"] is False and row["available"] is False and row["custom_fields"] == {"internal_supply": True, "item_kind": "consumable", "unit": "pcs"}
     assert received[0]["location_id"] == LOC and received[0]["lines"][0]["quantity"] == 20
     with pytest.raises(hosp.HospError):                               # same name twice
         hk.create_supply(db, ORG, USER, prop["id"], {"name": "bath SOAP"})

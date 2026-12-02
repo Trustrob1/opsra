@@ -1,0 +1,188 @@
+"""
+backend/app/services/hospitality_stock_service.py
+HOSP-6a - the hotel's own stock items: ingredients and drinks for the kitchen and bar, and housekeeping supplies.
+
+They are ordinary stock items (a products row, so every stock move, count and report works), marked not-for-sale in
+products.custom_fields: {"internal_supply": true, "item_kind": "ingredient|drink|consumable", "unit": "pcs|g|ml"}.
+The till, the website and WhatsApp orders never show them.
+
+Quantities are whole numbers in the smallest unit: pieces, grams or millilitres. People can type kg or L (decimals ok);
+the conversion happens here. Cost each is entered per the unit being added (per kg, per L, per piece) and stored per
+smallest unit with 2 decimal places (so very cheap items are rounded to the nearest kobo per gram).
+Stock lives in the property's stock place for the kind: kitchen (ingredient), bar (drink), housekeeping (consumable).
+"""
+from __future__ import annotations
+
+import logging
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from typing import Any, Optional
+
+from app.services import hospitality_service as hosp
+from app.services import inventory_service as stock
+from app.services import reservation_service as rs
+
+logger = logging.getLogger(__name__)
+
+KINDS = ("ingredient", "drink", "consumable")
+KIND_SETTING = {"ingredient": "kitchen_stock_location_id", "drink": "bar_stock_location_id", "consumable": "hk_stock_location_id"}
+KIND_PLACE = {"ingredient": "kitchen", "drink": "bar", "consumable": "housekeeping"}
+BASE_UNITS = ("pcs", "g", "ml")
+_FACTOR = {"pcs": 1, "g": 1, "kg": 1000, "ml": 1, "l": 1000}
+_BASE_OF = {"pcs": "pcs", "g": "g", "kg": "g", "ml": "ml", "l": "ml"}
+MAX_BASE = 100_000_000
+
+
+def _stock_call(fn, *a, **kw):
+    try:
+        return fn(*a, **kw)
+    except stock.StockError as e:
+        raise hosp.HospError(e.code, e.message, e.status if e.status in (404, 409, 422) else 422, e.field)
+
+
+def to_base(value: Any, unit: str, base: str, field: str = "quantity") -> int:
+    """'2.5' kg -> 2500 g. Refuses a unit of a different kind (kg for a drink in ml) and amounts that are not whole in the base unit."""
+    unit = str(unit or base).lower()
+    if unit not in _FACTOR or _BASE_OF[unit] != base:
+        raise hosp._bad(f"Use {'pieces' if base == 'pcs' else 'g or kg' if base == 'g' else 'ml or L'} for this item.", field)
+    try:
+        d = Decimal(str(value).strip().replace(",", ""))
+    except (InvalidOperation, ValueError):
+        raise hosp._bad("Enter a number.", field)
+    n = d * _FACTOR[unit]
+    if n <= 0 or n != n.to_integral_value() or n > MAX_BASE:
+        raise hosp._bad("Enter an amount of at least 1 whole " + ("piece." if base == "pcs" else "gram." if base == "g" else "ml."), field)
+    return int(n)
+
+
+def cost_per_base(value: Any, unit: str, base: str, field: str = "unit_cost") -> Optional[Decimal]:
+    """Naira per the unit being added -> naira per smallest unit (2 dp). Blank = not recorded."""
+    if value in (None, ""):
+        return None
+    unit = str(unit or base).lower()
+    if unit not in _FACTOR or _BASE_OF[unit] != base:
+        raise hosp._bad("Use a unit that matches the item.", field)
+    try:
+        d = Decimal(str(value).strip().replace(",", ""))
+    except (InvalidOperation, ValueError):
+        raise hosp._bad("Enter an amount.", field)
+    if d < 0 or d > Decimal("100000000"):
+        raise hosp._bad("Enter an amount of 0 or more.", field)
+    per = (d / _FACTOR[unit]).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    if d > 0 and per == 0:
+        per = Decimal("0.01")
+    return per
+
+
+def label_qty(n: Optional[int], base: str) -> str:
+    if n is None:
+        return ""
+    if base == "g":
+        return f"{n / 1000:g} kg" if n >= 1000 else f"{n} g"
+    if base == "ml":
+        return f"{n / 1000:g} L" if n >= 1000 else f"{n} ml"
+    return f"{n}"
+
+
+def _rows_all(db, org_id: str) -> list:
+    rows = rs._rows(db.table("products").select("id, title, variants, is_active, custom_fields").eq("org_id", org_id).execute())
+    return [r for r in rows if (r.get("custom_fields") or {}).get("internal_supply") and r.get("is_active") is not False]
+
+
+def meta(row: dict) -> dict:
+    cf = row.get("custom_fields") or {}
+    kind = cf.get("item_kind") if cf.get("item_kind") in KINDS else "consumable"
+    unit = cf.get("unit") if cf.get("unit") in BASE_UNITS else "pcs"
+    return {"kind": kind, "unit": unit}
+
+
+def place_for(db, org_id: str, property_id: Any, kind: str) -> Optional[str]:
+    return hosp.get_settings(db, org_id, property_id).get(KIND_SETTING[kind])
+
+
+def require_place(db, org_id: str, property_id: Any, kind: str) -> str:
+    loc = place_for(db, org_id, property_id, kind)
+    if not loc:
+        raise hosp._bad(f"Choose where the {KIND_PLACE[kind]} stock is kept in the hotel settings first.", KIND_SETTING[kind])
+    return loc
+
+
+def available_map(db, org_id: str, location_id: Any, product_ids: list) -> dict:
+    """product id -> units free to use at the stock place (on hand minus held / waiting for delivery). Two queries, any size."""
+    if not location_id or not product_ids:
+        return {}
+    items = rs._rows(db.table("stock_items").select("id, product_id, variant").eq("org_id", org_id).in_("product_id", [str(p) for p in product_ids]).execute())
+    items = [i for i in items if not i.get("variant")]
+    if not items:
+        return {}
+    by_item = {i["id"]: str(i["product_id"]) for i in items}
+    lv = rs._rows(db.table("stock_levels").select("item_id, on_hand, held, sold_pending").eq("org_id", org_id)
+                  .eq("location_id", str(location_id)).in_("item_id", list(by_item)).execute())
+    return {by_item[r["item_id"]]: max(0, int(r.get("on_hand") or 0) - int(r.get("held") or 0) - int(r.get("sold_pending") or 0))
+            for r in lv if r.get("item_id") in by_item}
+
+
+def list_items(db, org_id: str, property_id: Any, kind: Optional[str] = None) -> list:
+    s = hosp.get_settings(db, org_id, property_id)
+    rows = _rows_all(db, org_id)
+    out, maps = [], {}
+    for r in rows:
+        m = meta(r)
+        if kind and m["kind"] != kind:
+            continue
+        loc = s.get(KIND_SETTING[m["kind"]])
+        if m["kind"] not in maps:
+            maps[m["kind"]] = available_map(db, org_id, loc, [x["id"] for x in rows if meta(x)["kind"] == m["kind"]]) if loc else None
+        avail = None if maps[m["kind"]] is None else maps[m["kind"]].get(str(r["id"]), 0)
+        out.append({"product_id": r["id"], "label": r.get("title"), "variant": "", "kind": m["kind"], "unit": m["unit"],
+                    "on_hand": avail, "on_hand_label": label_qty(avail, m["unit"]), "place": KIND_PLACE[m["kind"]],
+                    "place_set": loc is not None})
+    out.sort(key=lambda r: (r["kind"], str(r["label"] or "").lower()))
+    return out
+
+
+def create_item(db, org_id: str, user_id: Optional[str], property_id: Any, body: dict) -> dict:
+    kind = str(body.get("kind") or "consumable")
+    if kind not in KINDS:
+        raise hosp._bad("Choose ingredient, drink or housekeeping supply.", "kind")
+    base = str(body.get("unit") or "pcs").lower()
+    if base not in BASE_UNITS:
+        raise hosp._bad("Choose pieces, grams or millilitres.", "unit")
+    loc = require_place(db, org_id, property_id, kind)
+    name = hosp._text(body.get("name"), "name", 80, required=True)
+    if any(str(r.get("title") or "").lower() == name.lower() for r in _rows_all(db, org_id)):
+        raise hosp._bad("You already have an item with this name.", "name")
+    start_raw = body.get("quantity")
+    start = to_base(start_raw, body.get("quantity_unit") or base, base) if start_raw not in (None, "", 0, "0") else 0
+    cost = cost_per_base(body.get("unit_cost"), body.get("cost_unit") or body.get("quantity_unit") or base, base)
+    _stock_call(stock._require_on, db, org_id)
+    from app.services import catalog_service as cat
+    now = rs._now()
+    row = {"org_id": org_id, "title": name, "slug": cat._generate_unique_slug(db, org_id, name), "catalog_visible": False,
+           "available": False, "price": None, "tags": {}, "custom_fields": {"internal_supply": True, "item_kind": kind, "unit": base},
+           "catalog_images": [], "extra_catalog_images": [], "variants": [], "catalog_views": 0, "is_active": True,
+           "status": "active", "created_at": now, "updated_at": now}
+    made = rs._rows(db.table("products").insert(row).execute())[0]
+    if start:
+        _stock_call(stock.receive, db, org_id, user_id, {"location_id": loc, "note": f"Starting stock: {name}",
+                    "lines": [{"product_id": made["id"], "variant": "", "quantity": start, **({"unit_cost": str(cost)} if cost is not None else {})}]})
+    return {"product_id": made["id"], "label": name, "variant": "", "kind": kind, "unit": base, "on_hand": start,
+            "on_hand_label": label_qty(start, base)}
+
+
+def receive_item(db, org_id: str, user_id: Optional[str], property_id: Any, body: dict) -> dict:
+    pid = str(body.get("product_id") or "")
+    prod = next((r for r in _rows_all(db, org_id) if str(r["id"]) == pid), None)
+    if not prod:
+        raise hosp._missing("Item")
+    m = meta(prod)
+    loc = require_place(db, org_id, property_id, m["kind"])
+    unit_in = body.get("unit") or m["unit"]
+    qty = to_base(body.get("quantity"), unit_in, m["unit"])
+    cost = cost_per_base(body.get("unit_cost"), body.get("cost_unit") or unit_in, m["unit"])
+    note = hosp._text(body.get("note"), "note", 200)
+    line = {"product_id": prod["id"], "variant": "", "quantity": qty}
+    if cost is not None:
+        line["unit_cost"] = str(cost)
+    res = _stock_call(stock.receive, db, org_id, user_id, {"location_id": loc, "note": note or f"Received: {prod.get('title')}", "lines": [line]})
+    on_hand = res["lines"][0].get("on_hand")
+    return {"product_id": prod["id"], "label": prod.get("title"), "on_hand": on_hand, "on_hand_label": label_qty(on_hand, m["unit"])}

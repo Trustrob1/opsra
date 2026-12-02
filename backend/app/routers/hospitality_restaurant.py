@@ -1,0 +1,174 @@
+"""
+backend/app/routers/hospitality_restaurant.py
+HOSP-6a - Restaurant & Bar set-up routes: hotel stock items (ingredients, drinks, supplies), the menu with recipes, tables.
+
+Managers (and the storekeeper for stock) change things; everyone with hospitality access can read the menu and tables.
+Costs are never returned here. Orders and the kitchen screen are HOSP-6b.
+
+  GET  /hospitality/properties/{id}/stock-items?kind=          POST .../stock-items          POST .../stock-items/receive
+  GET  /hospitality/properties/{id}/menu?all=true               POST .../menu                 PATCH /hospitality/menu/{id}
+  GET  /hospitality/properties/{id}/tables                      POST .../tables               PATCH /hospitality/tables/{id}
+
+S1/S2: org_id only from get_current_org; every id is checked against the org in the service.
+"""
+from __future__ import annotations
+
+from typing import List, Literal, Optional, Union
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.database import get_supabase
+from app.dependencies import get_current_org
+from app.models.common import ok
+from app.routers.hospitality import _deny, _fail
+from app.routers.hospitality_reservations import _org_id, _perms, _user_id
+from app.services import hospitality_service as hosp
+from app.services import hospitality_stock_service as hs
+from app.services import inventory_service as stock
+from app.services import plan_gate_service as plan_gate
+from app.services import restaurant_service as rest
+
+router = APIRouter(dependencies=[Depends(plan_gate.require("hospitality"))])
+
+Num = Union[int, float, str]
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class ItemNewIn(_Strict):
+    name: str = Field(..., max_length=80)
+    kind: Literal["ingredient", "drink", "consumable"]
+    unit: Literal["pcs", "g", "ml"] = "pcs"
+    quantity: Optional[Num] = None
+    quantity_unit: Optional[Literal["pcs", "g", "kg", "ml", "l"]] = None
+    unit_cost: Optional[Num] = None
+    cost_unit: Optional[Literal["pcs", "g", "kg", "ml", "l"]] = None
+
+
+class ItemReceiveIn(_Strict):
+    product_id: UUID
+    quantity: Num
+    unit: Optional[Literal["pcs", "g", "kg", "ml", "l"]] = None
+    unit_cost: Optional[Num] = None
+    cost_unit: Optional[Literal["pcs", "g", "kg", "ml", "l"]] = None
+    note: Optional[str] = Field(None, max_length=200)
+
+
+class RecipeLineIn(_Strict):
+    product_id: UUID
+    quantity: Num
+    unit: Optional[Literal["pcs", "g", "kg", "ml", "l"]] = None
+
+
+class MenuIn(_Strict):
+    name: Optional[str] = Field(None, max_length=80)
+    category: Optional[str] = Field(None, max_length=40)
+    outlet: Optional[Literal["restaurant", "bar", "room_service"]] = None
+    price_kobo: Optional[int] = Field(None, ge=0, le=1_000_000_000)
+    is_active: Optional[bool] = None
+    recipe: Optional[List[RecipeLineIn]] = Field(None, max_length=30)
+
+
+class TableIn(_Strict):
+    name: Optional[str] = Field(None, max_length=40)
+    area: Optional[str] = Field(None, max_length=40)
+    seats: Optional[int] = Field(None, ge=1, le=100)
+    is_active: Optional[bool] = None
+
+
+def can_stock(org: dict) -> bool:
+    return hosp.can_manage(org) or stock.can_handle(org) or _perms(org).get("storekeeper") is True
+
+
+def _dump(model: BaseModel) -> dict:
+    d = model.model_dump(mode="json", exclude_unset=True)
+    return d
+
+
+@router.get("/hospitality/properties/{property_id}/stock-items")
+def stock_items(property_id: UUID, kind: Optional[Literal["ingredient", "drink", "consumable"]] = Query(None),
+                db=Depends(get_supabase), org=Depends(get_current_org)):
+    try:
+        return ok(data=hs.list_items(db, _org_id(org), property_id, kind))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/properties/{property_id}/stock-items")
+def stock_item_new(property_id: UUID, body: ItemNewIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_stock(org):
+        return _deny()
+    try:
+        return ok(data=hs.create_item(db, _org_id(org), _user_id(org), property_id, _dump(body)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/properties/{property_id}/stock-items/receive")
+def stock_item_receive(property_id: UUID, body: ItemReceiveIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_stock(org):
+        return _deny()
+    try:
+        return ok(data=hs.receive_item(db, _org_id(org), _user_id(org), property_id, _dump(body)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.get("/hospitality/properties/{property_id}/menu")
+def menu(property_id: UUID, all: bool = Query(False), db=Depends(get_supabase), org=Depends(get_current_org)):
+    try:
+        return ok(data=rest.list_menu(db, _org_id(org), property_id, include_inactive=bool(all) and hosp.can_manage(org)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/properties/{property_id}/menu")
+def menu_new(property_id: UUID, body: MenuIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return _deny()
+    try:
+        return ok(data=rest.create_item(db, _org_id(org), property_id, _dump(body)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.patch("/hospitality/menu/{item_id}")
+def menu_edit(item_id: UUID, body: MenuIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return _deny()
+    try:
+        return ok(data=rest.update_item(db, _org_id(org), item_id, _dump(body)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.get("/hospitality/properties/{property_id}/tables")
+def tables(property_id: UUID, all: bool = Query(False), db=Depends(get_supabase), org=Depends(get_current_org)):
+    try:
+        return ok(data=rest.list_tables(db, _org_id(org), property_id, include_inactive=bool(all) and hosp.can_manage(org)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/properties/{property_id}/tables")
+def table_new(property_id: UUID, body: TableIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return _deny()
+    try:
+        return ok(data=rest.create_table(db, _org_id(org), property_id, _dump(body)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.patch("/hospitality/tables/{table_id}")
+def table_edit(table_id: UUID, body: TableIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return _deny()
+    try:
+        return ok(data=rest.update_table(db, _org_id(org), table_id, _dump(body)))
+    except hosp.HospError as e:
+        return _fail(e)

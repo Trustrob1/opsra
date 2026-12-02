@@ -23,6 +23,7 @@ from typing import Any, Optional
 
 from app.services import booking_service as booking
 from app.services import hospitality_service as hosp
+from app.services import hospitality_stock_service as hs
 from app.services import inventory_service as stock
 from app.services import invoice_service as inv
 from app.services import reservation_service as rs
@@ -249,7 +250,8 @@ def _stock_call(fn, *a, **kw):
 
 def _supply_rows(db, org_id: str) -> list:
     rows = rs._rows(db.table("products").select("id, title, variants, is_active, custom_fields").eq("org_id", org_id).execute())
-    return [r for r in rows if (r.get("custom_fields") or {}).get("internal_supply") and r.get("is_active") is not False]
+    return [r for r in rows if (r.get("custom_fields") or {}).get("internal_supply") and r.get("is_active") is not False
+            and hs.meta(r)["kind"] == "consumable"]
 
 
 def list_supplies(db, org_id: str, property_id: Any) -> list:
@@ -276,39 +278,17 @@ def _supplies_place(db, org_id: str, property_id: Any) -> str:
 
 
 def create_supply(db, org_id: str, user_id: Optional[str], property_id: Any, body: dict) -> dict:
-    """A new supply item (soap, towels...), kept out of the till, the website and WhatsApp orders. Optional starting stock."""
-    loc = _supplies_place(db, org_id, property_id)
-    name = hosp._text(body.get("name"), "name", 80, required=True)
-    if any(str(r.get("title") or "").lower() == name.lower() for r in _supply_rows(db, org_id)):
-        raise hosp._bad("You already have a supply with this name.", "name")
-    qty = body.get("quantity")
-    start = hosp._int(qty, "quantity", 0, 100000) if qty not in (None, "") else 0
-    _stock_call(stock._require_on, db, org_id)
-    from app.services import catalog_service as cat
-    now = rs._now()
-    row = {"org_id": org_id, "title": name, "slug": cat._generate_unique_slug(db, org_id, name), "catalog_visible": False,
-           "available": False, "price": None, "tags": {}, "custom_fields": {"internal_supply": True},
-           "catalog_images": [], "extra_catalog_images": [], "variants": [], "catalog_views": 0, "is_active": True,
-           "status": "active", "created_at": now, "updated_at": now}
-    made = rs._rows(db.table("products").insert(row).execute())[0]
-    if start:
-        _stock_call(stock.receive, db, org_id, user_id, {"location_id": loc, "note": f"Starting supplies: {name}",
-                    "lines": [{"product_id": made["id"], "variant": "", "quantity": start}]})
-    return {"product_id": made["id"], "label": name, "variant": "", "on_hand": start}
+    """A new supply item (soap, towels...), kept out of the till, the website and WhatsApp orders. Optional starting stock and cost each."""
+    out = hs.create_item(db, org_id, user_id, property_id, {**body, "kind": "consumable", "unit": "pcs"})
+    return {**out, "on_hand": out["on_hand"]}
 
 
 def receive_supply(db, org_id: str, user_id: Optional[str], property_id: Any, body: dict) -> dict:
-    """Add stock of a supply item to the property's supplies place."""
-    loc = _supplies_place(db, org_id, property_id)
+    """Add stock of a supply item to the property's supplies place, with an optional cost each."""
     pid = str(body.get("product_id") or "")
-    prod = next((r for r in _supply_rows(db, org_id) if str(r["id"]) == pid), None)
-    if not prod:
+    if not any(str(r["id"]) == pid for r in _supply_rows(db, org_id)):
         raise hosp._missing("Supply")
-    qty = hosp._int(body.get("quantity"), "quantity", 1, 100000)
-    note = hosp._text(body.get("note"), "note", 200)
-    res = _stock_call(stock.receive, db, org_id, user_id, {"location_id": loc, "note": note or f"Supplies received: {prod.get('title')}",
-                      "lines": [{"product_id": prod["id"], "variant": "", "quantity": qty}]})
-    return {"product_id": prod["id"], "label": prod.get("title"), "on_hand": res["lines"][0].get("on_hand")}
+    return hs.receive_item(db, org_id, user_id, property_id, {**body, "unit": "pcs"})
 
 
 def use_supplies(db, org_id: str, user_id: Optional[str], unit: dict, supplies: Any) -> list:

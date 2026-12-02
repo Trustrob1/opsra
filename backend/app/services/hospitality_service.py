@@ -34,6 +34,7 @@ SETTING_DEFAULTS: dict = {
     "id_details_enabled": False, "id_photo_enabled": False, "id_photo_retention_days": 90,
     "hk_requires_inspection": True,
     "hk_stock_location_id": None, "hk_default_supplies": [],
+    "kitchen_stock_location_id": None, "bar_stock_location_id": None,
 }
 _TIME = re.compile(r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
 _DEPOSIT_TYPES = ("percent", "fixed", "first_night")
@@ -246,8 +247,9 @@ def _clean_settings(body: dict) -> dict:
         if not isinstance(sd, dict) or any(k not in _OUTLETS or v not in ("sent", "paid") for k, v in sd.items()):
             raise _bad("For the kitchen and the bar, choose sent or paid.", "stock_deduct_on")
         out["stock_deduct_on"] = {**SETTING_DEFAULTS["stock_deduct_on"], **sd}
-    if "hk_stock_location_id" in body:
-        out["hk_stock_location_id"] = str(body["hk_stock_location_id"]) if body["hk_stock_location_id"] else None
+    for key in ("hk_stock_location_id", "kitchen_stock_location_id", "bar_stock_location_id"):
+        if key in body:
+            out[key] = str(body[key]) if body[key] else None
     if body.get("hk_default_supplies") is not None:
         out["hk_default_supplies"] = _clean_supplies(body["hk_default_supplies"], "hk_default_supplies")
     if body.get("id_photo_retention_days") is not None:
@@ -292,11 +294,12 @@ def update_settings(db, org_id: str, property_id: Any, body: dict) -> dict:
     current = ensure_settings(db, org_id, property_id)
     patch = _clean_settings(body)
     final = {**SETTING_DEFAULTS, **current, **patch}
-    if final.get("hk_stock_location_id") and "hk_stock_location_id" in patch:
-        try:
-            stock._location(db, org_id, final["hk_stock_location_id"])
-        except stock.StockError:
-            raise _bad("Choose one of your stock places.", "hk_stock_location_id")
+    for key in ("hk_stock_location_id", "kitchen_stock_location_id", "bar_stock_location_id"):
+        if final.get(key) and key in patch:
+            try:
+                stock._location(db, org_id, final[key])
+            except stock.StockError:
+                raise _bad("Choose one of your stock places.", key)
     if final["id_photo_enabled"] and not final["id_details_enabled"]:
         raise _bad("Turn on ID details first; the ID photo goes with them.", "id_photo_enabled")
     if final["deposit_required"] and final["deposit_type"] == "percent" and not 0 <= final["deposit_value"] <= 100:

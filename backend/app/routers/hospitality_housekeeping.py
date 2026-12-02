@@ -21,7 +21,7 @@ S1/S2: org_id only from get_current_org; every id is checked against the org in 
 """
 from __future__ import annotations
 
-from typing import List, Literal, Optional
+from typing import List, Literal, Optional, Union
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -57,11 +57,13 @@ class FinishIn(_Strict):
 class SupplyNewIn(_Strict):
     name: str = Field(..., max_length=80)
     quantity: Optional[int] = Field(None, ge=0, le=100000)
+    unit_cost: Optional[Union[int, float, str]] = None
 
 
 class SupplyReceiveIn(_Strict):
     product_id: UUID
     quantity: int = Field(..., ge=1, le=100000)
+    unit_cost: Optional[Union[int, float, str]] = None
     note: Optional[str] = Field(None, max_length=200)
 
 

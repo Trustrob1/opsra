@@ -49,6 +49,10 @@ class Q:
         hit = [r for r in rows if all(f(r) for f in self.f)]
         if self.op == "select":
             return Res([dict(r) for r in hit])
+        if self.op == "insert" and isinstance(self.payload, list):
+            made = [{"id": str(uuid.uuid4()), **p} for p in self.payload]
+            rows.extend(made)
+            return Res([dict(r) for r in made])
         if self.op == "insert":
             r = {"id": str(uuid.uuid4()), **self.payload}
             if self.name in ("hospitality_settings", "hospitality_onboarding"):

@@ -63,6 +63,8 @@ export default function HospitalitySettings({ property, canManage }) {
         id_photo_retention_days: Math.round(Number(f.id_photo_retention_days) || 90),
         hk_requires_inspection: f.hk_requires_inspection !== false,
         hk_stock_location_id: f.hk_stock_location_id || null,
+        kitchen_stock_location_id: f.kitchen_stock_location_id || null,
+        bar_stock_location_id: f.bar_stock_location_id || null,
         hk_default_supplies: (f.hk_default_supplies || []).filter((s) => Number(s.quantity) > 0).map((s) => ({ product_id: s.product_id, variant: s.variant || '', quantity: Number(s.quantity) })),
       }
       const keep = {}
@@ -146,6 +148,19 @@ export default function HospitalitySettings({ property, canManage }) {
                 onChange={(e) => set('stock_deduct_on', { ...f.stock_deduct_on, [k]: e.target.value })}>
                 <option value="sent">When the order is sent</option><option value="paid">When the order is paid</option></select></div>
           ))}
+        </div>
+      </section>
+
+      <section style={card} aria-label="Restaurant and bar stock">
+        <h3 style={h}>Restaurant &amp; Bar stock</h3>
+        <p style={note}>Which stock place the kitchen and the bar use. Ingredients are taken from the kitchen and drinks from the bar when recipes are used.</p>
+        <div style={grid}>
+          <div><label style={lab} htmlFor="hs-kit">Kitchen stock comes from</label>
+            <select id="hs-kit" style={inp} disabled={off} value={f.kitchen_stock_location_id || ''} onChange={(e) => set('kitchen_stock_location_id', e.target.value || null)}>
+              <option value="">Not set</option>{locs.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></div>
+          <div><label style={lab} htmlFor="hs-bar">Bar stock comes from</label>
+            <select id="hs-bar" style={inp} disabled={off} value={f.bar_stock_location_id || ''} onChange={(e) => set('bar_stock_location_id', e.target.value || null)}>
+              <option value="">Not set</option>{locs.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></div>
         </div>
       </section>
 
