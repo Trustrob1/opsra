@@ -1,0 +1,134 @@
+/**
+ * frontend/src/modules/sales/DayClose.jsx
+ * DAY-CLOSE-1 — Sales > End of day: what should be there per way of paying (receipts minus refunds), what was counted,
+ * the difference and why, then Close the day. Owners and operations managers; only an owner reopens a closed day.
+ */
+import { useCallback, useEffect, useState } from 'react'
+import { ds } from '../../utils/ds'
+import { getDayClose, getDayHistory, closeDay, reopenDay, apiError } from '../../services/invoices.service'
+import { naira, niceDate, todayYmd, METHOD_LABEL, card, lab, inp, btnP, btnG, disabled } from '../invoices/invoiceUi'
+import { useRegions } from '../invoices/useRegions'
+
+const row = { display: 'flex', gap: 12, alignItems: 'center', padding: '12px 16px', borderBottom: `1px solid ${ds.border}`, minWidth: 640, fontSize: 14.5 }
+const head = { ...row, background: ds.light, color: ds.gray, fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.5px' }
+const diffText = (d) => (Math.abs(d) < 0.005 ? <b style={{ color: ds.green }}>Matches</b> : <b style={{ color: d < 0 ? ds.red : '#C05A00' }}>{d < 0 ? '−' : '+'}{naira(Math.abs(d))}</b>)
+const n = (v) => (v === '' || v == null ? null : Number(v))
+
+export default function DayClose() {
+  const regions = useRegions()
+  const [day, setDay] = useState(todayYmd())
+  const [region, setRegion] = useState('')
+  const [data, setData] = useState(null)
+  const [counts, setCounts] = useState({})
+  const [reasons, setReasons] = useState({})
+  const [history, setHistory] = useState([])
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const load = useCallback(() => {
+    getDayClose(day, region).then((r) => { setData(r); setErr(''); setCounts({}); setReasons({}) }).catch((e) => { setData(null); setErr(apiError(e)) })
+    getDayHistory().then((r) => setHistory(r?.items || [])).catch(() => setHistory([]))
+  }, [day, region])
+  useEffect(() => { load() }, [load])
+
+  if (!data) return <div style={{ display: 'grid', gap: 12 }}>{err ? <div role="alert" style={{ ...card, color: '#9B2C2C' }}>{err}</div> : <div style={{ color: ds.gray }}>Loading…</div>}</div>
+
+  const closed = data.closing
+  const lines = closed ? closed.lines : data.lines
+  const view = lines.map((l) => {
+    const counted = closed ? l.counted : n(counts[l.method])
+    return { ...l, counted, diff: counted == null ? null : counted - l.expected }
+  })
+  const missing = view.some((l) => l.counted == null)
+  const needReason = view.some((l) => l.diff != null && Math.abs(l.diff) >= 0.005 && !(reasons[l.method] || '').trim())
+  const s = closed ? closed.summary : data.summary
+  const byRep = closed ? (closed.summary.by_rep || []) : data.by_rep
+  const waiting = closed ? (closed.summary.waiting || data.waiting) : data.waiting
+
+  const run = (fn) => { setBusy(true); setErr(''); fn().then(() => load()).catch((e) => setErr(apiError(e))).finally(() => setBusy(false)) }
+  const close = () => run(() => closeDay({ day, region, counts: Object.fromEntries(view.map((l) => [l.method, { counted: l.counted, reason: reasons[l.method] || undefined }])) }))
+  const label = (m) => METHOD_LABEL[m] || m
+
+  return (
+    <div style={{ display: 'grid', gap: 16 }}>
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'end' }}>
+        <label><span style={lab}>Day</span><input type="date" style={{ ...inp, width: 'auto' }} max={todayYmd()} value={day} onChange={(e) => e.target.value && setDay(e.target.value)} /></label>
+        <label><span style={lab}>Region</span>
+          <select style={{ ...inp, width: 'auto', minWidth: 180 }} value={region} onChange={(e) => setRegion(e.target.value)}>
+            <option value="">All regions</option>{regions.map((r) => <option key={r} value={r}>{r}</option>)}</select></label>
+      </div>
+      {err && <div role="alert" style={{ background: '#FFF5F5', border: '1px solid #F5C2C2', color: '#9B2C2C', borderRadius: 10, padding: '10px 14px', fontSize: 14 }}>{err}</div>}
+      {closed && (
+        <div role="status" style={{ background: ds.mint, border: `1px solid ${ds.teal}`, borderRadius: 10, padding: '10px 14px', fontSize: 14, color: ds.dark }}>
+          Closed {niceDate(closed.closed_at)}{closed.closed_by_name ? ` by ${closed.closed_by_name}` : ''}.
+          {closed.changed_since && <b style={{ color: '#C05A00' }}> Money was recorded for this day after it was closed.</b>}
+          {data.can_reopen && <button type="button" style={{ ...btnG, minHeight: 34, marginLeft: 12 }} disabled={busy} onClick={() => run(() => reopenDay({ day, region }))}>Reopen day</button>}
+        </div>
+      )}
+
+      <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+        <div style={{ ...card, flex: '999 1 620px', minWidth: 0, display: 'grid', gap: 12 }}>
+          <div style={{ ...lab, marginBottom: 0 }}>{niceDate(day)} by how customers paid</div>
+          {view.length === 0 ? <div style={{ color: ds.gray }}>No money was recorded on this day.</div> : (
+            <div style={{ overflowX: 'auto', border: `1.5px solid ${ds.border}`, borderRadius: 12 }}>
+              <div style={head}><div style={{ width: 130 }}>Method</div><div style={{ width: 70 }}>Sales</div><div style={{ width: 130, textAlign: 'right' }}>Expected</div>
+                <div style={{ width: 150, textAlign: 'right' }}>Counted</div><div style={{ flex: 1 }}>Difference</div></div>
+              {view.map((l) => (
+                <div key={l.method}>
+                  <div style={row}>
+                    <div style={{ width: 130 }}><b>{label(l.method)}</b></div>
+                    <div style={{ width: 70 }}>{l.sales}</div>
+                    <div style={{ width: 130, textAlign: 'right' }}>{naira(l.expected)}{l.refunded > 0 && <div style={{ color: ds.gray, fontSize: 12 }}>after {naira(l.refunded)} refunded</div>}</div>
+                    <div style={{ width: 150, textAlign: 'right' }}>
+                      {closed ? naira(l.counted) : <input aria-label={`${label(l.method)} counted`} inputMode="decimal" style={{ ...inp, width: 130, textAlign: 'right' }}
+                        value={counts[l.method] ?? ''} onChange={(e) => setCounts({ ...counts, [l.method]: e.target.value.replace(/[^\d.]/g, '') })} />}
+                    </div>
+                    <div style={{ flex: 1 }}>{l.diff == null ? <span style={{ color: ds.gray }}>—</span> : diffText(l.diff)}</div>
+                  </div>
+                  {l.diff != null && Math.abs(l.diff) >= 0.005 && (
+                    <div style={{ padding: '0 16px 12px', minWidth: 640 }}>
+                      {closed ? <div style={{ color: ds.gray, fontSize: 13.5 }}>Reason: {l.reason}</div> : (
+                        <input aria-label={`Why is ${label(l.method)} ${l.diff < 0 ? 'short' : 'over'}?`} style={inp} maxLength={300}
+                          placeholder={`Why is ${label(l.method).toLowerCase()} ${l.diff < 0 ? 'short' : 'over'} by ${naira(Math.abs(l.diff))}?`}
+                          value={reasons[l.method] || ''} onChange={(e) => setReasons({ ...reasons, [l.method]: e.target.value })} />
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div style={{ ...card, flex: '1 1 340px', maxWidth: 440, display: 'grid', gap: 10 }}>
+          <div style={{ ...lab, marginBottom: 0 }}>Day summary</div>
+          {[['Sales made', s.sales], ['Total sold', naira(s.total_sold)], ['Refunds', naira(s.refunds)],
+            ...(s.store_credit ? [['Refunded as store credit', naira(s.store_credit)]] : []),
+            ['Invoices raised, not yet paid', naira(s.unpaid)]].map(([k, v]) => (
+            <div key={k} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15 }}><span style={{ color: ds.gray }}>{k}</span><b>{v}</b></div>))}
+          {byRep.length > 0 && <><div style={{ borderTop: `1px solid ${ds.border}` }} /><div style={{ ...lab, marginBottom: 0 }}>By rep</div>
+            {byRep.map((r) => <div key={r.name} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14.5, gap: 8 }}><span>{r.name}</span><span>{r.sales} sale{r.sales === 1 ? '' : 's'} · {naira(r.amount)}</span></div>)}</>}
+          {waiting?.count > 0 && <div style={{ background: '#FFF3E0', color: '#9A4A00', borderRadius: 10, padding: '10px 14px', fontSize: 13.5, fontWeight: 600 }}>
+            {waiting.count} payment{waiting.count === 1 ? '' : 's'} of {naira(waiting.amount)} {waiting.count === 1 ? 'is' : 'are'} still waiting for confirmation. {waiting.count === 1 ? 'It' : 'They'} count on the day confirmed.</div>}
+          {!closed && <button type="button" style={disabled({ ...btnP, minHeight: 52, fontSize: 16 }, busy || missing || needReason || view.length === 0)}
+            disabled={busy || missing || needReason || view.length === 0} onClick={close}>{busy ? 'Closing…' : 'Close the day'}</button>}
+          {!closed && (missing || needReason) && view.length > 0 && <div style={{ color: ds.gray, fontSize: 13, textAlign: 'center' }}>{missing ? 'Enter what was counted for every row.' : 'Say why for each difference.'}</div>}
+          <div style={{ color: ds.gray, fontSize: 13, textAlign: 'center' }}>Once closed, only the owner can reopen the day.</div>
+        </div>
+      </div>
+
+      {history.length > 0 && (
+        <div style={{ ...card, display: 'grid', gap: 8 }}>
+          <div style={{ ...lab, marginBottom: 0 }}>Recently closed</div>
+          {history.map((h) => (
+            <button key={`${h.day}|${h.region}`} type="button" onClick={() => { setDay(h.day); setRegion(h.region) }}
+              style={{ display: 'flex', gap: 10, background: 'none', border: 'none', padding: '6px 0', cursor: 'pointer', fontFamily: ds.fontDm, fontSize: 14, textAlign: 'left', flexWrap: 'wrap' }}>
+              <b style={{ color: ds.dark }}>{niceDate(h.day)}</b><span style={{ color: ds.gray }}>{h.region || 'All regions'}{h.closed_by_name ? ` · ${h.closed_by_name}` : ''}</span>
+              <span style={{ marginLeft: 'auto' }}>{diffText(h.difference)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
