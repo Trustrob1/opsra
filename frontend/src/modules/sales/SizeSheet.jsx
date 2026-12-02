@@ -49,7 +49,12 @@ export default function SizeSheet({ product, here, locations, left, onAdd, onClo
     const n = Math.max(0, (q[z.title] || 0) + by)
     return { ...q, [z.title]: cap === null ? n : Math.min(n, Math.max(cap, 0)) }
   })
-  const choose = (z, loc) => setAway((a) => ({ ...a, [z.title]: { loc: loc.id, name: loc.name, max: loc.n, qty: Math.min(a[z.title]?.qty || 1, loc.n), fulfil: a[z.title]?.fulfil || 'collect' } }))
+  const wh = (loc) => loc?.kind === 'warehouse'   // customers do not collect from a warehouse
+  const choose = (z, loc) => setAway((a) => {
+    const keep = a[z.title]?.fulfil
+    const fulfil = keep && !(wh(loc) && keep === 'collect') ? keep : (wh(loc) ? 'deliver' : 'collect')
+    return { ...a, [z.title]: { loc: loc.id, name: loc.name, kind: loc.kind, max: loc.n, qty: Math.min(a[z.title]?.qty || 1, loc.n), fulfil } }
+  })
   const bumpAway = (z, by) => setAway((a) => {
     const cur = a[z.title]
     if (!cur) return a
@@ -140,7 +145,7 @@ export default function SizeSheet({ product, here, locations, left, onAdd, onClo
                       <>
                         <div style={{ fontSize: 12, fontWeight: 700, color: ds.gray, letterSpacing: 0.5, textTransform: 'uppercase' }}>How does the customer get it?</div>
                         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }} role="radiogroup" aria-label="How does the customer get it?">
-                          {FULFIL.map(([v, t]) => (
+                          {FULFIL.filter(([v]) => !(v === 'collect' && a.kind === 'warehouse')).map(([v, t]) => (
                             <button key={v} type="button" role="radio" aria-checked={a.fulfil === v} onClick={() => setFulfil(z, v)}
                               style={{ minHeight: 40, padding: '0 14px', borderRadius: 999, cursor: 'pointer', fontFamily: ds.fontDm, fontWeight: 600, fontSize: 13.5,
                                 border: `1.5px solid ${a.fulfil === v ? ds.teal : ds.border}`, background: a.fulfil === v ? ds.teal : '#fff', color: a.fulfil === v ? '#fff' : ds.dark }}>
