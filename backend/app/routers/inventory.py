@@ -56,6 +56,7 @@ from app.services import stock_transfer_service as transfers
 from app.services import stock_request_service as move_requests   # STOCK-4
 from app.services import stock_count_service as counts   # COUNT-1
 from app.services import purchase_order_service as po   # PO-1
+from app.services import barcode_service as barcodes   # BARCODE-1
 from app.services import plan_gate_service as plan_gate
 
 logger = logging.getLogger(__name__)
@@ -507,6 +508,20 @@ async def post_count_finish(count_id: UUID, org: dict = Depends(_handler), db=De
 async def post_count_cancel(count_id: UUID, org: dict = Depends(_handler), db=Depends(get_supabase)):
     try:
         return ok(data=counts.cancel(db, _org_id(org), str(count_id)))
+    except stock.StockError as e:
+        return _fail(e)
+
+
+# ───────────────────────────── BARCODE-1: make barcodes (optional) ─────────────────────────────
+
+class BarcodeMakeIn(_Strict):
+    product_ids: Optional[List[UUID]] = Field(None, max_length=500)   # None = every product
+
+
+@router.post("/inventory/barcodes/generate")
+async def post_barcodes_generate(body: BarcodeMakeIn, org: dict = Depends(_handler), db=Depends(get_supabase)):
+    try:
+        return ok(data=barcodes.generate(db, _org_id(org), [str(p) for p in body.product_ids] if body.product_ids else None))
     except stock.StockError as e:
         return _fail(e)
 

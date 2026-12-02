@@ -1,0 +1,79 @@
+"""
+BARCODE-1 - make barcodes for product sizes that have none.
+
+Optional: nothing needs a barcode. A business that never uses this still sells, counts and receives by name.
+The codes made here are EAN-13 in the "in-store use" range (they start 200), so every scanner and phone camera reads them
+and they can never clash with a manufacturer's barcode. The 13th digit is the standard EAN check digit.
+Each size keeps the code it has; only sizes with no barcode get one. One barcode belongs to one product size (the
+unique index on stock_items (org_id, barcode) and update_item both enforce it).
+"""
+from __future__ import annotations
+
+import logging
+import re
+from typing import Optional
+
+from app.services import inventory_service as stock
+from app.services import invoice_service as inv
+
+logger = logging.getLogger(__name__)
+StockError = stock.StockError
+PREFIX = "200"
+_OURS = re.compile(r"^200\d{10}$")
+MAX_SIZES = 500
+
+
+def check_digit(first12: str) -> int:
+    """EAN-13 check digit: weights 1,3,1,3... over the first 12 digits."""
+    total = sum(int(c) * (3 if i % 2 else 1) for i, c in enumerate(first12))
+    return (10 - total % 10) % 10
+
+
+def valid_ean13(code: str) -> bool:
+    return bool(re.fullmatch(r"\d{13}", code or "")) and check_digit(code[:12]) == int(code[12])
+
+
+def _build(seq: int) -> str:
+    first12 = f"{PREFIX}{seq:09d}"       # 3 + 9 = 12 digits
+    return first12 + str(check_digit(first12))
+
+
+def next_sequence(existing: list) -> int:
+    top = 0
+    for c in existing:
+        c = str(c or "")
+        if _OURS.match(c) and valid_ean13(c):
+            top = max(top, int(c[3:12]))
+    return top + 1
+
+
+def generate(db, org_id: str, product_ids: Optional[list] = None) -> dict:
+    """Give every active product size with no barcode its own. Returns how many were made and how many already had one."""
+    rows = stock._rows(db.table("stock_items").select("product_id, variant, barcode").eq("org_id", org_id).execute())
+    have = {(r["product_id"], r.get("variant") or ""): r.get("barcode") for r in rows}
+    seq = next_sequence([r.get("barcode") for r in rows])
+    prods = stock._products(db, org_id, [str(p) for p in product_ids] if product_ids else None)
+    todo, already = [], 0
+    for p in prods:
+        if p.get("is_active") is False or str(p.get("status") or "active") == "archived":
+            continue
+        for s in (inv.product_sizes(p) or [{"title": ""}]):
+            if have.get((p["id"], s["title"])):
+                already += 1
+            else:
+                todo.append((p["id"], s["title"]))
+    if len(todo) > MAX_SIZES:
+        raise StockError("VALIDATION_ERROR", f"That is {len(todo)} sizes. Make barcodes for up to {MAX_SIZES} at a time: pick fewer products.", 422)
+    made = 0
+    for pid, variant in todo:
+        for _ in range(5):                      # a clash (someone typed this very number) takes the next one
+            code = _build(seq)
+            seq += 1
+            try:
+                stock.update_item(db, org_id, {"product_id": pid, "variant": variant, "barcode": code})
+                made += 1
+                break
+            except StockError as e:
+                if e.field != "barcode":
+                    raise
+    return {"made": made, "already_had": already}
