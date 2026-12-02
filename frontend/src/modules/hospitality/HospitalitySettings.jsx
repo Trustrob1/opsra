@@ -7,16 +7,19 @@
 import { useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
-import { getHospSettings, saveHospSettings, hospError, toKobo, toNaira } from '../../services/hospitality.service'
+import { getHospSettings, saveHospSettings, getHousekeeping, hospError, toKobo, toNaira } from '../../services/hospitality.service'
+import { getLocations } from '../../services/inventory.service'
+import SupplyLines from './SupplyLines'
 
 const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }
 const h = { margin: '0 0 12px', fontSize: 16, color: ds.dark }
 const note = { margin: '0 0 12px', color: ds.gray, fontSize: 13.5 }
 const check = { display: 'flex', alignItems: 'center', gap: 10, minHeight: 42, fontSize: 15, color: ds.dark }
 
-function toForm(s) {
+function toForm(s, labels = {}) {
   return {
     ...s,
+    hk_default_supplies: (s.hk_default_supplies || []).map((x) => ({ ...x, quantity: String(x.quantity), label: labels[`${x.product_id}|${x.variant || ''}`] || 'Item' })),
     deposit_value: s.deposit_type === 'fixed' ? String(toNaira(s.deposit_value)) : String(s.deposit_value ?? 0),
     charge_lines: (s.charge_lines || []).map((c) => ({ ...c, percent: String(c.percent) })),
   }
@@ -27,10 +30,16 @@ export default function HospitalitySettings({ property, canManage }) {
   const [err, setErr] = useState('')
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
+  const [locs, setLocs] = useState([])
 
   useEffect(() => {
     let live = true
-    getHospSettings(property.id).then((s) => { if (live) setF(toForm(s)) }).catch((e) => { if (live) setErr(hospError(e)) })
+    getLocations().then((r) => { if (live) setLocs((r?.locations || []).filter((l) => l.is_active !== false)) }).catch(() => {})
+    Promise.all([getHospSettings(property.id), getHousekeeping(property.id).catch(() => null)]).then(([s, b]) => {
+      const labels = {}
+      ;(b?.supplies?.defaults || []).forEach((x) => { labels[`${x.product_id}|${x.variant || ''}`] = x.label })
+      if (live) setF(toForm(s, labels))
+    }).catch((e) => { if (live) setErr(hospError(e)) })
     return () => { live = false }
   }, [property.id])
 
@@ -52,8 +61,12 @@ export default function HospitalitySettings({ property, canManage }) {
         id_details_enabled: f.id_details_enabled, id_photo_enabled: f.id_details_enabled && f.id_photo_enabled,
         id_photo_retention_days: Math.round(Number(f.id_photo_retention_days) || 90),
         hk_requires_inspection: f.hk_requires_inspection !== false,
+        hk_stock_location_id: f.hk_stock_location_id || null,
+        hk_default_supplies: (f.hk_default_supplies || []).filter((s) => Number(s.quantity) > 0).map((s) => ({ product_id: s.product_id, variant: s.variant || '', quantity: Number(s.quantity) })),
       }
-      setF(toForm(await saveHospSettings(property.id, body)))
+      const keep = {}
+      ;(f.hk_default_supplies || []).forEach((x) => { keep[`${x.product_id}|${x.variant || ''}`] = x.label })
+      setF(toForm(await saveHospSettings(property.id, body), keep))
       setMsg('Saved.')
     } catch (e) { setErr(hospError(e, 'Could not save the settings.')) } finally { setBusy(false) }
   }
@@ -139,6 +152,15 @@ export default function HospitalitySettings({ property, canManage }) {
         <h3 style={h}>Housekeeping</h3>
         <p style={note}>After a cleaner finishes a room, it can wait for a supervisor to check it before it counts as clean.</p>
         <label style={check}><input type="checkbox" disabled={off} checked={f.hk_requires_inspection !== false} onChange={(e) => set('hk_requires_inspection', e.target.checked)} />A supervisor checks each room before it is marked clean</label>
+        <div style={{ maxWidth: 360, marginTop: 12 }}><label style={lab} htmlFor="hs-hkloc">Cleaning supplies come from</label>
+          <select id="hs-hkloc" style={inp} disabled={off} value={f.hk_stock_location_id || ''} onChange={(e) => set('hk_stock_location_id', e.target.value || null)}>
+            <option value="">Not tracked</option>{locs.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></div>
+        {f.hk_stock_location_id && (
+          <div style={{ marginTop: 12 }}>
+            <div style={lab}>Usual supplies for one room</div>
+            <p style={note}>Cleaners see these when they finish a room and can change the amounts. They are taken out of that stock place.</p>
+            <SupplyLines lines={f.hk_default_supplies || []} disabled={off} onChange={(v) => set('hk_default_supplies', v)} />
+          </div>)}
       </section>
 
       <section style={card} aria-label="Guest ID">

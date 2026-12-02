@@ -60,6 +60,12 @@ class PropertyIn(_Strict):
     is_active: Optional[bool] = None
 
 
+class SupplyLine(_Strict):
+    product_id: UUID
+    variant: Optional[str] = Field(None, max_length=60)
+    quantity: int = Field(..., ge=1, le=1000)
+
+
 class ChargeLine(_Strict):
     name: str = Field(..., max_length=40)
     percent: float = Field(..., ge=0, le=100)
@@ -81,6 +87,8 @@ class SettingsIn(_Strict):
     stock_deduct_on: Optional[Dict[str, Literal["sent", "paid"]]] = None
     id_details_enabled: Optional[bool] = None
     hk_requires_inspection: Optional[bool] = None
+    hk_stock_location_id: Optional[UUID] = None
+    hk_default_supplies: Optional[List[SupplyLine]] = Field(None, max_length=30)
     id_photo_enabled: Optional[bool] = None
     id_photo_retention_days: Optional[int] = Field(None, ge=1, le=3650)
 

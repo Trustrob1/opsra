@@ -21,7 +21,9 @@ import logging
 from datetime import timedelta
 from typing import Any, Optional
 
+from app.services import booking_service as booking
 from app.services import hospitality_service as hosp
+from app.services import inventory_service as stock
 from app.services import invoice_service as inv
 from app.services import reservation_service as rs
 
@@ -106,7 +108,7 @@ def board(db, org_id: str, property_id: Any) -> dict:
     arrivals = {str(r["unit_id"]) for r in res if r["status"] != "checked_in" and str(r["check_in"]) == today.isoformat()}
     occupied = {str(r["unit_id"]) for r in res if r["status"] == "checked_in"}
     due_out = {str(r["unit_id"]) for r in res if r["status"] == "checked_in" and str(r["check_out"]) == today.isoformat()}
-    names = inv.staff_names(db, org_id, [t.get("started_by") for t in tasks.values()])
+    names = inv.staff_names(db, org_id, [t.get("started_by") for t in tasks.values()] + [t.get("assigned_to") for t in tasks.values()])
     out, counts = [], {"dirty": 0, "cleaning": 0, "inspect": 0, "clean": 0, "out_of_service": 0}
     for u in units:
         uid, st = str(u["id"]), u.get("hk_status") or "clean"
@@ -118,11 +120,12 @@ def board(db, org_id: str, property_id: Any) -> dict:
             "open_issues": sum(1 for i in issues if str(i["unit_id"]) == uid),
             "blocking_issue": any(str(i["unit_id"]) == uid and i.get("blocks_room") for i in issues),
             "task": ({"id": t["id"], "status": t["status"], "source": t["source"], "checklist": t.get("checklist") or [],
-                      "started_at": t.get("started_at"), "cleaner": names.get(t.get("started_by")), "note": t.get("note")} if t else None),
+                      "started_at": t.get("started_at"), "cleaner": names.get(t.get("started_by")), "note": t.get("note"),
+                      "assigned_to": t.get("assigned_to"), "assigned_name": names.get(t.get("assigned_to"))} if t else None),
         })
     out.sort(key=lambda x: (not x["arrival_today"], STATUS_ORDER.get(x["hk_status"], 9), hosp._unit_sort_key(x) if hasattr(hosp, "_unit_sort_key") else x["number"]))
     return {"property_id": prop["id"], "date": today.isoformat(), "counts": counts, "units": out,
-            "requires_inspection": _needs_inspection(db, org_id, prop["id"])}
+            "requires_inspection": _needs_inspection(db, org_id, prop["id"]), "supplies": supplies_setup(db, org_id, prop["id"])}
 
 
 # ---------------------------------------------------------------- cleaning
@@ -134,14 +137,20 @@ def mark_dirty(db, org_id: str, user_id: Optional[str], unit_id: Any) -> dict:
     return {"unit_id": unit["id"], "task": ensure_task(db, org_id, unit, "manual")}
 
 
-def start(db, org_id: str, user_id: Optional[str], unit_id: Any) -> dict:
+def start(db, org_id: str, user_id: Optional[str], unit_id: Any, can_sign: bool = False) -> dict:
     unit = _unit(db, org_id, unit_id)
     if unit.get("hk_status") != "dirty":
         raise hosp.HospError("INVALID_STATE", f"Room {unit['number']} is not waiting to be cleaned.", 409)
     task = ensure_task(db, org_id, unit, "manual")
     if task["status"] != "open":
         raise hosp.HospError("INVALID_STATE", "Someone has already started this room.", 409)
+    mine = task.get("assigned_to")
+    if mine and user_id and str(mine) != str(user_id) and not can_sign:
+        who = inv.staff_names(db, org_id, [mine]).get(mine) or "someone else"
+        raise hosp.HospError("INVALID_STATE", f"Room {unit['number']} is assigned to {who}. Ask a supervisor to change it.", 409)
     patch = {"status": "cleaning", "started_by": user_id, "started_at": rs._now()}
+    if not mine and user_id:       # whoever starts an unassigned room takes it
+        patch.update({"assigned_to": user_id, "assigned_by": user_id, "assigned_at": rs._now()})
     _patch_task(db, org_id, task["id"], patch)
     _set_unit(db, org_id, unit["id"], "cleaning")
     return {**task, **patch}
@@ -166,16 +175,92 @@ def tick(db, org_id: str, user_id: Optional[str], unit_id: Any, index: Any, done
     return {**task, "checklist": items}
 
 
-def finish(db, org_id: str, user_id: Optional[str], unit_id: Any, note: Any = None) -> dict:
+def finish(db, org_id: str, user_id: Optional[str], unit_id: Any, note: Any = None, supplies: Any = None) -> dict:
     unit, task = _cleaning_task(db, org_id, unit_id)
     if not all(x.get("done") for x in (task.get("checklist") or [])):
         raise rs._bad("Tick every item on the checklist before finishing.", "checklist")
     text = hosp._text(note, "note", 300)
+    used = use_supplies(db, org_id, user_id, unit, supplies)     # stock first: if it is short, the room stays in progress
     inspect = _needs_inspection(db, org_id, unit["property_id"])
-    patch = {"status": "inspect" if inspect else "done", "finished_by": user_id, "finished_at": rs._now(), "note": text}
+    patch = {"status": "inspect" if inspect else "done", "finished_by": user_id, "finished_at": rs._now(), "note": text, "supplies": used}
     _patch_task(db, org_id, task["id"], patch)
     _set_unit(db, org_id, unit["id"], "inspect" if inspect else "clean")
     return {**task, **patch}
+
+
+# ---------------------------------------------------------------- assigning cleaners
+def staff(db, org_id: str) -> list:
+    """People a room can be given to: active staff of the business."""
+    try:
+        rows = (db.table("users").select("id, full_name, email, is_active").eq("org_id", org_id).eq("is_active", True).execute().data or [])
+    except Exception:
+        logger.warning("housekeeping: staff list failed org=%s", org_id, exc_info=True)
+        return []
+    out = [{"id": r["id"], "name": r.get("full_name") or r.get("email") or "Staff"} for r in rows if isinstance(r, dict) and r.get("id")]
+    out.sort(key=lambda r: str(r["name"]).lower())
+    return out
+
+
+def assign(db, org_id: str, by_user: Optional[str], unit_id: Any, user_id: Any) -> dict:
+    """Give the room's open or in-progress cleaning job to a person, or take it off them (user_id empty)."""
+    unit = _unit(db, org_id, unit_id)
+    task = _live_task(db, org_id, unit["id"])
+    if not task and unit.get("hk_status") == "dirty":
+        task = ensure_task(db, org_id, unit, "manual")
+    if not task or task.get("status") not in ("open", "cleaning"):
+        raise hosp.HospError("INVALID_STATE", f"Room {unit['number']} has no cleaning waiting to be done.", 409)
+    if user_id:
+        who = {s["id"]: s["name"] for s in staff(db, org_id)}
+        if str(user_id) not in who:
+            raise hosp._bad("Choose one of your staff.", "user_id")
+        patch = {"assigned_to": str(user_id), "assigned_by": by_user, "assigned_at": rs._now()}
+        name = who[str(user_id)]
+    else:
+        patch, name = {"assigned_to": None, "assigned_by": by_user, "assigned_at": rs._now()}, None
+    _patch_task(db, org_id, task["id"], patch)
+    return {"unit_id": unit["id"], "assigned_to": patch["assigned_to"], "assigned_name": name}
+
+
+# ---------------------------------------------------------------- supplies used
+def supplies_setup(db, org_id: str, property_id: Any) -> dict:
+    """What the cleaner's finish screen needs: the stock place and the usual supplies for one room, with names."""
+    s = hosp.get_settings(db, org_id, property_id)
+    loc_id, lines = s.get("hk_stock_location_id"), s.get("hk_default_supplies") or []
+    loc_name, labelled = None, []
+    try:
+        if loc_id:
+            loc_name = stock._location(db, org_id, loc_id).get("name")
+        prods = {p["id"]: p for p in stock._products(db, org_id, [l["product_id"] for l in lines])} if lines else {}
+        for l in lines:
+            p = prods.get(str(l["product_id"]))
+            if p:
+                labelled.append({**l, "label": f"{p.get('title')}{' ' + l['variant'] if l.get('variant') else ''}"})
+    except Exception:
+        logger.warning("housekeeping: supplies setup failed org=%s", org_id, exc_info=True)
+    return {"location_id": loc_id, "location_name": loc_name, "defaults": labelled}
+
+
+def use_supplies(db, org_id: str, user_id: Optional[str], unit: dict, supplies: Any) -> list:
+    """Take the supplies a cleaner used out of the housekeeping stock place. All or nothing for the room: nothing is
+    saved here if any line is short. Returns what was recorded on the job. No supplies given = nothing to do."""
+    if not supplies:
+        return []
+    if not isinstance(supplies, list) or len(supplies) > 30:
+        raise hosp._bad("Add up to 30 supplies.", "supplies")
+    lines = hosp._clean_supplies([s for s in supplies if int(s.get("quantity") or 0) > 0], "supplies")
+    if not lines:
+        return []
+    loc_id = hosp.get_settings(db, org_id, unit["property_id"]).get("hk_stock_location_id")
+    if not loc_id:
+        raise hosp._bad("Choose the stock place housekeeping supplies come from in the hotel settings first.", "supplies")
+    try:
+        res = stock.adjust_many(db, org_id, user_id, {
+            "location_id": loc_id, "reason": "other", "note": f"Housekeeping, room {unit['number']}",
+            "lines": [{**l, "mode": "remove"} for l in lines]})
+    except stock.StockError as e:
+        raise hosp.HospError(e.code, e.message, e.status if e.status in (404, 409, 422) else 422, "supplies")
+    done = {(d["product_id"], d["variant"]): d["label"] for d in res["lines"]}
+    return [{**l, "label": done.get((l["product_id"], l["variant"]), "")} for l in lines]
 
 
 def _inspect_task(db, org_id: str, unit_id: Any) -> tuple:

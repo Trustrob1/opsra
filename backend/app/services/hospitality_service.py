@@ -33,6 +33,7 @@ SETTING_DEFAULTS: dict = {
     "stock_deduct_on": {"kitchen": "sent", "bar": "sent"},
     "id_details_enabled": False, "id_photo_enabled": False, "id_photo_retention_days": 90,
     "hk_requires_inspection": True,
+    "hk_stock_location_id": None, "hk_default_supplies": [],
 }
 _TIME = re.compile(r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
 _DEPOSIT_TYPES = ("percent", "fixed", "first_night")
@@ -245,8 +246,29 @@ def _clean_settings(body: dict) -> dict:
         if not isinstance(sd, dict) or any(k not in _OUTLETS or v not in ("sent", "paid") for k, v in sd.items()):
             raise _bad("For the kitchen and the bar, choose sent or paid.", "stock_deduct_on")
         out["stock_deduct_on"] = {**SETTING_DEFAULTS["stock_deduct_on"], **sd}
+    if "hk_stock_location_id" in body:
+        out["hk_stock_location_id"] = str(body["hk_stock_location_id"]) if body["hk_stock_location_id"] else None
+    if body.get("hk_default_supplies") is not None:
+        out["hk_default_supplies"] = _clean_supplies(body["hk_default_supplies"], "hk_default_supplies")
     if body.get("id_photo_retention_days") is not None:
         out["id_photo_retention_days"] = _int(body["id_photo_retention_days"], "id_photo_retention_days", 1, 3650)
+    return out
+
+
+def _clean_supplies(lines: Any, field: str) -> list:
+    """[{product_id, variant, quantity}] for housekeeping supplies. Product ids are checked against the business when used."""
+    if not isinstance(lines, list) or len(lines) > 30:
+        raise _bad("Add up to 30 supplies.", field)
+    out, seen = [], set()
+    for n, ln in enumerate(lines):
+        if not isinstance(ln, dict) or not ln.get("product_id"):
+            raise _bad(f"Supply {n + 1}: choose a product.", field)
+        variant = " ".join(str(ln.get("variant") or "").split())[:60]
+        key = (str(ln["product_id"]), variant)
+        if key in seen:
+            raise _bad("A product is in the list twice. Put it on one line.", field)
+        seen.add(key)
+        out.append({"product_id": str(ln["product_id"]), "variant": variant, "quantity": _int(ln.get("quantity"), field, 1, 1000)})
     return out
 
 
@@ -270,6 +292,11 @@ def update_settings(db, org_id: str, property_id: Any, body: dict) -> dict:
     current = ensure_settings(db, org_id, property_id)
     patch = _clean_settings(body)
     final = {**SETTING_DEFAULTS, **current, **patch}
+    if final.get("hk_stock_location_id") and "hk_stock_location_id" in patch:
+        try:
+            stock._location(db, org_id, final["hk_stock_location_id"])
+        except stock.StockError:
+            raise _bad("Choose one of your stock places.", "hk_stock_location_id")
     if final["id_photo_enabled"] and not final["id_details_enabled"]:
         raise _bad("Turn on ID details first; the ID photo goes with them.", "id_photo_enabled")
     if final["deposit_required"] and final["deposit_type"] == "percent" and not 0 <= final["deposit_value"] <= 100:

@@ -21,7 +21,7 @@ S1/S2: org_id only from get_current_org; every id is checked against the org in 
 """
 from __future__ import annotations
 
-from typing import Literal, Optional
+from typing import List, Literal, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -43,8 +43,19 @@ class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class SupplyIn(_Strict):
+    product_id: UUID
+    variant: Optional[str] = Field(None, max_length=60)
+    quantity: int = Field(..., ge=0, le=1000)
+
+
 class FinishIn(_Strict):
     note: Optional[str] = Field(None, max_length=300)
+    supplies: Optional[List[SupplyIn]] = Field(None, max_length=30)
+
+
+class AssignIn(_Strict):
+    user_id: Optional[UUID] = None
 
 
 class RejectIn(_Strict):
@@ -111,7 +122,7 @@ def start(unit_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org))
     if not can_clean(org):
         return _deny()
     try:
-        return ok(data=hk.start(db, _org_id(org), _user_id(org), unit_id))
+        return ok(data=hk.start(db, _org_id(org), _user_id(org), unit_id, can_sign_off(org)))
     except hosp.HospError as e:
         return _fail(e)
 
@@ -131,7 +142,8 @@ def finish(unit_id: UUID, body: FinishIn, db=Depends(get_supabase), org=Depends(
     if not can_clean(org):
         return _deny()
     try:
-        return ok(data=hk.finish(db, _org_id(org), _user_id(org), unit_id, body.note))
+        return ok(data=hk.finish(db, _org_id(org), _user_id(org), unit_id, body.note,
+                                  [s.model_dump(mode="json") for s in body.supplies] if body.supplies else None))
     except hosp.HospError as e:
         return _fail(e)
 
@@ -172,6 +184,23 @@ def report_issue(unit_id: UUID, body: IssueIn, db=Depends(get_supabase), org=Dep
         return _deny()
     try:
         return ok(data=hk.report_issue(db, _org_id(org), _user_id(org), unit_id, body.model_dump(), can_block=can_sign_off(org)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.get("/hospitality/housekeeping/staff")
+def staff_list(db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_clean(org):
+        return _deny()
+    return ok(data=hk.staff(db, _org_id(org)))
+
+
+@router.post("/hospitality/units/{unit_id}/assign")
+def assign(unit_id: UUID, body: AssignIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_sign_off(org):
+        return _deny()
+    try:
+        return ok(data=hk.assign(db, _org_id(org), _user_id(org), unit_id, str(body.user_id) if body.user_id else None))
     except hosp.HospError as e:
         return _fail(e)
 

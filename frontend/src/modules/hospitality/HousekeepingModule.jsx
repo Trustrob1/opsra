@@ -10,16 +10,17 @@ import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import useAuthStore from '../../store/authStore'
 import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
+import SupplyLines from './SupplyLines'
 import {
   getOverview, getProperties, getHousekeeping, getIssues, markRoomDirty, startCleaning, tickChecklist, finishCleaning,
-  approveRoom, sendRoomBack, markRoomClean, returnToService, reportIssue, resolveIssue, hospError, hospErrorField, isoToday, addDays, niceDay,
+  approveRoom, sendRoomBack, markRoomClean, returnToService, getHkStaff, assignRoom, reportIssue, resolveIssue, hospError, hospErrorField, isoToday, addDays, niceDay,
 } from '../../services/hospitality.service'
 
 const STATUS = {
   dirty: ['Needs cleaning', '#C47A00', '#FFF3CC'], cleaning: ['Being cleaned', '#2467E3', '#DCE8FF'],
   inspect: ['To inspect', '#6B46C1', '#EDE4FF'], clean: ['Clean', '#2F9E5B', '#CDEFD8'], out_of_service: ['Out of service', '#9B2C2C', '#FADADA'],
 }
-const FILTERS = [['all', 'All'], ['dirty', 'Needs cleaning'], ['cleaning', 'Being cleaned'], ['inspect', 'To inspect'], ['clean', 'Clean'], ['out_of_service', 'Out of service']]
+const FILTERS = [['all', 'All'], ['mine', 'My rooms'], ['dirty', 'Needs cleaning'], ['cleaning', 'Being cleaned'], ['inspect', 'To inspect'], ['clean', 'Clean'], ['out_of_service', 'Out of service']]
 const KINDS = { damaged: 'Damaged', missing: 'Missing', maintenance: 'Needs repair' }
 const tap = { minHeight: 46 }
 
@@ -62,10 +63,11 @@ function IssueForm({ unit, canSign, onDone, onCancel, setErr }) {
   )
 }
 
-function RoomCard({ unit, perms, reload, setErr }) {
+function RoomCard({ unit, perms, reload, setErr, setup, staff, meId }) {
   const { canFront, canClean, canSign } = perms
   const [mode, setMode] = useState('')   // '' | checklist | report | back
   const [note, setNote] = useState('')
+  const [supplies, setSupplies] = useState(() => (setup?.defaults || []).map((x) => ({ product_id: x.product_id, variant: x.variant || '', quantity: String(x.quantity), label: x.label })))
   const [busy, setBusy] = useState(false)
   const t = unit.task
   const run = async (fn, after) => {
@@ -89,9 +91,18 @@ function RoomCard({ unit, perms, reload, setErr }) {
         {unit.arrival_today && <span style={{ color: '#9A4B00', fontWeight: 700 }}>Guest arriving today</span>}
         {unit.occupied && <span>Guest in room{unit.due_out_today ? ' (leaving today)' : ''}</span>}
         {unit.open_issues > 0 && <span style={{ color: '#9B2C2C' }}>{unit.open_issues} open problem{unit.open_issues === 1 ? '' : 's'}</span>}
-        {t?.cleaner && <span>Cleaner: {t.cleaner}</span>}
+        {t?.assigned_name && <span style={{ color: t.assigned_to === meId ? '#1F6F43' : ds.gray, fontWeight: t.assigned_to === meId ? 700 : 400 }}>{t.assigned_to === meId ? 'Assigned to you' : `Assigned to ${t.assigned_name}`}</span>}
+        {t?.cleaner && t.cleaner !== t.assigned_name && <span>Cleaning: {t.cleaner}</span>}
         {t?.note && <span>{t.note}</span>}
       </div>
+
+      {canSign && t && ['open', 'cleaning'].includes(t.status) && mode === '' && staff.length > 0 && (
+        <div style={{ marginTop: 10, maxWidth: 280 }}>
+          <label style={lab} htmlFor={`as-${unit.id}`}>Assign to</label>
+          <select id={`as-${unit.id}`} style={{ ...inp, ...tap }} disabled={busy} value={t.assigned_to || ''}
+            onChange={(e) => run(() => assignRoom(unit.id, e.target.value || null))}>
+            <option value="">Nobody yet</option>{staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+        </div>)}
 
       {unit.hk_status === 'dirty' && canClean && mode === '' && (
         <div style={{ marginTop: 10 }}><button type="button" style={disabled({ ...btnP, ...tap }, busy)} disabled={busy} onClick={() => run(() => startCleaning(unit.id), () => setMode('checklist'))}>Start cleaning</button></div>)}
@@ -106,9 +117,14 @@ function RoomCard({ unit, perms, reload, setErr }) {
             </label>))}
           {canClean && (
             <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
+              {setup?.location_id && (
+                <div style={{ marginTop: 4 }}>
+                  <div style={{ ...lab, marginBottom: 6 }}>Supplies used · from {setup.location_name}</div>
+                  <SupplyLines lines={supplies} onChange={setSupplies} disabled={busy} />
+                </div>)}
               <input aria-label="Note (optional)" style={{ ...inp, ...tap }} maxLength={300} placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button type="button" style={disabled({ ...btnP, ...tap }, busy || done < total)} disabled={busy || done < total} onClick={() => run(() => finishCleaning(unit.id, note.trim()), () => { setNote(''); setMode('') })}>Finish room</button>
+                <button type="button" style={disabled({ ...btnP, ...tap }, busy || done < total)} disabled={busy || done < total} onClick={() => run(() => finishCleaning(unit.id, note.trim(), (setup?.location_id ? supplies : []).filter((s) => Number(s.quantity) > 0).map((s) => ({ product_id: s.product_id, variant: s.variant || '', quantity: Number(s.quantity) }))), () => { setNote(''); setMode('') })}>Finish room</button>
                 {done < total && <span style={{ alignSelf: 'center', color: ds.gray, fontSize: 13.5 }}>Tick every item to finish.</span>}
               </div>
             </div>)}
@@ -211,6 +227,7 @@ export default function HousekeepingModule() {
   const [tab, setTab] = useState('rooms')
   const [filter, setFilter] = useState('all')
   const [board, setBoard] = useState(null)
+  const [staff, setStaff] = useState([])
   const [err, setErr] = useState('')
 
   useEffect(() => {
@@ -221,6 +238,8 @@ export default function HousekeepingModule() {
     getHousekeeping(propertyId).then((b) => { setBoard(b); setErr('') }).catch((e) => setErr(hospError(e)))
   }, [propertyId])
   useEffect(() => { reload() }, [reload])
+  const canAssign = !!overview && (!!overview.can_manage || useAuthStore.getState().hasPermission('hk_supervisor'))
+  useEffect(() => { if (canAssign) getHkStaff().then(setStaff).catch(() => setStaff([])) }, [canAssign])
 
   if (!overview) return <div style={{ ...pad, color: ds.gray }}>{err ? <div style={errBox} role="alert">{err}</div> : 'Loading…'}</div>
   const property = properties.find((p) => p.id === propertyId)
@@ -231,7 +250,8 @@ export default function HousekeepingModule() {
   const canFront = canManage || has('front_desk')
   const perms = { canFront, canClean: canFront || has('housekeeping') || has('hk_supervisor'), canSign: canManage || has('hk_supervisor') }
   const openCount = (board?.units || []).reduce((n, u) => n + (u.open_issues || 0), 0)
-  const units = (board?.units || []).filter((u) => filter === 'all' || u.hk_status === filter)
+  const meId = useAuthStore.getState().user?.id || null
+  const units = (board?.units || []).filter((u) => filter === 'all' || (filter === 'mine' ? u.task?.assigned_to === meId : u.hk_status === filter))
 
   return (
     <div style={pad}>
@@ -255,11 +275,11 @@ export default function HousekeepingModule() {
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
             {FILTERS.map(([k, v]) => (
               <button key={k} type="button" aria-pressed={filter === k} style={{ ...(filter === k ? btnP : btnG), minHeight: 40 }} onClick={() => setFilter(k)}>
-                {v}{k !== 'all' ? ` (${board.counts[k] || 0})` : ''}</button>))}
+                {v}{k === 'mine' ? ` (${board.units.filter((u) => u.task?.assigned_to === meId).length})` : k !== 'all' ? ` (${board.counts[k] || 0})` : ''}</button>))}
           </div>
           {units.length === 0 && <p style={{ color: ds.gray }}>No rooms in this view.</p>}
           <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(340px, 1fr))', gap: 12 }}>
-            {units.map((u) => <RoomCard key={`${u.id}-${u.hk_status}-${u.task?.status || ''}`} unit={u} perms={perms} reload={reload} setErr={setErr} />)}
+            {units.map((u) => <RoomCard key={`${u.id}-${u.hk_status}-${u.task?.status || ''}`} unit={u} perms={perms} reload={reload} setErr={setErr} setup={board.supplies} staff={staff} meId={meId} />)}
           </div>
         </>))}
       {tab === 'issues' && <IssuesTab key={property.id} property={property} canSign={perms.canSign} setErr={setErr} onChanged={reload} />}
