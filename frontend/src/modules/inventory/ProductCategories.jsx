@@ -97,7 +97,7 @@ export default function ProductCategories({ onChanged }) {
             {c.not_for_sale ? 'Make sellable' : 'Not for sale'}
           </button>}
           {!isSub && <button type="button" style={small} onClick={() => setEdit({ parent_id: c.id, name: '' })}><Plus size={14} />Sub-category</button>}
-          {!c.locked && <button type="button" style={small} aria-label={`Rename ${c.name}`} onClick={() => setEdit({ id: c.id, name: c.name, parent_id: c.parent_id })}><Pencil size={14} /></button>}
+          <button type="button" style={small} aria-label={`Rename ${c.name}`} onClick={() => setEdit({ id: c.id, name: c.name, parent_id: c.parent_id })}><Pencil size={14} /></button>
           {!c.locked && <button type="button" style={small} aria-label={`Delete ${c.name}`} onClick={() => setConfirmDel(c.id)}><Trash2 size={14} /></button>}
         </>
       )}

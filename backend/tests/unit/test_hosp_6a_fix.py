@@ -206,21 +206,24 @@ def test_built_in_categories_are_made_locked_and_adopted(env):
     org = ORG
     # the hotel already made a "Drinks" category of its own: it is adopted, not duplicated
     db.table("product_categories").insert({"org_id": org, "name": "Drinks", "parent_id": None, "position": 1}).execute()
-    drinks = pc.ensure_system(db, org, "drink")
+    drinks = pc.ensure_system(db, org, "drink")      # the hotel's old "Drinks" is adopted
     assert drinks == pc.ensure_system(db, org, "drink")
     cats = {r["name"]: r for r in pc._all(db, org)}
     assert len(cats) == 1 and cats["Drinks"]["system_key"] == "drinks" and cats["Drinks"]["not_for_sale"] is True
     hk = pc.ensure_system(db, org, "consumable")
     row = next(r for r in pc._all(db, org) if r["id"] == hk)
     assert row["name"] == "Housekeeping supplies" and row["not_for_sale"] is True
+    other = pcats.ensure_system(db, "org-two", "drink")            # a new business gets the name Bar stock
+    assert next(r for r in pc._all(db, "org-two") if r["id"] == other)["name"] == "Bar stock"
     tree = {c["name"]: c for c in pc.tree(db, org)["categories"]}
     assert tree["Housekeeping supplies"]["locked"] is True
-    for fn, args in ((pc.rename, (hk, "Other")), (pc.delete, (hk,))):
-        try:
-            fn(db, org, *args)
-            assert False, "a built-in category must not change"
-        except Exception as e:                     # StockError: built-in
-            assert "built-in" in str(getattr(e, "message", e))
+    assert pc.rename(db, org, hk, "Room supplies")["name"] == "Room supplies"          # built-in ones can be renamed (found by key)
+    assert pc.ensure_system(db, org, "consumable") == hk
+    try:
+        pc.delete(db, org, hk)
+        assert False, "a built-in category must not be deleted"
+    except Exception as e:
+        assert "built-in" in str(getattr(e, "message", e))
     # the hotel's own categories are still free to add, rename and delete
     mine = pc.create(db, org, "Linen")
     pc.rename(db, org, mine["id"], "Bed linen")

@@ -53,8 +53,8 @@ def _all(db, org_id: str) -> list:
     return rows
 
 
-# Built-in categories for hotel stock items: key -> name. Locked (no rename or delete), not for sale.
-SYSTEM_CATS = {"ingredient": ("ingredients", "Ingredients"), "drink": ("drinks", "Drinks"), "consumable": ("housekeeping", "Housekeeping supplies")}
+# Built-in categories for hotel stock items: key -> name. Found by key, so they can be renamed; they can't be deleted. Not for sale.
+SYSTEM_CATS = {"ingredient": ("ingredients", "Ingredients"), "drink": ("drinks", "Bar stock"), "consumable": ("housekeeping", "Housekeeping supplies")}
 
 
 def ensure_system(db, org_id: str, kind: str) -> Optional[str]:
@@ -66,7 +66,7 @@ def ensure_system(db, org_id: str, kind: str) -> Optional[str]:
         if hit:
             return hit["id"]
         top = [r for r in rows if not r.get("parent_id")]
-        same = next((r for r in top if str(r["name"]).lower() == name.lower()), None)
+        same = next((r for r in top if str(r["name"]).lower() in (name.lower(), "drinks" if key == "drinks" else name.lower())), None)
         if same:       # the hotel already made one with this name: adopt it
             db.table("product_categories").update({"system_key": key, "not_for_sale": True}).eq("org_id", org_id).eq("id", same["id"]).execute()
             return same["id"]
@@ -238,8 +238,6 @@ def _one(db, org_id: str, cat_id: str) -> dict:
 def rename(db, org_id: str, cat_id: str, name) -> dict:
     n = _name(name)
     cur = _one(db, org_id, cat_id)
-    if _locked(cur):
-        raise _bad("This is a built-in category, so it can't be renamed.", "name")
     for r in _all(db, org_id):
         if r["id"] != cur["id"] and (r.get("parent_id") or None) == (cur.get("parent_id") or None) and str(r["name"]).lower() == n.lower():
             raise _bad(f"You already have one called {n}.", "name")
