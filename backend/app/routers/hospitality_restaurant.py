@@ -18,6 +18,7 @@ S1/S2: org_id only from get_current_org; every id is checked against the org in 
 """
 from __future__ import annotations
 
+from datetime import date
 from typing import List, Literal, Optional, Union
 from uuid import UUID
 
@@ -32,6 +33,7 @@ from app.routers.hospitality_reservations import _org_id, _perms, _user_id
 from app.services import hospitality_service as hosp
 from app.services import hospitality_batch_service as hb
 from app.services import hospitality_stock_service as hs
+from app.services import hospitality_recon_service as recon
 from app.services import hospitality_stock_report_service as hsr
 from app.services import inventory_service as stock
 from app.services import plan_gate_service as plan_gate
@@ -368,3 +370,9 @@ def stocktake_finish(property_id: UUID, count_id: UUID, db=Depends(get_supabase)
 @router.post("/hospitality/properties/{property_id}/stocktakes/{count_id}/cancel")
 def stocktake_cancel(property_id: UUID, count_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
     return _guarded(hsr.stocktake_cancel, org, db, _org_id(org), property_id, count_id, hosp.can_manage(org))
+
+
+# ── HOSP-7b: reconciliation ──────────────────────────────────────────────────────────────────────
+@router.get("/hospitality/properties/{property_id}/reconciliation")
+def reconciliation(property_id: UUID, day: Optional[date] = Query(None), db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _guarded(recon.reconcile, org, db, _org_id(org), property_id, day, hosp.can_manage(org))

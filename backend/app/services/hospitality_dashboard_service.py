@@ -1,0 +1,138 @@
+"""
+backend/app/services/hospitality_dashboard_service.py
+HOSP-7b - the hotel dashboard: today's arrivals and departures, occupancy, rooms right now, revenue by department, stock alerts and the
+"Needs a decision" list. Read-only. Money fields are left out unless with_money is true (managers only).
+
+Revenue today = room nights charged for tonight + settled restaurant/bar/room-service lines (before VAT and service charge, grouped by the
+outlet of each line) + mini-bar items billed today. Days are Lagos days.
+"""
+from __future__ import annotations
+
+import logging
+from datetime import date, timedelta
+from typing import Any, Optional
+
+from app.services import hospitality_batch_service as hb
+from app.services import hospitality_recon_service as recon
+from app.services import hospitality_service as hosp
+from app.services import hospitality_stock_service as hs
+from app.services import reservation_service as rs
+
+logger = logging.getLogger(__name__)
+OUTLET = {"restaurant": "Restaurant", "bar": "Bar", "room_service": "Room service"}
+
+
+def _int(v: Any) -> int:
+    try:
+        return int(v or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _safe(label: str, fn, default):
+    try:
+        return fn()
+    except Exception:
+        logger.warning("dashboard: %s failed", label, exc_info=True)
+        return default
+
+
+def _units(db, org_id: str, pid: str) -> list:
+    return rs._rows(db.table("units").select("id, number, hk_status, is_active").eq("org_id", org_id).eq("property_id", pid).eq("is_active", True).execute())
+
+
+def _stay_rows(db, org_id: str, pid: str, day: date) -> dict:
+    base = lambda: db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", pid)       # noqa: E731
+    return {"in_house": rs._rows(base().eq("status", "checked_in").execute()),
+            "arrivals": rs._rows(base().eq("check_in", day.isoformat()).in_("status", ["held", "confirmed", "checked_in"]).execute()),
+            "leaving": rs._rows(base().eq("check_out", day.isoformat()).eq("status", "checked_in").execute()),
+            "tonight": rs._rows(base().in_("status", ["checked_in", "checked_out"]).lt("check_in", (day + timedelta(days=1)).isoformat())
+                                .gt("check_out", day.isoformat()).execute())}
+
+
+def _rooms_now(units: list, in_house: list) -> dict:
+    occupied = {str(r["unit_id"]) for r in in_house if r.get("unit_id")}
+    c = {"occupied": 0, "vacant_clean": 0, "dirty": 0, "cleaning": 0, "out_of_service": 0}
+    for u in units:
+        st = u.get("hk_status")
+        if st == "out_of_service":
+            c["out_of_service"] += 1
+        elif str(u["id"]) in occupied:
+            c["occupied"] += 1
+        elif st == "dirty":
+            c["dirty"] += 1
+        elif st in ("cleaning", "inspect"):
+            c["cleaning"] += 1
+        else:
+            c["vacant_clean"] += 1
+    return c
+
+
+def _arrival_rows(db, org_id: str, arrivals: list) -> list:
+    from app.services import folio_service as folio
+    types = {str(t["id"]): t.get("name") for t in rs._rows(db.table("unit_types").select("id, name").eq("org_id", org_id).execute())}
+    units = {str(u["id"]): u["number"] for u in rs._rows(db.table("units").select("id, number").eq("org_id", org_id).execute())}
+    out = []
+    for r in sorted(arrivals, key=lambda r: str(r.get("guest_name") or ""))[:8]:
+        paid = "unpaid"
+        try:
+            f = folio.get_folio(db, org_id, r["id"])
+            paid = "paid" if f["balance_kobo"] <= 0 else "deposit" if f["net_paid_kobo"] > 0 else "unpaid"
+        except Exception:
+            logger.warning("dashboard: folio for arrival failed", exc_info=True)
+        out.append({"reservation_id": r["id"], "guest_name": r.get("guest_name"), "unit_type": types.get(str(r.get("unit_type_id"))),
+                    "room": units.get(str(r.get("unit_id"))), "nights": _int(r.get("nights")), "source": r.get("source"),
+                    "status": r.get("status"), "payment": paid})
+    return out
+
+
+def _revenue(db, org_id: str, pid: str, day: date, tonight: list) -> dict:
+    start, end = recon._window(day)
+    rooms = 0
+    for r in tonight:
+        for n in (r.get("nightly_rates") or []):
+            if str(n.get("date"))[:10] == day.isoformat():
+                rooms += _int(n.get("rate_kobo"))
+    orders = [o for o in rs._rows(db.table("pos_orders").select("id, status, settled_at").eq("org_id", org_id).eq("property_id", pid).in_("status", ["paid", "charged"])
+                                  .gt("settled_at", (start - timedelta(seconds=1)).isoformat()).lt("settled_at", end.isoformat()).execute())
+              if recon._lagos_day(o.get("settled_at")) == day]
+    by = {k: 0 for k in OUTLET}
+    if orders:
+        for ln in rs._rows(db.table("pos_order_lines").select("order_id, outlet, price_kobo, quantity, status").eq("org_id", org_id)
+                           .in_("order_id", [str(o["id"]) for o in orders]).execute()):
+            if ln.get("status") != "void" and ln.get("outlet") in by:
+                by[ln["outlet"]] += _int(ln.get("price_kobo")) * _int(ln.get("quantity"))
+    mini = sum(_int(c.get("total_kobo")) for c in rs._rows(db.table("minibar_checks").select("total_kobo, billed, checked_at").eq("org_id", org_id).eq("property_id", pid).eq("billed", True)
+                                                          .gt("checked_at", (start - timedelta(seconds=1)).isoformat()).lt("checked_at", end.isoformat()).execute())
+               if recon._lagos_day(c.get("checked_at")) == day)
+    rows = [{"key": "rooms", "label": "Rooms and shortlets", "amount_kobo": rooms}] + [{"key": k, "label": v, "amount_kobo": by[k]} for k, v in OUTLET.items()] + [{"key": "minibar", "label": "Mini-bar", "amount_kobo": mini}]
+    total = sum(r["amount_kobo"] for r in rows)
+    for r in rows:
+        r["pct"] = round(100 * r["amount_kobo"] / total) if total else 0
+    return {"total_kobo": total, "departments": rows}
+
+
+def dashboard(db, org_id: str, property_id: Any, day: Optional[date] = None, with_money: bool = True) -> dict:
+    prop = hosp._property(db, org_id, property_id)
+    pid = str(prop["id"])
+    day = day or recon.today()
+    units = _units(db, org_id, pid)
+    stays = _stay_rows(db, org_id, pid, day)
+    rooms = _rooms_now(units, stays["in_house"])
+    total = len(units)
+    out = {"day": day.isoformat(), "units": total, "occupancy_pct": round(100 * rooms["occupied"] / total) if total else 0,
+           "in_house": len(stays["in_house"]), "arrivals_count": len(stays["arrivals"]), "departures_count": len(stays["leaving"]),
+           "rooms": rooms, "arrivals": _arrival_rows(db, org_id, stays["arrivals"])}
+    expiring = _safe("expiry", lambda: hb.list_batches(db, org_id, pid, None, 7), [])
+    out_of_stock = _safe("stock", lambda: [i for i in hs.list_items(db, org_id, pid) if i.get("on_hand") == 0], [])
+    out["stock"] = {"expiring": len(expiring), "out": len(out_of_stock),
+                    "items": ([{"label": b.get("label") or b.get("title"), "what": "expiring", "days_left": b.get("days_left")} for b in expiring[:3]]
+                              + [{"label": i["label"], "what": "out"} for i in out_of_stock[:3]])}
+    out["needs_decision"] = _safe("decisions", lambda: recon.needs_decision(db, org_id, pid, 3, with_money), [])[:5]
+    unbilled = _safe("minibar", lambda: [c for c in rs._rows(db.table("minibar_checks").select("total_kobo, billed, checked_at").eq("org_id", org_id).eq("property_id", pid).execute())
+                                         if c.get("total_kobo") and not c.get("billed")], [])
+    if unbilled:
+        out["needs_decision"].append({"kind": "minibar", "day": day.isoformat(), "text": f"{len(unbilled)} mini-bar check{'s' if len(unbilled) != 1 else ''} found missing items that could not be billed.", "action": "Open mini-bar"})
+    if with_money:
+        out["revenue"] = _safe("revenue", lambda: _revenue(db, org_id, pid, day, stays["tonight"]), {"total_kobo": 0, "departments": []})
+    return out

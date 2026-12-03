@@ -8,7 +8,7 @@ import { ds } from '../../utils/ds'
 import { pill } from './tabPill'
 import { card, lab, inp, btnP, btnG, disabled, nairaShort } from '../inventory/stockUi'
 import {
-  getStockValue, getWastage, getStockTrail, getStocktakes, startStocktake, getStocktake, saveStocktakeCounts, finishStocktake, cancelStocktake, hospError,
+  getStockValue, getWastage, getStockTrail, getStocktakes, getReconciliation, startStocktake, getStocktake, saveStocktakeCounts, finishStocktake, cancelStocktake, hospError,
 } from '../../services/hospitality.service'
 
 const tap = { minHeight: 44 }
@@ -68,6 +68,37 @@ function WastageTab({ property, setErr }) {
             {d.recent.map((r, i) => <div key={i} style={{ padding: '8px 0', borderTop: i ? `1px solid ${ds.border}` : 'none', fontSize: 14, color: ds.dark }}>
               <b>{r.label}</b> · {r.quantity_label}{money && ` · ${nairaShort(r.value)}`}
               <div style={{ color: ds.gray, fontSize: 13 }}>{when(r.when)}{r.by ? ` · ${r.by}` : ''} · {r.kind === 'lost' ? 'Lost or stolen' : 'Wasted'}{r.why ? `: ${r.why}` : ''}</div></div>)}</div>
+        </>)}
+    </div>
+  )
+}
+
+const ymd = (n) => { const t = new Date(Date.now() - n * 86400000 + 3600000); return t.toISOString().slice(0, 10) }
+
+function ReconTab({ property, setErr }) {
+  const [n, setN] = useState(0)
+  const [d, setD] = useState(null)
+  useEffect(() => { getReconciliation(property.id, ymd(n)).then(setD).catch((e) => setErr(hospError(e))) }, [property.id, n, setErr])
+  const money = d?.places?.some((p) => p.items.some((i) => i.value !== undefined))
+  return (
+    <div style={{ display: 'grid', gap: 12 }}>
+      <div style={{ color: ds.gray, fontSize: 14 }}>For each day: what orders explain against what really left the shelf. Stock taken out by hand with no reason, or found short at a count, shows as unexplained.</div>
+      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>{[[0, 'Today'], [1, 'Yesterday'], [2, '2 days ago'], [3, '3 days ago'], [6, '6 days ago']].map(([k, l]) => <button key={k} type="button" style={pill(n === k)} onClick={() => { setD(null); setN(k) }}>{l}</button>)}</div>
+      {!d ? <div style={{ color: ds.gray }}>Loading…</div> : d.places.length === 0 && d.no_recipe.length === 0 ? <div style={{ ...card, color: ds.gray }}>No stock moved on this day.</div> : (
+        <>
+          {d.places.map((p) => (
+            <div key={p.kind} style={card}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><div style={lab}>{p.place}</div>
+                <span style={{ fontSize: 13, fontWeight: 700, color: p.to_check ? '#9B2C2C' : '#2F9E5B' }}>{p.to_check ? `${p.to_check} to check` : 'All explained'}</span></div>
+              <Table head={['Item', 'Sold', 'Stock fell by', 'Unexplained', ...(money ? ['Worth'] : [])]}
+                rows={p.items.map((i) => [i.label, i.sold_label, i.fell_label, <b key="u" style={{ color: i.unexplained ? '#9B2C2C' : ds.gray }}>{i.unexplained_label || '—'}</b>, ...(money ? [i.value ? nairaShort(i.value) : '—'] : [])])} />
+            </div>))}
+          {d.no_recipe.length > 0 && (
+            <div style={{ ...card, borderColor: '#E4A11B' }}>
+              <div style={lab}>Sold, but selling it takes nothing out of stock</div>
+              <div style={{ color: ds.gray, fontSize: 13.5, marginBottom: 6 }}>These menu items have no recipe. Add one on the Menu tab so stock stays right.</div>
+              {d.no_recipe.map((m) => <div key={m.menu_item_id} style={{ padding: '6px 0', fontSize: 14, color: ds.dark }}>{m.quantity} × <b>{m.name}</b></div>)}
+            </div>)}
         </>)}
     </div>
   )
@@ -164,10 +195,11 @@ export function StockReports({ property, setErr }) {
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       <div role="tablist" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-        {[['value', 'Stock value'], ['wastage', 'Wastage'], ['count', 'Stocktake']].map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={t === k} style={pill(t === k)} onClick={() => { setT(k); setErr('') }}>{l}</button>)}
+        {[['value', 'Stock value'], ['wastage', 'Wastage'], ['recon', 'Reconciliation'], ['count', 'Stocktake']].map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={t === k} style={pill(t === k)} onClick={() => { setT(k); setErr('') }}>{l}</button>)}
       </div>
       {t === 'value' && <ValueTab key={property.id} property={property} setErr={setErr} />}
       {t === 'wastage' && <WastageTab key={property.id} property={property} setErr={setErr} />}
+      {t === 'recon' && <ReconTab key={property.id} property={property} setErr={setErr} />}
       {t === 'count' && <StocktakeTab key={property.id} property={property} setErr={setErr} />}
     </div>
   )

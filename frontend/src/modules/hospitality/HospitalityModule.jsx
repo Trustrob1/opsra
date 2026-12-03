@@ -5,7 +5,6 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { pill } from './tabPill'
-import { CalendarDays, Sparkles, UtensilsCrossed, Globe } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { card, btnG, errBox } from '../inventory/stockUi'
@@ -14,14 +13,9 @@ import HospitalityOnboarding from './HospitalityOnboarding'
 import HospitalityRooms from './HospitalityRooms'
 import HospitalitySettings from './HospitalitySettings'
 import HospitalityAccounts from './HospitalityAccounts'   // HOSP-2c
+import { HospitalityDashboard } from './HospitalityDashboard'   // HOSP-7b
 
 const TABS = [['overview', 'Overview'], ['rooms', 'Rooms and prices'], ['settings', 'Settings'], ['accounts', 'Payment accounts']]
-const SOON = [
-  [CalendarDays, 'Reservations', 'Bookings, check-in and check-out, and the room chart.'],
-  [Sparkles, 'Housekeeping', 'Cleaning tasks, room status and inspections.'],
-  [UtensilsCrossed, 'Restaurant and bar', 'Menus, orders and stock use.'],
-  [Globe, 'Online booking page', 'Let guests book and pay from your website.'],
-]
 
 export default function HospitalityModule() {
   const [overview, setOverview] = useState(null)
@@ -83,17 +77,7 @@ export default function HospitalityModule() {
             <div style={{ color: ds.gray, fontSize: 13.5 }}>{property.kind === 'hotel' ? 'Hotel' : 'Shortlet'}{property.city ? ` · ${property.city}` : ''}</div>
             <div style={{ color: ds.dark, marginTop: 4 }}>{property.address || 'No address added yet.'}</div>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
-            {SOON.map((item) => {
-              const [Icon, title, text] = item
-              return (
-              <div key={title} style={{ ...card, opacity: 0.75 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: ds.dark, fontWeight: 600 }}><Icon size={18} />{title}</div>
-                <div style={{ color: ds.gray, fontSize: 13.5, margin: '6px 0 8px' }}>{text}</div>
-                <span style={{ fontSize: 12, fontWeight: 600, color: ds.gray, textTransform: 'uppercase', letterSpacing: '.5px' }}>Coming soon</span>
-              </div>)
-            })}
-          </div>
+          <HospitalityDashboard key={property.id} property={property} />
         </div>
       )}
       {property && tab === 'rooms' && <HospitalityRooms key={property.id} property={property} canManage={canManage} />}

@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 MAX_DAYS = 366
 BUCKET_LABEL = {
     "received": "Received", "used_orders": "Used in restaurant and bar orders", "used_housekeeping": "Used by housekeeping",
-    "wasted": "Wasted or damaged", "lost": "Lost or stolen", "count": "Corrected by a stock count", "moved": "Moved between places",
+    "wasted": "Wasted or damaged", "lost": "Lost or stolen", "count": "Corrected by a stock count", "moved": "Moved between places", "minibar": "Put in room mini-bars",
     "other_out": "Taken out (other)", "other_in": "Put in (other)", "start": "Starting stock",
 }
 
@@ -64,6 +64,8 @@ def bucket(m: dict) -> str:
         return "lost"
     if why.startswith("Stock count"):
         return "count"
+    if "Mini-bar restock" in why:
+        return "minibar"
     if "Restaurant order" in why:
         return "used_orders"
     if "Housekeeping" in why:

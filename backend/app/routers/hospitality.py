@@ -28,16 +28,18 @@ S1/S2: org_id only from get_current_org; every id is checked against the org in 
 from __future__ import annotations
 
 import logging
+from datetime import date
 from typing import Any, Dict, List, Literal, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.database import get_supabase
 from app.dependencies import get_current_org
 from app.models.common import ok
+from app.services import hospitality_dashboard_service as dash
 from app.services import hospitality_service as hosp
 from app.services import plan_gate_service as plan_gate
 
@@ -313,5 +315,14 @@ def apply_onboarding(db=Depends(get_supabase), org=Depends(get_current_org)):
         return _deny()
     try:
         return ok(data=hosp.apply_onboarding(db, _org_id(org)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+# ── HOSP-7b: the dashboard (money only for managers) ─────────────────────────────────────────────
+@router.get("/hospitality/properties/{property_id}/dashboard")
+def property_dashboard(property_id: UUID, day: Optional[date] = Query(None), db=Depends(get_supabase), org=Depends(get_current_org)):
+    try:
+        return ok(data=dash.dashboard(db, _org_id(org), property_id, day, hosp.can_manage(org)))
     except hosp.HospError as e:
         return _fail(e)
