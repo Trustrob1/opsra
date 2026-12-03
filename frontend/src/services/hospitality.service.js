@@ -142,3 +142,13 @@ export const getStocktake        = (id, cid) => api.get(`${P(id)}/stocktakes/${c
 export const saveStocktakeCounts = (id, cid, counts) => api.put(`${P(id)}/stocktakes/${cid}/counts`, { counts }).then(d)
 export const finishStocktake     = (id, cid) => api.post(`${P(id)}/stocktakes/${cid}/finish`).then(d)
 export const cancelStocktake     = (id, cid) => api.post(`${P(id)}/stocktakes/${cid}/cancel`).then(d)
+
+// HOSP-7a: mini-bars and room service
+export const deliverOrder       = (id) => api.post(`/api/v1/hospitality/orders/${id}/deliver`).then(d)
+export const getMinibar         = (id) => api.get(`${P(id)}/minibar`).then(d)
+export const saveMinibarItem    = (id, body) => api.put(`${P(id)}/minibar/items`, body).then(d)
+export const removeMinibarItem  = (id, pid) => api.delete(`${P(id)}/minibar/items/${pid}`).then(d)
+export const getMinibarRooms    = (id) => api.get(`${P(id)}/minibar/rooms`).then(d)
+export const getMinibarUnbilled = (id) => api.get(`${P(id)}/minibar/not-billed`).then(d)
+export const restockMinibar     = (unitId) => api.post(`/api/v1/hospitality/units/${unitId}/minibar/restock`).then(d)
+export const checkMinibar       = (unitId, counts) => api.post(`/api/v1/hospitality/units/${unitId}/minibar/check`, { counts }).then(d)

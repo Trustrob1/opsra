@@ -11,7 +11,7 @@ import { pill } from './tabPill'
 import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, btnG, btnDanger, disabled, naira } from '../inventory/stockUi'
 import {
-  getOrders, createOrder, getOrder, addOrderLine, setOrderLineQty, voidOrderLine, sendOrder, settleOrder, voidOrder,
+  getOrders, createOrder, getOrder, addOrderLine, setOrderLineQty, voidOrderLine, sendOrder, settleOrder, deliverOrder, voidOrder,
   getKitchen, setLineStatus, getInHouse, getMenu, getTables, getSections, getPaymentAccounts, hospError, toNaira,
 } from '../../services/hospitality.service'
 import { printBill, printSlip } from './printBill'
@@ -23,7 +23,7 @@ const METHODS = [['cash', 'Cash'], ['pos', 'POS'], ['bank_transfer', 'Bank trans
 const LINE_STYLE = { new: ['#6B7280', '#EEF0F3', 'Not sent'], sent: ['#1D4ED8', '#DBEAFE', 'Sent'], preparing: ['#92400E', '#FEF3C7', 'Preparing'], ready: ['#166534', '#DCFCE7', 'Ready'], served: ['#166534', '#F0FDF4', 'Served'], void: ['#9B2C2C', '#FADADA', 'Voided'] }
 const STOCK_STYLE = { low: ['#C47A00', '#FFF3CC'], out: ['#9B2C2C', '#FADADA'] }
 const ORDER_STATUS = { open: 'Open', paid: 'Paid', charged: 'Charged to room', void: 'Cancelled' }
-const where = (o) => `${o.table_name ? `Table ${o.table_name}` : OUTLET[o.outlet] || 'Order'}${o.section_name ? ` · ${o.section_name}` : ''}`
+const where = (o) => `${o.room_number ? `Room ${o.room_number}` : o.table_name ? `Table ${o.table_name}` : OUTLET[o.outlet] || 'Order'}${o.section_name ? ` · ${o.section_name}` : ''}`
 const ago = (iso) => { if (!iso) return ''; const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000)); return m < 1 ? 'just now' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min` }
 const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '')
 
@@ -38,17 +38,19 @@ export function OrdersTab({ property, setErr }) {
   const [tables, setTables] = useState([])
   const [sections, setSections] = useState([])
   const [current, setCurrent] = useState('')
-  const [f, setF] = useState({ outlet: 'restaurant', table_id: '', section_id: '', guest_name: '' })
+  const [f, setF] = useState({ outlet: 'restaurant', table_id: '', section_id: '', guest_name: '', reservation_id: '' })
+  const [guests, setGuests] = useState([])
   const [busy, setBusy] = useState(false)
   const load = useCallback(() => { getOrders(property.id, which).then(setList).catch((e) => setErr(hospError(e))) }, [property.id, which, setErr])
   useEffect(() => { setList(null); load() }, [load])
+  useEffect(() => { if (f.outlet === 'room_service') getInHouse(property.id).then((g) => { setGuests(g); setF((x) => (x.reservation_id || !g[0] ? x : { ...x, reservation_id: g[0].reservation_id })) }).catch(() => setGuests([])) }, [f.outlet, property.id])
   useEffect(() => { getTables(property.id).then(setTables).catch(() => {}); getSections(property.id).then(setSections).catch(() => setSections([])) }, [property.id])
   if (current) return <OrderScreen key={current} orderId={current} property={property} setErr={setErr} onBack={() => { setCurrent(''); load() }} />
   const pickedTable = tables.find((t) => t.id === f.table_id)
   const taken = new Set((which === 'open' ? list || [] : []).map((o) => o.table_name))
   const create = async () => {
     setBusy(true); setErr('')
-    try { const o = await createOrder(property.id, { outlet: f.outlet, ...(f.table_id ? { table_id: f.table_id } : {}), ...(!pickedTable?.section_id && f.section_id ? { section_id: f.section_id } : {}), ...(f.guest_name.trim() ? { guest_name: f.guest_name.trim() } : {}) }); setF({ ...f, table_id: '', guest_name: '' }); setCurrent(o.id) }
+    try { const o = await createOrder(property.id, { outlet: f.outlet, ...(f.outlet === 'room_service' ? { reservation_id: f.reservation_id } : f.table_id ? { table_id: f.table_id } : {}), ...(!pickedTable?.section_id && f.section_id ? { section_id: f.section_id } : {}), ...(f.guest_name.trim() ? { guest_name: f.guest_name.trim() } : {}) }); setF({ ...f, table_id: '', guest_name: '', reservation_id: '' }); setCurrent(o.id) }
     catch (e) { setErr(hospError(e)) } finally { setBusy(false) }
   }
   return (
@@ -59,10 +61,16 @@ export function OrdersTab({ property, setErr }) {
           <div style={{ minWidth: 150 }}><label style={lab} htmlFor="no-outlet">For</label>
             <select id="no-outlet" style={{ ...inp, ...tap }} value={f.outlet} onChange={(e) => setF({ ...f, outlet: e.target.value })}>
               {Object.entries(OUTLET).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
+          {f.outlet === 'room_service' ? (
+            <div style={{ minWidth: 190 }}><label style={lab} htmlFor="no-room">Deliver to</label>
+              <select id="no-room" style={{ ...inp, ...tap }} value={f.reservation_id} onChange={(e) => setF({ ...f, reservation_id: e.target.value })}>
+                {guests.length === 0 && <option value="">No guest is checked in</option>}
+                {guests.map((g) => <option key={g.reservation_id} value={g.reservation_id}>Room {g.room} · {g.guest_name}</option>)}</select></div>
+          ) : (
           <div style={{ minWidth: 150 }}><label style={lab} htmlFor="no-table">Table</label>
             <select id="no-table" style={{ ...inp, ...tap }} value={f.table_id} onChange={(e) => setF({ ...f, table_id: e.target.value })}>
               <option value="">No table</option>
-              {tables.filter((t) => t.is_active !== false).map((t) => <option key={t.id} value={t.id} disabled={taken.has(t.name)}>{t.name}{t.section_name ? ` (${t.section_name})` : ''}{taken.has(t.name) ? ' · in use' : ''}</option>)}</select></div>
+              {tables.filter((t) => t.is_active !== false).map((t) => <option key={t.id} value={t.id} disabled={taken.has(t.name)}>{t.name}{t.section_name ? ` (${t.section_name})` : ''}{taken.has(t.name) ? ' · in use' : ''}</option>)}</select></div>)}
           {sections.length > 0 && (
             <div style={{ minWidth: 150 }}><label style={lab} htmlFor="no-section">Section</label>
               {pickedTable?.section_id
@@ -72,7 +80,7 @@ export function OrdersTab({ property, setErr }) {
                   {sections.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}</div>)}
           <div style={{ flex: 1, minWidth: 150 }}><label style={lab} htmlFor="no-guest">Guest name (optional)</label>
             <input id="no-guest" style={{ ...inp, ...tap }} maxLength={80} value={f.guest_name} onChange={(e) => setF({ ...f, guest_name: e.target.value })} /></div>
-          <button type="button" style={disabled({ ...btnP, ...tap }, busy)} disabled={busy} onClick={create}>Start order</button>
+          <button type="button" style={disabled({ ...btnP, ...tap }, busy || (f.outlet === 'room_service' && !f.reservation_id))} disabled={busy || (f.outlet === 'room_service' && !f.reservation_id)} onClick={create}>Start order</button>
         </div>
       </div>
       <div style={{ display: 'flex', gap: 6 }}>
@@ -186,7 +194,9 @@ function OrderScreen({ orderId, property, setErr, onBack }) {
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
             {open && order.unsent > 0 && <button type="button" style={disabled({ ...btnP, ...tap }, busy)} disabled={busy} onClick={() => act(() => sendOrder(order.id))}>Send to kitchen / bar ({order.unsent})</button>}
             {open && live.length > 0 && <button type="button" style={{ ...btnG, ...tap }} onClick={() => setPanel(panel === 'pay' ? '' : 'pay')}>Take payment</button>}
-            {open && live.length > 0 && <button type="button" style={{ ...btnG, ...tap }} onClick={() => (panel === 'room' ? setPanel('') : openRoom())}>Charge to room</button>}
+            {open && order.outlet === 'room_service' && order.unsent === 0 && live.length > 0 && live.every((l) => l.status === 'ready' || l.status === 'served') && (
+              <button type="button" style={disabled({ ...btnP, ...tap }, busy)} disabled={busy} onClick={() => act(() => deliverOrder(order.id))}>Delivered to room {order.room_number}: charge the bill</button>)}
+            {open && order.outlet !== 'room_service' && live.length > 0 && <button type="button" style={{ ...btnG, ...tap }} onClick={() => (panel === 'room' ? setPanel('') : openRoom())}>Charge to room</button>}
             {live.length > 0 && <button type="button" style={{ ...btnG, ...tap }} onClick={() => printBill(order)}>Print bill</button>}
             {order.in_kitchen > 0 && <button type="button" style={{ ...btnG, ...tap }} onClick={() => printSlip(order)}>Print slip</button>}
             {open && <button type="button" style={{ ...btnG, ...tap }} onClick={() => setPanel(panel === 'cancel' ? '' : 'cancel')}>Cancel order</button>}

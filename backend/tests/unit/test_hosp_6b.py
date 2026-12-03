@@ -290,7 +290,7 @@ def checked_in(db, prop, std, units, name="Ada Obi"):
 def test_room_charge_needs_a_checked_in_guest_and_lands_on_the_folio(env, taken, receipts):
     db, prop, std, suite, units = env
     jollof, star, *_ = kitchen_ready(db, prop)
-    o = new_order(db, prop, outlet="room_service")
+    o = new_order(db, prop)
     orders.add_line(db, ORG, USER, o["id"], {"menu_item_id": jollof["id"], "quantity": 1})
     booked = book(db, prop, std, d(0), d(2))                                                   # confirmed, not in the hotel yet
     with pytest.raises(hosp.HospError) as e:

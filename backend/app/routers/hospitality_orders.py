@@ -47,6 +47,7 @@ class OrderNewIn(_Strict):
     section_id: Optional[UUID] = None
     guest_name: Optional[str] = Field(None, max_length=80)
     note: Optional[str] = Field(None, max_length=300)
+    reservation_id: Optional[UUID] = None        # room service: the checked-in guest it goes to
 
 
 class LineNewIn(_Strict):
@@ -170,6 +171,16 @@ def order_settle(order_id: UUID, body: SettleIn, db=Depends(get_supabase), org=D
         return _deny()
     try:
         return ok(data=orders.settle(db, _org_id(org), _user_id(org), order_id, body.model_dump(mode="json")))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/orders/{order_id}/deliver")
+def order_deliver(order_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_order(org):
+        return _deny()
+    try:
+        return ok(data=orders.deliver(db, _org_id(org), _user_id(org), order_id))
     except hosp.HospError as e:
         return _fail(e)
 

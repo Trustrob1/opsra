@@ -148,6 +148,7 @@ def _view(db, org_id: str, order: dict, lines: Optional[list] = None, settings: 
             "section_id": order.get("section_id"), "section_name": order.get("section_name"), "guest_name": order.get("guest_name"),
             "note": order.get("note"), "status": order["status"], "reservation_id": order.get("reservation_id"),
             "receipt_id": order.get("receipt_id"), "void_reason": order.get("void_reason"),
+            "room_number": order.get("room_number"), "delivered_at": order.get("delivered_at"),
             "opened_at": order.get("opened_at"), "settled_at": order.get("settled_at"),
             "lines": [_line_view(ln) for ln in lines], "unsent": sum(1 for ln in live if ln["status"] == "new"),
             "in_kitchen": sum(1 for ln in live if ln["status"] in ("sent", "preparing", "ready")), **t}
@@ -247,12 +248,26 @@ def open_order(db, org_id: str, user_id: Optional[str], property_id: Any, body: 
             section = rest.get_section(db, org_id, prop["id"], t[0]["section_id"])
     if section is None and body.get("section_id"):
         section = rest.get_section(db, org_id, prop["id"], body["section_id"])
+    guest_name, room_number, reservation_id = hosp._text(body.get("guest_name"), "guest_name", 80), None, None
+    if outlet == "room_service":                                                 # HOSP-7a: goes to a checked-in guest's room
+        if not body.get("reservation_id"):
+            raise _bad("Choose the guest's room.", "reservation_id")
+        res = rs._reservation(db, org_id, body["reservation_id"])
+        if str(res.get("property_id")) != str(prop["id"]):
+            raise hosp._missing("Booking")
+        if res.get("status") != "checked_in":
+            raise _state("Room service is only for guests who are checked in.")
+        u = rs._rows(db.table("units").select("number").eq("org_id", org_id).eq("id", str(res.get("unit_id"))).limit(1).execute())
+        room_number, reservation_id = (u[0]["number"] if u else None), res["id"]
+        guest_name = guest_name or res.get("guest_name")
     row = {"org_id": org_id, "property_id": str(prop["id"]), "number": _next_number(db, org_id, str(prop["id"])), "outlet": outlet,
-           "table_id": table_id, "table_name": table_name, "guest_name": hosp._text(body.get("guest_name"), "guest_name", 80),
+           "table_id": table_id, "table_name": table_name, "guest_name": guest_name,
            "note": hosp._text(body.get("note"), "note", 300), "status": "open", "charges": [], "total_kobo": 0,
            "opened_by": user_id, "opened_at": _now(), "updated_at": _now()}
     if section:
         row["section_id"], row["section_name"] = section["id"], section["name"]
+    if reservation_id:
+        row["reservation_id"], row["room_number"] = reservation_id, room_number
     made = rs._rows(db.table("pos_orders").insert(row).execute())
     if not made:
         raise hosp.HospError("INTEGRATION_ERROR", "Could not open the order. Please try again.", 503)
@@ -419,7 +434,7 @@ def kitchen(db, org_id: str, property_id: Any, place: str = "kitchen") -> list:
     for oid, ls in by.items():
         o = orders[oid]
         ls.sort(key=lambda x: (str(x.get("sent_at") or ""), str(x.get("created_at") or "")))
-        out.append({"order_id": oid, "number": o["number"], "outlet": o["outlet"], "table_name": o.get("table_name"), "guest_name": o.get("guest_name"),
+        out.append({"order_id": oid, "number": o["number"], "outlet": o["outlet"], "table_name": o.get("table_name"), "room_number": o.get("room_number"), "guest_name": o.get("guest_name"),
                     "note": o.get("note"), "sent_at": ls[0].get("sent_at"), "lines": [_line_view(x) for x in ls]})
     out.sort(key=lambda t: str(t["sent_at"] or ""))
     return out
@@ -459,9 +474,10 @@ def settle(db, org_id: str, user_id: Optional[str], order_id: Any, body: dict) -
             raise _bad("Choose how the guest paid.", "method")
         acct = folio._pick_account(db, org_id, order["property_id"], method, body.get("payment_account_id"))
     else:
-        if not body.get("reservation_id"):
+        rid = body.get("reservation_id") or (order.get("reservation_id") if order.get("outlet") == "room_service" else None)
+        if not rid:
             raise _bad("Choose the guest's room.", "reservation_id")
-        res = rs._reservation(db, org_id, body["reservation_id"])
+        res = rs._reservation(db, org_id, rid)
         if str(res.get("property_id")) != str(order["property_id"]):
             raise hosp._missing("Booking")
         if res.get("status") != "checked_in":
@@ -493,6 +509,26 @@ def settle(db, org_id: str, user_id: Optional[str], order_id: Any, body: dict) -
         patch.update({"status": "charged", "reservation_id": res["id"], "folio_entry_id": made["entry"]["id"]})
     _patch_order(db, org_id, order["id"], patch)
     return get_order(db, org_id, order["id"])
+
+
+def deliver(db, org_id: str, user_id: Optional[str], order_id: Any) -> dict:
+    """Room service handed over: everything must be ready. The order is charged to the guest's room and closed."""
+    order = _order(db, org_id, order_id)
+    _need_open(order)
+    if order.get("outlet") != "room_service" or not order.get("reservation_id"):
+        raise _state("Only room-service orders are delivered to a room.")
+    lines = [ln for ln in _lines(db, org_id, order["id"]) if ln["status"] != "void"]
+    if not lines:
+        raise _bad("Add something to the order first.", "lines")
+    if any(ln["status"] == "new" for ln in lines):
+        raise _state("Send the order to the kitchen or bar first.")
+    waiting = [ln["name"] for ln in lines if ln["status"] not in ("ready", "served")]
+    if waiting:
+        raise _state("Not everything is ready yet: " + ", ".join(waiting[:4]) + ("…" if len(waiting) > 4 else "") + ".")
+    done = settle(db, org_id, user_id, order["id"], {"mode": "room"})            # refused if the guest has left: nothing is marked delivered
+    _patch_lines(db, org_id, [ln["id"] for ln in lines if ln["status"] == "ready"], {"status": "served", "served_at": _now()})
+    _patch_order(db, org_id, order["id"], {"delivered_at": _now(), "delivered_by": user_id})
+    return get_order(db, org_id, done["id"])
 
 
 def void_order(db, org_id: str, user_id: Optional[str], order_id: Any, reason: Any = None) -> dict:

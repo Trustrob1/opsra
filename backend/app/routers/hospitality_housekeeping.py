@@ -33,6 +33,7 @@ from app.models.common import ok
 from app.routers.hospitality import _deny, _fail
 from app.routers.hospitality_reservations import _org_id, _perms, _user_id, can_front_desk
 from app.services import hospitality_service as hosp
+from app.services import hospitality_minibar_service as mb
 from app.services import housekeeping_service as hk
 from app.services import plan_gate_service as plan_gate
 
@@ -266,3 +267,63 @@ def resolve(issue_id: UUID, body: ResolveIn, db=Depends(get_supabase), org=Depen
         return ok(data=hk.resolve_issue(db, _org_id(org), _user_id(org), issue_id, body.note))
     except hosp.HospError as e:
         return _fail(e)
+
+
+# ── HOSP-7a: mini-bars ───────────────────────────────────────────────────────────────────────────
+class MinibarItemIn(_Strict):
+    product_id: UUID
+    par: int = Field(..., ge=1, le=100)
+    price_kobo: int = Field(..., ge=1, le=100_000_000)
+
+
+class MinibarCountIn(_Strict):
+    product_id: UUID
+    present: int = Field(..., ge=0, le=100)
+
+
+class MinibarCheckIn(_Strict):
+    counts: List[MinibarCountIn] = Field(..., min_length=1, max_length=30)
+
+
+def _mb(org, fn, *a, manage=False):
+    if not (hosp.can_manage(org) if manage else can_clean(org)):
+        return _deny()
+    try:
+        return ok(data=fn(*a))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.get("/hospitality/properties/{property_id}/minibar")
+def minibar_setup(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _mb(org, mb.list_setup, db, _org_id(org), property_id)
+
+
+@router.put("/hospitality/properties/{property_id}/minibar/items")
+def minibar_item(property_id: UUID, body: MinibarItemIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _mb(org, mb.save_item, db, _org_id(org), property_id, body.model_dump(mode="json"), manage=True)
+
+
+@router.delete("/hospitality/properties/{property_id}/minibar/items/{product_id}")
+def minibar_item_remove(property_id: UUID, product_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _mb(org, mb.remove_item, db, _org_id(org), property_id, product_id, manage=True)
+
+
+@router.get("/hospitality/properties/{property_id}/minibar/rooms")
+def minibar_rooms(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _mb(org, mb.rooms, db, _org_id(org), property_id)
+
+
+@router.get("/hospitality/properties/{property_id}/minibar/not-billed")
+def minibar_not_billed(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _mb(org, mb.not_billed, db, _org_id(org), property_id, manage=True)
+
+
+@router.post("/hospitality/units/{unit_id}/minibar/restock")
+def minibar_restock(unit_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _mb(org, mb.restock, db, _org_id(org), _user_id(org), unit_id)
+
+
+@router.post("/hospitality/units/{unit_id}/minibar/check")
+def minibar_check(unit_id: UUID, body: MinibarCheckIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _mb(org, mb.check, db, _org_id(org), _user_id(org), unit_id, body.model_dump(mode="json")["counts"])

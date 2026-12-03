@@ -7,6 +7,7 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { pill } from './tabPill'
+import { MinibarTab } from './MinibarTab'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import useAuthStore from '../../store/authStore'
@@ -345,7 +346,7 @@ export default function HousekeepingModule() {
             {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
       </div>
       <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16 }}>
-        {[['rooms', 'Rooms'], ['issues', 'Problems'], ...(perms.canSign ? [['supplies', 'Supplies']] : [])].map(([id, label]) => (
+        {[['rooms', 'Rooms'], ['issues', 'Problems'], ...(perms.canClean ? [['minibar', 'Mini-bar']] : []), ...(perms.canSign ? [['supplies', 'Supplies']] : [])].map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} style={{ ...pill(tab === id), display: 'inline-flex', alignItems: 'center', gap: 8 }}>
             {label}
             {id === 'issues' && openCount > 0 && <span aria-label={`${openCount} open`} style={{ background: '#C53030', color: '#fff', borderRadius: 999, fontSize: 12, fontWeight: 700, minWidth: 20, height: 20, padding: '0 6px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{openCount}</span>}
@@ -365,6 +366,7 @@ export default function HousekeepingModule() {
             {units.map((u) => <RoomCard key={`${u.id}-${u.hk_status}-${u.task?.status || ''}`} unit={u} perms={perms} reload={reload} setErr={setErr} setup={board.supplies} staff={staff} meId={meId} />)}
           </div>
         </>))}
+      {tab === 'minibar' && perms.canClean && <MinibarTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
       {tab === 'supplies' && perms.canSign && <SuppliesTab key={property.id} property={property} setErr={setErr} onChanged={reload} />}
       {tab === 'issues' && <IssuesTab key={property.id} property={property} canSign={perms.canSign} setErr={setErr} onChanged={reload} />}
     </div>
