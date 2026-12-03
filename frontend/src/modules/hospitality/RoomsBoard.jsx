@@ -11,19 +11,19 @@ import { getBoard, hospError, toNaira, niceDay } from '../../services/hospitalit
 import ReservationDetail from './ReservationDetail'
 
 const money = (k) => nairaShort(toNaira(k))
-export const STATUS = {
+const STATUS = {
   occupied: ['Occupied', '#E3EDFF', '#1B4FB8'], arriving: ['Arriving', '#E4F5EA', '#1F7A44'], leaving: ['Leaving', '#FFF1DC', '#8A5300'],
   vacant: ['Vacant', '#EEF1F5', '#3D4B5E'], dirty: ['Dirty', '#FDE8E8', '#9B2C2C'], cleaning: ['Being cleaned', '#F0EAFE', '#5B3FB3'], out_of_service: ['Out of service', '#EEF1F5', '#3D4B5E'],
 }
 const SOURCE = { walk_in: 'Walk-in', staff: 'Staff', phone: 'Phone call', online: 'Online' }
 const FILTERS = [['all', 'All rooms'], ['occupied', 'Occupied'], ['arriving', 'Arriving today'], ['leaving', 'Leaving today'], ['vacant', 'Vacant'], ['dirty', 'Dirty'], ['owing', 'Owing money']]
 
-export const chip = (s) => { const [, bg, fg] = STATUS[s] || STATUS.vacant; return { borderRadius: 999, padding: '3px 10px', fontSize: 12, fontWeight: 700, background: bg, color: fg, whiteSpace: 'nowrap' } }
-export const partyText = (g) => `${g.adults} adult${g.adults === 1 ? '' : 's'}${g.children ? `, ${g.children} child${g.children === 1 ? '' : 'ren'}` : ''}`
+const chip = (s) => { const [, bg, fg] = STATUS[s] || STATUS.vacant; return { borderRadius: 999, padding: '3px 10px', fontSize: 12, fontWeight: 700, background: bg, color: fg, whiteSpace: 'nowrap' } }
+const partyText = (g) => `${g.adults} adult${g.adults === 1 ? '' : 's'}${g.children ? `, ${g.children} child${g.children === 1 ? '' : 'ren'}` : ''}`
 const owes = (g) => !!g && g.status === 'checked_in' && (g.balance_kobo || 0) > 0
 const keep = (r, f) => f === 'all' || (f === 'owing' ? owes(r.guest) : r.status === f)
 
-export function useBoard(property) {
+function useBoard(property) {
   const [b, setB] = useState(null)
   const [err, setErr] = useState('')
   const load = useCallback(() => { getBoard(property.id).then((x) => { setB(x); setErr('') }).catch((e) => setErr(hospError(e))) }, [property.id])

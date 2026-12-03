@@ -33,7 +33,7 @@ from typing import Any, Dict, List, Literal, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.database import get_supabase
@@ -41,6 +41,7 @@ from app.dependencies import get_current_org
 from app.models.common import ok
 from app.services import hospitality_board_service as board
 from app.services import hospitality_dashboard_service as dash
+from app.services import hospitality_report_service as hreport
 from app.services import hospitality_service as hosp
 from app.services import plan_gate_service as plan_gate
 
@@ -334,5 +335,39 @@ def property_dashboard(property_id: UUID, day: Optional[date] = Query(None), db=
 def property_board(property_id: UUID, day: Optional[date] = Query(None), db=Depends(get_supabase), org=Depends(get_current_org)):
     try:
         return ok(data=board.board(db, _org_id(org), property_id, day))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+# ── HOSP-7c: the hotel report (managers only): JSON for the screen, PDF to download, and "email me this report" ──
+class ReportEmailIn(_Strict):
+    start: Optional[date] = None
+    end: Optional[date] = None
+
+
+@router.get("/hospitality/properties/{property_id}/report")
+def property_report(property_id: UUID, start: Optional[date] = Query(None), end: Optional[date] = Query(None),
+                    format: Literal["json", "pdf"] = Query("json"), db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return _deny()
+    try:
+        data = hreport.report(db, _org_id(org), property_id, start, end)
+        if format == "pdf":
+            from app.services import invoice_service as inv
+            body, name = hreport.hotel_pdf(data, inv.get_settings(db, _org_id(org)))
+            if not body:
+                return _fail(hosp.HospError("INTEGRATION_ERROR", "The PDF could not be made. Please try again.", 503))
+            return Response(content=body, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+        return ok(data=data)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/properties/{property_id}/report/email")
+def property_report_email(property_id: UUID, body: ReportEmailIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return _deny()
+    try:
+        return ok(data={"sent_to": hreport.email(db, _org_id(org), property_id, body.start, body.end)})
     except hosp.HospError as e:
         return _fail(e)

@@ -15,9 +15,10 @@ import HospitalitySettings from './HospitalitySettings'
 import HospitalityAccounts from './HospitalityAccounts'   // HOSP-2c
 import { HospitalityDashboard } from './HospitalityDashboard'   // HOSP-7b
 import RoomsBoard from './RoomsBoard'   // HOSP-8a
+import HotelReport from './HotelReport'   // HOSP-7c
 import useAuthStore from '../../store/authStore'
 
-const TABS = [['overview', 'Overview'], ['guests', 'Rooms and guests'], ['rooms', 'Rooms and prices'], ['settings', 'Settings'], ['accounts', 'Payment accounts']]
+const TABS = [['overview', 'Overview'], ['guests', 'Rooms and guests'], ['rooms', 'Rooms and prices'], ['settings', 'Settings'], ['accounts', 'Payment accounts'], ['report', 'Reports']]
 
 export default function HospitalityModule() {
   const [overview, setOverview] = useState(null)
@@ -69,7 +70,7 @@ export default function HospitalityModule() {
 
       <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
         {TABS.map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => { setTab(id); if (id === 'guests') { setBoardFilter('all'); setBoardUnit('') } }}
+          (id !== 'report' || canManage) && <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => { setTab(id); if (id === 'guests') { setBoardFilter('all'); setBoardUnit('') } }}
             style={{ ...pill(tab === id) }}>{label}</button>))}
       </div>
 
@@ -88,6 +89,7 @@ export default function HospitalityModule() {
         canManage={canManage} canAct={canManage || useAuthStore.getState().hasPermission('front_desk')} />}
       {property && tab === 'rooms' && <HospitalityRooms key={property.id} property={property} canManage={canManage} />}
       {property && tab === 'settings' && <HospitalitySettings key={property.id} property={property} canManage={canManage} />}
+      {property && tab === 'report' && canManage && <HotelReport key={property.id} property={property} />}
       {property && tab === 'accounts' && <HospitalityAccounts key={property.id} property={property} canManage={canManage} />}
     </div>
   )

@@ -159,3 +159,18 @@ export const getReconciliation = (id, day) => api.get(`${P(id)}/reconciliation`,
 
 // HOSP-8a: the room board and in-house list
 export const getBoard = (id, day) => api.get(`${P(id)}/board`, { params: day ? { day } : {} }).then(d)
+
+// HOSP-7c: the hotel report (managers): numbers for the screen, PDF to download, and email it to the report recipients
+export const getHotelReport = (id, start, end) => api.get(`${P(id)}/report`, { params: { start, end } }).then(d)
+export const emailHotelReport = (id, start, end) => api.post(`${P(id)}/report/email`, { start, end }).then(d)
+export async function downloadHotelReport(id, start, end) {
+  const res = await api.get(`${P(id)}/report`, { params: { start, end, format: 'pdf' }, responseType: 'blob' })
+  const url = URL.createObjectURL(res.data)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = /filename="([^"]+)"/.exec(res.headers?.['content-disposition'] || '')?.[1] || 'hotel-report.pdf'
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 10000)
+}

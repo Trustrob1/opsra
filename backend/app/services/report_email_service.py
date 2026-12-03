@@ -340,6 +340,13 @@ def send_weekly(db, org_id: str, week_end: date) -> int:
                       f"Paid and waiting delivery: {len(inv_data['waiting'])} order{'s' if len(inv_data['waiting']) != 1 else ''}"]
     except Exception as exc:
         logger.error("report_email: inventory part failed org=%s: %s", org_id, exc)
+    try:                                                       # HOSP-7c: a hotel's weekly figures, when the business has a property
+        from app.services import hospitality_report_service as hotel
+        hotel_lines, hotel_files = hotel.weekly_parts(db, org_id, start, week_end, st)
+        lines += hotel_lines
+        files += hotel_files
+    except Exception as exc:
+        logger.error("report_email: hotel part failed org=%s: %s", org_id, exc)
     return _send(to, business, f"{business}: weekly report", lines, files)
 
 
