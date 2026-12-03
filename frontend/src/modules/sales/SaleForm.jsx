@@ -294,8 +294,6 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
             {l.source_id && (
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                 <small style={{ color: '#9A4A00' }}>From {l.source_name} · {f.how === 'pickup' ? `Pickup${l.source_kind === 'warehouse' ? ` at ${pickupLoc?.name || hereName}` : ''}` : 'Delivery'}</small>
-                <button type="button" style={{ ...btnG, minHeight: 32, padding: '0 10px', fontSize: 12.5 }}
-                  onClick={() => setLine(i, { source_id: null, source_name: null, source_kind: null })}>Use {hereName} instead</button>
               </div>
             )}
             {have !== null && !over && <small style={{ color: ds.gray }}>{have} left here</small>}
