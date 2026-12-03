@@ -12,13 +12,16 @@ const NAVY = '#0F1B2D'
 const money = (k) => nairaShort(toNaira(k))
 const PAY = { paid: ['#17714A', '#E3F5EC', 'Paid'], deposit: ['#8A5A00', '#FFF4DD', 'Deposit'], unpaid: ['#9B2A1E', '#FDE8E6', 'Unpaid'] }
 const ROOM_ROWS = [['occupied', 'Occupied', '#2467E3'], ['vacant_clean', 'Vacant and clean', '#1E8E5A'], ['dirty', 'Dirty, waiting for cleaning', '#D97706'], ['cleaning', 'Being cleaned or inspected', '#8B5CF6'], ['out_of_service', 'Out of service', '#C0392B']]
-const HINT = { stock: 'Restaurant & Bar › Stock reports › Reconciliation', no_recipe: 'Restaurant & Bar › Menu', minibar: 'Housekeeping › Mini-bar' }
+const HINT = { owing: 'Rooms and guests › Owing money', stock: 'Restaurant & Bar › Stock reports › Reconciliation', no_recipe: 'Restaurant & Bar › Menu', minibar: 'Housekeeping › Mini-bar' }
 
-function Tile({ label, value, note }) {
-  return <div style={{ ...card, padding: 16, minWidth: 0 }}><div style={{ color: ds.gray, fontSize: 13, fontWeight: 500 }}>{label}</div><div style={{ fontSize: 28, fontWeight: 700, color: ds.dark, marginTop: 4 }}>{value}</div>{note && <div style={{ color: ds.gray, fontSize: 13, marginTop: 2 }}>{note}</div>}</div>
+function Tile({ label, value, note, go }) {
+  const body = <div style={{ ...card, padding: 16, minWidth: 0, textAlign: 'left' }}><div style={{ color: ds.gray, fontSize: 13, fontWeight: 500 }}>{label}</div><div style={{ fontSize: 28, fontWeight: 700, color: ds.dark, marginTop: 4 }}>{value}</div>{note && <div style={{ color: ds.gray, fontSize: 13, marginTop: 2 }}>{note}</div>}</div>
+  return go ? <button type="button" onClick={go} style={{ border: 0, background: 'none', padding: 0, cursor: 'pointer', fontFamily: ds.fontDm, display: 'block', width: '100%' }}>{body}</button> : body
 }
 
-export function HospitalityDashboard({ property }) {
+const TILE = { occupied: '#2467E3', leaving: '#2467E3', arriving: '#0E9F8E', vacant: '#1E8E5A', dirty: '#D97706', cleaning: '#8B5CF6', out_of_service: '#C0392B' }
+
+export function HospitalityDashboard({ property, onGo }) {
   const [d, setD] = useState(null)
   const [err, setErr] = useState('')
   const load = useCallback(() => { getDashboard(property.id).then((x) => { setD(x); setErr('') }).catch((e) => setErr(hospError(e))) }, [property.id])
@@ -29,9 +32,9 @@ export function HospitalityDashboard({ property }) {
     <div style={{ display: 'grid', gap: 14 }}>
       {err && <div role="alert" style={{ color: '#9B2C2C', fontSize: 14 }}>{err}</div>}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12 }}>
-        <Tile label="Occupancy" value={`${d.occupancy_pct}%`} note={`${d.rooms.occupied} of ${d.units} rooms`} />
+        <Tile label="Occupancy" value={`${d.occupancy_pct}%`} note={`${d.rooms.occupied} of ${d.units} rooms`} go={onGo && (() => onGo('occupied'))} />
         {rev && <Tile label="Revenue today" value={money(rev.total_kobo)} note="Before VAT and service charge" />}
-        <Tile label="In-house guests" value={d.in_house} note={`${d.arrivals_count} arriving · ${d.departures_count} leaving today`} />
+        <Tile label="In-house guests" value={d.in_house} note={`${d.arrivals_count} arriving · ${d.departures_count} leaving today`} go={onGo && (() => onGo('all'))} />
         <Tile label="Stock alerts" value={d.stock.expiring + d.stock.out} note={`${d.stock.out} out of stock · ${d.stock.expiring} expiring this week`} />
       </div>
       <div style={{ display: 'grid', gap: 14, gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', alignItems: 'start' }}>
@@ -46,6 +49,11 @@ export function HospitalityDashboard({ property }) {
           </div>)}
         <div style={card}>
           <div style={lab}>Rooms right now</div>
+          {d.room_tiles && d.room_tiles.length > 0 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, margin: '6px 0 10px' }}>
+              {d.room_tiles.map((t) => <button key={t.unit_id} type="button" title={t.guest_name ? `${t.number}: ${t.guest_name}` : `${t.number}: ${t.status.replace('_', ' ')}`} aria-label={`Room ${t.number}${t.guest_name ? `, ${t.guest_name}` : ''}`}
+                onClick={() => onGo && onGo('all', t.unit_id)} style={{ minWidth: 44, minHeight: 36, borderRadius: 8, border: 0, background: TILE[t.status] || '#8A94A6', color: '#fff', fontWeight: 700, fontSize: 13, cursor: onGo ? 'pointer' : 'default', fontFamily: ds.fontDm }}>{t.number}</button>)}
+            </div>)}
           {ROOM_ROWS.map(([k, l, c]) => <div key={k} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '5px 0', fontSize: 14, color: ds.dark }}>
             <span style={{ display: 'flex', alignItems: 'center', gap: 10 }}><span style={{ width: 12, height: 12, borderRadius: 4, background: c }} />{l}</span><b>{d.rooms[k]}</b></div>)}
         </div>
@@ -61,13 +69,24 @@ export function HospitalityDashboard({ property }) {
               </div>)
           })}
         </div>
+        {d.leaving && (
+          <div style={card}>
+            <div style={lab}>Leaving today</div>
+            {d.leaving.length === 0 ? <div style={{ color: ds.gray, fontSize: 14 }}>Nobody is due to leave today.</div> : d.leaving.map((a) => (
+              <div key={a.reservation_id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center', padding: '8px 0', borderTop: `1px solid ${ds.border}` }}>
+                <div style={{ minWidth: 0 }}><div style={{ color: ds.dark, fontWeight: 600, fontSize: 14 }}>{a.guest_name}</div><div style={{ color: ds.gray, fontSize: 12.5 }}>Room {a.room}</div></div>
+                <span style={{ fontSize: 12, fontWeight: 700, padding: '3px 10px', borderRadius: 999, background: a.owes ? '#FDE8E6' : '#E3F5EC', color: a.owes ? '#9B2A1E' : '#17714A', whiteSpace: 'nowrap' }}>{a.owes ? (a.balance_kobo !== null ? `Owes ${money(a.balance_kobo)}` : 'Owes money') : 'Settled'}</span>
+              </div>))}
+          </div>)}
         <div style={{ background: NAVY, color: '#fff', borderRadius: ds.radius.xl, padding: '18px 20px' }}>
           <div style={{ fontWeight: 700, fontSize: 16 }}>Needs a decision</div>
           {d.needs_decision.length === 0 ? <div style={{ color: '#9AA7B8', fontSize: 14, marginTop: 10 }}>Nothing needs your attention. Stock and sales agree.</div> : (
             <div style={{ display: 'grid', gap: 10, marginTop: 12 }}>
               {d.needs_decision.map((n, i) => (
                 <div key={i} style={{ background: '#17263B', borderRadius: 12, padding: 12, fontSize: 14, lineHeight: 1.45 }}>{n.text}
-                  <div style={{ color: '#8FB4FF', fontWeight: 600, marginTop: 4, fontSize: 13 }}>{n.action} · {HINT[n.kind]}</div></div>))}
+                  {n.kind === 'owing' && onGo
+                    ? <button type="button" onClick={() => onGo('owing')} style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', color: '#8FB4FF', fontWeight: 600, marginTop: 4, fontSize: 13, fontFamily: ds.fontDm, textAlign: 'left' }}>{n.action} · {HINT[n.kind]}</button>
+                    : <div style={{ color: '#8FB4FF', fontWeight: 600, marginTop: 4, fontSize: 13 }}>{n.action} · {HINT[n.kind]}</div>}</div>))}
             </div>)}
         </div>
       </div>

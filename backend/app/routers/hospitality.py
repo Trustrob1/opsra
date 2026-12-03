@@ -39,6 +39,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.database import get_supabase
 from app.dependencies import get_current_org
 from app.models.common import ok
+from app.services import hospitality_board_service as board
 from app.services import hospitality_dashboard_service as dash
 from app.services import hospitality_service as hosp
 from app.services import plan_gate_service as plan_gate
@@ -324,5 +325,14 @@ def apply_onboarding(db=Depends(get_supabase), org=Depends(get_current_org)):
 def property_dashboard(property_id: UUID, day: Optional[date] = Query(None), db=Depends(get_supabase), org=Depends(get_current_org)):
     try:
         return ok(data=dash.dashboard(db, _org_id(org), property_id, day, hosp.can_manage(org)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+# ── HOSP-8a: the room board and in-house list ────────────────────────────────────────────────────
+@router.get("/hospitality/properties/{property_id}/board")
+def property_board(property_id: UUID, day: Optional[date] = Query(None), db=Depends(get_supabase), org=Depends(get_current_org)):
+    try:
+        return ok(data=board.board(db, _org_id(org), property_id, day))
     except hosp.HospError as e:
         return _fail(e)

@@ -14,8 +14,10 @@ import HospitalityRooms from './HospitalityRooms'
 import HospitalitySettings from './HospitalitySettings'
 import HospitalityAccounts from './HospitalityAccounts'   // HOSP-2c
 import { HospitalityDashboard } from './HospitalityDashboard'   // HOSP-7b
+import RoomsBoard from './RoomsBoard'   // HOSP-8a
+import useAuthStore from '../../store/authStore'
 
-const TABS = [['overview', 'Overview'], ['rooms', 'Rooms and prices'], ['settings', 'Settings'], ['accounts', 'Payment accounts']]
+const TABS = [['overview', 'Overview'], ['guests', 'Rooms and guests'], ['rooms', 'Rooms and prices'], ['settings', 'Settings'], ['accounts', 'Payment accounts']]
 
 export default function HospitalityModule() {
   const [overview, setOverview] = useState(null)
@@ -23,6 +25,8 @@ export default function HospitalityModule() {
   const [propertyId, setPropertyId] = useState('')
   const [tab, setTab] = useState('overview')
   const [wizard, setWizard] = useState(false)
+  const [boardFilter, setBoardFilter] = useState('all')
+  const [boardUnit, setBoardUnit] = useState('')
   const [err, setErr] = useState('')
   const isMobile = useIsMobile()
   const pad = { padding: isMobile ? 16 : 28, fontFamily: ds.fontDm }
@@ -65,7 +69,7 @@ export default function HospitalityModule() {
 
       <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
         {TABS.map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
+          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => { setTab(id); if (id === 'guests') { setBoardFilter('all'); setBoardUnit('') } }}
             style={{ ...pill(tab === id) }}>{label}</button>))}
       </div>
 
@@ -77,9 +81,11 @@ export default function HospitalityModule() {
             <div style={{ color: ds.gray, fontSize: 13.5 }}>{property.kind === 'hotel' ? 'Hotel' : 'Shortlet'}{property.city ? ` · ${property.city}` : ''}</div>
             <div style={{ color: ds.dark, marginTop: 4 }}>{property.address || 'No address added yet.'}</div>
           </div>
-          <HospitalityDashboard key={property.id} property={property} />
+          <HospitalityDashboard key={property.id} property={property} onGo={(f, unit) => { setBoardFilter(f); setBoardUnit(unit || ''); setTab('guests') }} />
         </div>
       )}
+      {property && tab === 'guests' && <RoomsBoard key={`${property.id}-${boardFilter}-${boardUnit}`} property={property} initialFilter={boardFilter} initialUnit={boardUnit}
+        canManage={canManage} canAct={canManage || useAuthStore.getState().hasPermission('front_desk')} />}
       {property && tab === 'rooms' && <HospitalityRooms key={property.id} property={property} canManage={canManage} />}
       {property && tab === 'settings' && <HospitalitySettings key={property.id} property={property} canManage={canManage} />}
       {property && tab === 'accounts' && <HospitalityAccounts key={property.id} property={property} canManage={canManage} />}

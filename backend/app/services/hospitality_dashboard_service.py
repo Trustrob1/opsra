@@ -13,6 +13,7 @@ from datetime import date, timedelta
 from typing import Any, Optional
 
 from app.services import hospitality_batch_service as hb
+from app.services import hospitality_board_service as board
 from app.services import hospitality_recon_service as recon
 from app.services import hospitality_service as hosp
 from app.services import hospitality_stock_service as hs
@@ -20,6 +21,10 @@ from app.services import reservation_service as rs
 
 logger = logging.getLogger(__name__)
 OUTLET = {"restaurant": "Restaurant", "bar": "Bar", "room_service": "Room service"}
+
+
+def _naira(kobo: int) -> str:
+    return "\u20a6{:,}".format(int(kobo or 0) // 100)
 
 
 def _int(v: Any) -> int:
@@ -133,6 +138,17 @@ def dashboard(db, org_id: str, property_id: Any, day: Optional[date] = None, wit
                                          if c.get("total_kobo") and not c.get("billed")], [])
     if unbilled:
         out["needs_decision"].append({"kind": "minibar", "day": day.isoformat(), "text": f"{len(unbilled)} mini-bar check{'s' if len(unbilled) != 1 else ''} found missing items that could not be billed.", "action": "Open mini-bar"})
+    b = _safe("board", lambda: board.board(db, org_id, pid, day), None)
+    if b:
+        out["room_tiles"] = [{"unit_id": r["unit_id"], "number": r["number"], "status": r["status"], "guest_name": (r["guest"] or {}).get("name")} for r in b["rooms"]]
+        out["leaving"] = [{"reservation_id": r["guest"]["reservation_id"], "room": r["number"], "guest_name": r["guest"]["name"],
+                           "balance_kobo": r["guest"]["balance_kobo"] if with_money else None, "owes": (r["guest"]["balance_kobo"] or 0) > 0}
+                          for r in b["rooms"] if r["status"] == "leaving" and r["guest"]]
+        n = b["owing"]["count"]
+        out["owing"] = {"count": n, "total_kobo": b["owing"]["total_kobo"] if with_money else None}
+        if n:
+            amt = f" {_naira(b['owing']['total_kobo'])}" if with_money else ""
+            out["needs_decision"].append({"kind": "owing", "day": day.isoformat(), "text": f"{n} guest{'s' if n != 1 else ''} in house still owe{'' if n != 1 else 's'}{amt}.", "action": "Open in-house list"})
     if with_money:
         out["revenue"] = _safe("revenue", lambda: _revenue(db, org_id, pid, day, stays["tonight"]), {"total_kobo": 0, "departments": []})
     return out

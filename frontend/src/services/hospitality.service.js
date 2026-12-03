@@ -156,3 +156,6 @@ export const checkMinibar       = (unitId, counts) => api.post(`/api/v1/hospital
 // HOSP-7b: dashboard and reconciliation
 export const getDashboard      = (id) => api.get(`${P(id)}/dashboard`).then(d)
 export const getReconciliation = (id, day) => api.get(`${P(id)}/reconciliation`, { params: day ? { day } : {} }).then(d)
+
+// HOSP-8a: the room board and in-house list
+export const getBoard = (id, day) => api.get(`${P(id)}/board`, { params: day ? { day } : {} }).then(d)

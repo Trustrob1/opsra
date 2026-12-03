@@ -15,8 +15,9 @@ import {
 import ReservationCalendar from './ReservationCalendar'
 import ReservationDetail from './ReservationDetail'
 import BookingForm from './BookingForm'
+import { GuestsTable } from './RoomsBoard'   // HOSP-8a
 
-const TABS = [['today', 'Today'], ['calendar', 'Calendar'], ['new', 'New booking'], ['all', 'All bookings'], ['blocks', 'Room blocks']]
+const TABS = [['today', 'Today'], ['inhouse', 'In house'], ['calendar', 'Calendar'], ['new', 'New booking'], ['all', 'All bookings'], ['blocks', 'Room blocks']]
 const STATUS = { confirmed: 'Booked', held: 'Held', checked_in: 'In house', checked_out: 'Checked out', cancelled: 'Cancelled', no_show: 'No-show' }
 
 function Row({ r, onOpen }) {
@@ -152,6 +153,7 @@ export default function ReservationsModule() {
       </div>
 
       {tab === 'today' && <TodayTab key={property.id} property={property} refreshKey={bump} onOpen={setOpenId} />}
+      {tab === 'inhouse' && <GuestsTable key={property.id} property={property} onOpen={setOpenId} />}
       {tab === 'calendar' && <ReservationCalendar key={property.id} property={property} refreshKey={bump} onOpen={setOpenId}
         onBookFrom={(day, unit) => { if (!canAct || day < isoToday()) return; setPrefill({ check_in: day, check_out: addDays(day, 1), unit }); setTab('new') }} />}
       {tab === 'new' && canAct && <BookingForm key={`${property.id}-${prefill?.check_in || ''}`} property={property} prefill={prefill}
