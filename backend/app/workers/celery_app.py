@@ -222,6 +222,7 @@ celery_app = Celery(
         "app.workers.account_plan_worker",               # ← ACCOUNT-PLANS AP-2 (plan lapse + reminders)
         "app.workers.knowledge_refresh_worker",          # ← WA-AUTO-4c (re-read website / Google Doc sources)
         "app.workers.notification_retention_worker",     # ← NOTIF-CLEANUP (old notifications)
+        "app.workers.log_retention_worker",              # ← DB-OPT-1 (old webhook and worker logs)
     ],
 )
 
@@ -716,6 +717,12 @@ celery_app.conf.beat_schedule = {
     "notification-retention": {
         "task": "app.workers.notification_retention_worker.run_notification_retention",
         "schedule": crontab(minute=15, hour=3),
+    },
+
+    # log-retention - Daily 03:30 UTC = 04:30 WAT (DB-OPT-1). Webhook logs over 14 days and worker run logs over 30 days.
+    "log-retention": {
+        "task": "app.workers.log_retention_worker.run_log_retention",
+        "schedule": crontab(minute=30, hour=3),
     },
 
     # knowledge-refresh - Daily 02:30 UTC = 03:30 WAT (WA-AUTO-4c). Re-reads website and Google Doc sources
