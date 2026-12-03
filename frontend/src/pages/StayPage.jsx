@@ -5,25 +5,26 @@
  * Nothing here ever shows a room number. A sold-out type offers "tell me if one opens up".
  */
 import { useEffect, useMemo, useState } from 'react'
+import { ds } from '../utils/ds'
 import { getStay, searchStay, holdStay, joinStayWaitlist, getStayBooking, cancelStayBooking, stayError } from '../services/stay.service'
 
-const C = { dark: '#0B2A3C', teal: '#0E7C86', mint: '#E6F4F1', border: '#D8E2E6', gray: '#5B6B75', red: '#9B2C2C', redBg: '#FFF5F5', amber: '#8A5A00', amberBg: '#FFF6E0' }
-const font = "'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif"
+const C = { dark: ds.dark, teal: ds.teal, tealDark: ds.tealDark, mint: ds.mint, border: ds.border, gray: ds.gray, red: '#B42318', redBg: '#FFF5F5', amber: '#8A5A00', amberBg: '#FFF6E0', navy: '#0F1B2D', off: '#A9B8D6' }
+const font = ds.fontDm
 const money = (kobo) => `₦${(Number(kobo || 0) / 100).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`
 const iso = (d) => d.toLocaleDateString('en-CA')
 const addDays = (s, n) => { const x = new Date(`${s}T00:00:00`); x.setDate(x.getDate() + n); return iso(x) }
 const nice = (s) => new Date(`${String(s).slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
-const card = { background: '#fff', border: `1px solid ${C.border}`, borderRadius: 14, padding: 18, marginBottom: 14 }
+const card = { background: '#fff', border: `1px solid ${C.border}`, borderRadius: ds.radius.xl, padding: 18, marginBottom: 14, boxShadow: ds.cardShadow }
 const lab = { display: 'block', fontSize: 13, fontWeight: 700, color: C.dark, marginBottom: 4 }
-const inp = { width: '100%', boxSizing: 'border-box', minHeight: 44, padding: '0 12px', borderRadius: 10, border: `1.5px solid ${C.border}`, fontSize: 16, fontFamily: font, background: '#fff', color: C.dark }
-const btn = (off) => ({ minHeight: 46, padding: '0 20px', borderRadius: 10, border: 'none', background: off ? '#9DB5BA' : C.teal, color: '#fff', fontWeight: 700, fontSize: 15, cursor: off ? 'not-allowed' : 'pointer', fontFamily: font })
-const ghost = { minHeight: 44, padding: '0 16px', borderRadius: 10, border: `1.5px solid ${C.border}`, background: '#fff', color: C.dark, fontWeight: 600, fontSize: 14, cursor: 'pointer', fontFamily: font }
+const inp = { width: '100%', boxSizing: 'border-box', minHeight: 44, padding: '0 12px', borderRadius: ds.radius.md, border: `1.5px solid ${C.border}`, fontSize: 16, fontFamily: font, background: '#fff', color: C.dark }
+const btn = (off) => ({ minHeight: 46, padding: '0 20px', borderRadius: ds.radius.md, border: 'none', background: off ? C.off : C.teal, color: '#fff', fontWeight: 700, fontSize: 15, cursor: off ? 'not-allowed' : 'pointer', fontFamily: font })
+const ghost = { minHeight: 44, padding: '0 16px', borderRadius: ds.radius.md, border: `1.5px solid ${C.border}`, background: '#fff', color: C.tealDark, fontWeight: 600, fontSize: 14, cursor: 'pointer', fontFamily: font }
 const note = (kind) => ({ borderRadius: 10, padding: '10px 14px', marginBottom: 12, fontSize: 14, background: kind === 'err' ? C.redBg : C.amberBg, color: kind === 'err' ? C.red : C.amber, border: `1px solid ${kind === 'err' ? '#F5C2C2' : '#F0D9A0'}` })
 
 function Shell({ title, sub, children }) {
   return (
-    <div style={{ minHeight: '100vh', background: '#F4F8F9', fontFamily: font, color: C.dark }}>
-      <div style={{ background: C.dark, color: '#fff', padding: '26px 16px' }}>
+    <div style={{ minHeight: '100vh', background: ds.light, fontFamily: font, color: C.dark }}>
+      <div style={{ background: C.navy, color: '#fff', padding: '26px 16px' }}>
         <div style={{ maxWidth: 720, margin: '0 auto' }}>
           <div style={{ fontSize: 24, fontWeight: 800 }}>{title}</div>
           {sub && <div style={{ opacity: 0.85, marginTop: 4, fontSize: 14 }}>{sub}</div>}
@@ -257,7 +258,7 @@ function Manage({ token }) {
           {!confirm ? <div style={{ marginTop: 10 }}><button type="button" style={ghost} onClick={() => setConfirm(true)}>Cancel this booking</button></div>
             : <div style={{ marginTop: 10, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
                 <span style={{ fontWeight: 700 }}>Cancel this booking?</span>
-                <button type="button" disabled={busy} style={{ ...btn(busy), background: busy ? '#9DB5BA' : C.red }} onClick={cancel}>{busy ? 'One moment…' : 'Yes, cancel it'}</button>
+                <button type="button" disabled={busy} style={{ ...btn(busy), background: busy ? C.off : C.red }} onClick={cancel}>{busy ? 'One moment…' : 'Yes, cancel it'}</button>
                 <button type="button" style={ghost} onClick={() => setConfirm(false)}>Keep it</button></div>}
         </div>
       )}
