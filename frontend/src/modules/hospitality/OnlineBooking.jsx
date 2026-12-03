@@ -8,6 +8,8 @@ import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
 import { getOnline, saveOnline, getWaitlist, hospError, niceDay } from '../../services/hospitality.service'
 
+const gap = { marginBottom: 16 }
+
 export default function OnlineBooking({ property, canManage }) {
   const [on, setOn] = useState(null)
   const [waiting, setWaiting] = useState([])
@@ -38,11 +40,11 @@ export default function OnlineBooking({ property, canManage }) {
   const details = { slug: slug.trim().toLowerCase(), description: desc, hold_minutes: Number(mins) || 30 }
 
   return (
-    <div style={{ fontFamily: ds.fontDm, maxWidth: 760 }}>
+    <div style={{ fontFamily: ds.fontDm, maxWidth: 760, paddingBottom: 24 }}>
       {err && <div role="alert" style={errBox}>{err}</div>}
       {saved && <div style={{ background: ds.mint, border: `1px solid ${ds.border}`, borderRadius: 10, padding: '10px 14px', marginBottom: 14, fontSize: 14 }}>{saved}</div>}
 
-      <div style={card}>
+      <div style={{ ...card, ...gap }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
           <div>
             <div style={{ fontWeight: 800, fontSize: 16, color: ds.dark }}>Online booking is {on.enabled ? 'on' : 'off'}</div>
@@ -59,7 +61,7 @@ export default function OnlineBooking({ property, canManage }) {
         )}
       </div>
 
-      <div style={card}>
+      <div style={{ ...card, ...gap }}>
         <div style={{ display: 'grid', gap: 14 }}>
           <div>
             <label style={lab} htmlFor="ob-slug">Web address</label>
@@ -82,7 +84,7 @@ export default function OnlineBooking({ property, canManage }) {
         </div>
       </div>
 
-      <div style={card}>
+      <div style={{ ...card, ...gap }}>
         <div style={{ fontWeight: 800, fontSize: 16, color: ds.dark, marginBottom: 8 }}>Waiting list{waiting.length ? ` (${waiting.length})` : ''}</div>
         {waiting.length === 0 ? <div style={{ color: ds.gray, fontSize: 14 }}>No one is waiting. When a room type is sold out, guests can ask to be told if one opens up.</div> : (
           <div style={{ overflowX: 'auto' }}>
