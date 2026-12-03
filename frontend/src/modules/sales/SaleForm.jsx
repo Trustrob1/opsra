@@ -229,7 +229,8 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
         </div>
       ) : (
         <>
-          <ContactSearch onPick={(c) => { set({ lead_id: c.id, customer_name: c.full_name || '', customer_phone: c.whatsapp || c.phone || '' }); setEditCust(false) }} />
+          <ContactSearch onPick={(c) => { set({ lead_id: c.id, customer_name: c.full_name || '', customer_phone: c.whatsapp || c.phone || '' }); setEditCust(false) }}
+            onNew={(t) => set(/^[\d\s+()-]{5,}$/.test(t) ? { lead_id: null, customer_phone: t } : { lead_id: null, customer_name: t })} />
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
             <div><label style={lab} htmlFor="sale-name">Name</label>
               <input id="sale-name" style={inp} maxLength={200} value={f.customer_name} onChange={(e) => set({ customer_name: e.target.value, lead_id: null })} /></div>

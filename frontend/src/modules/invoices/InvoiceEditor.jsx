@@ -539,7 +539,7 @@ function useDebounced(value, ms = 300) {
   return v
 }
 
-export function ContactSearch({ onPick }) {   // SALE-1: also used by Make a sale
+export function ContactSearch({ onPick, onNew }) {   // onNew(text): adds an "Add as a new customer" row (DISCOUNT-1)   // SALE-1: also used by Make a sale
   const [q, setQ] = useState('')
   const [open, setOpen] = useState(false)
   const [rows, setRows] = useState([])
@@ -553,9 +553,9 @@ export function ContactSearch({ onPick }) {   // SALE-1: also used by Make a sal
   return (
     <div style={{ position: 'relative' }}>
       <Search size={16} color={ds.gray} style={{ position: 'absolute', left: 12, top: 13 }} />
-      <input style={{ ...inp, paddingLeft: 34 }} placeholder="Find a contact by name, phone or email" aria-label="Find a contact"
+      <input style={{ ...inp, paddingLeft: 34 }} placeholder={onNew ? 'Search customer by name or phone' : 'Find a contact by name, phone or email'} aria-label="Find a contact"
         value={q} onChange={(e) => { setQ(e.target.value); setOpen(true) }} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)} />
-      {open && dq.trim().length >= 2 && rows.length > 0 && (
+      {open && dq.trim().length >= 2 && (rows.length > 0 || onNew) && (
         <ul role="listbox" style={{ position: 'absolute', zIndex: 5, left: 0, right: 0, top: 46, margin: 0, padding: 4, listStyle: 'none', background: '#fff', border: `1px solid ${ds.border}`, borderRadius: 10, boxShadow: ds.hoverShadow, maxHeight: 240, overflowY: 'auto' }}>
           {rows.map((c) => (
             <li key={c.id} role="option" aria-selected="false">
@@ -566,6 +566,14 @@ export function ContactSearch({ onPick }) {   // SALE-1: also used by Make a sal
               </button>
             </li>
           ))}
+          {onNew && (
+            <li role="option" aria-selected="false">
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => { onNew(q.trim()); setQ(''); setOpen(false) }}
+                style={{ width: '100%', textAlign: 'left', border: 'none', background: 'none', padding: '9px 10px', borderRadius: 8, cursor: 'pointer', fontFamily: ds.fontDm, minHeight: 44, color: ds.tealDark, fontWeight: 600 }}>
+                + Add “{q.trim()}” as a new customer
+              </button>
+            </li>
+          )}
         </ul>
       )}
     </div>
