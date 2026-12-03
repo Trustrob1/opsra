@@ -122,7 +122,7 @@ export default function SizeSheet({ product, here, locations, left, detail, onAd
                   <div style={{ padding: '0 18px 12px', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', fontSize: 13, color: ds.gray }}>
                     <span>In stock: {spots.map((l) => `${l.name} ${l.n}`).join(' · ')}</span>
                     {out && a?.qty > 0 && <span style={{ color: ds.tealDark, fontWeight: 600 }}>Taking {a.qty} from {a.name}</span>}
-                    {out && (
+                    {out && spots.length > 1 && (   // only when there is somewhere else to choose
                       <button type="button" aria-expanded={isOpen} onClick={() => setOpenRow(isOpen ? '' : z.title)}
                         style={{ ...btnG, minHeight: 32, padding: '0 10px', fontSize: 12.5 }}>{isOpen ? 'Done' : 'Change location'}</button>
                     )}
