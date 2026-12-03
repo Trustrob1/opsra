@@ -127,3 +127,7 @@ export const voidOrder         = (oid, reason) => api.post(`/api/v1/hospitality/
 export const getKitchen        = (id, place = 'kitchen') => api.get(`${P(id)}/kitchen`, { params: { place } }).then(d)
 export const setLineStatus     = (lid, status) => api.post(`/api/v1/hospitality/order-lines/${lid}/status`, { status }).then(d)
 export const getInHouse        = (id) => api.get(`${P(id)}/in-house`).then(d)
+
+// HOSP-5a: expiry dates on hotel stock
+export const getStockBatches   = (id, withinDays = null) => api.get(`${P(id)}/stock-batches`, { params: withinDays === null ? {} : { within_days: withinDays } }).then(d)
+export const writeOffBatch     = (bid) => api.post(`/api/v1/hospitality/stock-batches/${bid}/write-off`).then(d)

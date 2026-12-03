@@ -93,7 +93,41 @@ def meta(row: dict) -> dict:
     cf = row.get("custom_fields") or {}
     kind = cf.get("item_kind") if cf.get("item_kind") in KINDS else "consumable"
     unit = cf.get("unit") if cf.get("unit") in BASE_UNITS else "pcs"
-    return {"kind": kind, "unit": unit}
+    try:
+        ps = int(cf.get("pack_size") or 0)
+    except (TypeError, ValueError):
+        ps = 0
+    return {"kind": kind, "unit": unit, "pack_name": (cf.get("pack_name") or "pack") if ps >= 2 else None, "pack_size": ps if ps >= 2 else None,
+            "track_expiry": bool(cf.get("track_expiry"))}
+
+
+def pack_fields(body: dict, current: Optional[dict] = None) -> dict:
+    """pack_name, pack_size and track_expiry from a request, checked. Only the keys sent are returned (pack_size blank clears the pack)."""
+    out: dict = {}
+    if "pack_size" in body:
+        if body["pack_size"] in (None, "", 0, "0"):
+            out["pack_size"], out["pack_name"] = None, None
+        else:
+            ps = hosp._int(body["pack_size"], "pack_size", 2, 1_000_000)
+            out["pack_size"] = ps
+            out["pack_name"] = hosp._text(body.get("pack_name"), "pack_name", 20) or (current or {}).get("pack_name") or "pack"
+    elif body.get("pack_name") is not None and (current or {}).get("pack_size"):
+        out["pack_name"] = hosp._text(body.get("pack_name"), "pack_name", 20) or "pack"
+    if body.get("track_expiry") is not None:
+        out["track_expiry"] = bool(body["track_expiry"])
+    return out
+
+
+def pack_to_base(value: Any, pack_size: int, field: str = "quantity") -> int:
+    """'10' cartons of 12 -> 120. Refuses amounts that are not whole in the smallest unit."""
+    try:
+        d = Decimal(str(value).strip().replace(",", ""))
+    except (InvalidOperation, ValueError):
+        raise hosp._bad("Enter a number.", field)
+    n = d * int(pack_size)
+    if n <= 0 or n != n.to_integral_value() or n > MAX_BASE:
+        raise hosp._bad("Enter a whole number of packs, or a part of a pack that is a whole number of pieces.", field)
+    return int(n)
 
 
 def place_for(db, org_id: str, property_id: Any, kind: str) -> Optional[str]:
@@ -126,6 +160,14 @@ def list_items(db, org_id: str, property_id: Any, kind: Optional[str] = None, ar
     s = hosp.get_settings(db, org_id, property_id)
     rows = _rows_all(db, org_id, archived)
     out, maps = [], {}
+    soon: dict = {}
+    try:
+        from app.services import hospitality_batch_service as hb
+        for b in hb._live(db, org_id):
+            if b.get("expiry_date"):
+                soon.setdefault(str(b["product_id"]), str(b["expiry_date"])[:10])
+    except Exception:
+        logger.warning("expiry dates for the list failed", exc_info=True)
     for r in rows:
         m = meta(r)
         if kind and m["kind"] != kind:
@@ -134,7 +176,11 @@ def list_items(db, org_id: str, property_id: Any, kind: Optional[str] = None, ar
         if m["kind"] not in maps:
             maps[m["kind"]] = available_map(db, org_id, loc, [x["id"] for x in rows if meta(x)["kind"] == m["kind"]]) if loc else None
         avail = None if maps[m["kind"]] is None else maps[m["kind"]].get(str(r["id"]), 0)
-        out.append({"product_id": r["id"], "label": r.get("title"), "variant": "", "kind": m["kind"], "unit": m["unit"],
+        ps = m["pack_size"]
+        nx = soon.get(str(r["id"]))
+        out.append({"pack_name": m["pack_name"], "pack_size": ps, "track_expiry": m["track_expiry"],
+                    "packs": None if not ps or avail is None else avail // ps, "loose": None if not ps or avail is None else avail % ps,
+                    "next_expiry": nx, "product_id": r["id"], "label": r.get("title"), "variant": "", "kind": m["kind"], "unit": m["unit"],
                     "on_hand": avail, "on_hand_label": label_qty(avail, m["unit"]), "place": KIND_PLACE[m["kind"]],
                     "place_set": loc is not None, "archived": archived})
     out.sort(key=lambda r: (r["kind"], str(r["label"] or "").lower()))
@@ -159,7 +205,7 @@ def create_item(db, org_id: str, user_id: Optional[str], property_id: Any, body:
     from app.services import catalog_service as cat
     now = rs._now()
     row = {"org_id": org_id, "title": name, "slug": cat._generate_unique_slug(db, org_id, name), "catalog_visible": False,
-           "available": False, "price": None, "tags": {}, "custom_fields": {"internal_supply": True, "item_kind": kind, "unit": base},
+           "available": False, "price": None, "tags": {}, "custom_fields": {"internal_supply": True, "item_kind": kind, "unit": base, **{k: v for k, v in pack_fields(body).items() if v is not None}},
            "catalog_images": [], "extra_catalog_images": [], "variants": [], "catalog_views": 0, "is_active": True,
            "status": "active", "created_at": now, "updated_at": now}
     from app.services import product_category_service as pcats
@@ -188,13 +234,36 @@ def receive_item(db, org_id: str, user_id: Optional[str], property_id: Any, body
     m = meta(prod)
     loc = require_place(db, org_id, property_id, m["kind"])
     unit_in = body.get("unit") or m["unit"]
-    qty = to_base(body.get("quantity"), unit_in, m["unit"])
-    cost = cost_per_base(body.get("unit_cost"), body.get("cost_unit") or unit_in, m["unit"])
+    from app.services import hospitality_batch_service as hb
+    expiry = hb.parse_date(body.get("expiry_date"))
+    if m["track_expiry"] and expiry is None:
+        raise hosp._bad("Enter the expiry date of this delivery.", "expiry_date")
+    if unit_in == "pack":
+        if not m["pack_size"]:
+            raise hosp._bad("Set this item's pack size first (Edit), or receive it in pieces, kg or litres.", "unit")
+        qty = pack_to_base(body.get("quantity"), m["pack_size"])
+        cost = None
+        if body.get("unit_cost") not in (None, ""):
+            try:
+                per = (Decimal(str(body["unit_cost"]).strip().replace(",", "")) / m["pack_size"]).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+            except (InvalidOperation, ValueError):
+                raise hosp._bad("Enter an amount.", "unit_cost")
+            if per < 0:
+                raise hosp._bad("Enter an amount of 0 or more.", "unit_cost")
+            cost = per
+    else:
+        qty = to_base(body.get("quantity"), unit_in, m["unit"])
+        cost = cost_per_base(body.get("unit_cost"), body.get("cost_unit") or unit_in, m["unit"])
     note = hosp._text(body.get("note"), "note", 200)
     line = {"product_id": prod["id"], "variant": "", "quantity": qty}
     if cost is not None:
         line["unit_cost"] = str(cost)
     res = _stock_call(stock.receive, db, org_id, user_id, {"location_id": loc, "note": note or f"Received: {prod.get('title')}", "lines": [line]})
+    if m["track_expiry"]:
+        try:
+            hb.add_batch(db, org_id, prod["id"], loc, qty, expiry, hosp._text(body.get("batch_ref"), "batch_ref", 60), cost)
+        except Exception:
+            logger.warning("batch record failed", exc_info=True)
     on_hand = res["lines"][0].get("on_hand")
     return {"product_id": prod["id"], "label": prod.get("title"), "on_hand": on_hand, "on_hand_label": label_qty(on_hand, m["unit"])}
 
@@ -278,6 +347,14 @@ def update_item(db, org_id: str, user_id: Optional[str], product_id: Any, body: 
                 new_id = pcats.ensure_system(db, org_id, new_kind)
                 if new_id:
                     patch["category_id"] = new_id
+    pf = pack_fields(body, m)
+    if pf:
+        for k, v in pf.items():
+            if v is None:
+                patch_cf.pop(k, None)
+            else:
+                patch_cf[k] = v
+        patch["custom_fields"] = patch_cf
     if not patch:
         return {"product_id": prod["id"], "label": prod.get("title"), "kind": m["kind"], "unit": m["unit"], "changed": False}
     patch["updated_at"] = rs._now()

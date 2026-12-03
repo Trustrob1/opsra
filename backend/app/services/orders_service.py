@@ -26,6 +26,7 @@ from typing import Any, Optional
 
 from app.services import folio_service as folio
 from app.services import hospitality_service as hosp
+from app.services import hospitality_batch_service as hb
 from app.services import hospitality_stock_service as hs
 from app.services import inventory_service as stock
 from app.services import invoice_payment_service as pay
@@ -203,6 +204,7 @@ def _take(db, org_id: str, user_id: Optional[str], property_id: Any, lines: list
             hs._stock_call(stock.adjust_many, db, org_id, user_id, {
                 "location_id": loc, "reason": reason, "note": note,
                 "lines": [{"product_id": pid, "variant": "", "quantity": qty, "mode": "remove"} for pid, qty, _r in group]})
+            hb.consumed(db, org_id, loc, [(pid, qty) for pid, qty, _r in group])
     _patch_lines(db, org_id, [ln["id"] for ln in todo], {"stock_taken": True})
     for ln in todo:
         ln["stock_taken"] = True

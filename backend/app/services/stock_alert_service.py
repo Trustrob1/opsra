@@ -97,6 +97,16 @@ def _email(db, org_id: str, lines: list, more: int) -> int:
         return 0
 
 
+def _expiry(db, org_id: str, now: Optional[datetime]) -> int:
+    """HOSP-5a: hotel stock batches that are about to expire or have expired. Never raises."""
+    try:
+        from app.services import hospitality_batch_service as hb
+        return hb.notify_expiring(db, org_id, now)
+    except Exception as exc:
+        logger.error("stock_alert: expiry failed org=%s: %s", org_id, exc)
+        return 0
+
+
 def alert_org(db, org_id: str, now: Optional[datetime] = None) -> dict:
     """Never raises. {low, notified, emailed}."""
     out = {"low": 0, "notified": 0, "emailed": 0}
@@ -104,6 +114,7 @@ def alert_org(db, org_id: str, now: Optional[datetime] = None) -> dict:
     try:
         settings = stock.get_settings(db, org_id)
         if not settings.get("enabled") or not settings.get("low_stock_alerts"):
+            out["expiring"] = _expiry(db, org_id, now)
             return out
         rows = low_items(db, org_id, settings.get("low_stock_alerted_at"))
         out["low"] = len(rows)
@@ -121,6 +132,7 @@ def alert_org(db, org_id: str, now: Optional[datetime] = None) -> dict:
         db.table("stock_settings").update({"low_stock_alerted_at": stamp}).eq("org_id", org_id).execute()
     except Exception as exc:
         logger.error("stock_alert: failed org=%s: %s", org_id, exc)
+    out["expiring"] = _expiry(db, org_id, now)
     return out
 
 

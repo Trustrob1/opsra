@@ -27,6 +27,7 @@ from app.models.common import ok
 from app.routers.hospitality import _deny, _fail
 from app.routers.hospitality_reservations import _org_id, _perms, _user_id
 from app.services import hospitality_service as hosp
+from app.services import hospitality_batch_service as hb
 from app.services import hospitality_stock_service as hs
 from app.services import inventory_service as stock
 from app.services import plan_gate_service as plan_gate
@@ -49,9 +50,15 @@ class ItemNewIn(_Strict):
     quantity_unit: Optional[Literal["pcs", "g", "kg", "ml", "l"]] = None
     unit_cost: Optional[Num] = None
     cost_unit: Optional[Literal["pcs", "g", "kg", "ml", "l"]] = None
+    pack_name: Optional[str] = Field(None, max_length=20)
+    pack_size: Optional[int] = Field(None, ge=0, le=1_000_000)
+    track_expiry: Optional[bool] = None
 
 
 class ItemEditIn(_Strict):
+    pack_name: Optional[str] = Field(None, max_length=20)
+    pack_size: Optional[int] = Field(None, ge=0, le=1_000_000)
+    track_expiry: Optional[bool] = None
     name: Optional[str] = Field(None, max_length=80)
     kind: Optional[Literal["ingredient", "drink", "consumable"]] = None
     unit: Optional[Literal["pcs", "g", "ml"]] = None
@@ -60,9 +67,11 @@ class ItemEditIn(_Strict):
 class ItemReceiveIn(_Strict):
     product_id: UUID
     quantity: Num
-    unit: Optional[Literal["pcs", "g", "kg", "ml", "l"]] = None
+    unit: Optional[Literal["pcs", "g", "kg", "ml", "l", "pack"]] = None
     unit_cost: Optional[Num] = None
-    cost_unit: Optional[Literal["pcs", "g", "kg", "ml", "l"]] = None
+    cost_unit: Optional[Literal["pcs", "g", "kg", "ml", "l", "pack"]] = None
+    expiry_date: Optional[str] = Field(None, max_length=10)
+    batch_ref: Optional[str] = Field(None, max_length=60)
     note: Optional[str] = Field(None, max_length=200)
 
 
@@ -263,5 +272,26 @@ def menu_section_prices(item_id: UUID, body: SectionPricesIn, db=Depends(get_sup
         return _deny()
     try:
         return ok(data=rest.set_section_prices(db, _org_id(org), item_id, _dump(body)["prices"]))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.get("/hospitality/properties/{property_id}/stock-batches")
+def stock_batches(property_id: UUID, product_id: Optional[UUID] = Query(None), within_days: Optional[int] = Query(None, ge=0, le=3650),
+                  db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_stock(org):
+        return _deny()
+    try:
+        return ok(data=hb.list_batches(db, _org_id(org), property_id, product_id, within_days))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/stock-batches/{batch_id}/write-off")
+def stock_batch_write_off(batch_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_stock(org):
+        return _deny()
+    try:
+        return ok(data=hb.write_off(db, _org_id(org), _user_id(org), batch_id))
     except hosp.HospError as e:
         return _fail(e)

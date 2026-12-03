@@ -23,6 +23,7 @@ from typing import Any, Optional
 
 from app.services import booking_service as booking
 from app.services import hospitality_service as hosp
+from app.services import hospitality_batch_service as hb
 from app.services import hospitality_stock_service as hs
 from app.services import inventory_service as stock
 from app.services import invoice_service as inv
@@ -310,6 +311,7 @@ def use_supplies(db, org_id: str, user_id: Optional[str], unit: dict, supplies: 
             "lines": [{**l, "mode": "remove"} for l in lines]})
     except stock.StockError as e:
         raise hosp.HospError(e.code, e.message, e.status if e.status in (404, 409, 422) else 422, "supplies")
+    hb.consumed(db, org_id, loc_id, [(l["product_id"], l["quantity"]) for l in lines])
     done = {(d["product_id"], d["variant"]): d["label"] for d in res["lines"]}
     return [{**l, "label": done.get((l["product_id"], l["variant"]), "")} for l in lines]
 
