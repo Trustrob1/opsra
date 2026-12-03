@@ -59,6 +59,7 @@ from app.services import purchase_order_service as po   # PO-1
 from app.services import barcode_service as barcodes   # BARCODE-1
 from app.services import supplier_bill_service as bills   # PO-2
 from app.services import product_category_service as pcats   # INV-CAT-1
+from app.services import discount_service as discounts   # DISCOUNT-1
 from app.services import plan_gate_service as plan_gate
 
 logger = logging.getLogger(__name__)
@@ -405,6 +406,28 @@ async def delete_category(cat_id: UUID, org: dict = Depends(_manager), db=Depend
         return _fail(e)
 
 
+# ───────────────────────────── DISCOUNT-1: standing offers per product or size ─────────────────────────────
+
+class OfferIn(_Strict):
+    product_id: UUID
+    variant: str = Field("", max_length=100)
+    kind: Optional[Literal["percent", "amount"]] = None
+    value: Optional[Decimal] = Field(None, ge=0, le=Decimal("100000000000"))
+
+
+@router.get("/inventory/offers")
+async def get_offers(q: Optional[str] = Query(None, max_length=100), org: dict = Depends(_manager), db=Depends(get_supabase)):
+    return ok(data=discounts.offers_list(db, _org_id(org), q))
+
+
+@router.put("/inventory/offers")
+async def put_offer(body: OfferIn, org: dict = Depends(_manager), db=Depends(get_supabase)):
+    try:
+        return ok(data=discounts.set_offer(db, _org_id(org), str(body.product_id), body.variant, body.kind, body.value))
+    except stock.StockError as e:
+        return _fail(e)
+
+
 @router.get("/inventory/attention")
 async def get_attention(org: dict = Depends(get_current_org), db=Depends(get_supabase)):
     """ATTN-1: how many things in each Inventory tab are waiting for someone (shown as a number on the tab). Only what this person may open."""
@@ -420,7 +443,7 @@ async def get_attention(org: dict = Depends(get_current_org), db=Depends(get_sup
         logger.warning("attention to_deliver failed", exc_info=True)
     if stock.is_manager(org):
         try:
-            out["approvals"] = len(inv_stock.approvals_list(db, org_id))
+            out["approvals"] = len(inv_stock.approvals_list(db, org_id)) + discounts.pending_count(db, org_id)
         except Exception:
             logger.warning("attention approvals failed", exc_info=True)
     if stock.can_handle(org):

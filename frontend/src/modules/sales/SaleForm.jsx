@@ -26,7 +26,10 @@ import { printSlip } from '../invoices/printSlip'   // RECEIPT-1
 
 const MANUAL = ['bank_transfer', 'cash', 'pos', 'ussd', 'other']
 const num = (v) => { const n = parseFloat(String(v ?? '').replace(/,/g, '')); return Number.isFinite(n) ? n : 0 }
-const blank = () => ({ lead_id: null, customer_name: '', customer_phone: '', region: '', location_id: '', items: [], discount: '',
+const MANAGER_ROLES = ['owner', 'ops_manager', 'admin']   // DISCOUNT-1: these give extra discount freely, everyone else asks
+const sizePrice = (size, p) => (size && size.offer_price != null ? size.offer_price : size && size.price != null ? size.price : (p.offer_price ?? p.price ?? ''))   // DISCOUNT-1: the offer is the till's price
+const sizeOffer = (size, p) => (size && size.offer_label) || (!size && p.offer_label) || ''
+const blank = () => ({ lead_id: null, customer_name: '', customer_phone: '', region: '', location_id: '', items: [], discount: '', disc_mode: 'amount', disc_reason: '', show_disc: false,
   pay: 'paid', amount: '', method: 'bank_transfer', reference: '', paid_at: todayYmd(), delivered: null,
   how: 'deliver', pickup_id: '' })   // how: goods from another location go 'deliver' (to the customer) or 'pickup'; pickup_id: where, for warehouse goods   // DELIVERY-1b: the rep must choose
 
@@ -43,6 +46,7 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
   const [view, setView] = useState('items')   // phone only: 'items' | 'cart'
   const [gridIds, setGridIds] = useState([])
   const parked = useParkedSales(useAuthStore((st) => st.user?.id))   // PARK-1
+  const isManager = MANAGER_ROLES.includes(useAuthStore((st) => st.user?.roles?.template) || '')   // DISCOUNT-1
   const [showParked, setShowParked] = useState(false)
   const set = (patch) => setF((x) => ({ ...x, ...patch }))
 
@@ -61,17 +65,20 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
 
   const totals = useMemo(() => {
     const sub = f.items.reduce((s, l) => s + num(l.unit_price) * num(l.quantity), 0)
-    const net = Math.max(0, sub - num(f.discount))
+    const typed = f.disc_mode === 'percent' ? Math.round(sub * Math.min(num(f.discount), 99.99)) / 100 : num(f.discount)
+    const net = Math.max(0, sub - typed)
     const tax = Math.round(net * vat) / 100
-    return { sub, tax, total: net + tax }
-  }, [f.items, f.discount, vat])
+    const lower = f.items.reduce((a, l) => a + Math.max(0, num(l.base) - num(l.unit_price)) * num(l.quantity), 0)   // prices edited below the offer
+    return { sub, tax, total: net + tax, discountAmt: typed, extra: typed + lower }
+  }, [f.items, f.discount, f.disc_mode, vat])
+  const askFirst = !isManager && totals.extra > 0   // a rep's discount beyond the offer needs a manager
 
   const addLine = (p, size) => {   // a tap on a tile: one more of the same line, or a new line
     const sizes = p.sizes || []
     const at = f.items.findIndex((l) => l.product_id === p.id && (l.variant || '') === (size?.title || '') && !l.source_id)
     if (at >= 0) { setLine(at, { quantity: num(f.items[at].quantity) + 1 }); return }
     set({ items: [...f.items, { key: `${p.id}-${Date.now()}`, product_id: p.id, description: p.title, sizes, quantity: 1,
-      variant: size ? size.title : '', unit_price: size && size.price != null ? size.price : (p.price ?? '') }] })
+      variant: size ? size.title : '', unit_price: sizePrice(size, p), base: sizePrice(size, p), list: size && size.price != null ? size.price : (p.price ?? ''), offer_label: sizeOffer(size, p) }] })
   }
   const addPicks = (p, picks) => setF((x) => {   // POS-2: the size sheet adds several sizes at once
     const items = [...x.items]
@@ -80,7 +87,7 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
       const at = items.findIndex((l) => l.product_id === p.id && (l.variant || '') === title && (l.source_id || '') === (k.source_id || ''))
       if (at >= 0) { items[at] = { ...items[at], quantity: num(items[at].quantity) + k.qty }; return }
       items.push({ key: `${p.id}-${title}-${k.source_id || 'here'}-${Date.now()}`, product_id: p.id, description: p.title, sizes: p.sizes || [], quantity: k.qty,
-        variant: title, unit_price: k.size && k.size.price != null ? k.size.price : (p.price ?? ''),
+        variant: title, unit_price: sizePrice(k.size, p), base: sizePrice(k.size, p), list: k.size && k.size.price != null ? k.size.price : (p.price ?? ''), offer_label: sizeOffer(k.size, p),
         ...(k.source_id ? { source_id: k.source_id, source_name: k.source_name, source_kind: k.source_kind || null } : {}) })
     })
     return { ...x, items }
@@ -89,7 +96,8 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
   const setLine = (i, patch) => set({ items: f.items.map((l, n) => (n === i ? { ...l, ...patch } : l)) })
   const pickSize = (i, title) => {
     const size = (f.items[i].sizes || []).find((s) => s.title === title)
-    setLine(i, { variant: title, ...(size && size.price != null ? { unit_price: size.price } : {}) })
+    const pr = size ? sizePrice(size, {}) : ''
+    setLine(i, { variant: title, ...(size && pr !== '' ? { unit_price: pr, base: pr, list: size.price ?? pr, offer_label: sizeOffer(size, {}) } : {}) })
   }
 
   const problem = () => {
@@ -151,7 +159,8 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
         ...(f.lead_id ? { lead_id: f.lead_id } : {}), customer_name: f.customer_name.trim(),
         customer_phone: f.customer_phone.trim(),
         location_id: f.location_id, ...(f.region ? { region: f.region } : {}),
-        ...(num(f.discount) > 0 ? { discount: String(num(f.discount)) } : {}),
+        ...(totals.discountAmt > 0 ? { discount: String(totals.discountAmt) } : {}),
+        ...(askFirst && f.disc_reason.trim() ? { discount_reason: f.disc_reason.trim() } : {}),
         ...(hasAway ? { notes: goodsNote() } : {}),
         items: f.items.map((l) => ({ product_id: l.product_id, quantity: String(num(l.quantity)),
           ...(l.unit_price !== '' ? { unit_price: String(num(l.unit_price)) } : {}), ...(l.variant ? { variant: l.variant } : {}) })),
@@ -252,7 +261,12 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
               <input aria-label={`Quantity of ${l.description}`} style={{ ...inp, width: 56, minHeight: 40, textAlign: 'center' }} inputMode="numeric" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} />
               <button type="button" aria-label="One more" style={{ ...btnG, padding: '0 10px', minHeight: 40 }} onClick={() => setLine(i, { quantity: num(l.quantity) + 1 })}><Plus size={14} /></button>
               <span style={{ color: ds.gray }}>×</span>
-              <input aria-label={`Price of ${l.description}`} style={{ ...inp, width: 110, minHeight: 40 }} inputMode="decimal" placeholder="Price" value={l.unit_price} onChange={(e) => setLine(i, { unit_price: e.target.value })} />
+              {l.edit
+                ? <input aria-label={`Price of ${l.description}`} style={{ ...inp, width: 110, minHeight: 40 }} inputMode="decimal" placeholder="Price" value={l.unit_price} onChange={(e) => setLine(i, { unit_price: e.target.value })} />
+                : <b style={{ color: ds.dark }}>{naira(num(l.unit_price))}</b>}
+              {!l.edit && num(l.list) > num(l.unit_price) && num(l.unit_price) === num(l.base) && <s style={{ color: ds.gray, fontSize: 13 }}>{naira(num(l.list))}</s>}
+              {!l.edit && l.offer_label && num(l.unit_price) === num(l.base) && <span style={{ background: '#E6F6EC', color: '#1A7F4B', borderRadius: 999, padding: '2px 8px', fontSize: 12, fontWeight: 600 }}>Offer {l.offer_label}</span>}
+              <button type="button" style={{ ...btnG, minHeight: 32, padding: '0 8px', fontSize: 12.5, border: 'none' }} onClick={() => setLine(i, { edit: !l.edit })}>{l.edit ? 'Done' : 'Edit price'}</button>
             </div>
             {l.source_id && (
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -268,10 +282,30 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
         )
       })}
       <div style={{ display: 'grid', gap: 4, justifyItems: 'end', fontSize: 14, color: ds.gray, borderTop: `1px solid ${ds.border}`, paddingTop: 10 }}>
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-          <label htmlFor="sale-disc">Discount (₦)</label>
-          <input id="sale-disc" style={{ ...inp, width: 120, minHeight: 40 }} inputMode="decimal" value={f.discount} onChange={(e) => set({ discount: e.target.value })} />
-        </div>
+        {!f.show_disc && totals.discountAmt === 0 ? (
+          <button type="button" style={{ ...btnG, minHeight: 36, border: 'none', color: ds.tealDark }} onClick={() => set({ show_disc: true })}>+ Add discount</button>
+        ) : (
+          <div style={{ display: 'grid', gap: 8, justifyItems: 'end', width: '100%' }}>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+              <label htmlFor="sale-disc">Discount</label>
+              {['amount', 'percent'].map((m) => (
+                <button key={m} type="button" aria-pressed={f.disc_mode === m} style={{ ...btnG, minHeight: 36, padding: '0 10px', ...(f.disc_mode === m ? { background: ds.tealDark, color: '#fff' } : {}) }}
+                  onClick={() => set({ disc_mode: m, discount: '' })}>{m === 'amount' ? '₦' : '%'}</button>
+              ))}
+              <input id="sale-disc" style={{ ...inp, width: 110, minHeight: 40 }} inputMode="decimal" value={f.discount} onChange={(e) => set({ discount: e.target.value })} />
+            </div>
+            {f.disc_mode === 'percent' && (
+              <div style={{ display: 'flex', gap: 6 }}>
+                {[5, 10, 15].map((n) => <button key={n} type="button" style={{ ...btnG, minHeight: 32, padding: '0 10px', fontSize: 13 }} onClick={() => set({ discount: String(n) })}>{n}%</button>)}
+              </div>
+            )}
+            {askFirst && (
+              <input aria-label="Reason for the extra discount" style={{ ...inp, minHeight: 40 }} maxLength={200} placeholder="Reason (the manager sees this)" value={f.disc_reason} onChange={(e) => set({ disc_reason: e.target.value })} />
+            )}
+            <button type="button" style={{ ...btnG, minHeight: 32, border: 'none', fontSize: 12.5 }} onClick={() => set({ discount: '', disc_reason: '', show_disc: false })}>Remove discount</button>
+          </div>
+        )}
+        {askFirst && <small style={{ color: '#9A4A00', textAlign: 'right' }}>Extra discount of {naira(totals.extra)} needs a manager to approve. The customer pays after they do.</small>}
         {totals.tax > 0 && <span>VAT {naira(totals.tax)}</span>}
         <b style={{ fontSize: 22, color: ds.dark }}>Total {naira(totals.total)}</b>
       </div>
@@ -386,7 +420,7 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
       {err && <div role="alert" style={{ color: ds.red, fontSize: 14 }}>{err}</div>}
       <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
         <button type="button" style={btnG} disabled={busy} onClick={() => { setF(blank()); setErr('') }}><X size={16} />Clear</button>
-        <button type="button" style={disabled({ ...btnP, minHeight: 52, fontSize: 16, flex: '1 1 200px' }, busy)} disabled={busy} onClick={save}>{busy ? 'Saving…' : `Charge ${naira(totals.total)}`}</button>
+        <button type="button" style={disabled({ ...btnP, minHeight: 52, fontSize: 16, flex: '1 1 200px' }, busy)} disabled={busy} onClick={save}>{busy ? 'Saving…' : askFirst ? `Send for approval · ${naira(totals.total)}` : `Charge ${naira(totals.total)}`}</button>
       </div>
     </div>
   )
@@ -458,7 +492,8 @@ function Done({ out, onOpen, onAgain }) {
     try { await printSlip(out.receipt.id) } catch (e) { setPrintErr(apiError(e, 'Could not make the receipt slip.')) } finally { setPrinting(false) }
   }
   const lines = []
-  if (out.stock_request) lines.push('Sent to an admin to approve taking the goods from another location. They are held for this customer. Once approved, open the invoice from My sales to record the payment.')
+  if (out.discount_request) lines.push(`Sent to a manager to approve the extra discount on ${d.number || 'this sale'} (${naira(d.total)}). The goods are held. Once they approve, open the invoice from My sales to record the payment.`)
+  else if (out.stock_request) lines.push('Sent to an admin to approve taking the goods from another location. They are held for this customer. Once approved, open the invoice from My sales to record the payment.')
   else {
     lines.push(`Invoice ${d.number || ''} made for ${d.customer_name || 'the customer'} (${naira(d.total)}).`)
     if (out.receipt) lines.push(`Receipt ${out.receipt.number} made for ${naira(out.receipt.amount)}.`)
@@ -466,12 +501,12 @@ function Done({ out, onOpen, onAgain }) {
     if (out.delivered) lines.push('The goods are marked delivered.')
     else if (out.pending_payment?.deliver) lines.push('The goods are marked delivered when the payment is approved.')
   }
-  const waiting = out.stock_request || out.pending_payment
+  const waiting = out.stock_request || out.discount_request || out.pending_payment
   return (
     <div style={{ ...card, display: 'grid', gap: 12, justifyItems: 'start' }}>
       <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
         {waiting ? <Clock size={22} color="#C05A00" /> : <CheckCircle2 size={22} color={ds.green} />}
-        <b style={{ fontSize: 17, color: ds.dark }}>{waiting ? 'Sale saved, waiting for an admin' : 'Sale recorded'}</b>
+        <b style={{ fontSize: 17, color: ds.dark }}>{out.discount_request ? 'Sale saved, waiting for a manager' : waiting ? 'Sale saved, waiting for an admin' : 'Sale recorded'}</b>
       </div>
       {lines.map((t) => <div key={t} style={{ color: ds.dark, fontSize: 14.5 }}>{t}</div>)}
       {!out.stock_request && <small style={{ color: ds.gray }}>Open the invoice to send it{out.receipt ? ' and the receipt' : ''} to the customer.</small>}

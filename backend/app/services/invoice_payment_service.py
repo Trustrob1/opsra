@@ -181,6 +181,8 @@ def record_payment(db, org_id: str, user_id: Optional[str], invoice_id: str, dat
     doc = inv.get_doc(db, org_id, invoice_id)
     if doc["doc_type"] != "invoice":
         raise inv.InvoiceError("INVALID_TRANSITION", "Payments are recorded against invoices, not quotes.", 400)
+    if doc.get("discount_approval") == "pending":   # DISCOUNT-1
+        raise inv.InvoiceError("INVALID_TRANSITION", "A manager has to approve this sale's extra discount before a payment is recorded.", 400)
     if doc.get("status") not in PAYABLE:
         msg = {"draft": "Issue the invoice before recording a payment.", "paid": "This invoice is already fully paid.",
                "void": "This invoice is void."}.get(doc.get("status"), "This invoice cannot take a payment.")

@@ -80,6 +80,9 @@ export const cancelStockRequest = (id) => api.post(`/api/v1/invoices/${id}/stock
 
 // SALE-1: Make a sale, my sales, payments waiting for an admin's OK
 export const makeSale          = (body) => api.post('/api/v1/sales', body).then(d)
+export const getDiscountApprovals = () => api.get('/api/v1/sales/discount-approvals').then(d)   // DISCOUNT-1
+export const approveDiscount     = (id) => api.post(`/api/v1/sales/${id}/discount-approve`).then(d)
+export const rejectDiscount      = (id, note) => api.post(`/api/v1/sales/${id}/discount-reject`, { note: note || null }).then(d)
 export const finishSale        = (id, body) => api.post(`/api/v1/sales/${id}/finish`, body).then(d)
 export const listSales         = (params = {}) => api.get('/api/v1/sales', { params }).then(d)
 export const errorData         = (e) => e?.response?.data?.data || null

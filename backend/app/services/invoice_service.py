@@ -925,7 +925,13 @@ def search_products(db, org_id: str, q: Optional[str] = None, limit: int = 20, c
             continue
         shaped.append({"id": r["id"], "title": r.get("title"), "price": r.get("price"), "image_url": r.get("image_url"),
                        "available": r.get("available"), "sizes": product_sizes(r), "categories": names, "subcategory": sub})
-    return shaped[:limit]
+    shaped = shaped[:limit]
+    try:   # DISCOUNT-1: standing offers (the till sells at the offer price)
+        from app.services import discount_service as discounts
+        discounts.attach_to_products(db, org_id, shaped)
+    except Exception:
+        logger.warning("till offers failed", exc_info=True)
+    return shaped
 
 
 def product_category_tree(db, org_id: str) -> list:

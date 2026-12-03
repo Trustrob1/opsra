@@ -24,6 +24,7 @@ import logging
 from decimal import Decimal
 from typing import Optional
 
+from app.services import discount_service as discounts   # DISCOUNT-1
 from app.services import inventory_service as stock
 from app.services import invoice_payment_service as pay
 from app.services import invoice_service as inv
@@ -80,6 +81,20 @@ def create(db, org_ctx: dict, data: dict) -> dict:
              if data.get(k) is not None}
     draft.update({"doc_type": "invoice", "region": region})
     doc = inv.create_draft(db, org_id, user_id, draft)
+    if discounts.needs_approval(org_ctx):   # DISCOUNT-1: a rep's extra discount waits for a manager before any payment
+        try:
+            extra = discounts.extra_for_doc(db, org_id, inv.get_doc(db, org_id, doc["id"]))
+            if extra > 0:
+                discounts.request(db, org_ctx, doc, extra, data.get("discount_reason"))
+        except inv.InvoiceError:
+            raise
+        except Exception as exc:  # S14: never lose the sale to a bookkeeping failure, but do not skip the check silently
+            logger.error("sale: discount check failed org=%s: %s", org_id, exc, exc_info=True)
+            try:
+                inv.delete_draft(db, org_id, user_id, doc["id"])
+            except inv.InvoiceError:
+                pass
+            raise inv.InvoiceError("SERVER_ERROR", "Could not check the discount. Please try again.", 500)
     try:
         inv.issue(db, org_id, user_id, doc["id"])
     except inv.InvoiceError as e:
@@ -107,6 +122,10 @@ def finish(db, org_ctx: dict, doc_id: str, payment: Optional[dict], delivered: b
         raise inv.InvoiceError("VALIDATION_ERROR", "Goods can be handed over once the sale is fully paid.", 422,
                                "delivered")
     out = {"receipt": None, "pending_payment": None, "delivered": False}
+    if doc.get("discount_approval") == "pending":   # DISCOUNT-1: the payment is taken once a manager approves the extra discount
+        out["discount_request"] = True
+        out["invoice"] = inv.get_doc(db, org_id, doc["id"])
+        return out
     if p["status"] != "unpaid":
         balance = inv._money(doc.get("total") or 0) - inv._money(doc.get("amount_paid") or 0)
         amount = balance if p["status"] == "paid" else inv._money(p.get("amount") or 0)

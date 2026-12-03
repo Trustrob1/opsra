@@ -1080,6 +1080,7 @@ class SaleIn(_Strict):
     location_id: UUID
     region: Optional[str] = Field(None, max_length=255)
     discount: Optional[Decimal] = Field(None, ge=0, le=100_000_000_000)
+    discount_reason: Optional[str] = Field(None, max_length=200)   # DISCOUNT-1: why a rep asks for an extra discount
     notes: Optional[str] = Field(None, max_length=5000)
     items: List[ItemIn] = Field(..., min_length=1, max_length=inv.MAX_ITEMS)
     payment: SalePaymentIn
@@ -1116,6 +1117,38 @@ async def make_sale(body: SaleIn, org: dict = Depends(get_current_org), db=Depen
         return JSONResponse(status_code=e.status, content={
             "success": False, "data": {"doc_id": e.doc_id},
             "error": {"code": e.code, "message": e.message, "field": e.field}})
+    except inv.InvoiceError as e:
+        return _fail(e)
+
+
+class DiscountDecisionIn(_Strict):
+    note: Optional[str] = Field(None, max_length=300)
+
+
+@router.get("/sales/discount-approvals")
+async def discount_approvals(org: dict = Depends(get_current_org), db=Depends(get_supabase)):
+    """DISCOUNT-1: sales waiting for a manager to approve an extra discount."""
+    from app.services import discount_service as discounts
+    from app.services import inventory_service as stock
+    if not stock.is_manager(org):
+        return ok({"items": []})
+    return ok({"items": discounts.pending(db, org["org_id"])})
+
+
+@router.post("/sales/{doc_id}/discount-approve", dependencies=_OWN_DOC)
+async def discount_approve(doc_id: UUID, org: dict = Depends(get_current_org), db=Depends(get_supabase)):
+    from app.services import discount_service as discounts
+    try:
+        return ok(_sale_out({"invoice": discounts.approve(db, org, str(doc_id))}))
+    except inv.InvoiceError as e:
+        return _fail(e)
+
+
+@router.post("/sales/{doc_id}/discount-reject", dependencies=_OWN_DOC)
+async def discount_reject(doc_id: UUID, body: DiscountDecisionIn, org: dict = Depends(get_current_org), db=Depends(get_supabase)):
+    from app.services import discount_service as discounts
+    try:
+        return ok(discounts.reject(db, org, str(doc_id), body.note))
     except inv.InvoiceError as e:
         return _fail(e)
 

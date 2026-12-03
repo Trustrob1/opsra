@@ -31,9 +31,9 @@ function TileImg({ p, h }) {
   )
 }
 const priceText = (p) => {
-  const prices = (p.sizes || []).map((s) => Number(s.price ?? p.price)).filter((n) => n > 0)
+  const prices = (p.sizes || []).map((s) => Number(s.offer_price ?? s.price ?? p.offer_price ?? p.price)).filter((n) => n > 0)   // DISCOUNT-1: the offer is the price
   if (prices.length > 1 && Math.min(...prices) !== Math.max(...prices)) return `from ${naira(Math.min(...prices))}`
-  const one = prices[0] ?? Number(p.price)
+  const one = prices[0] ?? Number(p.offer_price ?? p.price)
   return one > 0 ? naira(one) : 'No price'
 }
 

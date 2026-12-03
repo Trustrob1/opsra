@@ -32,6 +32,7 @@ import StockCount from './StockCount'                           // COUNT-1
 import PurchaseOrders from './PurchaseOrders'                   // PO-1
 import BarcodeLabels from './BarcodeLabels'                     // BARCODE-1
 import ProductCategories from './ProductCategories'             // INV-CAT-1
+import ProductOffers from './ProductOffers'                     // DISCOUNT-1
 
 export default function InventoryModule() {
   const isMobile = useIsMobile()
@@ -139,6 +140,7 @@ export default function InventoryModule() {
         {enabled && canManage && chip(tab === 'orders', 'Orders', () => setTab('orders'), att.orders || 0)}
         {enabled && canManage && chip(tab === 'barcodes', 'Barcodes', () => setTab('barcodes'))}
         {canSettings && chip(tab === 'categories', 'Categories', () => setTab('categories'))}
+        {canSettings && chip(tab === 'offers', 'Offers', () => setTab('offers'))}
         {enabled && (canManage || isOwner) && chip(tab === 'records', 'Records', () => setTab('records'))}
         {enabled && isAdmin && chip(tab === 'report', 'Report', () => setTab('report'))}
         {canSettings && chip(tab === 'settings', 'Settings', () => setTab('settings'))}
@@ -158,6 +160,7 @@ export default function InventoryModule() {
         : tab === 'orders' && enabled && canManage ? <PurchaseOrders locations={locations} onChanged={load} />
         : tab === 'barcodes' && enabled && canManage ? <BarcodeLabels onChanged={load} />
         : tab === 'categories' && canSettings ? <ProductCategories onChanged={load} />
+        : tab === 'offers' && canSettings ? <ProductOffers />
         : tab === 'records' && enabled ? <MoveRecords locations={locations} />
         : tab === 'history' && enabled ? <StockHistory locations={locations} />
         : tab === 'report' && enabled && isAdmin ? <InventoryReport locations={locations} />

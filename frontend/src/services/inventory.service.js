@@ -135,6 +135,8 @@ export const getBills              = (status, poId) => api.get('/api/v1/inventor
 export const createBill            = (body) => api.post('/api/v1/inventory/bills', body).then(d)
 export const payBill               = (id, body) => api.post(`/api/v1/inventory/bills/${id}/pay`, body).then(d)
 export const voidBill              = (id) => api.post(`/api/v1/inventory/bills/${id}/void`).then(d)
+export const getOffers            = (q) => api.get('/api/v1/inventory/offers', { params: q ? { q } : {} }).then(d)   // DISCOUNT-1
+export const setOffer             = (productId, variant, kind, value) => api.put('/api/v1/inventory/offers', { product_id: productId, variant: variant || '', kind: kind || null, value: value ?? null }).then(d)
 export const getCategoryTree      = () => api.get('/api/v1/inventory/categories').then(d)   // INV-CAT-1
 export const getCategoryProducts  = (q) => api.get('/api/v1/inventory/categories/products', { params: q ? { q } : {} }).then(d)
 export const createCategory       = (name, parentId) => api.post('/api/v1/inventory/categories', { name, ...(parentId ? { parent_id: parentId } : {}) }).then(d)
