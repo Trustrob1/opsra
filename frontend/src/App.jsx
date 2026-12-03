@@ -978,6 +978,9 @@ function AppShell() {
     return () => window.removeEventListener('opsra:goto', go)
   }, [])
   const NAV_INK = '#3C4352'
+  // Hotel businesses get the dark navy menu from the approved hospitality mockups; everyone else keeps the light menu.
+  const darkNav = isHospitality && !isMobile
+  const NAV = darkNav ? { ink: '#C9D3E0', activeInk: '#FFFFFF', activeBg: '#2467E3', label: '#9AA7B8', line: 'rgba(255,255,255,0.14)', bg: '#0F1B2D', btnBg: '#17263B', btnLine: '#26364D' } : null
 
   const navRow = (key, label, Icon, isActive, onClick, disabled) => (
     <button
@@ -990,7 +993,7 @@ function AppShell() {
         width: 'calc(100% - 16px)', margin: '1px 8px', padding: collapsed ? 0 : '0 12px', minHeight: 42,
         borderRadius: 10, border: 'none', cursor: disabled ? 'default' : 'pointer',
         fontFamily: ds.fontDm, fontSize: 14.5, fontWeight: isActive ? 600 : 500, textAlign: 'left',
-        color: isActive ? ds.tealDark : NAV_INK, background: isActive ? ds.mint : 'transparent',
+        color: NAV ? (isActive ? NAV.activeInk : NAV.ink) : (isActive ? ds.tealDark : NAV_INK), background: isActive ? (NAV ? NAV.activeBg : ds.mint) : 'transparent',
         opacity: disabled ? 0.5 : 1, transition: 'background 0.15s',
       }}
     >
@@ -999,7 +1002,7 @@ function AppShell() {
     </button>
   )
   const groupLabel = (text) => (
-    <div style={{ padding: '14px 20px 4px', fontSize: 11.5, fontWeight: 600, color: ds.gray, textTransform: 'uppercase', letterSpacing: '0.06em' }}>{text}</div>
+    <div style={{ padding: '14px 20px 4px', fontSize: 11.5, fontWeight: 600, color: NAV ? NAV.label : ds.gray, textTransform: 'uppercase', letterSpacing: '0.06em' }}>{text}</div>
   )
 
   const sidebarContent = (
@@ -1011,13 +1014,13 @@ function AppShell() {
           return (
             <div key={group.id}>
               {!collapsed && groupLabel(group.label)}
-              {collapsed && group.id !== 'sales_marketing' && <div style={{ height: 1, background: ds.border, margin: '10px 12px 4px' }} />}
+              {collapsed && group.id !== 'sales_marketing' && <div style={{ height: 1, background: NAV ? NAV.line : ds.border, margin: '10px 12px 4px' }} />}
               {itemsInGroup.map(item => navRow(item.id, item.label, NAV_ICONS[item.id], activeNav === item.id, () => handleNavClick(item.id), !item.active))}
             </div>
           )
         })}
         {!collapsed && groupLabel('Admin')}
-        {collapsed && <div style={{ height: 1, background: ds.border, margin: '14px 12px 4px' }} />}
+        {collapsed && <div style={{ height: 1, background: NAV ? NAV.line : ds.border, margin: '14px 12px 4px' }} />}
         {canBilling && navRow('billing', 'Billing', CreditCard, activeNav === 'billing', () => goTo('billing'))}
         {navRow('admin', 'Admin Dashboard', Settings, activeNav === 'admin', () => goTo('admin'))}
         {setupAvailable && navRow('setup', 'Setup checklist', CheckSquare, false, openSetup)}
@@ -1027,7 +1030,7 @@ function AppShell() {
           type="button" onClick={toggleSidebarCollapsed}
           title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          style={{ width: '100%', minHeight: 40, border: `1px solid ${ds.border}`, borderRadius: 10, background: 'white', color: NAV_INK, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontFamily: ds.fontDm, fontSize: 14, fontWeight: 600 }}
+          style={{ width: '100%', minHeight: 40, border: `1px solid ${NAV ? NAV.btnLine : ds.border}`, borderRadius: 10, background: NAV ? NAV.btnBg : 'white', color: NAV ? NAV.ink : NAV_INK, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontFamily: ds.fontDm, fontSize: 14, fontWeight: 600 }}
         >
           {collapsed ? <ChevronRight size={16} /> : <><ChevronLeft size={16} />Collapse menu</>}
         </button>
@@ -1125,8 +1128,8 @@ function AppShell() {
         <nav aria-label="Main" style={{
           position: 'fixed', top: 60, left: 0, bottom: 0,
           width: sidebarCollapsed ? SIDEBAR_W_CLOSED : SIDEBAR_W_OPEN,
-          background: 'white',
-          borderRight: `1px solid ${ds.border}`,
+          background: NAV ? NAV.bg : 'white',
+          borderRight: `1px solid ${NAV ? NAV.bg : ds.border}`,
           overflowY: 'auto', overflowX: 'hidden', zIndex: ds.z.sidebar,
           display: 'flex', flexDirection: 'column',
           transition: 'width 0.2s ease',
