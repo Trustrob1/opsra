@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
+import MediaManager from './MediaManager'
 import { card, lab, inp, btnP, btnG, disabled, errBox, nairaShort } from '../inventory/stockUi'
 import {
   getUnitTypes, createUnitType, updateUnitType, getRates, addRate, deleteRate, getUnits, createUnits,
@@ -117,6 +118,8 @@ export default function HospitalityRooms({ property, canManage }) {
           </div>
         )}
       </section>
+
+      {types.length > 0 && <MediaManager property={property} canManage={canManage} />}
 
       <section style={card} aria-label="Rooms">
         <h3 style={h}>Rooms ({units.length})</h3>

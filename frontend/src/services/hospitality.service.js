@@ -179,3 +179,15 @@ export async function downloadHotelReport(id, start, end) {
 export const getOnline      = (id) => api.get(`/api/v1/hospitality/properties/${id}/online`).then(d)
 export const saveOnline     = (id, body) => api.patch(`/api/v1/hospitality/properties/${id}/online`, body).then(d)
 export const getWaitlist    = (id) => api.get(`/api/v1/hospitality/properties/${id}/waitlist`).then(d)
+
+// ── HOSP-3f: photos and a YouTube/Vimeo link for the property and each room type ──
+export const getMedia        = (id) => api.get(`/api/v1/hospitality/properties/${id}/media`).then(d)
+export const uploadPhoto     = (id, file, typeId) => {
+  const form = new FormData()
+  form.append('file', file)
+  if (typeId) form.append('unit_type_id', typeId)
+  return api.post(`/api/v1/hospitality/properties/${id}/media/photo`, form).then(d)
+}
+export const saveVideo       = (id, url, typeId) => api.put(`/api/v1/hospitality/properties/${id}/media/video`, { url, unit_type_id: typeId || null }).then(d)
+export const orderPhotos     = (id, ids, typeId) => api.put(`/api/v1/hospitality/properties/${id}/media/order`, { ids, unit_type_id: typeId || null }).then(d)
+export const deleteMedia     = (mediaId) => api.delete(`/api/v1/hospitality/media/${mediaId}`).then(d)

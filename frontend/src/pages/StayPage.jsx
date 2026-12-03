@@ -4,7 +4,7 @@
  * /stay/manage/:token. Pick dates and guests -> choose a room type -> your details -> pay the deposit (or all) on Paystack.
  * Nothing here ever shows a room number. A sold-out type offers "tell me if one opens up".
  */
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ds } from '../utils/ds'
 import { getStay, searchStay, holdStay, joinStayWaitlist, getStayBooking, cancelStayBooking, stayError } from '../services/stay.service'
 
@@ -15,8 +15,6 @@ const iso = (d) => d.toLocaleDateString('en-CA')
 const addDays = (s, n) => { const x = new Date(`${s}T00:00:00`); x.setDate(x.getDate() + n); return iso(x) }
 const nice = (s) => new Date(`${String(s).slice(0, 10)}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
 const card = { background: '#fff', border: `1px solid ${C.border}`, borderRadius: ds.radius.xl, padding: 18, marginBottom: 14, boxShadow: ds.cardShadow }
-const lab = { display: 'block', fontSize: 13, fontWeight: 700, color: C.dark, marginBottom: 4 }
-const inp = { width: '100%', boxSizing: 'border-box', minHeight: 44, padding: '0 12px', borderRadius: ds.radius.md, border: `1.5px solid ${C.border}`, fontSize: 16, fontFamily: font, background: '#fff', color: C.dark }
 const btn = (off) => ({ minHeight: 46, padding: '0 20px', borderRadius: ds.radius.md, border: 'none', background: off ? C.off : C.teal, color: '#fff', fontWeight: 700, fontSize: 15, cursor: off ? 'not-allowed' : 'pointer', fontFamily: font })
 const ghost = { minHeight: 44, padding: '0 16px', borderRadius: ds.radius.md, border: `1.5px solid ${C.border}`, background: '#fff', color: C.tealDark, fontWeight: 600, fontSize: 14, cursor: 'pointer', fontFamily: font }
 const note = (kind) => ({ borderRadius: 10, padding: '10px 14px', marginBottom: 12, fontSize: 14, background: kind === 'err' ? C.redBg : C.amberBg, color: kind === 'err' ? C.red : C.amber, border: `1px solid ${kind === 'err' ? '#F5C2C2' : '#F0D9A0'}` })
@@ -40,9 +38,62 @@ export default function StayPage({ slug, token }) {
 }
 
 // ───────────────────────────── the booking flow ─────────────────────────────
+const smallCap = { fontSize: 12, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: C.gray }
+const ph = (bg) => ({ background: bg, display: 'flex', alignItems: 'center', justifyContent: 'center', color: C.gray, fontSize: 12, fontWeight: 600, letterSpacing: '0.06em', textTransform: 'uppercase' })
+
+function useNarrow() {
+  const q = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(max-width: 760px)') : null
+  const [n, setN] = useState(!!q?.matches)
+  useEffect(() => {
+    if (!q) return undefined
+    const f = () => setN(q.matches)
+    q.addEventListener('change', f)
+    return () => q.removeEventListener('change', f)
+  }, [q])
+  return n
+}
+
+function Lightbox({ items, start, onClose }) {
+  const [i, setI] = useState(start)
+  const closeRef = useRef(null)
+  const prev = () => setI((x) => (x - 1 + items.length) % items.length)
+  const next = () => setI((x) => (x + 1) % items.length)
+  useEffect(() => {
+    closeRef.current?.focus()
+    const key = (e) => { if (e.key === 'Escape') onClose(); else if (e.key === 'ArrowLeft') prev(); else if (e.key === 'ArrowRight') next() }
+    window.addEventListener('keydown', key)
+    const was = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => { window.removeEventListener('keydown', key); document.body.style.overflow = was }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+  const it = items[i]
+  const arrow = (side) => ({ position: 'absolute', top: '50%', [side]: 12, transform: 'translateY(-50%)', width: 44, height: 44, borderRadius: 22, border: 'none', background: 'rgba(255,255,255,0.92)', color: C.dark, fontSize: 20, fontWeight: 700, cursor: 'pointer' })
+  return (
+    <div role="dialog" aria-modal="true" aria-label="Photos" style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(15,27,45,0.92)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }} onClick={onClose}>
+      <div style={{ position: 'relative', width: '100%', maxWidth: 980 }} onClick={(e) => e.stopPropagation()}>
+        {it.video
+          ? <div style={{ position: 'relative', paddingTop: '56.25%', borderRadius: 12, overflow: 'hidden', background: '#000' }}>
+              <iframe title="Video" src={it.video.embed} allow="fullscreen; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-presentation" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', border: 0 }} />
+            </div>
+          : <img src={it.url} alt={`Photo ${i + 1} of ${items.length}`} style={{ display: 'block', width: '100%', maxHeight: '80vh', objectFit: 'contain', borderRadius: 12, background: '#0F1B2D' }} />}
+        {items.length > 1 && <><button type="button" aria-label="Previous" onClick={prev} style={arrow('left')}>‹</button><button type="button" aria-label="Next" onClick={next} style={arrow('right')}>›</button></>}
+        <div style={{ position: 'absolute', left: 0, right: 0, bottom: -34, textAlign: 'center', color: '#fff', fontSize: 14, fontWeight: 600 }}>{i + 1} / {items.length}</div>
+        <button ref={closeRef} type="button" aria-label="Close" onClick={onClose} style={{ position: 'absolute', right: 8, top: -52, minHeight: 44, padding: '0 16px', borderRadius: 10, border: 'none', background: '#fff', color: C.dark, fontWeight: 700, cursor: 'pointer', fontFamily: font }}>Close</button>
+      </div>
+    </div>
+  )
+}
+
+const galleryItems = (photos, video) => {
+  const base = (photos || []).map((url) => ({ url }))
+  return video ? [...base, { video }] : base
+}
+
 function Book({ slug }) {
   const today = useMemo(() => iso(new Date()), [])
   const qs = new URLSearchParams(window.location.search)
+  const narrow = useNarrow()
   const [prop, setProp] = useState(null)
   const [fatal, setFatal] = useState(null)
   const [ci, setCi] = useState(qs.get('check_in') || addDays(today, 1))
@@ -53,26 +104,37 @@ function Book({ slug }) {
   const [pick, setPick] = useState(null)
   const [f, setF] = useState({ name: '', phone: '', email: '', note: '', pay: 'deposit', website: '' })
   const [busy, setBusy] = useState(false)
+  const [searching, setSearching] = useState(false)
   const [err, setErr] = useState(null)
   const [waitFor, setWaitFor] = useState(null)
   const [waitDone, setWaitDone] = useState(false)
+  const [box, setBox] = useState(null)
+  const payRef = useRef(null)
 
-  useEffect(() => { document.title = 'Book a room' }, [])
-  useEffect(() => {
-    getStay(slug).then((p) => { setProp(p); document.title = `Book a room at ${p.name}` }).catch((e) => setFatal(stayError(e, 'This booking page is not available.')))
-  }, [slug])
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }))
-
-  const search = async (e) => {
-    e?.preventDefault(); setErr(null); setPick(null); setWaitFor(null); setWaitDone(false)
-    if (co <= ci) { setErr('Check-out must be after check-in.'); return }
-    setBusy(true)
-    try { setFound(await searchStay(slug, { check_in: ci, check_out: co, adults, children })) } catch (x) { setErr(stayError(x)) } finally { setBusy(false) }
-  }
   const startCi = (v) => { setCi(v); if (co <= v) setCo(addDays(v, 1)) }
+
+  const search = useCallback(async (from = ci, to = co, a = adults, c = children) => {
+    setErr(null); setWaitFor(null); setWaitDone(false)
+    if (to <= from) { setErr('Check-out must be after check-in.'); return }
+    setSearching(true)
+    try {
+      const r = await searchStay(slug, { check_in: from, check_out: to, adults: a, children: c })
+      setFound(r)
+      setPick((cur) => r.types.find((t) => t.id === cur?.id && t.available) || r.types.find((t) => t.available) || null)
+    } catch (x) { setErr(stayError(x)); setFound(null) } finally { setSearching(false) }
+  }, [slug, ci, co, adults, children])
+
+  useEffect(() => {
+    document.title = 'Book a room'
+    getStay(slug).then((p) => { setProp(p); document.title = `Book a room at ${p.name}` }).catch((e) => setFatal(stayError(e, 'This booking page is not available.')))
+    search()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slug])
 
   const pay = async (e) => {
     e.preventDefault(); setErr(null)
+    if (!pick) { setErr('Choose a room first.'); return }
     if (!f.name.trim() || !f.phone.trim() || !f.email.trim()) { setErr('Please fill in your name, phone number and email.'); return }
     setBusy(true)
     try {
@@ -81,7 +143,7 @@ function Book({ slug }) {
       setErr('We could not start the payment. Please try again.')
     } catch (x) {
       setErr(stayError(x))
-      if (x?.response?.data?.error?.code === 'SOLD_OUT') { setPick(null); search() }
+      if (x?.response?.data?.error?.code === 'SOLD_OUT') search()
     } finally { setBusy(false) }
   }
 
@@ -98,105 +160,173 @@ function Book({ slug }) {
   if (fatal) return <Shell title="Booking page"><div style={card}>{fatal}</div></Shell>
   if (!prop) return <Shell title="Loading…"><div style={{ color: C.gray }}>One moment…</div></Shell>
 
-  const hidden = <input type="text" tabIndex={-1} autoComplete="off" aria-hidden="true" value={f.website} onChange={set('website')} style={{ position: 'absolute', left: -9999, height: 0, width: 0, opacity: 0 }} />
   const total = pick ? pick.total_kobo : 0
   const due = f.pay === 'full' ? total : Math.min(total, pick?.deposit_kobo || 0)
+  const pics = prop.photos || []
+  const open = (items, at = 0) => items.length && setBox({ items, at })
+  const hidden = <input type="text" tabIndex={-1} autoComplete="off" aria-hidden="true" value={f.website} onChange={set('website')} style={{ position: 'absolute', left: -9999, height: 0, width: 0, opacity: 0 }} />
+  const fieldBox = { height: 48, border: `1.5px solid ${C.border}`, borderRadius: ds.radius.md, padding: '0 12px', fontSize: 16, fontFamily: font, color: C.dark, background: '#fff', width: '100%', boxSizing: 'border-box' }
+  const cap = { display: 'block', ...smallCap, marginBottom: 6 }
+  const galleryAll = galleryItems(pics, prop.video)
+
+  const gallery = pics.length === 0 ? null : narrow ? (
+    <div style={{ position: 'relative', marginTop: 16 }}>
+      <div style={{ display: 'flex', overflowX: 'auto', scrollSnapType: 'x mandatory', gap: 8, borderRadius: 16 }}>
+        {pics.map((u, i) => <button key={u} type="button" aria-label={`Open photo ${i + 1}`} onClick={() => open(galleryAll, i)} style={{ flex: '0 0 100%', scrollSnapAlign: 'start', padding: 0, border: 0, background: 'none', cursor: 'pointer' }}><img src={u} alt="" loading={i ? 'lazy' : 'eager'} style={{ width: '100%', height: 232, objectFit: 'cover', borderRadius: 16, display: 'block' }} /></button>)}
+      </div>
+      <div style={{ position: 'absolute', right: 10, top: 10, background: '#fff', borderRadius: 8, padding: '4px 10px', fontSize: 12, fontWeight: 700 }}>{pics.length} photo{pics.length === 1 ? '' : 's'}</div>
+    </div>
+  ) : (
+    <div style={{ position: 'relative', display: 'grid', gridTemplateColumns: pics.length > 2 ? '2fr 1fr 1fr' : pics.length === 2 ? '1fr 1fr' : '1fr', gridTemplateRows: 'repeat(2, minmax(0, 1fr))', gap: 10, height: 360, marginTop: 24 }}>
+      {pics.slice(0, 5).map((u, i) => (
+        <button key={u} type="button" aria-label={`Open photo ${i + 1}`} onClick={() => open(galleryAll, i)} style={{ gridRow: i === 0 ? '1 / span 2' : undefined, padding: 0, border: 0, borderRadius: 16, overflow: 'hidden', cursor: 'pointer', background: C.mint }}>
+          <img src={u} alt="" loading={i ? 'lazy' : 'eager'} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} /></button>))}
+      <button type="button" onClick={() => open(galleryAll, 0)} style={{ position: 'absolute', right: 14, bottom: 14, minHeight: 40, padding: '0 14px', background: '#fff', border: `1px solid ${C.border}`, borderRadius: 10, fontSize: 14, fontWeight: 700, cursor: 'pointer', fontFamily: font, color: C.dark }}>
+        {prop.video ? 'Show photos and video' : `Show all ${pics.length} photos`}</button>
+    </div>
+  )
+
+  const roomCard = (t) => {
+    const sel = pick?.id === t.id && t.available
+    const ph1 = (t.photos || [])[0]
+    const items = galleryItems(t.photos, t.video)
+    return (
+      <div key={t.id} style={{ border: `${sel ? 2 : 1.5}px solid ${sel ? C.teal : C.border}`, background: sel ? '#F4F8FF' : '#fff', borderRadius: 16, padding: 14, display: 'flex', flexWrap: 'wrap', gap: 14, alignItems: 'center', marginBottom: 12 }}>
+        <button type="button" onClick={() => items.length ? open(items, 0) : undefined} aria-label={items.length ? `See photos of ${t.name}` : undefined}
+          style={{ position: 'relative', width: narrow ? '100%' : 132, height: narrow ? 150 : 96, borderRadius: 12, overflow: 'hidden', flex: 'none', padding: 0, border: 0, cursor: items.length ? 'pointer' : 'default', ...(ph1 ? {} : ph(t.available ? C.mint : '#EEF1F6')) }}>
+          {ph1 ? <img src={ph1} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} /> : null}
+          {items.length > 1 && <span style={{ position: 'absolute', right: 6, bottom: 6, background: 'rgba(15,27,45,0.78)', color: '#fff', borderRadius: 6, padding: '2px 7px', fontSize: 11, fontWeight: 700 }}>{t.video ? '▶ ' : ''}{items.length}</span>}
+        </button>
+        <div style={{ flex: '1 1 200px', minWidth: 0 }}>
+          <div style={{ fontSize: 19, fontWeight: 800, letterSpacing: '-0.02em', color: t.available ? C.dark : C.gray }}>{t.name}</div>
+          <div style={{ fontSize: 14, color: C.gray, marginTop: 2 }}>Sleeps up to {t.max_guests}</div>
+          {t.description && <div style={{ fontSize: 14, lineHeight: 1.5, marginTop: 6 }}>{t.description}</div>}
+          {t.available && t.few_left && <span style={{ display: 'inline-block', marginTop: 8, background: C.amberBg, color: C.amber, borderRadius: 999, padding: '3px 10px', fontSize: 12, fontWeight: 700 }}>Only a few left</span>}
+          {!t.available && <div style={{ fontSize: 14, fontWeight: 700, color: C.red, marginTop: 8 }}>Not available for these dates</div>}
+        </div>
+        {t.available ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginLeft: narrow ? 0 : 'auto', width: narrow ? '100%' : 'auto', justifyContent: 'space-between' }}>
+            <div style={{ textAlign: narrow ? 'left' : 'right' }}><div style={{ fontSize: 22, fontWeight: 800, letterSpacing: '-0.03em' }}>{money(t.total_kobo)}</div><div style={{ fontSize: 13, color: C.gray }}>{money(t.per_night_kobo)} a night</div></div>
+            <button type="button" aria-pressed={sel} onClick={() => { setPick(t); setWaitFor(null); if (narrow) payRef.current?.scrollIntoView({ behavior: 'smooth' }) }} style={{ ...(sel ? btn(false) : ghost), minWidth: 96 }}>{sel ? 'Selected' : 'Select'}</button>
+          </div>
+        ) : (
+          <div style={{ display: 'grid', gap: 8, width: narrow ? '100%' : 'auto' }}>
+            {t.next_available && <button type="button" style={ghost} onClick={() => { const n = Math.round((new Date(co) - new Date(ci)) / 86400000); const a = t.next_available; const b = addDays(a, n); setCi(a); setCo(b); search(a, b) }}>Free from {nice(t.next_available).replace(/ \d{4}$/, '')}</button>}
+            <button type="button" style={ghost} onClick={() => { setWaitFor(t); setWaitDone(false); setErr(null); if (narrow) payRef.current?.scrollIntoView({ behavior: 'smooth' }) }}>Tell me if one opens up</button>
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  const summary = (
+    <aside ref={payRef} aria-label={waitFor ? 'Waiting list' : 'Your booking'} style={{ position: narrow ? 'relative' : 'sticky', top: narrow ? undefined : 16, background: '#fff', border: `1px solid ${C.border}`, borderRadius: 18, boxShadow: '0 12px 36px rgba(15,27,45,0.10)', padding: 22, boxSizing: 'border-box', flex: '1 1 360px', maxWidth: narrow ? 'none' : 420, minWidth: narrow ? 0 : 300, width: narrow ? '100%' : undefined, alignSelf: 'flex-start' }}>
+      {hidden}
+      {waitFor ? (
+        waitDone ? (
+          <div><div style={{ fontWeight: 800, fontSize: 18 }}>You are on the list.</div><div style={{ marginTop: 6, fontSize: 15 }}>If a {waitFor.name} room opens up for these dates, we will tell you straight away.</div>
+            <div style={{ marginTop: 12 }}><button type="button" style={ghost} onClick={() => { setWaitFor(null); setWaitDone(false) }}>Back to booking</button></div></div>
+        ) : (
+          <form onSubmit={wait} style={{ display: 'grid', gap: 12 }}>
+            <div style={{ fontWeight: 800, fontSize: 18 }}>Tell me if a {waitFor.name} room opens up</div>
+            <div><label style={cap} htmlFor="wn">Your name</label><input id="wn" value={f.name} onChange={set('name')} maxLength={120} style={fieldBox} /></div>
+            <div><label style={cap} htmlFor="wp">Phone number</label><input id="wp" type="tel" value={f.phone} onChange={set('phone')} maxLength={40} style={fieldBox} /></div>
+            <div><label style={cap} htmlFor="we">Email</label><input id="we" type="email" value={f.email} onChange={set('email')} maxLength={200} style={fieldBox} /></div>
+            <div style={{ display: 'flex', gap: 10 }}><button type="submit" disabled={busy} style={btn(busy)}>{busy ? 'One moment…' : 'Add me to the list'}</button><button type="button" style={ghost} onClick={() => setWaitFor(null)}>Back</button></div>
+          </form>)
+      ) : !pick ? (
+        <div style={{ color: C.gray, fontSize: 15 }}>{searching ? 'Checking rooms…' : 'Choose a room to see the price and book it.'}</div>
+      ) : (
+        <form onSubmit={pay}>
+          <div style={smallCap}>Your stay</div>
+          <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginTop: 10 }}>
+            <div style={{ width: 64, height: 52, borderRadius: 10, overflow: 'hidden', flex: 'none', ...((pick.photos || [])[0] ? {} : ph(C.mint)) }}>{(pick.photos || [])[0] && <img src={pick.photos[0]} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />}</div>
+            <div><div style={{ fontSize: 17, fontWeight: 800, letterSpacing: '-0.02em' }}>{pick.name}</div><div style={{ fontSize: 14, color: C.gray }}>{nice(found.check_in).replace(/ \d{4}$/, '')} to {nice(found.check_out).replace(/ \d{4}$/, '')} · {adults + children} guest{adults + children === 1 ? '' : 's'}</div></div>
+          </div>
+          <div style={{ display: 'grid', gap: 10, marginTop: 16 }}>
+            <div><label style={cap} htmlFor="nm">Full name</label><input id="nm" value={f.name} onChange={set('name')} autoComplete="name" maxLength={120} style={fieldBox} /></div>
+            <div><label style={cap} htmlFor="ph">Phone number</label><input id="ph" type="tel" value={f.phone} onChange={set('phone')} autoComplete="tel" maxLength={40} style={fieldBox} /></div>
+            <div><label style={cap} htmlFor="em">Email (your confirmation goes here)</label><input id="em" type="email" value={f.email} onChange={set('email')} autoComplete="email" maxLength={200} style={fieldBox} /></div>
+            <div><label style={cap} htmlFor="nt">Anything we should know? (optional)</label><textarea id="nt" value={f.note} onChange={set('note')} maxLength={500} rows={2} style={{ ...fieldBox, height: 'auto', padding: 10 }} /></div>
+          </div>
+          <fieldset style={{ border: 0, padding: 0, margin: '16px 0 0', display: 'grid', gap: 8 }}>
+            <legend style={{ ...smallCap, padding: 0, marginBottom: 8 }}>How much to pay now</legend>
+            {[['deposit', 'Pay deposit now', Math.min(total, pick.deposit_kobo)], ['full', 'Pay everything now', total]].map(([v, label, amt]) => (
+              <label key={v} style={{ border: `${f.pay === v ? 2 : 1.5}px solid ${f.pay === v ? C.teal : C.border}`, background: f.pay === v ? '#F4F8FF' : '#fff', borderRadius: 10, padding: '12px 14px', display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 15, fontWeight: 700, cursor: 'pointer', minHeight: 44, alignItems: 'center' }}>
+                <span style={{ display: 'flex', gap: 10, alignItems: 'center' }}><input type="radio" name="pay" checked={f.pay === v} onChange={() => setF((x) => ({ ...x, pay: v }))} />{label}</span><span>{money(amt)}</span>
+              </label>))}
+          </fieldset>
+          <div style={{ marginTop: 16, paddingTop: 14, borderTop: `1px solid ${C.border}`, display: 'grid', gap: 6, fontSize: 14.5 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: C.gray }}>{found.nights} night{found.nights === 1 ? '' : 's'}</span><span>{money(total)}</span></div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800, fontSize: 16 }}><span>Total</span><span>{money(total)}</span></div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', color: C.gray }}><span>Pay at the property</span><span>{money(Math.max(0, total - due))}</span></div>
+          </div>
+          <button type="submit" disabled={busy} style={{ ...btn(busy), width: '100%', minHeight: 52, marginTop: 16, borderRadius: ds.radius.lg, fontSize: 16 }}>{busy ? 'One moment…' : `Pay ${money(due)} on Paystack`}</button>
+          <div style={{ marginTop: 10, textAlign: 'center', fontSize: 13, color: C.gray }}>Your room is held for {prop.hold_minutes} minutes while you pay.</div>
+        </form>)}
+    </aside>
+  )
+
+  const dateField = (id, label, val, onCh, min) => (
+    <div><label style={cap} htmlFor={id}>{label}</label><input id={id} type="date" min={min} value={val} onChange={(e) => onCh(e.target.value)} style={fieldBox} /></div>)
+  const shortDate = (v) => nice(v).replace(/ \d{4}$/, '')
 
   return (
-    <Shell title={prop.name} sub={[prop.address, prop.city].filter(Boolean).join(', ')}>
-      {prop.description && <div style={{ ...card, whiteSpace: 'pre-wrap', fontSize: 15 }}>{prop.description}</div>}
-      {err && <div role="alert" style={note('err')}>{err}</div>}
-
-      <form onSubmit={search} style={card}>
-        <div style={{ fontWeight: 800, marginBottom: 10 }}>When are you staying?</div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
-          <div><label style={lab} htmlFor="ci">Check-in</label><input id="ci" type="date" min={today} value={ci} onChange={(e) => startCi(e.target.value)} style={inp} /></div>
-          <div><label style={lab} htmlFor="co">Check-out</label><input id="co" type="date" min={addDays(ci, 1)} value={co} onChange={(e) => setCo(e.target.value)} style={inp} /></div>
-          <div><label style={lab} htmlFor="ad">Adults</label><input id="ad" type="number" min={1} max={20} value={adults} onChange={(e) => setAdults(Math.max(1, Number(e.target.value) || 1))} style={inp} /></div>
-          <div><label style={lab} htmlFor="ch">Children</label><input id="ch" type="number" min={0} max={20} value={children} onChange={(e) => setChildren(Math.max(0, Number(e.target.value) || 0))} style={inp} /></div>
-        </div>
-        <div style={{ marginTop: 14 }}><button type="submit" disabled={busy} style={btn(busy)}>{busy && !pick ? 'Checking…' : 'See available rooms'}</button></div>
-        <div style={{ color: C.gray, fontSize: 13, marginTop: 10 }}>Check-in from {prop.check_in_time}, check-out by {prop.check_out_time}.</div>
-      </form>
-
-      {found && !pick && !waitFor && (
-        <div>
-          <div style={{ fontWeight: 800, margin: '6px 2px 10px' }}>{nice(found.check_in)} to {nice(found.check_out)} · {found.nights} night{found.nights === 1 ? '' : 's'}</div>
-          {found.types.length === 0 && <div style={card}>No rooms are set up yet. Please contact the property.</div>}
-          {found.types.map((t) => (
-            <div key={t.id} style={card}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontWeight: 800, fontSize: 17 }}>{t.name}</div>
-                  <div style={{ color: C.gray, fontSize: 13 }}>Sleeps up to {t.max_guests}</div>
-                  {t.description && <div style={{ fontSize: 14, marginTop: 6 }}>{t.description}</div>}
-                </div>
-                <div style={{ textAlign: 'right' }}>
-                  <div style={{ fontWeight: 800, fontSize: 18 }}>{money(t.total_kobo)}</div>
-                  <div style={{ color: C.gray, fontSize: 13 }}>{money(t.per_night_kobo)} a night</div>
-                </div>
-              </div>
-              <div style={{ marginTop: 12, display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                {t.available
-                  ? <><button type="button" style={btn(false)} onClick={() => { setPick(t); setErr(null) }}>Book this room</button>{t.few_left && <span style={{ color: C.amber, fontWeight: 700, fontSize: 13 }}>Only a few left</span>}</>
-                  : <><span style={{ color: C.red, fontWeight: 700, fontSize: 14 }}>Not available for these dates</span>
-                    {t.next_available && <button type="button" style={ghost} onClick={() => { const n = Math.round((new Date(co) - new Date(ci)) / 86400000); setCi(t.next_available); setCo(addDays(t.next_available, n)); setFound(null) }}>Try from {nice(t.next_available)}</button>}
-                    <button type="button" style={ghost} onClick={() => { setWaitFor(t); setErr(null) }}>Tell me if one opens up</button></>}
-              </div>
-            </div>
-          ))}
-          <div style={{ color: C.gray, fontSize: 13, margin: '4px 2px 20px' }}>{found.policy}</div>
-        </div>
-      )}
-
-      {found && pick && (
-        <form onSubmit={pay} style={{ ...card, position: 'relative' }}>
-          {hidden}
-          <div style={{ fontWeight: 800, fontSize: 17 }}>{pick.name}</div>
-          <div style={{ color: C.gray, fontSize: 14, marginBottom: 12 }}>{nice(found.check_in)} to {nice(found.check_out)} · {found.nights} night{found.nights === 1 ? '' : 's'} · {money(pick.total_kobo)}</div>
-          <div style={{ display: 'grid', gap: 12 }}>
-            <div><label style={lab} htmlFor="nm">Your full name</label><input id="nm" value={f.name} onChange={set('name')} autoComplete="name" maxLength={120} style={inp} /></div>
-            <div><label style={lab} htmlFor="ph">Phone number</label><input id="ph" type="tel" value={f.phone} onChange={set('phone')} autoComplete="tel" maxLength={40} style={inp} /></div>
-            <div><label style={lab} htmlFor="em">Email (your confirmation is sent here)</label><input id="em" type="email" value={f.email} onChange={set('email')} autoComplete="email" maxLength={200} style={inp} /></div>
-            <div><label style={lab} htmlFor="nt">Anything we should know? (optional)</label><textarea id="nt" value={f.note} onChange={set('note')} maxLength={500} rows={2} style={{ ...inp, padding: 10, minHeight: 64 }} /></div>
-            <fieldset style={{ border: `1.5px solid ${C.border}`, borderRadius: 10, padding: 12, margin: 0 }}>
-              <legend style={{ fontSize: 13, fontWeight: 700, padding: '0 6px' }}>How much do you want to pay now?</legend>
-              {[['deposit', `Pay the deposit: ${money(Math.min(total, pick.deposit_kobo))}`], ['full', `Pay everything: ${money(total)}`]].map(([v, label]) => (
-                <label key={v} style={{ display: 'flex', gap: 10, alignItems: 'center', minHeight: 40, fontSize: 15, cursor: 'pointer' }}>
-                  <input type="radio" name="pay" checked={f.pay === v} onChange={() => setF((x) => ({ ...x, pay: v }))} /> {label}
-                </label>
-              ))}
-            </fieldset>
+    <div style={{ minHeight: '100vh', background: ds.light, fontFamily: font, color: C.dark, paddingBottom: narrow && pick && !waitFor ? 88 : 0 }}>
+      <div style={{ background: C.navy, color: '#fff', padding: `0 ${narrow ? 16 : 24}px ${narrow ? 84 : 112}px` }}>
+        <div style={{ maxWidth: 1160, margin: '0 auto' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', height: narrow ? 56 : 68, gap: 12 }}>
+            <div style={{ fontSize: 18, fontWeight: 800, letterSpacing: '-0.02em' }}>{prop.name}</div>
+            {prop.phone && <a href={`tel:${prop.phone}`} style={{ color: '#C9D3E0', textDecoration: 'none', fontSize: 15, fontWeight: 600 }}>{narrow ? 'Call' : `Call ${prop.phone}`}</a>}
           </div>
-          <div style={{ color: C.gray, fontSize: 13, marginTop: 12 }}>We hold this room for {prop.hold_minutes} minutes while you pay. {prop.policy}</div>
-          <div style={{ marginTop: 14, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <button type="submit" disabled={busy} style={btn(busy)}>{busy ? 'One moment…' : `Pay ${money(due)} on Paystack`}</button>
-            <button type="button" style={ghost} onClick={() => setPick(null)}>Back</button>
+          <div style={{ paddingTop: narrow ? 16 : 40, maxWidth: 720 }}>
+            <div style={{ fontSize: 13, fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#9AA7B8' }}>{prop.kind === 'shortlet' ? 'Shortlet' : 'Hotel'}{prop.city ? ` in ${prop.city}` : ''}</div>
+            <h1 style={{ margin: '10px 0', fontSize: narrow ? 34 : 52, lineHeight: 1.06, fontWeight: 800, letterSpacing: '-0.035em' }}>Stay at {prop.name}.</h1>
+            <p style={{ margin: 0, fontSize: narrow ? 15 : 18, lineHeight: 1.5, color: '#C9D3E0' }}>{[prop.address, prop.city].filter(Boolean).join(', ')}{prop.address || prop.city ? '. ' : ''}Pick your dates, pay a deposit, and your room is held.</p>
           </div>
-        </form>
-      )}
+        </div>
+      </div>
 
-      {found && waitFor && (
-        <form onSubmit={wait} style={{ ...card, position: 'relative' }}>
-          {hidden}
-          {waitDone ? (
-            <div><div style={{ fontWeight: 800, fontSize: 17 }}>You are on the list.</div>
-              <div style={{ marginTop: 6 }}>If a {waitFor.name} room opens up for these dates, we will tell you straight away.</div>
-              <div style={{ marginTop: 12 }}><button type="button" style={ghost} onClick={() => { setWaitFor(null); setWaitDone(false) }}>Back to rooms</button></div></div>
-          ) : (
-            <div style={{ display: 'grid', gap: 12 }}>
-              <div style={{ fontWeight: 800, fontSize: 17 }}>Tell me if a {waitFor.name} room opens up</div>
-              <div><label style={lab} htmlFor="wn">Your name</label><input id="wn" value={f.name} onChange={set('name')} maxLength={120} style={inp} /></div>
-              <div><label style={lab} htmlFor="wp">Phone number</label><input id="wp" type="tel" value={f.phone} onChange={set('phone')} maxLength={40} style={inp} /></div>
-              <div><label style={lab} htmlFor="we">Email</label><input id="we" type="email" value={f.email} onChange={set('email')} maxLength={200} style={inp} /></div>
-              <div style={{ display: 'flex', gap: 10 }}><button type="submit" disabled={busy} style={btn(busy)}>{busy ? 'One moment…' : 'Add me to the list'}</button><button type="button" style={ghost} onClick={() => setWaitFor(null)}>Back</button></div>
+      <div style={{ maxWidth: 1160, margin: '-68px auto 0', padding: `0 ${narrow ? 16 : 24}px`, boxSizing: 'border-box' }}>
+        <form onSubmit={(e) => { e.preventDefault(); search() }} style={{ background: '#fff', border: `1px solid ${C.border}`, borderRadius: 16, boxShadow: '0 12px 40px rgba(15,27,45,0.14)', padding: narrow ? 16 : 20, display: 'grid', gridTemplateColumns: narrow ? '1fr 1fr' : 'repeat(5, minmax(0, 1fr))', gap: 12, alignItems: 'end' }}>
+          {dateField('ci', 'Check-in', ci, startCi, today)}
+          {dateField('co', 'Check-out', co, setCo, addDays(ci, 1))}
+          <div><label style={cap} htmlFor="ad">Adults</label><input id="ad" type="number" min={1} max={20} value={adults} onChange={(e) => setAdults(Math.max(1, Number(e.target.value) || 1))} style={fieldBox} /></div>
+          <div><label style={cap} htmlFor="ch">Children</label><input id="ch" type="number" min={0} max={20} value={children} onChange={(e) => setChildren(Math.max(0, Number(e.target.value) || 0))} style={fieldBox} /></div>
+          <button type="submit" disabled={searching} style={{ ...btn(searching), minHeight: 48, gridColumn: narrow ? '1 / -1' : undefined }}>{searching ? 'Checking…' : 'See available rooms'}</button>
+        </form>
+
+        {err && <div role="alert" style={{ ...note('err'), marginTop: 14 }}>{err}</div>}
+        {gallery}
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 40, alignItems: 'flex-start', marginTop: 28, paddingBottom: 48 }}>
+          <div style={{ flex: '999 1 560px', minWidth: 0 }}>
+            {prop.description && <p style={{ margin: '0 0 18px', fontSize: 16, lineHeight: 1.65, maxWidth: 680, whiteSpace: 'pre-wrap' }}>{prop.description}</p>}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
+              {[['Check-in', `From ${prop.check_in_time}`], ['Check-out', `By ${prop.check_out_time}`]].map(([k, v]) => <div key={k} style={{ flex: '1 1 140px', background: '#fff', border: `1px solid ${C.border}`, borderRadius: 12, padding: '12px 16px' }}><div style={smallCap}>{k}</div><div style={{ fontSize: 17, fontWeight: 700, marginTop: 4 }}>{v}</div></div>)}
+              <div style={{ flex: '2 1 240px', background: '#fff', border: `1px solid ${C.border}`, borderRadius: 12, padding: '12px 16px' }}><div style={smallCap}>Cancellation</div><div style={{ fontSize: 15, fontWeight: 600, marginTop: 4, lineHeight: 1.4 }}>{prop.policy}</div></div>
             </div>
-          )}
-        </form>
-      )}
 
-      {prop.phone && <div style={{ color: C.gray, fontSize: 13, margin: '10px 2px 30px' }}>Questions? Call {prop.phone}.</div>}
-    </Shell>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: 8, margin: '30px 0 14px' }}>
+              <h2 style={{ margin: 0, fontSize: 24, fontWeight: 800, letterSpacing: '-0.02em' }}>Choose your room</h2>
+              {found && <div style={{ fontSize: 15, color: C.gray }}>{shortDate(found.check_in)} to {shortDate(found.check_out)} · {found.nights} night{found.nights === 1 ? '' : 's'}</div>}
+            </div>
+            {searching && !found && <div style={{ color: C.gray }}>Checking rooms…</div>}
+            {found && found.types.length === 0 && <div style={card}>No rooms are set up yet. Please contact the property.</div>}
+            {found && found.types.map(roomCard)}
+            {prop.phone && <div style={{ marginTop: 18, fontSize: 14, color: C.gray }}>Questions? Call {prop.phone}.</div>}
+          </div>
+          {summary}
+        </div>
+      </div>
+
+      {narrow && pick && !waitFor && (
+        <div style={{ position: 'fixed', left: 0, right: 0, bottom: 0, background: '#fff', borderTop: `1px solid ${C.border}`, padding: '10px 16px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, boxShadow: '0 -8px 24px rgba(15,27,45,0.08)', zIndex: 20 }}>
+          <div><div style={{ fontSize: 12, color: C.gray, fontWeight: 600 }}>{pick.name}</div><div style={{ fontSize: 20, fontWeight: 800, letterSpacing: '-0.03em' }}>{money(pick.total_kobo)}</div></div>
+          <button type="button" style={{ ...btn(false), minHeight: 48 }} onClick={() => payRef.current?.scrollIntoView({ behavior: 'smooth' })}>Continue</button>
+        </div>)}
+      {box && <Lightbox items={box.items} start={box.at} onClose={() => setBox(null)} />}
+    </div>
   )
 }
 
