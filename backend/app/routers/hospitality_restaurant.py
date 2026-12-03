@@ -10,6 +10,9 @@ Costs are never returned here. Orders and the kitchen screen are HOSP-6b.
   GET  /hospitality/properties/{id}/tables                      POST .../tables               PATCH /hospitality/tables/{id}
   GET  /hospitality/properties/{id}/sections                    POST .../sections             PATCH /hospitality/sections/{id}
   PUT  /hospitality/menu/{id}/section-prices
+  GET  /hospitality/properties/{id}/stock-report/value | wastage?days= | trail?product_id=&days=        (HOSP-5b)
+  GET/POST /hospitality/properties/{id}/stocktakes     GET /hospitality/properties/{id}/stocktakes/{count}
+  PUT .../stocktakes/{count}/counts      POST .../stocktakes/{count}/finish | cancel
 
 S1/S2: org_id only from get_current_org; every id is checked against the org in the service.
 """
@@ -29,6 +32,7 @@ from app.routers.hospitality_reservations import _org_id, _perms, _user_id
 from app.services import hospitality_service as hosp
 from app.services import hospitality_batch_service as hb
 from app.services import hospitality_stock_service as hs
+from app.services import hospitality_stock_report_service as hsr
 from app.services import inventory_service as stock
 from app.services import plan_gate_service as plan_gate
 from app.services import restaurant_service as rest
@@ -295,3 +299,72 @@ def stock_batch_write_off(batch_id: UUID, db=Depends(get_supabase), org=Depends(
         return ok(data=hb.write_off(db, _org_id(org), _user_id(org), batch_id))
     except hosp.HospError as e:
         return _fail(e)
+
+
+# ── HOSP-5b: stock value, wastage, where it went, stocktakes ─────────────────────────────────────
+class StocktakeNewIn(_Strict):
+    kind: Literal["ingredient", "drink", "consumable"]
+
+
+class CountEntryIn(_Strict):
+    line_id: UUID
+    counted: Optional[Num] = None
+    unit: Optional[Literal["pcs", "g", "kg", "ml", "l"]] = None
+
+
+class StocktakeCountsIn(_Strict):
+    counts: List[CountEntryIn] = Field(..., max_length=500)
+
+
+def _guarded(fn, org, *a, **kw):
+    if not can_stock(org):
+        return _deny()
+    try:
+        return ok(data=fn(*a, **kw))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.get("/hospitality/properties/{property_id}/stock-report/value")
+def report_value(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _guarded(hsr.stock_value, org, db, _org_id(org), property_id, hosp.can_manage(org))
+
+
+@router.get("/hospitality/properties/{property_id}/stock-report/wastage")
+def report_wastage(property_id: UUID, days: int = Query(30, ge=1, le=366), db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _guarded(hsr.wastage, org, db, _org_id(org), property_id, days, hosp.can_manage(org))
+
+
+@router.get("/hospitality/properties/{property_id}/stock-report/trail")
+def report_trail(property_id: UUID, product_id: UUID = Query(...), days: int = Query(90, ge=1, le=366), db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _guarded(hsr.trail, org, db, _org_id(org), property_id, product_id, days)
+
+
+@router.get("/hospitality/properties/{property_id}/stocktakes")
+def stocktakes(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _guarded(hsr.stocktake_list, org, db, _org_id(org), property_id)
+
+
+@router.post("/hospitality/properties/{property_id}/stocktakes")
+def stocktake_new(property_id: UUID, body: StocktakeNewIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _guarded(hsr.stocktake_start, org, db, _org_id(org), _user_id(org), property_id, body.kind)
+
+
+@router.get("/hospitality/properties/{property_id}/stocktakes/{count_id}")
+def stocktake_one(property_id: UUID, count_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _guarded(hsr.stocktake_get, org, db, _org_id(org), property_id, count_id, hosp.can_manage(org))
+
+
+@router.put("/hospitality/properties/{property_id}/stocktakes/{count_id}/counts")
+def stocktake_counts(property_id: UUID, count_id: UUID, body: StocktakeCountsIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _guarded(hsr.stocktake_save, org, db, _org_id(org), property_id, count_id, [_dump(c) for c in body.counts], hosp.can_manage(org))
+
+
+@router.post("/hospitality/properties/{property_id}/stocktakes/{count_id}/finish")
+def stocktake_finish(property_id: UUID, count_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _guarded(hsr.stocktake_finish, org, db, _org_id(org), _user_id(org), property_id, count_id, hosp.can_manage(org))
+
+
+@router.post("/hospitality/properties/{property_id}/stocktakes/{count_id}/cancel")
+def stocktake_cancel(property_id: UUID, count_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _guarded(hsr.stocktake_cancel, org, db, _org_id(org), property_id, count_id, hosp.can_manage(org))

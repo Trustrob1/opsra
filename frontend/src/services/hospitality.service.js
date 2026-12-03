@@ -131,3 +131,14 @@ export const getInHouse        = (id) => api.get(`${P(id)}/in-house`).then(d)
 // HOSP-5a: expiry dates on hotel stock
 export const getStockBatches   = (id, withinDays = null) => api.get(`${P(id)}/stock-batches`, { params: withinDays === null ? {} : { within_days: withinDays } }).then(d)
 export const writeOffBatch     = (bid) => api.post(`/api/v1/hospitality/stock-batches/${bid}/write-off`).then(d)
+
+// HOSP-5b: stock value, wastage, where an item went, stocktakes
+export const getStockValue       = (id) => api.get(`${P(id)}/stock-report/value`).then(d)
+export const getWastage          = (id, days = 30) => api.get(`${P(id)}/stock-report/wastage`, { params: { days } }).then(d)
+export const getStockTrail       = (id, productId, days = 90) => api.get(`${P(id)}/stock-report/trail`, { params: { product_id: productId, days } }).then(d)
+export const getStocktakes       = (id) => api.get(`${P(id)}/stocktakes`).then(d)
+export const startStocktake      = (id, kind) => api.post(`${P(id)}/stocktakes`, { kind }).then(d)
+export const getStocktake        = (id, cid) => api.get(`${P(id)}/stocktakes/${cid}`).then(d)
+export const saveStocktakeCounts = (id, cid, counts) => api.put(`${P(id)}/stocktakes/${cid}/counts`, { counts }).then(d)
+export const finishStocktake     = (id, cid) => api.post(`${P(id)}/stocktakes/${cid}/finish`).then(d)
+export const cancelStocktake     = (id, cid) => api.post(`${P(id)}/stocktakes/${cid}/cancel`).then(d)

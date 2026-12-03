@@ -13,6 +13,7 @@ import useAuthStore from '../../store/authStore'
 import { card, lab, inp, btnP, btnG, disabled, errBox, naira } from '../inventory/stockUi'
 import { OrdersTab, KitchenTab } from './OrdersModule'
 import { ExpiryPanel, PackFields } from './StockExtras'
+import { StockReports, TrailPanel } from './StockReports'
 import { packBody, packFromItem, emptyPack } from './stockPack'
 import {
   getOverview, getProperties, getStockItems, createStockItem, receiveStockItem, updateStockItem, archiveStockItem, restoreStockItem, getMenu, createMenuItem, updateMenuItem,
@@ -49,6 +50,7 @@ function StockTab({ property, canStock, setErr }) {
   const [ed, setEd] = useState({ name: '', kind: 'ingredient', unit: 'g' })
   const [edPk, setEdPk] = useState(emptyPack('g'))
   const [confirmId, setConfirmId] = useState('')
+  const [trailFor, setTrailFor] = useState('')
   const load = useCallback(() => { setItems(null); getStockItems(property.id, undefined, view === 'archived').then(setItems).catch((e) => setErr(hospError(e))) }, [property.id, setErr, view])
   useEffect(() => { load() }, [load])
   const run = async (fn, done) => { setBusy(true); setErr(''); setMsg(''); try { await fn(); done(); setBump((n) => n + 1); load() } catch (e) { setErr(hospError(e)) } finally { setBusy(false) } }
@@ -107,6 +109,8 @@ function StockTab({ property, canStock, setErr }) {
           {(i.pack_size || i.next_expiry) && <div style={{ color: ds.gray, fontSize: 13.5, marginTop: 4 }}>
             {i.pack_size && i.packs !== null && `${i.packs} ${i.pack_name}${i.packs === 1 || /s$/i.test(i.pack_name) ? '' : 's'}${i.loose ? ` + ${i.loose}` : ''} (${i.pack_size} each)`}
             {i.pack_size && i.next_expiry && ' · '}{i.next_expiry && `next expiry ${i.next_expiry}`}</div>}
+          {canStock && i.place_set && trailFor !== i.product_id && <div style={{ marginTop: 8 }}><button type="button" style={{ ...btnG, minHeight: 36, fontSize: 13 }} onClick={() => setTrailFor(i.product_id)}>Where it went</button></div>}
+          {trailFor === i.product_id && <TrailPanel property={property} item={i} setErr={setErr} onClose={() => setTrailFor('')} />}
           {canStock && view === 'archived' && (
             <div style={{ marginTop: 10 }}><button type="button" style={{ ...btnG, minHeight: 40 }} disabled={busy}
               onClick={() => run(() => restoreStockItem(i.product_id), () => setMsg(`${i.label} is back in use.`))}>Restore</button></div>)}
@@ -412,7 +416,7 @@ export default function RestaurantModule() {
   const canStock = canManage || has('storekeeper')
   const canOrder = canManage || has('front_desk') || has('pos_cashier')
   const canKitchen = canOrder || has('kitchen')
-  const tabs = [...(canOrder ? [['orders', 'Orders']] : []), ...(canKitchen ? [['kitchen', 'Kitchen']] : []), ['menu', 'Menu'], ['stock', 'Stock'], ['tables', 'Tables'], ['sections', 'Sections']]
+  const tabs = [...(canOrder ? [['orders', 'Orders']] : []), ...(canKitchen ? [['kitchen', 'Kitchen']] : []), ['menu', 'Menu'], ['stock', 'Stock'], ...(canStock ? [['reports', 'Stock reports']] : []), ['tables', 'Tables'], ['sections', 'Sections']]
   const active = tab || tabs[0][0]
   return (
     <div style={pad}>
@@ -431,6 +435,7 @@ export default function RestaurantModule() {
       {active === 'kitchen' && <KitchenTab key={property.id} property={property} setErr={setErr} />}
       {active === 'menu' && <MenuTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
       {active === 'stock' && <StockTab key={property.id} property={property} canStock={canStock} setErr={setErr} />}
+      {active === 'reports' && canStock && <StockReports key={property.id} property={property} setErr={setErr} />}
       {active === 'sections' && <SectionsTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
       {active === 'tables' && <TablesTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
     </div>

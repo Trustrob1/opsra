@@ -138,6 +138,12 @@ def finish(db, org_id: str, user_id: Optional[str], count_id: str) -> dict:
         stock.adjust_many(db, org_id, user_id, {
             "location_id": cur["location_id"], "reason": "recount", "note": f"Count of {str(cur['started_at'])[:10]}",
             "lines": [{"product_id": l["product_id"], "variant": l.get("variant") or "", "mode": "set", "quantity": int(l["counted"])} for l in changes]})
+    try:   # HOSP-5b: remember how far off each counted line was at the moment of finishing (for the variance report)
+        for l in cur["lines"]:
+            if l.get("counted") is not None:
+                db.table("stock_count_lines").update({"variance": int(l["difference"] or 0)}).eq("org_id", org_id).eq("id", l["id"]).execute()
+    except Exception:
+        logger.warning("could not store count variances", exc_info=True)
     db.table("stock_counts").update({"status": "finished", "finished_by": user_id, "finished_at": inv._now_iso(), "adjusted": len(changes)}) \
         .eq("org_id", org_id).eq("id", cur["id"]).eq("status", "open").execute()
     return get_count(db, org_id, cur["id"])
