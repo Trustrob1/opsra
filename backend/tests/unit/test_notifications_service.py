@@ -42,12 +42,30 @@ def _notif(id, is_read=False):
     }
 
 
+class _Q:
+    """Tiny stand-in for the PostgREST query builder over a list of rows (select, eq, in_, order, range, execute)."""
+    def __init__(self, rows, counted=False):
+        self.rows, self.counted, self._range, self._desc = list(rows), counted, None, False
+    def select(self, cols, count=None): return type(self)(self.rows, counted=bool(count))
+    def eq(self, col, val):
+        if col in ("user_id", "org_id"): return self
+        self.rows = [r for r in self.rows if r.get(col) == val]; return self
+    def in_(self, col, vals): self.rows = [r for r in self.rows if r.get(col) in vals]; return self
+    def order(self, col, desc=False): self._desc = desc; return self
+    def range(self, a, b): self._range = (a, b); return self
+    def execute(self):
+        res = MagicMock()
+        res.count = len(self.rows) if self.counted else None
+        rows = self.rows[::-1] if self._desc else self.rows
+        if self._range: rows = rows[self._range[0]: self._range[1] + 1]
+        res.data = rows
+        return res
+
+
 def _make_list_db(rows):
-    """Mock db where .table().select().eq().eq().order().execute() returns rows."""
+    """Mock db: .table('notifications') returns a query builder over `rows`."""
     db = MagicMock()
-    db.table.return_value.select.return_value \
-        .eq.return_value.eq.return_value \
-        .order.return_value.execute.return_value.data = rows
+    db.table.side_effect = lambda name: _Q(rows)
     return db
 
 
@@ -100,6 +118,24 @@ class TestListNotifications:
         assert result["items"]        == []
         assert result["unread_count"] == 0
         assert result["has_more"]     is False
+
+    def test_loads_only_one_page_of_rows_not_every_notification(self):
+        """MEM-FIX regression: the page query must be limited with a range, never an unbounded select."""
+        rows = [_notif(f"00000000-0000-0000-0000-{str(i).zfill(12)}") for i in range(500)]
+        seen = []
+        class Spy(_Q):
+            def execute(self):
+                r = super().execute()
+                if not self.counted: seen.append(len(r.data))
+                return r
+        db = MagicMock(); db.table.side_effect = lambda name: Spy(rows)
+        result = list_notifications(USER_ID, ORG_ID, db, page=1, page_size=1)
+        assert seen == [1] and result["total"] == 500 and result["unread_count"] == 500
+
+    def test_sales_agent_sees_only_sales_types(self):
+        rows = [dict(_notif(NOTIF_1), type="new_lead"), dict(_notif(NOTIF_2), type="churn_alert")]
+        result = list_notifications(USER_ID, ORG_ID, _make_list_db(rows), role_template="sales_agent")
+        assert result["total"] == 1 and result["items"][0]["id"] == NOTIF_1
 
     def test_all_read_gives_zero_unread_count(self):
         rows = [_notif(NOTIF_1, is_read=True), _notif(NOTIF_2, is_read=True)]

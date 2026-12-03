@@ -150,6 +150,26 @@ sentry_sdk.init(
 )
 
 # ---------------------------------------------------------------------------
+# REDIS-RO-FIX (3 Dec 2026): during an Upstash server upgrade Redis answers "Writes are temporarily rejected" for a few
+# seconds (redis.exceptions.ReadOnlyError). Celery does not count that as a lost connection, so the whole worker died with
+# "Unrecoverable error" and had to be restarted by Render. Counting it as a connection error makes the worker wait and
+# reconnect by itself, so scheduled jobs and in-flight work are not dropped.
+# ---------------------------------------------------------------------------
+def _treat_redis_readonly_as_connection_error() -> bool:
+    try:
+        from kombu.transport import redis as _kombu_redis
+        from redis.exceptions import ReadOnlyError
+        errors = tuple(_kombu_redis.Transport.connection_errors)
+        if ReadOnlyError not in errors:
+            _kombu_redis.Transport.connection_errors = errors + (ReadOnlyError,)
+        return True
+    except Exception:  # never stop the worker starting over this
+        return False
+
+
+_treat_redis_readonly_as_connection_error()
+
+# ---------------------------------------------------------------------------
 # Celery application — Technical Spec Section 7
 # ---------------------------------------------------------------------------
 

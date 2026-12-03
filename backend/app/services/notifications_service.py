@@ -75,31 +75,27 @@ def list_notifications(
     Pagination is Python-side (Pattern 33).
     Ordering (created_at desc) is server-side — safe PostgREST sort.
     """
-    result = (
-        db.table("notifications")
-        .select("*")
-        .eq("user_id", user_id)
-        .eq("org_id", org_id)
-        .order("created_at", desc=True)
-        .execute()
-    )
-    all_items: list = result.data or []
+    restricted = (role_template or "").lower() in _RESTRICTED_ROLE_TEMPLATES
 
-    # Filter by role — sales agents see only their relevant notification types
-    _tmpl = (role_template or "").lower()
-    if _tmpl in _RESTRICTED_ROLE_TEMPLATES:
-        all_items = [
-            n for n in all_items
-            if (n.get("type") or "") in _SALES_AGENT_TYPES
-        ]
+    def scoped(cols: str, counted: bool = False):
+        q = db.table("notifications").select(cols, count="exact") if counted else db.table("notifications").select(cols)
+        q = q.eq("user_id", user_id).eq("org_id", org_id)
+        if restricted:   # sales agents only see sales-relevant types (filtered in the database now)
+            q = q.in_("type", sorted(_SALES_AGENT_TYPES))
+        return q
 
-    # Unread count across ALL items — not just current page
-    unread_count = sum(1 for n in all_items if not n.get("is_read"))
+    # MEM-FIX: the bell polls this endpoint every ~10 seconds per tab. It used to load EVERY notification the user has
+    # (up to 13,000 rows) just to show one. Now: two cheap counts and one page of rows.
+    total_res = scoped("id", counted=True).range(0, 0).execute()
+    total = int(total_res.count or 0)
+    unread_res = scoped("id", counted=True).eq("is_read", False).range(0, 0).execute()
+    unread_count = int(unread_res.count or 0)
 
-    # Paginate Python-side
-    total = len(all_items)
     start = (page - 1) * page_size
-    items = all_items[start: start + page_size]
+    items: list = []
+    if total and start < total:
+        page_res = scoped("*").order("created_at", desc=True).range(start, start + page_size - 1).execute()
+        items = page_res.data or []
 
     return {
         "items":        items,
