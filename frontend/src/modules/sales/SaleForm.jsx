@@ -369,10 +369,10 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
 
   if (isMobile) {
     return (
-      <div style={{ display: 'grid', gap: 12, paddingBottom: view === 'items' ? 76 : 0 }}>
+      <div style={{ display: 'grid', gap: 12, paddingBottom: view === 'items' ? 80 : 0 }}>
         {view === 'items' ? <>{parkBar}{grid}</> : cart}
         {view === 'items' && (
-          <div style={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 30, background: '#fff', borderTop: `1px solid ${ds.border}`, padding: '10px 14px' }}>
+          <div style={{ position: 'fixed', left: 0, right: 0, bottom: 'calc(66px + env(safe-area-inset-bottom))', zIndex: 30, background: '#fff', borderTop: `1px solid ${ds.border}`, boxShadow: '0 -4px 12px rgba(20,24,31,0.08)', padding: '10px 14px' }}>   {/* sits above the app's bottom tab bar, which would otherwise cover it */}
             <button type="button" style={disabled({ ...btnP, width: '100%', minHeight: 54, fontSize: 16 }, !count)} disabled={!count} onClick={() => setView('cart')}>
               {count ? `Review sale · ${count} item${count === 1 ? '' : 's'} · ${naira(totals.total)}` : 'Tap a product to start'}</button>
           </div>
