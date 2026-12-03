@@ -21,6 +21,7 @@ from typing import Any, Optional
 import httpx
 
 from app.services import folio_service as folio
+from app.services import hospitality_media_service as media_svc
 from app.services import hospitality_service as hosp
 from app.services import reservation_service as rs
 
@@ -168,9 +169,12 @@ def _policy_text(st: dict) -> str:
 
 def public_property(db, slug: str) -> dict:
     prop, org_id, st = _public_property(db, slug)
+    gallery = media_svc.public_media(db, org_id, prop["id"])["property"]
     return {"name": prop.get("name"), "kind": prop.get("kind"), "city": prop.get("city"), "address": prop.get("address"), "phone": prop.get("phone"),
             "description": prop.get("public_description") or "", "check_in_time": st["check_in_time"], "check_out_time": st["check_out_time"],
-            "policy": _policy_text(st), "hold_minutes": _int(st.get("online_hold_minutes")) or 30, "slug": prop.get("public_slug")}
+            "policy": _policy_text(st), "hold_minutes": _int(st.get("online_hold_minutes")) or 30, "slug": prop.get("public_slug"),
+            "photos": gallery["photos"], "video": gallery["video"],
+            "brand": {"logo_url": prop.get("brand_logo_url") or None, "color": prop.get("brand_color") or None, "hide_opsra": bool(prop.get("hide_opsra"))}}
 
 
 def _dates(check_in: Any, check_out: Any, prop: dict) -> tuple:
@@ -209,6 +213,10 @@ def search(db, slug: str, check_in: Any, check_out: Any, adults: Any = 1, childr
     av = rs.availability(db, org_id, prop["id"], ci, co, today=today)
     uts = {str(u["id"]): u for u in hosp.list_unit_types(db, org_id, prop["id"])}
     types = [_pub_type(t, st, ci, today, guests, uts.get(str(t["unit_type_id"]), {}), _int(t.get("total_kobo"))) for t in av["types"]]
+    pics = media_svc.public_media(db, org_id, prop["id"])["types"]
+    for t in types:
+        m = pics.get(t["id"]) or {}
+        t["photos"], t["video"] = m.get("photos", []), m.get("video")
     return {"check_in": ci.isoformat(), "check_out": co.isoformat(), "nights": n, "guests": guests, "types": types, "policy": _policy_text(st)}
 
 
@@ -261,6 +269,12 @@ def _take_back(db, org_id: str, rid: str) -> None:
         logger.warning("could not take back online booking %s", rid, exc_info=True)
 
 
+def _source(v: Any) -> Optional[str]:
+    import re
+    s = re.sub(r"[^a-z0-9_-]", "", str(v or "").lower())[:30]
+    return s or None
+
+
 def hold(db, slug: str, body: dict) -> dict:
     prop, org_id, st = _public_property(db, slug)
     ci, co, n, today = _dates(body.get("check_in"), body.get("check_out"), prop)
@@ -293,7 +307,7 @@ def hold(db, slug: str, body: dict) -> dict:
     total = _int(r.get("total_kobo"))
     amount = total if pay_kind == "full" else min(total, _int(r.get("deposit_due_kobo")) or (total + 1) // 2)
     try:
-        db.table("reservations").update({"status": "held", "hold_expires_at": _iso(expires), "online_token_hash": _hash(token), "updated_at": rs._now()}) \
+        db.table("reservations").update({"status": "held", "hold_expires_at": _iso(expires), "online_token_hash": _hash(token), "online_source": _source(body.get("src")), "updated_at": rs._now()}) \
             .eq("org_id", org_id).eq("id", r["id"]).execute()
         ref = f"hotel_{uuid.uuid4().hex[:20]}"
         pay_url = _init_paystack(db, org_id, r, pay_kind, amount, ref, f"{public_base()}/stay/manage/{token}?paid=1")

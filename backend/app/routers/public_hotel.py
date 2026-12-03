@@ -20,14 +20,16 @@ from __future__ import annotations
 import logging
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.database import get_supabase
 from app.dependencies import get_current_org
 from app.models.common import ok
+from app.services import hospitality_media_service as media
 from app.services import hospitality_online_service as online
+from app.services import hospitality_share_service as share
 from app.services import hospitality_service as hosp
 from app.services import plan_gate_service as plan_gate
 from app.services import webchat_service as wc
@@ -53,6 +55,7 @@ class HoldIn(_Strict):
     email: str = Field(..., max_length=200)
     note: Optional[str] = Field(None, max_length=500)
     pay: str = Field("deposit", pattern="^(deposit|full)$")
+    src: Optional[str] = Field(None, max_length=40)           # HOSP-3h: the link or QR tag the guest came by
     website: Optional[str] = Field(None, max_length=200)      # honeypot
 
 
@@ -65,6 +68,26 @@ class WaitIn(_Strict):
     phone: Optional[str] = Field(None, max_length=40)
     email: Optional[str] = Field(None, max_length=200)
     website: Optional[str] = Field(None, max_length=200)
+
+
+class BrandIn(_Strict):
+    color: Optional[str] = Field(None, max_length=9)
+    hide_opsra: Optional[bool] = None
+
+
+class MailIn(_Strict):
+    to_email: str = Field(..., max_length=200)
+    note: Optional[str] = Field(None, max_length=500)
+
+
+class VideoIn(_Strict):
+    url: str = Field(..., max_length=300)
+    unit_type_id: Optional[str] = Field(None, max_length=60)
+
+
+class OrderIn(_Strict):
+    ids: list = Field(..., max_length=20)
+    unit_type_id: Optional[str] = Field(None, max_length=60)
 
 
 class OnlineIn(_Strict):
@@ -115,6 +138,18 @@ def manage_cancel(token: str, request: Request, response: Response, db=Depends(g
         return _done(online.cancel(db, token), response)
     except hosp.HospError as e:
         return _fail(e)
+
+
+@router.get("/public/stay/{slug}/widget")
+def widget(slug: str, request: Request, response: Response, db=Depends(get_supabase)):
+    """HOSP-3h: what stay-widget.js needs on the hotel's own website (name, colour, page address). Open to every website."""
+    if (r := _limit(request, "w", 240, 60)):
+        return r
+    open_cors = {"Access-Control-Allow-Origin": "*", "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow"}
+    try:
+        return JSONResponse(content={"success": True, "data": share.widget_config(db, slug, request.headers.get("origin")), "message": None, "error": None}, headers=open_cors)
+    except hosp.HospError as e:
+        return JSONResponse(status_code=e.status, content={"success": False, "data": None, "error": {"code": e.code, "message": e.message, "field": e.field}}, headers=open_cors)
 
 
 @router.get("/public/stay/{slug}")
@@ -193,3 +228,142 @@ def get_waitlist(property_id: str, db=Depends(get_supabase), org=Depends(get_cur
         return ok(data=online.list_waitlist(db, org["org_id"], property_id))
     except hosp.HospError as e:
         return _fail(e)
+
+
+# ---------------------------------------------------------------- HOSP-3f: photos and video (managers change; everyone on the hotel plan can see)
+@staff.get("/hospitality/properties/{property_id}/media")
+def get_media(property_id: str, db=Depends(get_supabase), org=Depends(get_current_org)):
+    try:
+        return ok(data=media.list_media(db, org["org_id"], property_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@staff.post("/hospitality/properties/{property_id}/media/photo")
+async def add_photo(property_id: str, file: UploadFile = File(...), unit_type_id: Optional[str] = Form(None),
+                    db=Depends(get_supabase), org=Depends(get_current_org)):
+    if (d := _manager_only(org)):
+        return d
+    data = await file.read(media.MAX_BYTES + 1)
+    try:
+        return ok(data=media.add_photo(db, org["org_id"], property_id, unit_type_id or None, data))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@staff.put("/hospitality/properties/{property_id}/media/video")
+def put_video(property_id: str, body: VideoIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if (d := _manager_only(org)):
+        return d
+    try:
+        return ok(data=media.set_video(db, org["org_id"], property_id, body.unit_type_id, body.url))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@staff.put("/hospitality/properties/{property_id}/media/order")
+def put_order(property_id: str, body: OrderIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if (d := _manager_only(org)):
+        return d
+    try:
+        return ok(data=media.reorder(db, org["org_id"], property_id, body.unit_type_id, body.ids))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@staff.delete("/hospitality/media/{media_id}")
+def delete_media(media_id: str, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if (d := _manager_only(org)):
+        return d
+    try:
+        media.delete(db, org["org_id"], media_id)
+        return ok(data={"deleted": True})
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+# ---------------------------------------------------------------- HOSP-3h: branding, share link, QR, website button
+@staff.get("/hospitality/properties/{property_id}/branding")
+def get_branding(property_id: str, db=Depends(get_supabase), org=Depends(get_current_org)):
+    try:
+        return ok(data=share.get_branding(db, org["org_id"], property_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@staff.patch("/hospitality/properties/{property_id}/branding")
+def patch_branding(property_id: str, body: BrandIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if (d := _manager_only(org)):
+        return d
+    try:
+        return ok(data=share.update_branding(db, org["org_id"], property_id, body.model_dump(exclude_unset=True)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@staff.post("/hospitality/properties/{property_id}/branding/logo")
+async def post_logo(property_id: str, file: UploadFile = File(...), db=Depends(get_supabase), org=Depends(get_current_org)):
+    if (d := _manager_only(org)):
+        return d
+    data = await file.read(share.LOGO_MAX_BYTES + 1)
+    try:
+        return ok(data=share.set_logo(db, org["org_id"], property_id, data))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@staff.delete("/hospitality/properties/{property_id}/branding/logo")
+def delete_logo(property_id: str, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if (d := _manager_only(org)):
+        return d
+    try:
+        return ok(data=share.remove_logo(db, org["org_id"], property_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@staff.get("/hospitality/properties/{property_id}/share")
+def get_share(property_id: str, db=Depends(get_supabase), org=Depends(get_current_org)):
+    try:
+        return ok(data=share.share_view(db, org["org_id"], property_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@staff.get("/hospitality/properties/{property_id}/share/qr.svg")
+def share_qr(property_id: str, s: str = Query(default="qr", max_length=30), download: bool = False, db=Depends(get_supabase), org=Depends(get_current_org)):
+    try:
+        v = share.share_view(db, org["org_id"], property_id)
+    except hosp.HospError as e:
+        return _fail(e)
+    if not v["ready"]:
+        return _fail(hosp._bad("Turn online booking on first, then your QR code is ready.", "enabled"))
+    tag = share.clean_ref_source(s) or "qr"
+    headers = {"Cache-Control": "no-store"}
+    if download:
+        headers["Content-Disposition"] = f'attachment; filename="booking-qr-{tag}.svg"'
+    return Response(content=share.qr_svg(v["url"], tag), media_type="image/svg+xml", headers=headers)
+
+
+@staff.post("/hospitality/properties/{property_id}/share/email")
+def share_email(property_id: str, body: MailIn, request: Request, db=Depends(get_supabase), org=Depends(get_current_org)):
+    """Email the website instructions and code to the person who looks after the hotel's website."""
+    if (d := _manager_only(org)):
+        return d
+    to = (body.to_email or "").strip().lower()
+    if not wc._EMAIL_RE.match(to):
+        return _fail(hosp._bad("That email address does not look right.", "to_email"))
+    if wc.rate_limited(f"stayemail:{org['org_id']}", 5, 3600):
+        return JSONResponse(status_code=429, content={"success": False, "data": None, "error": {"code": "RATE_LIMITED", "message": "Too many emails. Try again in an hour.", "field": None}})
+    try:
+        v = share.share_view(db, org["org_id"], property_id)
+        prop = hosp._property(db, org["org_id"], property_id)
+    except hosp.HospError as e:
+        return _fail(e)
+    if not v["ready"]:
+        return _fail(hosp._bad("Turn online booking on first.", "enabled"))
+    subject, text = share.install_email(prop.get("name") or "our hotel", body.note or "", v["bar_code"], v["url"])
+    from app.services.site_addon_billing_service import _send_email
+    if not _send_email(to, subject, text):
+        return JSONResponse(status_code=503, content={"success": False, "data": None, "error": {"code": "EMAIL_FAILED", "message": "The email could not be sent right now. Copy the code and send it yourself.", "field": None}})
+    return ok(data={"sent": True})
