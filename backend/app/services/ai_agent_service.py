@@ -909,6 +909,15 @@ def run_agent_turn(
             known_tag_values=known_tag_values,
         )
 
+        # HOSP-3c: a hotel with online booking on also gets its room facts and the rules for answering availability
+        try:
+            from app.services import hospitality_chioma_service as _hc
+            _hotel = _hc.prompt_block(db, org_id)
+            if _hotel:
+                system_prompt = f"{system_prompt}\n\n{_hotel}"
+        except Exception:
+            logger.warning("run_agent_turn: hotel block failed org=%s", org_id, exc_info=True)
+
         raw_response = call_claude(
             prompt=customer_message_block,
             model=_credit_model(db, org_id, lead, session),
@@ -939,6 +948,16 @@ def run_agent_turn(
             _anchor = _pg.next_anchor(safe_inbound, action_dict, session_data.get("price_anchor"), _catalog)
             if _anchor is not None:
                 session_data["price_anchor"] = _anchor
+
+        # HOSP-3c: room availability and prices are written by the system from live data, never by the model
+        if action_dict.get("action") == "respond" and isinstance((action_dict.get("data") or {}).get("check_rooms"), dict):
+            try:
+                from app.services import hospitality_chioma_service as _hc
+                _rooms = _hc.answer(db, org_id, action_dict["data"])
+                if _rooms:
+                    action_dict = {**action_dict, "message": _rooms}
+            except Exception:
+                logger.warning("run_agent_turn: hotel answer failed org=%s", org_id, exc_info=True)
 
         # Capture any newly-reported qualification answers, cumulatively, and
         # write any that map to a lead field — same pattern as fields_to_extract.
