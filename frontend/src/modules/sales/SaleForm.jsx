@@ -27,7 +27,8 @@ import { printSlip } from '../invoices/printSlip'   // RECEIPT-1
 const MANUAL = ['bank_transfer', 'cash', 'pos', 'ussd', 'other']
 const num = (v) => { const n = parseFloat(String(v ?? '').replace(/,/g, '')); return Number.isFinite(n) ? n : 0 }
 const blank = () => ({ lead_id: null, customer_name: '', customer_phone: '', region: '', location_id: '', items: [], discount: '',
-  pay: 'paid', amount: '', method: 'bank_transfer', reference: '', paid_at: todayYmd(), delivered: null })   // DELIVERY-1b: the rep must choose
+  pay: 'paid', amount: '', method: 'bank_transfer', reference: '', paid_at: todayYmd(), delivered: null,
+  how: 'deliver', pickup_id: '' })   // how: goods from another location go 'deliver' (to the customer) or 'pickup'; pickup_id: where, for warehouse goods   // DELIVERY-1b: the rep must choose
 
 export default function SaleForm({ onOpenInvoice, onSaved }) {
   const regions = useRegions()
@@ -77,10 +78,10 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
     picks.forEach((k) => {
       const title = k.size?.title || ''
       const at = items.findIndex((l) => l.product_id === p.id && (l.variant || '') === title && (l.source_id || '') === (k.source_id || ''))
-      if (at >= 0) { items[at] = { ...items[at], quantity: num(items[at].quantity) + k.qty, ...(k.fulfil ? { fulfil: k.fulfil } : {}) }; return }
+      if (at >= 0) { items[at] = { ...items[at], quantity: num(items[at].quantity) + k.qty }; return }
       items.push({ key: `${p.id}-${title}-${k.source_id || 'here'}-${Date.now()}`, product_id: p.id, description: p.title, sizes: p.sizes || [], quantity: k.qty,
         variant: title, unit_price: k.size && k.size.price != null ? k.size.price : (p.price ?? ''),
-        ...(k.source_id ? { source_id: k.source_id, source_name: k.source_name, fulfil: k.fulfil || 'collect' } : {}) })
+        ...(k.source_id ? { source_id: k.source_id, source_name: k.source_name, source_kind: k.source_kind || null } : {}) })
     })
     return { ...x, items }
   })
@@ -114,10 +115,18 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
 
   const hereName = stock.locations.find((l) => l.id === f.location_id)?.name || 'this location'
   const hasAway = f.items.some((l) => l.source_id)
-  const goodsLines = () => f.items.filter((l) => l.source_id).map((l) => {   // POS-2: printed on the invoice and receipt
-    const how = l.fulfil === 'deliver' ? `delivered from ${l.source_name}` : l.fulfil === 'transfer' ? `moved to ${hereName} first` : `customer collects from ${l.source_name}`
-    return `${num(l.quantity)} x ${l.description}${l.variant ? ` - ${l.variant}` : ''} from ${l.source_name}, ${how}.`
-  })
+  const hasWarehouse = f.items.some((l) => l.source_id && l.source_kind === 'warehouse')
+  const showrooms = stock.locations.filter((l) => l.kind !== 'warehouse')
+  const here = stock.locations.find((l) => l.id === f.location_id)
+  const pickupLoc = showrooms.find((l) => l.id === f.pickup_id) || (here && here.kind !== 'warehouse' ? here : showrooms[0]) || null
+  // what happens to a line taken from another location, from the sale's one delivery/pickup choice and where the goods are
+  const goodsHow = (l) => {
+    const wh = l.source_kind === 'warehouse'
+    if (f.how === 'pickup') return wh ? `moved to ${pickupLoc?.name || hereName} for the customer to collect` : `customer collects from ${l.source_name}`
+    return wh ? `moved out of ${l.source_name} and delivered to the customer` : `delivered from ${l.source_name}`
+  }
+  const goodsLines = () => f.items.filter((l) => l.source_id).map((l) =>   // POS-2: printed on the invoice and receipt
+    `${num(l.quantity)} x ${l.description}${l.variant ? ` - ${l.variant}` : ''} from ${l.source_name}, ${goodsHow(l)}.`)
   const goodsNote = () => goodsLines().map((t) => `Goods: ${t}`).join('\n')
   const delivered = () => (hasAway ? false : f.pay === 'paid' && f.delivered === true)
   const awaySources = (check) => {   // every short line was already given a location in the size sheet
@@ -247,9 +256,9 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
             </div>
             {l.source_id && (
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-                <small style={{ color: '#9A4A00' }}>From {l.source_name} · {l.fulfil === 'deliver' ? 'delivered from there' : l.fulfil === 'transfer' ? 'moved here first' : 'customer collects there'} · a manager approves</small>
+                <small style={{ color: '#9A4A00' }}>From {l.source_name} · {f.how === 'pickup' ? `Pickup${l.source_kind === 'warehouse' ? ` at ${pickupLoc?.name || hereName}` : ''}` : 'Delivery'}</small>
                 <button type="button" style={{ ...btnG, minHeight: 32, padding: '0 10px', fontSize: 12.5 }}
-                  onClick={() => setLine(i, { source_id: null, source_name: null, source_kind: null, fulfil: null })}>Use {hereName} instead</button>
+                  onClick={() => setLine(i, { source_id: null, source_name: null, source_kind: null })}>Use {hereName} instead</button>
               </div>
             )}
             {have !== null && !over && <small style={{ color: ds.gray }}>{have} left here</small>}
@@ -290,8 +299,27 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
             <input id="sale-ref" style={inp} maxLength={200} placeholder="e.g. transfer reference" value={f.reference} onChange={(e) => set({ reference: e.target.value })} /></div>
         </div>
       )}
-      {f.pay === 'paid' && hasAway && (
-        <div style={{ color: ds.gray, fontSize: 13.5 }}>Some goods come from another location, so this sale goes to Deliveries and the choice is printed on the receipt.</div>
+      {hasAway && (
+        <fieldset style={{ border: 'none', margin: 0, padding: 0, display: 'grid', gap: 8 }}>
+          <legend style={{ ...lab, marginBottom: 8 }}>How does the customer get it?</legend>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            {[['deliver', 'Delivered to the customer', hasWarehouse ? 'Warehouse goods go straight to the customer once approved' : 'Sent from the location that has it'],
+              ['pickup', 'Customer picks up', hasWarehouse ? 'Warehouse goods are moved to a showroom to collect' : 'Collected from the location that has it']].map(([v, t, sub]) => (
+              <label key={v} style={{ flex: '1 1 200px', display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer', color: ds.dark,
+                border: `1.5px solid ${f.how === v ? ds.teal : ds.border}`, background: f.how === v ? ds.mint : '#fff', borderRadius: ds.radius.md, padding: '10px 14px' }}>
+                <input type="radio" name="sale-how" checked={f.how === v} onChange={() => set({ how: v })} style={{ marginTop: 3 }} />
+                <span><b style={{ fontSize: 14 }}>{t}</b><br /><span style={{ fontSize: 13, color: ds.gray }}>{sub}</span></span>
+              </label>
+            ))}
+          </div>
+          <div style={{ padding: '10px 12px', borderRadius: 10, background: '#FFF8EF', border: '1px solid #F2D9B5', fontSize: 13, color: ds.dark }}>Goods from another location are held for this customer. A manager approves them.</div>
+          {f.how === 'pickup' && hasWarehouse && showrooms.length > 1 && (
+            <div><label style={lab} htmlFor="sale-pickup">Warehouse goods are moved to</label>
+              <select id="sale-pickup" style={inp} value={pickupLoc?.id || ''} onChange={(e) => set({ pickup_id: e.target.value })}>
+                {showrooms.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+              </select></div>
+          )}
+        </fieldset>
       )}
       {f.pay === 'paid' && !hasAway && (
         <fieldset style={{ border: 'none', margin: 0, padding: 0, display: 'grid', gap: 8 }}>
@@ -390,17 +418,14 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
   )
 }
 
-const HOW = [['collect', 'Customer collects there'], ['transfer', 'Move it here first'], ['deliver', 'Deliver from there']]
 
 /** POS-3: this line wants more than is here. Say where else it exists, and let the rep take it from there. */
 function ShortLine({ have, need, info, hereName, onTake }) {
   const others = info?.others || []
   const enough = others.filter((o) => o.available >= need)
   const [pick, setPick] = useState('')
-  const [how, setHow] = useState('')
-  const chosen = enough.find((o) => o.location_id === (pick || enough[0]?.location_id))
-  const wh = chosen?.kind === 'warehouse'
-  const fulfil = how && !(wh && how === 'collect') ? how : (wh ? 'deliver' : 'collect')
+  const best = enough.find((o) => o.kind !== 'warehouse') || enough[0]   // a showroom first, the warehouse last
+  const chosen = enough.find((o) => o.location_id === (pick || best?.location_id))
   const lead = `${have <= 0 ? 'None' : `Only ${have}`} left at ${hereName}.`
   if (!info) return <small style={{ color: ds.red }}>{lead}</small>
   if (!others.length) return <small style={{ color: ds.red }}>{lead} It is not in stock at any other location.</small>
@@ -415,14 +440,7 @@ function ShortLine({ have, need, info, hereName, onTake }) {
           <select aria-label="Take it from" style={{ ...inp, minHeight: 40 }} value={chosen?.location_id || ''} onChange={(e) => setPick(e.target.value)}>
             {enough.map((o) => <option key={o.location_id} value={o.location_id}>{o.name} ({o.available} left)</option>)}
           </select>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }} role="radiogroup" aria-label="How does the customer get it?">
-            {HOW.filter(([v]) => !(v === 'collect' && wh)).map(([v, t]) => (
-              <button key={v} type="button" role="radio" aria-checked={fulfil === v} onClick={() => setHow(v)}
-                style={{ minHeight: 36, padding: '0 12px', borderRadius: 999, cursor: 'pointer', fontFamily: ds.fontDm, fontWeight: 600, fontSize: 13,
-                  border: `1.5px solid ${fulfil === v ? ds.teal : ds.border}`, background: fulfil === v ? ds.teal : '#fff', color: fulfil === v ? '#fff' : ds.dark }}>{t}</button>
-            ))}
-          </div>
-          <button type="button" style={{ ...btnP, minHeight: 40 }} onClick={() => onTake({ source_id: chosen.location_id, source_name: chosen.name, source_kind: chosen.kind, fulfil })}>
+          <button type="button" style={{ ...btnP, minHeight: 40 }} onClick={() => onTake({ source_id: chosen.location_id, source_name: chosen.name, source_kind: chosen.kind })}>
             Take {need} from {chosen?.name}</button>
           <small style={{ color: ds.gray }}>A manager approves taking goods from another location.</small>
         </>
