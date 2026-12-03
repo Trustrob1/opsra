@@ -3,6 +3,7 @@
  * HOSP-2a — Reservations: Today (arrivals, departures), Calendar, New booking, All bookings, Room blocks.
  */
 import { useCallback, useEffect, useState } from 'react'
+import { pill } from './tabPill'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import useAuthStore from '../../store/authStore'
@@ -147,7 +148,7 @@ export default function ReservationsModule() {
       </div>
       <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
         {TABS.filter(([id]) => id !== 'new' || canAct).map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => { setTab(id); if (id !== 'new') setPrefill(null) }} style={{ ...(tab === id ? btnP : btnG), minHeight: 40 }}>{label}</button>))}
+          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => { setTab(id); if (id !== 'new') setPrefill(null) }} style={{ ...pill(tab === id) }}>{label}</button>))}
       </div>
 
       {tab === 'today' && <TodayTab key={property.id} property={property} refreshKey={bump} onOpen={setOpenId} />}

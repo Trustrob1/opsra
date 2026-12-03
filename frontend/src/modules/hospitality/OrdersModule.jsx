@@ -7,6 +7,7 @@
  * Managers, front desk and cashiers take and settle orders; kitchen staff only see tickets and move them on.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { pill } from './tabPill'
 import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, btnG, btnDanger, disabled, naira } from '../inventory/stockUi'
 import {
@@ -76,7 +77,7 @@ export function OrdersTab({ property, setErr }) {
       </div>
       <div style={{ display: 'flex', gap: 6 }}>
         {[['open', 'Open orders'], ['closed', 'Recently closed']].map(([k, v]) => (
-          <button key={k} type="button" aria-pressed={which === k} style={{ ...(which === k ? btnP : btnG), minHeight: 40 }} onClick={() => setWhich(k)}>{v}</button>))}
+          <button key={k} type="button" aria-pressed={which === k} style={{ ...pill(which === k) }} onClick={() => setWhich(k)}>{v}</button>))}
       </div>
       {!list ? <div style={{ color: ds.gray }}>Loading…</div> : list.length === 0
         ? <p style={{ color: ds.gray, margin: 0 }}>{which === 'open' ? 'No open orders. Start one above.' : 'Nothing closed yet.'}</p>
@@ -137,7 +138,7 @@ function OrderScreen({ orderId, property, setErr, onBack }) {
         {open && (
           <div style={{ ...card, padding: 14 }}>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
-              {['', ...cats].map((c) => <button key={c || 'all'} type="button" aria-pressed={cat === c} style={{ ...(cat === c ? btnP : btnG), minHeight: 36, padding: '0 12px', fontSize: 13 }} onClick={() => setCat(c)}>{c || 'All'}</button>)}
+              {['', ...cats].map((c) => <button key={c || 'all'} type="button" aria-pressed={cat === c} style={{ ...pill(cat === c), padding: '0 12px', fontSize: 13 }} onClick={() => setCat(c)}>{c || 'All'}</button>)}
             </div>
             {shown.length === 0 && <p style={{ color: ds.gray, margin: 0 }}>No menu items yet. Add them on the Menu tab.</p>}
             <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))' }}>
@@ -193,7 +194,7 @@ function OrderScreen({ orderId, property, setErr, onBack }) {
           {open && panel === 'pay' && (
             <div style={{ marginTop: 12, borderTop: `1px solid ${ds.border}`, paddingTop: 12, display: 'grid', gap: 8 }}>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {METHODS.map(([v, l]) => <button key={v} type="button" aria-pressed={pay.method === v} style={{ ...(pay.method === v ? btnP : btnG), minHeight: 40 }} onClick={() => setPay({ method: v, account: '', reference: pay.reference })}>{l}</button>)}
+                {METHODS.map(([v, l]) => <button key={v} type="button" aria-pressed={pay.method === v} style={{ ...pill(pay.method === v) }} onClick={() => setPay({ method: v, account: '', reference: pay.reference })}>{l}</button>)}
               </div>
               {options.length > 0 && <div><label style={lab} htmlFor="pay-acct">{wantKind === 'bank' ? 'Which bank account' : 'Which POS terminal'}</label>
                 <select id="pay-acct" style={{ ...inp, ...tap }} value={pay.account} onChange={(e) => setPay({ ...pay, account: e.target.value })}><option value="">Choose…</option>{options.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</select></div>}
@@ -239,7 +240,7 @@ export function KitchenTab({ property, setErr }) {
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-        {[['kitchen', 'Kitchen'], ['bar', 'Bar']].map(([k, v]) => <button key={k} type="button" aria-pressed={place === k} style={{ ...(place === k ? btnP : btnG), minHeight: 40 }} onClick={() => setPlace(k)}>{v}</button>)}
+        {[['kitchen', 'Kitchen'], ['bar', 'Bar']].map(([k, v]) => <button key={k} type="button" aria-pressed={place === k} style={{ ...pill(place === k) }} onClick={() => setPlace(k)}>{v}</button>)}
         <span style={{ color: ds.gray, fontSize: 13.5 }}>Updates every 15 seconds.</span>
       </div>
       {!tickets ? <div style={{ color: ds.gray }}>Loading…</div> : tickets.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>Nothing waiting.</p> : (

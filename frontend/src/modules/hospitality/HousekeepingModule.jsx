@@ -6,6 +6,7 @@
  * mark clean, take a room out of sale and resolve reports. The server decides; the buttons just follow it.
  */
 import { useCallback, useEffect, useState } from 'react'
+import { pill } from './tabPill'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import useAuthStore from '../../store/authStore'
@@ -194,7 +195,7 @@ function IssuesTab({ property, canSign, setErr, onChanged }) {
   return (
     <div style={{ display: 'grid', gap: 10 }}>
       <div style={{ display: 'flex', gap: 6 }}>
-        {[['open', 'Open'], ['resolved', 'Resolved']].map(([k, v]) => <button key={k} type="button" aria-pressed={show === k} style={{ ...(show === k ? btnP : btnG), minHeight: 40 }} onClick={() => setShow(k)}>{v}</button>)}
+        {[['open', 'Open'], ['resolved', 'Resolved']].map(([k, v]) => <button key={k} type="button" aria-pressed={show === k} style={{ ...pill(show === k) }} onClick={() => setShow(k)}>{v}</button>)}
       </div>
       {!rows ? <div style={{ color: ds.gray }}>Loading…</div> : rows.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>{show === 'open' ? 'No open problems.' : 'Nothing resolved yet.'}</p> : rows.map((i) => (
         <div key={i.id} style={{ ...card, padding: 14 }}>
@@ -345,7 +346,7 @@ export default function HousekeepingModule() {
       </div>
       <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16 }}>
         {[['rooms', 'Rooms'], ['issues', 'Problems'], ...(perms.canSign ? [['supplies', 'Supplies']] : [])].map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} style={{ ...(tab === id ? btnP : btnG), minHeight: 42, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} style={{ ...pill(tab === id), display: 'inline-flex', alignItems: 'center', gap: 8 }}>
             {label}
             {id === 'issues' && openCount > 0 && <span aria-label={`${openCount} open`} style={{ background: '#C53030', color: '#fff', borderRadius: 999, fontSize: 12, fontWeight: 700, minWidth: 20, height: 20, padding: '0 6px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{openCount}</span>}
           </button>))}
@@ -356,7 +357,7 @@ export default function HousekeepingModule() {
         <>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
             {FILTERS.map(([k, v]) => (
-              <button key={k} type="button" aria-pressed={filter === k} style={{ ...(filter === k ? btnP : btnG), minHeight: 40 }} onClick={() => setFilter(k)}>
+              <button key={k} type="button" aria-pressed={filter === k} style={{ ...pill(filter === k) }} onClick={() => setFilter(k)}>
                 {v}{k === 'mine' ? ` (${board.units.filter((u) => u.task?.assigned_to === meId).length})` : k !== 'all' ? ` (${board.counts[k] || 0})` : ''}</button>))}
           </div>
           {units.length === 0 && <p style={{ color: ds.gray }}>No rooms in this view.</p>}

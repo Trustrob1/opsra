@@ -4,10 +4,11 @@
  * A business with no property yet (and no finished set-up) is taken to the set-up wizard.
  */
 import { useCallback, useEffect, useState } from 'react'
+import { pill } from './tabPill'
 import { CalendarDays, Sparkles, UtensilsCrossed, Globe } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
-import { card, btnP, btnG, errBox } from '../inventory/stockUi'
+import { card, btnG, errBox } from '../inventory/stockUi'
 import { getOverview, getProperties, hospError } from '../../services/hospitality.service'
 import HospitalityOnboarding from './HospitalityOnboarding'
 import HospitalityRooms from './HospitalityRooms'
@@ -71,7 +72,7 @@ export default function HospitalityModule() {
       <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
         {TABS.map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
-            style={{ ...(tab === id ? btnP : btnG), minHeight: 40 }}>{label}</button>))}
+            style={{ ...pill(tab === id) }}>{label}</button>))}
       </div>
 
       {!property && <div style={card}>No property yet. {canManage ? 'Use “Add a property” to start.' : ''}</div>}
