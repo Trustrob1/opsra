@@ -191,3 +191,16 @@ export const uploadPhoto     = (id, file, typeId) => {
 export const saveVideo       = (id, url, typeId) => api.put(`/api/v1/hospitality/properties/${id}/media/video`, { url, unit_type_id: typeId || null }).then(d)
 export const orderPhotos     = (id, ids, typeId) => api.put(`/api/v1/hospitality/properties/${id}/media/order`, { ids, unit_type_id: typeId || null }).then(d)
 export const deleteMedia     = (mediaId) => api.delete(`/api/v1/hospitality/media/${mediaId}`).then(d)
+
+// ── HOSP-3h: the hotel's own look, share link, QR code and the website button or bar ──
+export const getBranding   = (id) => api.get(`/api/v1/hospitality/properties/${id}/branding`).then(d)
+export const saveBranding  = (id, body) => api.patch(`/api/v1/hospitality/properties/${id}/branding`, body).then(d)
+export const uploadLogo    = (id, file) => { const form = new FormData(); form.append('file', file); return api.post(`/api/v1/hospitality/properties/${id}/branding/logo`, form).then(d) }
+export const removeLogo    = (id) => api.delete(`/api/v1/hospitality/properties/${id}/branding/logo`).then(d)
+export const getShare      = (id) => api.get(`/api/v1/hospitality/properties/${id}/share`).then(d)
+export const emailShare    = (id, to_email, note) => api.post(`/api/v1/hospitality/properties/${id}/share/email`, { to_email, note: note || null }).then(d)
+/** QR code as SVG text. Fetched with the login header, so it cannot be a plain <img src>. */
+export const getShareQr    = async (id, source = 'qr', download = false) => {
+  const r = await api.get(`/api/v1/hospitality/properties/${id}/share/qr.svg`, { params: { s: source, download: download ? 1 : undefined }, responseType: 'text', transformResponse: (x) => x })
+  return r.data
+}

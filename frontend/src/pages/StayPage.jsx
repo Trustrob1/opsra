@@ -41,6 +41,13 @@ export default function StayPage({ slug, token }) {
 const smallCap = { fontSize: 12, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: C.gray }
 const ph = (bg) => ({ background: bg, display: 'flex', alignItems: 'center', justifyContent: 'center', color: C.gray, fontSize: 12, fontWeight: 600, letterSpacing: '0.06em', textTransform: 'uppercase' })
 
+// white or dark text, whichever reads better on a colour (the hotel's own brand colour)
+function inkOn(hex) {
+  const n = parseInt(String(hex).replace('#', ''), 16)
+  if (Number.isNaN(n)) return '#FFFFFF'
+  return (((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000) > 150 ? '#0F1B2D' : '#FFFFFF'
+}
+
 function useNarrow() {
   const q = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(max-width: 760px)') : null
   const [n, setN] = useState(!!q?.matches)
@@ -94,11 +101,12 @@ function Book({ slug }) {
   const today = useMemo(() => iso(new Date()), [])
   const qs = new URLSearchParams(window.location.search)
   const narrow = useNarrow()
+  const src = (qs.get('s') || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 30)
   const [prop, setProp] = useState(null)
   const [fatal, setFatal] = useState(null)
   const [ci, setCi] = useState(qs.get('check_in') || addDays(today, 1))
   const [co, setCo] = useState(qs.get('check_out') || addDays(today, 2))
-  const [adults, setAdults] = useState(2)
+  const [adults, setAdults] = useState(Math.min(20, Math.max(1, Number(qs.get('adults')) || 2)))
   const [children, setChildren] = useState(0)
   const [found, setFound] = useState(null)
   const [pick, setPick] = useState(null)
@@ -138,7 +146,7 @@ function Book({ slug }) {
     if (!f.name.trim() || !f.phone.trim() || !f.email.trim()) { setErr('Please fill in your name, phone number and email.'); return }
     setBusy(true)
     try {
-      const h = await holdStay(slug, { room_type: pick.id, check_in: found.check_in, check_out: found.check_out, adults, children, name: f.name, phone: f.phone, email: f.email, note: f.note || undefined, pay: f.pay, website: f.website || undefined })
+      const h = await holdStay(slug, { room_type: pick.id, check_in: found.check_in, check_out: found.check_out, adults, children, name: f.name, phone: f.phone, email: f.email, note: f.note || undefined, pay: f.pay, src: src || undefined, website: f.website || undefined })
       if (h.pay_url) { window.location.assign(h.pay_url); return }
       setErr('We could not start the payment. Please try again.')
     } catch (x) {
@@ -160,6 +168,13 @@ function Book({ slug }) {
   if (fatal) return <Shell title="Booking page"><div style={card}>{fatal}</div></Shell>
   if (!prop) return <Shell title="Loading…"><div style={{ color: C.gray }}>One moment…</div></Shell>
 
+  const brand = prop.brand || {}
+  const accent = brand.color || C.teal
+  const onAccent = inkOn(accent)
+  const heroBg = brand.color || C.navy
+  const heroInk = inkOn(heroBg)
+  const heroSoft = heroInk === '#FFFFFF' ? '#C9D3E0' : '#3B4558'
+  const abtn = (off) => ({ ...btn(off), background: off ? C.off : accent, color: off ? '#fff' : onAccent })
   const total = pick ? pick.total_kobo : 0
   const due = f.pay === 'full' ? total : Math.min(total, pick?.deposit_kobo || 0)
   const pics = prop.photos || []
@@ -191,7 +206,7 @@ function Book({ slug }) {
     const ph1 = (t.photos || [])[0]
     const items = galleryItems(t.photos, t.video)
     return (
-      <div key={t.id} style={{ border: `${sel ? 2 : 1.5}px solid ${sel ? C.teal : C.border}`, background: sel ? '#F4F8FF' : '#fff', borderRadius: 16, padding: 14, display: 'flex', flexWrap: 'wrap', gap: 14, alignItems: 'center', marginBottom: 12 }}>
+      <div key={t.id} style={{ border: `${sel ? 2 : 1.5}px solid ${sel ? accent : C.border}`, background: sel ? '#F4F8FF' : '#fff', borderRadius: 16, padding: 14, display: 'flex', flexWrap: 'wrap', gap: 14, alignItems: 'center', marginBottom: 12 }}>
         <button type="button" onClick={() => items.length ? open(items, 0) : undefined} aria-label={items.length ? `See photos of ${t.name}` : undefined}
           style={{ position: 'relative', width: narrow ? '100%' : 132, height: narrow ? 150 : 96, borderRadius: 12, overflow: 'hidden', flex: 'none', padding: 0, border: 0, cursor: items.length ? 'pointer' : 'default', ...(ph1 ? {} : ph(t.available ? C.mint : '#EEF1F6')) }}>
           {ph1 ? <img src={ph1} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} /> : null}
@@ -207,7 +222,7 @@ function Book({ slug }) {
         {t.available ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginLeft: narrow ? 0 : 'auto', width: narrow ? '100%' : 'auto', justifyContent: 'space-between' }}>
             <div style={{ textAlign: narrow ? 'left' : 'right' }}><div style={{ fontSize: 22, fontWeight: 800, letterSpacing: '-0.03em' }}>{money(t.total_kobo)}</div><div style={{ fontSize: 13, color: C.gray }}>{money(t.per_night_kobo)} a night</div></div>
-            <button type="button" aria-pressed={sel} onClick={() => { setPick(t); setWaitFor(null); if (narrow) payRef.current?.scrollIntoView({ behavior: 'smooth' }) }} style={{ ...(sel ? btn(false) : ghost), minWidth: 96 }}>{sel ? 'Selected' : 'Select'}</button>
+            <button type="button" aria-pressed={sel} onClick={() => { setPick(t); setWaitFor(null); if (narrow) payRef.current?.scrollIntoView({ behavior: 'smooth' }) }} style={{ ...(sel ? abtn(false) : ghost), minWidth: 96 }}>{sel ? 'Selected' : 'Select'}</button>
           </div>
         ) : (
           <div style={{ display: 'grid', gap: 8, width: narrow ? '100%' : 'auto' }}>
@@ -232,7 +247,7 @@ function Book({ slug }) {
             <div><label style={cap} htmlFor="wn">Your name</label><input id="wn" value={f.name} onChange={set('name')} maxLength={120} style={fieldBox} /></div>
             <div><label style={cap} htmlFor="wp">Phone number</label><input id="wp" type="tel" value={f.phone} onChange={set('phone')} maxLength={40} style={fieldBox} /></div>
             <div><label style={cap} htmlFor="we">Email</label><input id="we" type="email" value={f.email} onChange={set('email')} maxLength={200} style={fieldBox} /></div>
-            <div style={{ display: 'flex', gap: 10 }}><button type="submit" disabled={busy} style={btn(busy)}>{busy ? 'One moment…' : 'Add me to the list'}</button><button type="button" style={ghost} onClick={() => setWaitFor(null)}>Back</button></div>
+            <div style={{ display: 'flex', gap: 10 }}><button type="submit" disabled={busy} style={abtn(busy)}>{busy ? 'One moment…' : 'Add me to the list'}</button><button type="button" style={ghost} onClick={() => setWaitFor(null)}>Back</button></div>
           </form>)
       ) : !pick ? (
         <div style={{ color: C.gray, fontSize: 15 }}>{searching ? 'Checking rooms…' : 'Choose a room to see the price and book it.'}</div>
@@ -252,7 +267,7 @@ function Book({ slug }) {
           <fieldset style={{ border: 0, padding: 0, margin: '16px 0 0', display: 'grid', gap: 8 }}>
             <legend style={{ ...smallCap, padding: 0, marginBottom: 8 }}>How much to pay now</legend>
             {[['deposit', 'Pay deposit now', Math.min(total, pick.deposit_kobo)], ['full', 'Pay everything now', total]].map(([v, label, amt]) => (
-              <label key={v} style={{ border: `${f.pay === v ? 2 : 1.5}px solid ${f.pay === v ? C.teal : C.border}`, background: f.pay === v ? '#F4F8FF' : '#fff', borderRadius: 10, padding: '12px 14px', display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 15, fontWeight: 700, cursor: 'pointer', minHeight: 44, alignItems: 'center' }}>
+              <label key={v} style={{ border: `${f.pay === v ? 2 : 1.5}px solid ${f.pay === v ? accent : C.border}`, background: f.pay === v ? '#F4F8FF' : '#fff', borderRadius: 10, padding: '12px 14px', display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 15, fontWeight: 700, cursor: 'pointer', minHeight: 44, alignItems: 'center' }}>
                 <span style={{ display: 'flex', gap: 10, alignItems: 'center' }}><input type="radio" name="pay" checked={f.pay === v} onChange={() => setF((x) => ({ ...x, pay: v }))} />{label}</span><span>{money(amt)}</span>
               </label>))}
           </fieldset>
@@ -261,7 +276,7 @@ function Book({ slug }) {
             <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800, fontSize: 16 }}><span>Total</span><span>{money(total)}</span></div>
             <div style={{ display: 'flex', justifyContent: 'space-between', color: C.gray }}><span>Pay at the property</span><span>{money(Math.max(0, total - due))}</span></div>
           </div>
-          <button type="submit" disabled={busy} style={{ ...btn(busy), width: '100%', minHeight: 52, marginTop: 16, borderRadius: ds.radius.lg, fontSize: 16 }}>{busy ? 'One moment…' : `Pay ${money(due)} on Paystack`}</button>
+          <button type="submit" disabled={busy} style={{ ...abtn(busy), width: '100%', minHeight: 52, marginTop: 16, borderRadius: ds.radius.lg, fontSize: 16 }}>{busy ? 'One moment…' : `Pay ${money(due)} on Paystack`}</button>
           <div style={{ marginTop: 10, textAlign: 'center', fontSize: 13, color: C.gray }}>Your room is held for {prop.hold_minutes} minutes while you pay.</div>
         </form>)}
     </aside>
@@ -273,16 +288,16 @@ function Book({ slug }) {
 
   return (
     <div style={{ minHeight: '100vh', background: ds.light, fontFamily: font, color: C.dark, paddingBottom: narrow && pick && !waitFor ? 88 : 0 }}>
-      <div style={{ background: C.navy, color: '#fff', padding: `0 ${narrow ? 16 : 24}px ${narrow ? 84 : 112}px` }}>
+      <div style={{ background: heroBg, color: heroInk, padding: `0 ${narrow ? 16 : 24}px ${narrow ? 84 : 112}px` }}>
         <div style={{ maxWidth: 1160, margin: '0 auto' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', height: narrow ? 56 : 68, gap: 12 }}>
-            <div style={{ fontSize: 18, fontWeight: 800, letterSpacing: '-0.02em' }}>{prop.name}</div>
-            {prop.phone && <a href={`tel:${prop.phone}`} style={{ color: '#C9D3E0', textDecoration: 'none', fontSize: 15, fontWeight: 600 }}>{narrow ? 'Call' : `Call ${prop.phone}`}</a>}
+            {brand.logo_url ? <img src={brand.logo_url} alt={prop.name} style={{ height: narrow ? 34 : 44, maxWidth: 220, objectFit: 'contain', display: 'block' }} /> : <div style={{ fontSize: 18, fontWeight: 800, letterSpacing: '-0.02em' }}>{prop.name}</div>}
+            {prop.phone && <a href={`tel:${prop.phone}`} style={{ color: heroSoft, textDecoration: 'none', fontSize: 15, fontWeight: 600 }}>{narrow ? 'Call' : `Call ${prop.phone}`}</a>}
           </div>
           <div style={{ paddingTop: narrow ? 16 : 40, maxWidth: 720 }}>
-            <div style={{ fontSize: 13, fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase', color: '#9AA7B8' }}>{prop.kind === 'shortlet' ? 'Shortlet' : 'Hotel'}{prop.city ? ` in ${prop.city}` : ''}</div>
+            <div style={{ fontSize: 13, fontWeight: 600, letterSpacing: '0.08em', textTransform: 'uppercase', color: heroSoft }}>{prop.kind === 'shortlet' ? 'Shortlet' : 'Hotel'}{prop.city ? ` in ${prop.city}` : ''}</div>
             <h1 style={{ margin: '10px 0', fontSize: narrow ? 34 : 52, lineHeight: 1.06, fontWeight: 800, letterSpacing: '-0.035em' }}>Stay at {prop.name}.</h1>
-            <p style={{ margin: 0, fontSize: narrow ? 15 : 18, lineHeight: 1.5, color: '#C9D3E0' }}>{[prop.address, prop.city].filter(Boolean).join(', ')}{prop.address || prop.city ? '. ' : ''}Pick your dates, pay a deposit, and your room is held.</p>
+            <p style={{ margin: 0, fontSize: narrow ? 15 : 18, lineHeight: 1.5, color: heroSoft }}>{[prop.address, prop.city].filter(Boolean).join(', ')}{prop.address || prop.city ? '. ' : ''}Pick your dates, pay a deposit, and your room is held.</p>
           </div>
         </div>
       </div>
@@ -293,7 +308,7 @@ function Book({ slug }) {
           {dateField('co', 'Check-out', co, setCo, addDays(ci, 1))}
           <div><label style={cap} htmlFor="ad">Adults</label><input id="ad" type="number" min={1} max={20} value={adults} onChange={(e) => setAdults(Math.max(1, Number(e.target.value) || 1))} style={fieldBox} /></div>
           <div><label style={cap} htmlFor="ch">Children</label><input id="ch" type="number" min={0} max={20} value={children} onChange={(e) => setChildren(Math.max(0, Number(e.target.value) || 0))} style={fieldBox} /></div>
-          <button type="submit" disabled={searching} style={{ ...btn(searching), minHeight: 48, gridColumn: narrow ? '1 / -1' : undefined }}>{searching ? 'Checking…' : 'See available rooms'}</button>
+          <button type="submit" disabled={searching} style={{ ...abtn(searching), minHeight: 48, gridColumn: narrow ? '1 / -1' : undefined }}>{searching ? 'Checking…' : 'See available rooms'}</button>
         </form>
 
         {err && <div role="alert" style={{ ...note('err'), marginTop: 14 }}>{err}</div>}
@@ -323,8 +338,9 @@ function Book({ slug }) {
       {narrow && pick && !waitFor && (
         <div style={{ position: 'fixed', left: 0, right: 0, bottom: 0, background: '#fff', borderTop: `1px solid ${C.border}`, padding: '10px 16px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, boxShadow: '0 -8px 24px rgba(15,27,45,0.08)', zIndex: 20 }}>
           <div><div style={{ fontSize: 12, color: C.gray, fontWeight: 600 }}>{pick.name}</div><div style={{ fontSize: 20, fontWeight: 800, letterSpacing: '-0.03em' }}>{money(pick.total_kobo)}</div></div>
-          <button type="button" style={{ ...btn(false), minHeight: 48 }} onClick={() => payRef.current?.scrollIntoView({ behavior: 'smooth' })}>Continue</button>
+          <button type="button" style={{ ...abtn(false), minHeight: 48 }} onClick={() => payRef.current?.scrollIntoView({ behavior: 'smooth' })}>Continue</button>
         </div>)}
+      {!brand.hide_opsra && <div style={{ textAlign: 'center', padding: '8px 16px 28px', fontSize: 12.5, color: C.gray }}>Bookings powered by <a href="https://opsra.com.ng" target="_blank" rel="noreferrer" style={{ color: C.gray, fontWeight: 700 }}>Opsra</a></div>}
       {box && <Lightbox items={box.items} start={box.at} onClose={() => setBox(null)} />}
     </div>
   )

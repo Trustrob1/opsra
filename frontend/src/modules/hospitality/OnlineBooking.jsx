@@ -5,6 +5,8 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
+import BookingBranding from './BookingBranding'
+import BookingShare from './BookingShare'
 import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
 import { getOnline, saveOnline, getWaitlist, hospError, niceDay } from '../../services/hospitality.service'
 
@@ -20,6 +22,7 @@ export default function OnlineBooking({ property, canManage }) {
   const [err, setErr] = useState('')
   const [saved, setSaved] = useState('')
   const [copied, setCopied] = useState(false)
+  const [brandColor, setBrandColor] = useState('')
 
   const fill = (o) => { setOn(o); setSlug(o.slug || o.suggested_slug || ''); setDesc(o.description || ''); setMins(o.hold_minutes || 30) }
   const load = useCallback(() => {
@@ -83,6 +86,9 @@ export default function OnlineBooking({ property, canManage }) {
           {canManage && <div><button type="button" disabled={busy} onClick={() => save(details, 'Saved.')} style={{ ...btnP, ...disabled(busy) }}>{busy ? 'Saving…' : 'Save'}</button></div>}
         </div>
       </div>
+
+      {on.slug && <BookingBranding property={property} canManage={canManage} style={gap} onColor={setBrandColor} />}
+      {on.slug && <BookingShare property={property} canManage={canManage} color={brandColor} style={gap} />}
 
       <div style={{ ...card, ...gap }}>
         <div style={{ fontWeight: 800, fontSize: 16, color: ds.dark, marginBottom: 8 }}>Waiting list{waiting.length ? ` (${waiting.length})` : ''}</div>
