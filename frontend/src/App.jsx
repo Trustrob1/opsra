@@ -250,6 +250,13 @@ export default function App() {
     const PayLinkPage = require('./pages/PayLinkPage').default
     return <PayLinkPage token={_payMatch[1]} />
   }
+  // HOSP-3 — a hotel or shortlet's public booking page (/stay/:slug) and the guest's own booking (/stay/manage/:token); no login.
+  const _stayManage = window.location.pathname.match(/^\/stay\/manage\/([A-Za-z0-9_-]{16,80})$/)
+  const _stayMatch = window.location.pathname.match(/^\/stay\/([a-z0-9][a-z0-9-]{1,38}[a-z0-9])\/?$/)
+  if (_stayManage || _stayMatch) {
+    const StayPage = require('./pages/StayPage').default
+    return <StayPage slug={_stayMatch?.[1]} token={_stayManage?.[1]} />
+  }
   // BOOKING-1 — a lead's private booking page (the token names the lead and the business; no login).
   const _bookMatch = window.location.pathname.match(/^\/b\/([A-Za-z0-9_-]{20,64})$/)
   if (_bookMatch) {

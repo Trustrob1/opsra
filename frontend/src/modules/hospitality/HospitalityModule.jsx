@@ -16,9 +16,10 @@ import HospitalityAccounts from './HospitalityAccounts'   // HOSP-2c
 import { HospitalityDashboard } from './HospitalityDashboard'   // HOSP-7b
 import RoomsBoard from './RoomsBoard'   // HOSP-8a
 import HotelReport from './HotelReport'   // HOSP-7c
+import OnlineBooking from './OnlineBooking'
 import useAuthStore from '../../store/authStore'
 
-const TABS = [['overview', 'Overview'], ['guests', 'Rooms and guests'], ['rooms', 'Rooms and prices'], ['settings', 'Settings'], ['accounts', 'Payment accounts'], ['report', 'Reports']]
+const TABS = [['overview', 'Overview'], ['guests', 'Rooms and guests'], ['rooms', 'Rooms and prices'], ['settings', 'Settings'], ['online', 'Online booking'], ['accounts', 'Payment accounts'], ['report', 'Reports']]
 
 export default function HospitalityModule() {
   const [overview, setOverview] = useState(null)
@@ -90,6 +91,7 @@ export default function HospitalityModule() {
       {property && tab === 'rooms' && <HospitalityRooms key={property.id} property={property} canManage={canManage} />}
       {property && tab === 'settings' && <HospitalitySettings key={property.id} property={property} canManage={canManage} />}
       {property && tab === 'report' && canManage && <HotelReport key={property.id} property={property} />}
+      {property && tab === 'online' && <OnlineBooking key={property.id} property={property} canManage={canManage} />}
       {property && tab === 'accounts' && <HospitalityAccounts key={property.id} property={property} canManage={canManage} />}
     </div>
   )

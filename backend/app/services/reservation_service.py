@@ -347,7 +347,7 @@ def _clean_guest(body: dict) -> dict:
 
 
 def create_reservation(db, org_id: str, user_id: Optional[str], body: dict, today: Optional[date] = None,
-                       is_manager: bool = False) -> dict:
+                       is_manager: bool = False, online: bool = False) -> dict:
     prop = _property(db, org_id, body.get("property_id"))
     ut = _unit_type(db, org_id, body.get("unit_type_id"))
     if str(ut["property_id"]) != str(prop["id"]):
@@ -358,7 +358,7 @@ def create_reservation(db, org_id: str, user_id: Optional[str], body: dict, toda
     if ci < today:
         raise _bad("Check-in can't be in the past.", "check_in")
     source = body.get("source") or "staff"
-    if source not in SOURCES:
+    if source not in SOURCES and not (online and source == "online"):     # "online" is only ever set by the public booking page
         raise _bad("Choose walk-in, staff or phone.", "source")
     adults = hosp._int(body.get("adults", 1), "adults", 1, 50)
     children = hosp._int(body.get("children", 0), "children", 0, 50)

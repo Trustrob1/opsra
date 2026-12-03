@@ -174,3 +174,8 @@ export async function downloadHotelReport(id, start, end) {
   a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 10000)
 }
+
+// ── HOSP-3: online booking (staff settings) and the public booking page (no login) ──
+export const getOnline      = (id) => api.get(`/api/v1/hospitality/properties/${id}/online`).then(d)
+export const saveOnline     = (id, body) => api.patch(`/api/v1/hospitality/properties/${id}/online`, body).then(d)
+export const getWaitlist    = (id) => api.get(`/api/v1/hospitality/properties/${id}/waitlist`).then(d)
