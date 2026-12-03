@@ -46,6 +46,9 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
   const [view, setView] = useState('items')   // phone only: 'items' | 'cart'
   const [gridIds, setGridIds] = useState([])
   const parked = useParkedSales(useAuthStore((st) => st.user?.id))   // PARK-1
+  const [editCust, setEditCust] = useState(false)    // DISCOUNT-1: the customer / where boxes collapse once filled in
+  const [editWhere, setEditWhere] = useState(false)
+  const [morePay, setMorePay] = useState(false)
   const isManager = MANAGER_ROLES.includes(useAuthStore((st) => st.user?.roles?.template) || '')   // DISCOUNT-1
   const [showParked, setShowParked] = useState(false)
   const set = (patch) => setF((x) => ({ ...x, ...patch }))
@@ -219,19 +222,38 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
   const customer = (
     <section style={{ display: 'grid', gap: 10 }}>
       <b style={{ color: ds.dark }}>Customer</b>
-      <ContactSearch onPick={(c) => set({ lead_id: c.id, customer_name: c.full_name || '', customer_phone: c.whatsapp || c.phone || '' })} />
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
-        <div><label style={lab} htmlFor="sale-name">Name</label>
-          <input id="sale-name" style={inp} maxLength={200} value={f.customer_name} onChange={(e) => set({ customer_name: e.target.value, lead_id: null })} /></div>
-        <div><label style={lab} htmlFor="sale-phone">Phone</label>
-          <input id="sale-phone" style={inp} maxLength={30} inputMode="tel" value={f.customer_phone} onChange={(e) => set({ customer_phone: e.target.value })} /></div>
-        <RegionSelect id="sale-region" regions={regions} value={f.region} onChange={(v) => set({ region: v })} />
-        <div><label style={lab} htmlFor="sale-loc">Goods come from</label>
-          <select id="sale-loc" style={inp} value={f.location_id} onChange={(e) => set({ location_id: e.target.value })}>
-            <option value="">Choose a location</option>
-            {stock.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-          </select></div>
-      </div>
+      {f.customer_name.trim() && f.customer_phone.replace(/\D/g, '').length >= 7 && !editCust ? (
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', border: `1px solid ${ds.border}`, borderRadius: 10, padding: '8px 12px' }}>
+          <span style={{ flex: 1, color: ds.dark, fontSize: 14.5 }}><b>{f.customer_name}</b> · {f.customer_phone}</span>
+          <button type="button" style={{ ...btnG, minHeight: 32, padding: '0 10px', fontSize: 12.5 }} onClick={() => setEditCust(true)}>Change</button>
+        </div>
+      ) : (
+        <>
+          <ContactSearch onPick={(c) => { set({ lead_id: c.id, customer_name: c.full_name || '', customer_phone: c.whatsapp || c.phone || '' }); setEditCust(false) }} />
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
+            <div><label style={lab} htmlFor="sale-name">Name</label>
+              <input id="sale-name" style={inp} maxLength={200} value={f.customer_name} onChange={(e) => set({ customer_name: e.target.value, lead_id: null })} /></div>
+            <div><label style={lab} htmlFor="sale-phone">Phone</label>
+              <input id="sale-phone" style={inp} maxLength={30} inputMode="tel" value={f.customer_phone} onChange={(e) => set({ customer_phone: e.target.value })} /></div>
+          </div>
+          {editCust && <button type="button" style={{ ...btnG, minHeight: 32, justifySelf: 'start' }} onClick={() => setEditCust(false)}>Done</button>}
+        </>
+      )}
+      {f.location_id && !editWhere ? (
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', color: ds.gray, fontSize: 13.5 }}>
+          <span style={{ flex: 1 }}>{[f.region, `Selling from ${hereName}`].filter(Boolean).join(' · ')}</span>
+          <button type="button" style={{ ...btnG, minHeight: 32, padding: '0 10px', fontSize: 12.5 }} onClick={() => setEditWhere(true)}>Change</button>
+        </div>
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
+          <RegionSelect id="sale-region" regions={regions} value={f.region} onChange={(v) => set({ region: v })} />
+          <div><label style={lab} htmlFor="sale-loc">Goods come from</label>
+            <select id="sale-loc" style={inp} value={f.location_id} onChange={(e) => { set({ location_id: e.target.value }); if (e.target.value) setEditWhere(false) }}>
+              <option value="">Choose a location</option>
+              {stock.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+            </select></div>
+        </div>
+      )}
       {f.lead_id && <small style={{ color: ds.gray }}>Linked to the contact in Opsra. Change the name to type a new customer instead.</small>}
     </section>
   )
@@ -327,10 +349,13 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
             <select id="sale-method" style={inp} value={f.method} onChange={(e) => set({ method: e.target.value })}>
               {MANUAL.map((m) => <option key={m} value={m}>{METHOD_LABEL[m]}</option>)}
             </select></div>
+          {!morePay && <button type="button" style={{ ...btnG, minHeight: 36, border: 'none', color: ds.tealDark, alignSelf: 'end' }} onClick={() => setMorePay(true)}>Add date or reference</button>}
+          {morePay && (<>
           <div><label style={lab} htmlFor="sale-date">Date paid</label>
             <input id="sale-date" type="date" style={inp} max={todayYmd()} value={f.paid_at} onChange={(e) => set({ paid_at: e.target.value })} /></div>
           <div><label style={lab} htmlFor="sale-ref">Reference (optional)</label>
             <input id="sale-ref" style={inp} maxLength={200} placeholder="e.g. transfer reference" value={f.reference} onChange={(e) => set({ reference: e.target.value })} /></div>
+          </>)}
         </div>
       )}
       {hasAway && (
