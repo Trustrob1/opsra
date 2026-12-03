@@ -167,6 +167,11 @@ def _policy_text(st: dict) -> str:
     return f"Cancel up to {hrs} hours before check-in for a full refund. After that, nothing is refunded."
 
 
+def _brand(db, org_id: str, prop: dict) -> dict:
+    from app.services import hospitality_share_service as share
+    return share.brand_view(db, org_id, prop)
+
+
 def public_property(db, slug: str) -> dict:
     prop, org_id, st = _public_property(db, slug)
     gallery = media_svc.public_media(db, org_id, prop["id"])["property"]
@@ -174,7 +179,7 @@ def public_property(db, slug: str) -> dict:
             "description": prop.get("public_description") or "", "check_in_time": st["check_in_time"], "check_out_time": st["check_out_time"],
             "policy": _policy_text(st), "hold_minutes": _int(st.get("online_hold_minutes")) or 30, "slug": prop.get("public_slug"),
             "photos": gallery["photos"], "video": gallery["video"],
-            "brand": {"logo_url": prop.get("brand_logo_url") or None, "color": prop.get("brand_color") or None, "hide_opsra": bool(prop.get("hide_opsra"))}}
+            "brand": _brand(db, org_id, prop)}
 
 
 def _dates(check_in: Any, check_out: Any, prop: dict) -> tuple:

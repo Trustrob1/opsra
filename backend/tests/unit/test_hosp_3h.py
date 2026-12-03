@@ -40,7 +40,7 @@ def test_the_public_page_carries_the_brand(web):
     db, prop, *_ = web
     share.update_branding(db, ORG, prop["id"], {"color": "#0A7A5C", "hide_opsra": True})
     b = online.public_property(db, "palm-hotel")["brand"]
-    assert b == {"logo_url": None, "color": "#0A7A5C", "hide_opsra": True}
+    assert b == {"logo_url": None, "color": "#0A7A5C", "hide_opsra": True}   # the web fixture allows every plan feature
 
 
 def test_logo_keeps_its_transparency_and_is_made_small(web, store):
@@ -165,3 +165,32 @@ def test_routes(api, monkeypatch):
     assert client.post(f"/api/v1/hospitality/properties/{pid}/share/email", json={"to_email": "web@agency.ng", "note": "hi"}).status_code == 200
     assert sent and "stay-widget.js" in sent[0][1]
     assert client.post(f"/api/v1/hospitality/properties/{pid}/share/email", json={"to_email": "nope"}).status_code == 422
+
+
+# ------------------------------------------------------------------ hiding the Opsra name is a paid add-on (HOSP-3i)
+def test_hiding_the_opsra_name_needs_the_add_on(web, monkeypatch):
+    db, prop, *_ = web
+    seen = []
+    monkeypatch.setattr(share.plan_gate, "allowed", lambda db_, org, key: seen.append(key) or key != "hotel_branding")
+    with pytest.raises(hosp.HospError) as e:
+        share.update_branding(db, ORG, prop["id"], {"hide_opsra": True})
+    assert "paid add-on" in e.value.message and "hotel_branding" in seen
+    out = share.update_branding(db, ORG, prop["id"], {"color": "#0A7A5C"})                       # logo and colour stay free
+    assert out["color"] == "#0A7A5C" and out["hide_opsra"] is False and out["hide_opsra_allowed"] is False
+    assert share.update_branding(db, ORG, prop["id"], {"hide_opsra": False})["hide_opsra"] is False   # turning it off is always allowed
+
+
+def test_a_lapsed_add_on_brings_the_line_back(web, monkeypatch):
+    db, prop, *_ = web
+    share.update_branding(db, ORG, prop["id"], {"hide_opsra": True})                             # add-on active (web fixture allows everything)
+    assert online.public_property(db, "palm-hotel")["brand"]["hide_opsra"] is True
+    monkeypatch.setattr(share.plan_gate, "allowed", lambda db_, org, key: key != "hotel_branding")
+    assert online.public_property(db, "palm-hotel")["brand"]["hide_opsra"] is False             # saved choice kept, but not honoured
+    monkeypatch.setattr(share.plan_gate, "allowed", lambda db_, org, key: True)
+    assert online.public_property(db, "palm-hotel")["brand"]["hide_opsra"] is True              # renew and it is back
+
+
+def test_the_add_on_is_registered_as_a_priced_account_add_on():
+    from app.services import site_feature_registry as reg
+    assert "hotel_branding" in reg.ADDON_KEYS and reg.FEATURES["hotel_branding"]["group"] == "addon" and reg.FEATURES["hotel_branding"]["built"]
+    assert reg.scope_of("hotel_branding") == "account"

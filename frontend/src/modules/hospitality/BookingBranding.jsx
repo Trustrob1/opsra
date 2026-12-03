@@ -62,11 +62,12 @@ export default function BookingBranding({ property, canManage, style, onColor })
         {bad && <div style={{ color: '#B42318', fontSize: 12.5, marginTop: 4 }}>Use a colour like #1B5E20 (a # and six letters or numbers).</div>}
       </div>
 
-      <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14, minHeight: 44, marginTop: 8 }}>
-        <input type="checkbox" checked={hide} disabled={!canManage} onChange={(e) => setHide(e.target.checked)} />
+      <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14, minHeight: 44, marginTop: 8, opacity: b.hide_opsra_allowed ? 1 : 0.6 }}>
+        <input type="checkbox" checked={hide && b.hide_opsra_allowed} disabled={!canManage || !b.hide_opsra_allowed} onChange={(e) => setHide(e.target.checked)} />
         Hide "Bookings powered by Opsra" on my booking page
       </label>
-      {canManage && <div style={{ marginTop: 6 }}><button type="button" style={{ ...btnP, ...disabled(busy || bad) }} disabled={busy || bad} onClick={() => run(() => saveBranding(property.id, { color, hide_opsra: hide }), 'Saved.')}>{busy ? 'Saving…' : 'Save look'}</button></div>}
+      {!b.hide_opsra_allowed && <div style={{ color: ds.gray, fontSize: 12.5, margin: '0 0 6px 26px' }}>This is a paid add-on: "Hotel booking page without the Opsra name". Open Billing to add it.</div>}
+      {canManage && <div style={{ marginTop: 6 }}><button type="button" style={{ ...btnP, ...disabled(busy || bad) }} disabled={busy || bad} onClick={() => run(() => saveBranding(property.id, b.hide_opsra_allowed ? { color, hide_opsra: hide } : { color }), 'Saved.')}>{busy ? 'Saving…' : 'Save look'}</button></div>}
     </section>
   )
 }

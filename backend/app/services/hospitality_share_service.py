@@ -20,6 +20,7 @@ from typing import Any, Optional
 from app.services import hospitality_media_service as media
 from app.services import hospitality_online_service as online
 from app.services import hospitality_service as hosp
+from app.services import plan_gate_service as plan_gate
 from app.services import reservation_service as rs
 from app.services import webchat_embed_service as embed
 from app.services import webchat_service as wc
@@ -39,12 +40,19 @@ def _err(msg: str, field: str):
 
 
 # ---------------------------------------------------------------- branding
-def brand_view(prop: dict) -> dict:
-    return {"logo_url": prop.get("brand_logo_url") or None, "color": prop.get("brand_color") or None, "hide_opsra": bool(prop.get("hide_opsra"))}
+ADDON = "hotel_branding"        # the paid add-on that removes "Bookings powered by Opsra" (HOSP-3i); logo and colour stay free
+ADDON_MESSAGE = "Hiding the Opsra name is a paid add-on. Open Billing to add it."
+
+
+def brand_view(db, org_id: str, prop: dict) -> dict:
+    """The look a guest sees. A saved 'hide' only counts while the add-on is active, so a lapsed add-on brings the line back."""
+    hide = bool(prop.get("hide_opsra")) and plan_gate.allowed(db, org_id, ADDON)
+    return {"logo_url": prop.get("brand_logo_url") or None, "color": prop.get("brand_color") or None, "hide_opsra": hide}
 
 
 def get_branding(db, org_id: str, property_id: Any) -> dict:
-    return {**brand_view(hosp._property(db, org_id, property_id)), "default_color": DEFAULT_COLOR}
+    prop = hosp._property(db, org_id, property_id)
+    return {**brand_view(db, org_id, prop), "default_color": DEFAULT_COLOR, "hide_opsra_allowed": plan_gate.allowed(db, org_id, ADDON)}
 
 
 def update_branding(db, org_id: str, property_id: Any, body: dict) -> dict:
@@ -56,7 +64,10 @@ def update_branding(db, org_id: str, property_id: Any, body: dict) -> dict:
             raise _err("Use a colour like #1B5E20 (a # and six letters or numbers).", "color")
         patch["brand_color"] = c.upper() or None
     if body.get("hide_opsra") is not None:
-        patch["hide_opsra"] = bool(body["hide_opsra"])
+        want = bool(body["hide_opsra"])
+        if want and not plan_gate.allowed(db, org_id, ADDON):
+            raise _err(ADDON_MESSAGE, "hide_opsra")
+        patch["hide_opsra"] = want
     if patch:
         patch["updated_at"] = rs._now()
         db.table("properties").update(patch).eq("org_id", org_id).eq("id", str(prop["id"])).execute()

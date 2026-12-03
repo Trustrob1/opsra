@@ -81,9 +81,11 @@ function Gallery({ title, sub, scope, cap, property, canManage, onChanged, onErr
 export default function MediaManager({ property, canManage }) {
   const [data, setData] = useState(null)
   const [err, setErr] = useState('')
-  const load = useCallback(() => { getMedia(property.id).then(setData).catch((e) => setErr(hospError(e))) }, [property.id])
+  const [missing, setMissing] = useState(false)
+  const load = useCallback(() => { getMedia(property.id).then(setData).catch((e) => { if (e?.response?.status === 404) setMissing(true); else setErr(hospError(e)) }) }, [property.id])
   useEffect(() => { load() }, [load])
 
+  if (missing) return null            // the photos service is not switched on yet on the server: show nothing rather than "Not Found"
   if (!data) return err ? <div style={errBox} role="alert">{err}</div> : null
   return (
     <section style={card} aria-label="Photos and video">

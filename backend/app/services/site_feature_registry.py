@@ -22,7 +22,7 @@ WA_ONLY_TIERS = ("automate",)
 # WEB-ONLY-1a: "chioma" is the web-chat-only plan (Chioma on the website, no WhatsApp). Only businesses whose product_mode is web_chat can
 # buy it, and websites never offer it. Its price is set in Superadmin pricing settings (not for sale until then).
 CHAT_ONLY_TIERS = ("chioma",)
-ADDON_KEYS = ("support_tickets", "renewals_winback", "dashboard_ask_data", "event_funnel", "extra_rep", "extra_wa_number", "booking")
+ADDON_KEYS = ("support_tickets", "renewals_winback", "dashboard_ask_data", "event_funnel", "extra_rep", "extra_wa_number", "booking", "hotel_branding")
 
 # Caps. "monthly" caps are consumed (site_usage_counters); "static" caps are a limit the feature reads (e.g. reps).
 CAPS = {
@@ -87,12 +87,13 @@ _F = {
     "extra_rep": ("Extra rep", "addon", None, True),
     "extra_wa_number": ("Extra WhatsApp number", "addon", None, True),
     "booking": ("Booking with reminders", "addon", None, True),   # BOOKING-ADDON-1: switches on selling_booking
+    "hotel_branding": ("Hotel booking page without the Opsra name", "addon", None, True),   # HOSP-3i: hides "Bookings powered by Opsra"
 }
 
 # ACCOUNT-PLANS: where a feature is checked. "site" needs a website (form, tracked links, per-site leads page);
 # "account" belongs to the organisation as a whole (web chat); "both" works for either (the default).
 _SITE_ONLY = ("form_instant_reply", "source_tracking", "my_leads_page")
-_ACCOUNT_ONLY = ("webchat_basic", "webchat_insights", "webchat_followups", "catalog_storefront")
+_ACCOUNT_ONLY = ("webchat_basic", "webchat_insights", "webchat_followups", "catalog_storefront", "hotel_branding")
 
 
 def _scope(key: str) -> str:
