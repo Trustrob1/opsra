@@ -193,6 +193,8 @@ def update_property(property_id: UUID, body: PropertyIn, db=Depends(get_supabase
 
 @router.get("/hospitality/properties/{property_id}/settings")
 def get_settings(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.hotel_staff(org):
+        return _deny()
     try:
         return ok(data=hosp.get_settings(db, _org_id(org), property_id))
     except hosp.HospError as e:
@@ -268,6 +270,8 @@ def delete_rate(rate_id: UUID, db=Depends(get_supabase), org=Depends(get_current
 
 @router.get("/hospitality/properties/{property_id}/units")
 def list_units(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.hotel_staff(org):
+        return _deny()
     try:
         return ok(data=hosp.list_units(db, _org_id(org), property_id))
     except hosp.HospError as e:
@@ -324,6 +328,8 @@ def apply_onboarding(db=Depends(get_supabase), org=Depends(get_current_org)):
 # ── HOSP-7b: the dashboard (money only for managers) ─────────────────────────────────────────────
 @router.get("/hospitality/properties/{property_id}/dashboard")
 def property_dashboard(property_id: UUID, day: Optional[date] = Query(None), db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.hotel_staff(org):
+        return _deny()
     try:
         return ok(data=dash.dashboard(db, _org_id(org), property_id, day, hosp.can_manage(org)))
     except hosp.HospError as e:
@@ -333,6 +339,8 @@ def property_dashboard(property_id: UUID, day: Optional[date] = Query(None), db=
 # ── HOSP-8a: the room board and in-house list ────────────────────────────────────────────────────
 @router.get("/hospitality/properties/{property_id}/board")
 def property_board(property_id: UUID, day: Optional[date] = Query(None), db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.hotel_staff(org):
+        return _deny()
     try:
         return ok(data=board.board(db, _org_id(org), property_id, day))
     except hosp.HospError as e:

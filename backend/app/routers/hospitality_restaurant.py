@@ -132,6 +132,8 @@ def _dump(model: BaseModel) -> dict:
 @router.get("/hospitality/properties/{property_id}/stock-items")
 def stock_items(property_id: UUID, kind: Optional[Literal["ingredient", "drink", "consumable"]] = Query(None),
                 archived: bool = Query(False), db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not (can_stock(org) or _perms(org).get("kitchen") is True or _perms(org).get("pos_cashier") is True):
+        return _deny()
     try:
         return ok(data=hs.list_items(db, _org_id(org), property_id, kind, archived=archived))
     except hosp.HospError as e:

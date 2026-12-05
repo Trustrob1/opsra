@@ -75,6 +75,13 @@ def can_manage(org_ctx: Optional[dict]) -> bool:
     return stock.is_manager(org_ctx) or (role.get("permissions") or {}).get("manage_property_settings") is True
 
 
+def hotel_staff(org_ctx: Optional[dict]) -> bool:
+    """Anyone who works in the hotel: a manager or a role with any hotel permission. Plain CRM roles are not."""
+    perms = ((org_ctx or {}).get("roles") or {}).get("permissions") or {}
+    keys = ("front_desk", "housekeeping", "hk_supervisor", "pos_cashier", "kitchen", "storekeeper", "view_guest_id")
+    return can_manage(org_ctx) or any(perms.get(k) is True for k in keys) or bool(stock.can_handle(org_ctx))
+
+
 def _text(v: Any, field: str, maxlen: int, required: bool = False) -> Optional[str]:
     s = " ".join(str(v or "").split())
     if not s:

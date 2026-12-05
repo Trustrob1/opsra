@@ -249,7 +249,7 @@ def test_cleaner_flow_over_http_and_who_may_do_what(client):
     base = "/api/v1/hospitality"
     assert client.post(f"{base}/units/{uid}/dirty").status_code == 200                       # owner
     client.state["org"] = _payload("sales_agent")                                                # no housekeeping rights
-    assert client.get(f"{base}/properties/{prop['id']}/housekeeping").status_code == 200
+    assert client.get(f"{base}/properties/{prop['id']}/housekeeping").status_code == 403
     assert client.post(f"{base}/units/{uid}/start").status_code == 403
     client.state["org"] = _payload("sales_agent", {"housekeeping": True})                      # a cleaner
     assert client.post(f"{base}/units/{uid}/start").status_code == 409                          # nobody assigned yet

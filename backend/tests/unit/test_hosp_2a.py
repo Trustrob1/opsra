@@ -432,7 +432,7 @@ def test_permissions_front_desk_manager_and_read_only_staff(client):
     db, prop, std, suite, units = client.env
     base = f"/api/v1/hospitality/properties/{prop['id']}"
     client.state["org"] = _payload("sales_agent")
-    assert client.get(f"{base}/calendar", params={"start": d(0), "days": 7}).status_code == 200
+    assert client.get(f"{base}/calendar", params={"start": d(0), "days": 7}).status_code == 403
     assert client.post(f"{base}/reservations", json=_booking_body(client.env)).status_code == 403
     client.state["org"] = _payload("sales_agent", {"front_desk": True})
     r = client.post(f"{base}/reservations", json=_booking_body(client.env, check_in=d(0), check_out=d(1)))

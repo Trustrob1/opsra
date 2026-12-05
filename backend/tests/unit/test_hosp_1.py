@@ -273,11 +273,11 @@ def test_validation_error_uses_the_envelope(client):
     assert r.status_code == 422 and r.json()["success"] is False and r.json()["error"]["field"] == "name"
 
 
-def test_staff_without_permission_can_read_but_not_change(client):
+def test_staff_without_permission_can_only_see_the_property_list_not_hotel_data(client):
     pid = client.post("/api/v1/hospitality/properties", json={"name": "Palm"}).json()["data"]["id"]
     client.state["org"] = _payload("sales_agent")
     assert client.get("/api/v1/hospitality/properties").status_code == 200
-    assert client.get(f"/api/v1/hospitality/properties/{pid}/settings").status_code == 200
+    assert client.get(f"/api/v1/hospitality/properties/{pid}/settings").status_code == 403
     assert client.post("/api/v1/hospitality/properties", json={"name": "Other"}).status_code == 403
     assert client.put(f"/api/v1/hospitality/properties/{pid}/settings", json={"currency": "USD"}).status_code == 403
     assert client.post("/api/v1/hospitality/onboarding/apply").status_code == 403

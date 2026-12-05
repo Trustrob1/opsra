@@ -107,6 +107,8 @@ def can_sign_off(org: dict) -> bool:
 
 @router.get("/hospitality/properties/{property_id}/housekeeping")
 def board(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_clean(org):
+        return _deny()
     try:
         return ok(data=hk.board(db, _org_id(org), property_id))
     except hosp.HospError as e:
@@ -115,6 +117,8 @@ def board(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_o
 
 @router.get("/hospitality/properties/{property_id}/issues")
 def issues(property_id: UUID, status: Optional[Literal["open", "resolved"]] = Query(None), db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_clean(org):
+        return _deny()
     try:
         return ok(data=hk.list_issues(db, _org_id(org), property_id, status))
     except hosp.HospError as e:

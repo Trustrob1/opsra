@@ -222,8 +222,8 @@ def test_void_and_refund_are_managers_only_and_read_only_staff_cannot_take_money
     base = f"/api/v1/hospitality/reservations/{rid}"
     entry = client.post(f"{base}/charges", json={"kind": "extra", "description": "Food", "amount_kobo": 100_000}).json()["data"]["entry"]["id"]
     rcpt = client.post(f"{base}/payments", json={"amount_kobo": 100_000, "method": "cash"}).json()["data"]["receipt"]["id"]
-    client.state["org"] = _payload("sales_agent")                                                   # read-only
-    assert client.get(f"{base}/folio").status_code == 200
+    client.state["org"] = _payload("sales_agent")                                                   # no hotel role
+    assert client.get(f"{base}/folio").status_code == 403
     assert client.post(f"{base}/payments", json={"amount_kobo": 100, "method": "cash"}).status_code == 403
     assert client.post(f"{base}/charges", json={"kind": "extra", "description": "x", "amount_kobo": 100}).status_code == 403
     assert client.get(f"{base}/confirmation").status_code == 403

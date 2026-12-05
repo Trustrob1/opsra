@@ -191,7 +191,7 @@ def test_routes_and_permissions(client, fake_stock):
     assert fake_stock[-1]["lines"][0]["quantity"] == 2000
     client.state["org"] = _payload("sales_agent", {"front_desk": True})           # staff who are not managers
     assert client.get(f"{base}/menu").status_code == 200 and client.get(f"{base}/tables").status_code == 200
-    assert client.get(f"{base}/stock-items").status_code == 200
+    assert client.get(f"{base}/stock-items").status_code == 403                 # front desk does not see stock
     assert client.post(f"{base}/menu", json={"name": "X"}).status_code == 403
     assert client.patch(f"/api/v1/hospitality/menu/{mid}", json={"price_kobo": 1}).status_code == 403
     assert client.post(f"{base}/tables", json={"name": "T9"}).status_code == 403

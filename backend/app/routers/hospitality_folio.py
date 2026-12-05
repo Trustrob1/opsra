@@ -71,6 +71,8 @@ class VoidIn(_Strict):
 
 @router.get("/hospitality/reservations/{reservation_id}/folio")
 def get_folio(reservation_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_front_desk(org):
+        return _deny()
     try:
         return ok(data=folio.get_folio(db, _org_id(org), reservation_id))
     except hosp.HospError as e:
@@ -158,6 +160,8 @@ class AccountPatch(_Strict):
 
 @router.get("/hospitality/properties/{property_id}/payment-accounts")
 def list_accounts(property_id: UUID, active: bool = False, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_front_desk(org):
+        return _deny()
     try:
         return ok(data=folio.list_accounts(db, _org_id(org), property_id, active_only=active))
     except hosp.HospError as e:
