@@ -29,6 +29,7 @@ from app.dependencies import get_current_org
 from app.models.common import ok
 from app.services import hospitality_media_service as media
 from app.services import hospitality_online_service as online
+from app.services import hospitality_roomorder_service as roomorder
 from app.services import hospitality_share_service as share
 from app.services import hospitality_service as hosp
 from app.services import plan_gate_service as plan_gate
@@ -120,6 +121,55 @@ def _done(data, response: Response):
 
 
 # ---------------------------------------------------------------- public (declared manage-first so "manage" is never read as a slug)
+class RoomLineIn(_Strict):
+    menu_item_id: str = Field(..., max_length=60)
+    quantity: int = Field(1, ge=1, le=10)
+    note: Optional[str] = Field(None, max_length=120)
+
+
+class RoomOrderIn(_Strict):
+    surname: str = Field(..., max_length=60)
+    pay: str = Field(..., pattern="^(room|paystack)$")
+    lines: list[RoomLineIn] = Field(..., min_length=1, max_length=20)
+    note: Optional[str] = Field(None, max_length=300)
+    website: Optional[str] = Field(None, max_length=200)      # honeypot
+
+
+# ---------------------------------------------------------------- HOSP-3k: room service from the QR code in the room
+@router.get("/public/room/order/{otoken}")
+def room_order_status(otoken: str, request: Request, response: Response, db=Depends(get_supabase)):
+    if (r := _limit(request, "ro", 120, 60)):
+        return r
+    try:
+        return _done(roomorder.status(db, otoken), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.get("/public/room/{token}")
+def room_menu(token: str, request: Request, response: Response, db=Depends(get_supabase)):
+    if (r := _limit(request, "rm", 60, 60)):
+        return r
+    try:
+        return _done(roomorder.menu(db, token), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/public/room/{token}/order")
+def room_order(token: str, body: RoomOrderIn, request: Request, response: Response, db=Depends(get_supabase)):
+    if body.website:                                           # a bot: look like it worked, do nothing
+        return _done({"token": "x", "status": "waiting", "total_kobo": 0}, response)
+    if (r := _limit(request, "rp", 8, 600)):
+        return r
+    if wc.rate_limited(f"stayroom:{token[:24]}", 12, 600):     # guessing surnames for one room
+        return _fail(hosp.HospError("RATE_LIMITED", "Too many tries. Please ask reception for help.", 429))
+    try:
+        return _done(roomorder.place(db, token, {**body.model_dump(), "lines": [ln.model_dump() for ln in body.lines]}), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
 @router.get("/public/stay/manage/{token}")
 def manage_view(token: str, request: Request, response: Response, db=Depends(get_supabase)):
     if (r := _limit(request, "mv", 60, 60)):

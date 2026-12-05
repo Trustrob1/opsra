@@ -383,7 +383,47 @@ def settle(db, org_id: str, p: dict) -> bool:
         _tell_manager(db, org_id, f"An online payment for {r.get('guest_name')} was taken but could not be recorded on the bill. Please add it by hand.", r["id"])
     rs._event(db, org_id, r["id"], "online_paid", None, {"amount_kobo": _int(p["amount_kobo"]), "kind": p.get("kind")})
     _confirmation_email(db, org_id, r)
+    _confirmation_whatsapp(db, org_id, r)
     return True
+
+
+# ---------------------------------------------------------------- WhatsApp (HOSP-3j): approved templates, because the guest has not messaged us first
+CONFIRM_TEMPLATE = "hotel_booking_confirmed"     # {{1}} first name, {{2}} hotel, {{3}} check-in, {{4}} check-out, {{5}} room type, {{6}} reference
+CANCEL_TEMPLATE = "hotel_booking_cancelled"      # {{1}} first name, {{2}} hotel, {{3}} check-in, {{4}} what happens to the money
+FREE_TEMPLATE = "hotel_room_available"           # {{1}} first name, {{2}} hotel, {{3}} dates, {{4}} booking link
+
+
+def _first(name: Any) -> str:
+    return (str(name or "").strip().split(" ")[0] or "there")[:40]
+
+
+def _whatsapp(db, org_id: str, phone: Optional[str], text: str, template: str, variables: list) -> bool:
+    """Send one WhatsApp message with the business's own number; True when Meta accepted it. Never raises, never blocks a booking.
+    The guest is not a lead, so there is no 24-hour window to use: the approved template goes."""
+    digits = folio._digits(phone)
+    if not digits:
+        return False
+    try:
+        from app.services.whatsapp_service import send_booking_message
+        res = send_booking_message(db, org_id, {"id": None, "whatsapp": digits, "phone": digits}, text, template, [str(v)[:200] for v in variables])
+        return bool(res.get("sent"))
+    except Exception:
+        logger.warning("hotel whatsapp failed org=%s", org_id, exc_info=True)
+        return False
+
+
+def _confirmation_whatsapp(db, org_id: str, r: dict) -> None:
+    try:
+        prop = rs._property(db, org_id, r["property_id"])
+        types = {t["id"]: t["name"] for t in hosp.list_unit_types(db, org_id, r["property_id"])}
+        t = types.get(r.get("unit_type_id"), "Room")
+        ref = str(r["id"])[:8].upper()
+        text = (f"Hello {_first(r.get('guest_name'))}, your booking at {prop.get('name')} is confirmed. {t}, {_nice(r['check_in'])} to {_nice(r['check_out'])}. "
+                f"Reference {ref}. We look forward to hosting you.")
+        _whatsapp(db, org_id, r.get("guest_phone"), text, CONFIRM_TEMPLATE,
+                  [_first(r.get("guest_name")), prop.get("name") or "the hotel", _nice(r["check_in"]), _nice(r["check_out"]), t, ref])
+    except Exception:
+        logger.warning("online booking: confirmation whatsapp failed", exc_info=True)
 
 
 def _confirmation_email(db, org_id: str, r: dict) -> None:
@@ -485,6 +525,12 @@ def cancel(db, token: str) -> dict:
     elif p and p.get("status") == "pending":
         db.table("hotel_online_payments").update({"status": "cancelled", "updated_at": rs._now()}).eq("id", p["id"]).execute()
     rs.cancel(db, org_id, None, r["id"], "Cancelled online by the guest")
+    try:
+        money = ("Your refund of " + folio._money(refund) + (" is on its way." if outcome == "refunded" else " will be sent to you by the hotel.")) if outcome in ("refunded", "refund_due") else "No refund is due under the cancellation policy."
+        _whatsapp(db, org_id, r.get("guest_phone"), f"Hello {_first(r.get('guest_name'))}, your booking at {prop.get('name')} for {_nice(r['check_in'])} is cancelled. {money}",
+                  CANCEL_TEMPLATE, [_first(r.get("guest_name")), prop.get("name") or "the hotel", _nice(r["check_in"]), money])
+    except Exception:
+        logger.warning("online cancel: whatsapp failed", exc_info=True)
     return {"cancelled": True, "refund": outcome, "refund_kobo": refund if outcome in ("refunded", "refund_due") else 0}
 
 
@@ -566,8 +612,14 @@ def notify_waitlist(db, org_id: str, property_id: Any) -> int:
             link = f"{base}?check_in={ci.isoformat()}&check_out={co.isoformat()}" if base else ""
             mailed = _email(w.get("email"), prop.get("name"), f"A room is free at {prop.get('name')}",
                             [f"Hello {w.get('name')}, a room has become free at {prop.get('name')} for {ci.isoformat()} to {co.isoformat()}.", "Book it before someone else does:", link])
+            texted = False
+            if w.get("phone"):
+                dates = f"{_nice(ci)} to {_nice(co)}"
+                texted = _whatsapp(db, org_id, w.get("phone"), f"Hello {_first(w.get('name'))}, a room has become free at {prop.get('name')} for {dates}. Book it before someone else does: {link}",
+                                   FREE_TEMPLATE, [_first(w.get("name")), prop.get("name") or "the hotel", dates, link or "the booking page"])
             db.table("hotel_waitlist").update({"status": "notified", "notified_at": rs._now()}).eq("id", w["id"]).execute()
             sent += 1
+            mailed = mailed or texted
             if not mailed:
                 _tell_manager(db, org_id, f"A room is free for {w.get('name')} ({w.get('phone') or w.get('email')}), who is on the waiting list. Please let them know.", w["id"])
         return sent

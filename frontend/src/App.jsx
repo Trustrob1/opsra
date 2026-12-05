@@ -257,6 +257,13 @@ export default function App() {
     const StayPage = require('./pages/StayPage').default
     return <StayPage slug={_stayMatch?.[1]} token={_stayManage?.[1]} />
   }
+  // HOSP-3k — a guest orders room service from the QR code in their room (/room/:code) and follows the order (/room/order/:token); no login.
+  const _roomOrder = window.location.pathname.match(/^\/room\/order\/([A-Za-z0-9_-]{16,80})$/)
+  const _roomMatch = window.location.pathname.match(/^\/room\/([A-Za-z0-9_-]{16,80})$/)
+  if (_roomOrder || _roomMatch) {
+    const RoomOrderPage = require('./pages/RoomOrderPage').default
+    return <RoomOrderPage code={_roomMatch?.[1]} orderToken={_roomOrder?.[1]} />
+  }
   // BOOKING-1 — a lead's private booking page (the token names the lead and the business; no login).
   const _bookMatch = window.location.pathname.match(/^\/b\/([A-Za-z0-9_-]{20,64})$/)
   if (_bookMatch) {

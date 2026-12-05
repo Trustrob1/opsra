@@ -15,6 +15,7 @@ import {
   getKitchen, setLineStatus, getInHouse, getMenu, getTables, getSections, getPaymentAccounts, hospError, toNaira,
 } from '../../services/hospitality.service'
 import { printBill, printSlip } from './printBill'
+import GuestOrders from './GuestOrders'
 
 const tap = { minHeight: 44 }
 const money = (k) => naira(toNaira(k))
@@ -55,6 +56,7 @@ export function OrdersTab({ property, setErr }) {
   }
   return (
     <div style={{ display: 'grid', gap: 12 }}>
+      <GuestOrders property={property} setErr={setErr} onChanged={load} />
       <div style={{ ...card, padding: 14 }}>
         <div style={{ ...lab, marginBottom: 8 }}>New order</div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end' }}>

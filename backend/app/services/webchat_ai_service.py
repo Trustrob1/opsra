@@ -196,8 +196,16 @@ def build_system_prompt(db, s: dict, cfg: dict, text: str) -> str:
                 title = next(c["title"] for c in cat if c["id"] == str(viewing_id))
                 changing.append(f"The visitor opened this chat from the page of {sanitise_for_prompt(title, max_length=80)} "
                                 f"(id={viewing_id}); questions like \"is it available\" or \"how much\" are about that product unless they say otherwise.")
+    try:                                                      # HOSP-3i: hotel rooms, from the business's own system
+        from app.services import hospitality_chioma_service as hotel
+        hotel_block = hotel.prompt_block(db, s["org_id"], web=True)
+    except Exception:
+        hotel_block = ""
+    if hotel_block:
+        changing.append(f"<hotel>\n{hotel_block}\n</hotel>")
     changing.append('Reply with ONLY a JSON object: {"reply": "<your reply>", "handoff": true|false, "offer_team": true|false'
-                    + (', "products": ["<id>"]' if cfg.get("shop_enabled") else '') + '}.')
+                    + (', "products": ["<id>"]' if cfg.get("shop_enabled") else '')
+                    + (', "check_rooms": {"check_in": "YYYY-MM-DD", "check_out": "YYYY-MM-DD", "adults": N, "children": N, "property": "<booking page id>"} (only when the visitor gave dates for a room)' if hotel_block else '') + '}.')
     return "\n\n".join(stable) + CACHE_SPLIT + "\n\n".join(changing)
 
 
@@ -242,6 +250,9 @@ def parse_reply(raw: str) -> Optional[dict]:
         out["offer_team"] = True
     if prods:
         out["products"] = prods
+    cr = obj.get("check_rooms") if isinstance(obj, dict) else None
+    if isinstance(cr, dict):
+        out["check_rooms"] = {k: cr.get(k) for k in ("check_in", "check_out", "adults", "children", "property")}      # HOSP-3i: only these, checked later by the hotel service
     return out
 
 
@@ -294,6 +305,17 @@ def answer(db, s: dict, cfg: dict, text: str) -> Optional[dict]:
                 system_cache=True, org_id=s["org_id"], db=db, function_name=FUNCTION_NAME,
             )
             out = parse_reply(raw)
+            if out is not None and out.get("check_rooms"):
+                ask = out.pop("check_rooms")                    # HOSP-3i: the room facts are written by the hotel system, not by the model
+                try:
+                    from app.services import hospitality_chioma_service as _hotel
+                    sys_reply = _hotel.answer(db, s["org_id"], {"check_rooms": ask}, compact=True)
+                except Exception:
+                    sys_reply = None
+                if sys_reply:
+                    taken = False
+                    wc.set_state(db, s, ai_turns=int((s.get("state") or {}).get("ai_turns") or 0) + 1)
+                    return {"reply": sys_reply, "handoff": False}      # system-computed: no fact check against the model's own facts
             if out is not None:
                 from app.services import webchat_handover_service as _ho
                 out["reply"] = _ho.fix_availability(cfg, out["reply"])      # AWAY: never "chat now" when the team is not online

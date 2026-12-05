@@ -18,3 +18,8 @@ export const holdStay       = (slug, body) => pub.post(`/api/v1/public/stay/${en
 export const joinStayWaitlist = (slug, body) => pub.post(`/api/v1/public/stay/${encodeURIComponent(slug)}/waitlist`, body).then(unwrap)
 export const getStayBooking = (token) => pub.get(`/api/v1/public/stay/manage/${token}`).then(unwrap)
 export const cancelStayBooking = (token) => pub.post(`/api/v1/public/stay/manage/${token}/cancel`).then(unwrap)
+
+// HOSP-3k - room service from the QR code in the room
+export const getRoomMenu    = (token) => pub.get(`/api/v1/public/room/${token}`).then(unwrap)
+export const placeRoomOrder = (token, body) => pub.post(`/api/v1/public/room/${token}/order`, body).then(unwrap)
+export const getRoomOrder   = (otoken) => pub.get(`/api/v1/public/room/order/${otoken}`).then(unwrap)

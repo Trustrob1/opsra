@@ -204,3 +204,12 @@ export const getShareQr    = async (id, source = 'qr', download = false) => {
   const r = await api.get(`/api/v1/hospitality/properties/${id}/share/qr.svg`, { params: { s: source, download: download ? 1 : undefined }, responseType: 'text', transformResponse: (x) => x })
   return r.data
 }
+
+// HOSP-3k - orders guests place from the QR code in their room, and the codes themselves
+export const getGuestOrders    = (id) => api.get(`${P(id)}/guest-orders`).then(d)
+export const confirmGuestOrder = (oid) => api.post(`/api/v1/hospitality/guest-orders/${oid}/confirm`).then(d)
+export const declineGuestOrder = (oid, reason) => api.post(`/api/v1/hospitality/guest-orders/${oid}/decline`, { reason: reason || null }).then(d)
+export const getRoomCodes      = (id) => api.get(`${P(id)}/room-codes`).then(d)
+export const newRoomCode       = (unitId) => api.post(`/api/v1/hospitality/rooms/${unitId}/room-code/new`).then(d)
+export const roomCodeQrUrl     = (id, unitId) => `${P(id)}/room-codes/${unitId}/qr.svg`
+export const getRoomCodeQr     = (id, unitId) => api.get(roomCodeQrUrl(id, unitId), { responseType: 'text', transformResponse: (x) => x }).then((r) => r.data)

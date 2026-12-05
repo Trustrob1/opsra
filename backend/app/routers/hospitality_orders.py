@@ -22,7 +22,7 @@ from __future__ import annotations
 from typing import Literal, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.database import get_supabase
@@ -30,6 +30,7 @@ from app.dependencies import get_current_org
 from app.models.common import ok
 from app.routers.hospitality import _deny, _fail
 from app.routers.hospitality_reservations import _org_id, _perms, _user_id
+from app.services import hospitality_roomorder_service as roomorder
 from app.services import hospitality_service as hosp
 from app.services import orders_service as orders
 from app.services import plan_gate_service as plan_gate
@@ -213,3 +214,74 @@ def in_house(property_id: UUID, db=Depends(get_supabase), org=Depends(get_curren
         return ok(data=orders.in_house(db, _org_id(org), property_id))
     except hosp.HospError as e:
         return _fail(e)
+
+
+# ---------------------------------------------------------------- HOSP-3k: orders guests place from the QR code in their room
+class DeclineIn(_Strict):
+    reason: Optional[str] = Field(None, max_length=200)
+
+
+@router.get("/hospitality/properties/{property_id}/guest-orders")
+def guest_orders(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_order(org):
+        return _deny()
+    try:
+        return ok(data=roomorder.waiting(db, _org_id(org), property_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/guest-orders/{order_id}/confirm")
+def guest_order_confirm(order_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_order(org):
+        return _deny()
+    try:
+        return ok(data=roomorder.confirm(db, _org_id(org), _user_id(org), order_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/guest-orders/{order_id}/decline")
+def guest_order_decline(order_id: UUID, body: DeclineIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_order(org):
+        return _deny()
+    try:
+        return ok(data=roomorder.decline(db, _org_id(org), _user_id(org), order_id, body.reason))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.get("/hospitality/properties/{property_id}/room-codes")
+def room_codes(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return _deny()
+    try:
+        return ok(data=roomorder.room_codes(db, _org_id(org), property_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/rooms/{unit_id}/room-code/new")
+def room_code_new(unit_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return _deny()
+    try:
+        return ok(data=roomorder.rotate_code(db, _org_id(org), unit_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.get("/hospitality/properties/{property_id}/room-codes/{unit_id}/qr.svg")
+def room_code_qr(property_id: UUID, unit_id: UUID, download: bool = False, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return _deny()
+    try:
+        row = next((c for c in roomorder.room_codes(db, _org_id(org), property_id) if str(c["unit_id"]) == str(unit_id)), None)
+    except hosp.HospError as e:
+        return _fail(e)
+    if not row:
+        return _fail(hosp._missing("Room"))
+    headers = {"Cache-Control": "no-store"}
+    if download:
+        headers["Content-Disposition"] = f'attachment; filename="room-{row["number"]}-qr.svg"'
+    return Response(content=roomorder.qr_svg(row["url"]), media_type="image/svg+xml", headers=headers)
