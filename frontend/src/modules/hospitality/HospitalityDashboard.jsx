@@ -19,6 +19,25 @@ function Tile({ label, value, note, go }) {
   return go ? <button type="button" onClick={go} style={{ border: 0, background: 'none', padding: 0, cursor: 'pointer', fontFamily: ds.fontDm, display: 'block', width: '100%' }}>{body}</button> : body
 }
 
+function Forecast({ days }) {
+  if (!days || days.length === 0) return null
+  const max = Math.max(40, ...days.map((x) => x.pct))
+  const short = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'short' })
+  return (
+    <div style={card}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}><div style={lab}>Occupancy, next {days.length} days</div><span style={{ color: ds.gray, fontSize: 13 }}>Held, confirmed and checked-in bookings</span></div>
+      <div role="img" aria-label={`Occupancy for the next ${days.length} days: ${days.map((x) => `${short(x.date)} ${x.pct}%`).join(', ')}`} style={{ display: 'flex', alignItems: 'flex-end', gap: 6, height: 150, marginTop: 10, borderBottom: `1px solid ${ds.border}` }}>
+        {days.map((x, i) => (
+          <div key={x.date} style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', height: '100%', gap: 3 }}>
+            <span style={{ fontSize: 11, color: ds.gray }}>{x.pct}%</span>
+            <span style={{ width: '100%', height: `${Math.max(3, Math.round(105 * x.pct / max))}px`, borderRadius: '6px 6px 0 0', background: i === 0 ? '#2467E3' : '#A9BEF2' }} />
+          </div>))}
+      </div>
+      <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>{days.map((x) => <span key={x.date} style={{ flex: 1, textAlign: 'center', fontSize: 11, color: ds.gray }}>{short(x.date)}</span>)}</div>
+    </div>
+  )
+}
+
 const TILE = { occupied: '#2467E3', leaving: '#2467E3', arriving: '#0E9F8E', vacant: '#1E8E5A', dirty: '#D97706', cleaning: '#8B5CF6', out_of_service: '#C0392B' }
 
 export function HospitalityDashboard({ property, onGo }) {
@@ -37,6 +56,7 @@ export function HospitalityDashboard({ property, onGo }) {
         <Tile label="In-house guests" value={d.in_house} note={`${d.arrivals_count} arriving · ${d.departures_count} leaving today`} go={onGo && (() => onGo('all'))} />
         <Tile label="Stock alerts" value={d.stock.expiring + d.stock.out} note={`${d.stock.out} out of stock · ${d.stock.expiring} expiring this week`} />
       </div>
+      <Forecast days={d.forecast} />
       <div style={{ display: 'grid', gap: 14, gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', alignItems: 'start' }}>
         {rev && (
           <div style={card}>

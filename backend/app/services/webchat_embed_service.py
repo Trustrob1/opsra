@@ -77,7 +77,8 @@ def record_seen(db, org_id: str, origin: Optional[str], own_hosts: tuple = ()) -
             return
         k = (org_id, host)
         now = time.monotonic()
-        if _SEEN_WRITTEN.get(k, 0) > now - SEEN_EVERY_S:
+        last = _SEEN_WRITTEN.get(k)
+        if last is not None and last > now - SEEN_EVERY_S:      # a missing key is not 'just written' (monotonic time is small after a restart)
             return
         if len(_SEEN_WRITTEN) > 2000:
             _SEEN_WRITTEN.clear()

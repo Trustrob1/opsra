@@ -169,7 +169,8 @@ def record_seen(db, org_id: str, property_id: Any, origin: Optional[str], own_ho
             return
         k = (str(property_id), host)
         now = time.monotonic()
-        if _SEEN.get(k, 0) > now - SEEN_EVERY_S:
+        last = _SEEN.get(k)
+        if last is not None and last > now - SEEN_EVERY_S:      # (a missing key must not count: monotonic time is small just after a restart)
             return
         if len(_SEEN) > 2000:
             _SEEN.clear()

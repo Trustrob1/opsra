@@ -91,12 +91,18 @@ export default function RoomsBoard({ property, canAct, canManage, initialFilter 
               const g = r.guest
               return (
                 <button key={r.unit_id} type="button" aria-pressed={on} onClick={() => setSel(r.unit_id)}
-                  style={{ textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 2, background: '#fff', borderRadius: 14, padding: 14, cursor: 'pointer', fontFamily: ds.fontDm, border: `2px solid ${on ? '#2467E3' : ds.border}`, boxShadow: on ? '0 0 0 3px #DCE8FD' : 'none' }}>
-                  <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}><b style={{ fontSize: 19, color: ds.dark }}>{r.number}</b><span style={chip(r.status)}>{STATUS[r.status][0]}</span></span>
-                  <span style={{ fontSize: 12, color: ds.gray }}>{r.type}</span>
-                  <span style={{ marginTop: 10, fontWeight: 700, color: ds.dark, fontSize: 15, minHeight: 20 }}>{g ? g.name : 'No guest'}</span>
-                  <span style={{ fontSize: 13, color: ds.gray, minHeight: 18 }}>{g ? `${niceDay(g.check_in)} to ${niceDay(g.check_out)}` : r.next ? `Next: ${niceDay(r.next.check_in)}` : ''}</span>
-                  {g && g.balance_kobo !== null && <span style={{ marginTop: 8, fontSize: 13, display: 'flex', justifyContent: 'space-between', width: '100%' }}><span style={{ color: ds.gray }}>Balance</span><b style={{ color: g.balance_kobo > 0 ? '#9B2C2C' : '#1F7A44' }}>{money(g.balance_kobo)}</b></span>}
+                  style={{ textAlign: 'left', display: 'flex', flexDirection: 'column', background: '#fff', borderRadius: 14, padding: 0, overflow: 'hidden', cursor: 'pointer', fontFamily: ds.fontDm, border: `2px solid ${on ? '#2467E3' : ds.border}`, boxShadow: on ? '0 0 0 3px #DCE8FD' : 'none' }}>
+                  <span style={{ display: 'block', position: 'relative', width: '100%', height: 96, background: r.photo ? `#EEF1F5 url(${r.photo}) center / cover no-repeat` : 'linear-gradient(135deg, #EEF1F5, #DCE3EE)' }}>
+                    <b style={{ position: 'absolute', left: 8, top: 8, background: 'rgba(255,255,255,0.94)', color: ds.dark, borderRadius: 999, padding: '2px 10px', fontSize: 15 }}>{r.number}</b>
+                    <span style={{ position: 'absolute', right: 8, top: 8, ...chip(r.status) }}>{STATUS[r.status][0]}</span>
+                  </span>
+                  <span style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '10px 12px 12px', width: '100%', boxSizing: 'border-box' }}>
+                    <span style={{ fontSize: 12, color: ds.gray }}>{r.type}</span>
+                    <span style={{ fontWeight: 700, color: ds.dark, fontSize: 15, minHeight: 20 }}>{g ? g.name : 'No guest'}</span>
+                    {g && g.status === 'checked_in' && g.nights > 0 && <span aria-hidden="true" style={{ display: 'block', height: 6, borderRadius: 3, background: '#EEF1F5', overflow: 'hidden' }}><span style={{ display: 'block', height: '100%', width: `${Math.min(100, Math.round(100 * g.night_no / g.nights))}%`, background: '#2467E3' }} /></span>}
+                    <span style={{ fontSize: 13, color: ds.gray, minHeight: 18 }}>{g ? (g.status === 'checked_in' ? `Night ${g.night_no} of ${g.nights}` : `${niceDay(g.check_in)} to ${niceDay(g.check_out)}`) : r.next ? `Next: ${niceDay(r.next.check_in)}` : ''}</span>
+                    {g && g.balance_kobo !== null && <span style={{ fontSize: 13, display: 'flex', justifyContent: 'space-between', width: '100%' }}><span style={{ color: ds.gray }}>Balance</span><b style={{ color: g.balance_kobo > 0 ? '#9B2C2C' : '#1F7A44' }}>{money(g.balance_kobo)}</b></span>}
+                  </span>
                 </button>)
             })}
           </section>

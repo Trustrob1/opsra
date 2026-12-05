@@ -117,6 +117,19 @@ def _revenue(db, org_id: str, pid: str, day: date, tonight: list) -> dict:
     return {"total_kobo": total, "departments": rows}
 
 
+def _forecast(db, org_id: str, pid: str, day: date, total: int, days: int = 14) -> list:
+    """HOSP-8b: how full the hotel is each of the next days (rooms taken by held, confirmed or checked-in bookings, check-out day is free)."""
+    if not total:
+        return []
+    rows = rs._rows(db.table("reservations").select("check_in, check_out, status").eq("org_id", org_id).eq("property_id", pid).in_("status", ["held", "confirmed", "checked_in"]).execute())
+    out = []
+    for i in range(days):
+        d = day + timedelta(days=i)
+        n = sum(1 for r in rows if str(r["check_in"])[:10] <= d.isoformat() < str(r["check_out"])[:10])
+        out.append({"date": d.isoformat(), "occupied": n, "pct": min(100, round(100 * n / total))})
+    return out
+
+
 def dashboard(db, org_id: str, property_id: Any, day: Optional[date] = None, with_money: bool = True) -> dict:
     prop = hosp._property(db, org_id, property_id)
     pid = str(prop["id"])
@@ -133,6 +146,7 @@ def dashboard(db, org_id: str, property_id: Any, day: Optional[date] = None, wit
     out["stock"] = {"expiring": len(expiring), "out": len(out_of_stock),
                     "items": ([{"label": b.get("label") or b.get("title"), "what": "expiring", "days_left": b.get("days_left")} for b in expiring[:3]]
                               + [{"label": i["label"], "what": "out"} for i in out_of_stock[:3]])}
+    out["forecast"] = _safe("forecast", lambda: _forecast(db, org_id, pid, day, total), [])
     out["needs_decision"] = _safe("decisions", lambda: recon.needs_decision(db, org_id, pid, 3, with_money), [])[:5]
     unbilled = _safe("minibar", lambda: [c for c in rs._rows(db.table("minibar_checks").select("total_kobo, billed, checked_at").eq("org_id", org_id).eq("property_id", pid).execute())
                                          if c.get("total_kobo") and not c.get("billed")], [])

@@ -69,6 +69,12 @@ def board(db, org_id: str, property_id: Any, day: Optional[date] = None) -> dict
     day = day or recon.today()
     units = rs._rows(db.table("units").select("id, number, hk_status, unit_type_id, is_active").eq("org_id", org_id).eq("property_id", pid).eq("is_active", True).execute())[:MAX_ROOMS]
     types = {str(t["id"]): t.get("name") for t in rs._rows(db.table("unit_types").select("id, name").eq("org_id", org_id).eq("property_id", pid).execute())}
+    photos: dict = {}                                                                   # HOSP-8b: the first photo of each room type, else the hotel's own
+    try:
+        for m in sorted(rs._rows(db.table("hotel_media").select("unit_type_id, url, position, kind").eq("org_id", org_id).eq("property_id", pid).eq("kind", "photo").execute()), key=lambda m: _int(m.get("position"))):
+            photos.setdefault(str(m.get("unit_type_id") or ""), m.get("url"))
+    except Exception:
+        logger.warning("board: photos unavailable", exc_info=True)
     res = rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", pid).in_("status", ["checked_in", "held", "confirmed"])
                    .gt("check_out", (day - timedelta(days=1)).isoformat()).execute())   # check_out == today is still in the building
     by_unit: dict = {}
@@ -100,7 +106,7 @@ def board(db, org_id: str, property_id: Any, day: Optional[date] = None) -> dict
         else:
             status = "vacant"
         nxt = later[0] if later else None
-        rooms.append({"unit_id": u["id"], "number": u.get("number"), "type": types.get(str(u.get("unit_type_id"))), "hk_status": hk, "status": status,
+        rooms.append({"unit_id": u["id"], "number": u.get("number"), "type": types.get(str(u.get("unit_type_id"))), "photo": photos.get(str(u.get("unit_type_id"))) or photos.get(""), "hk_status": hk, "status": status,
                       "guest": _guest(db, org_id, cur, day) if cur else None,
                       "next": ({"name": nxt.get("guest_name"), "check_in": nxt.get("check_in"), "nights": _int(nxt.get("nights"))} if nxt else None)})
     counts = {"all": len(rooms)}
