@@ -107,7 +107,11 @@ function RoomCard({ unit, perms, reload, setErr, setup, staff, meId }) {
         </div>)}
 
       {unit.hk_status === 'dirty' && canClean && mode === '' && (
-        <div style={{ marginTop: 10 }}><button type="button" style={disabled({ ...btnP, ...tap }, busy)} disabled={busy} onClick={() => run(() => startCleaning(unit.id), () => setMode('checklist'))}>Start cleaning</button></div>)}
+        <div style={{ marginTop: 10 }}>
+          <button type="button" style={disabled({ ...btnP, ...tap }, busy || !t?.assigned_to)} disabled={busy || !t?.assigned_to}
+            onClick={() => run(() => startCleaning(unit.id), () => setMode('checklist'))}>Start cleaning</button>
+          {!t?.assigned_to && <div style={{ fontSize: 13, color: ds.gray, marginTop: 6 }}>{canSign ? 'Pick who will clean this room first.' : 'Ask a supervisor to assign this room first.'}</div>}
+        </div>)}
 
       {unit.hk_status === 'cleaning' && t && open && (
         <div style={{ marginTop: 10 }}>

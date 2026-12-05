@@ -6,7 +6,7 @@ from app.services import housekeeping_service as hk
 from tests.unit.test_hosp_2a import (  # noqa: F401  (fixtures are reused)
     ORG, USER, TODAY, DB, book, client, d, env, fixed_today, _payload,
 )
-from tests.unit.test_hosp_4a import hk_of, dirty_room
+from tests.unit.test_hosp_4a import hk_of, dirty_room, start_it
 
 ANNA, BOLA = "11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"
 LOC = "33333333-3333-4333-8333-333333333333"
@@ -41,7 +41,7 @@ def set_store(db, prop, lines=None):
 
 
 def ready_to_finish(db, unit, who=USER):
-    hk.start(db, ORG, who, unit["id"])
+    start_it(db, ORG, who, unit["id"])
     for i in range(len(hk._live_task(db, ORG, unit["id"])["checklist"])):
         hk.tick(db, ORG, who, unit["id"], i, True)
 
@@ -71,17 +71,22 @@ def test_a_room_assigned_to_someone_else_cannot_be_started_by_a_cleaner_but_a_su
     u = dirty_room(env)
     hk.assign(db, ORG, USER, u["id"], ANNA)
     with pytest.raises(hosp.HospError) as e:
-        hk.start(db, ORG, BOLA, u["id"])
+        start_it(db, ORG, BOLA, u["id"])
     assert e.value.status == 409
-    hk.start(db, ORG, BOLA, u["id"], can_sign=True)
+    start_it(db, ORG, BOLA, u["id"], can_sign=True)
     assert hk_of(db, u) == "cleaning"
 
 
-def test_starting_an_unassigned_room_takes_it(env):
+def test_an_unassigned_room_cannot_be_started_until_someone_is_assigned(env):
     db, prop, std, suite, units = env
     u = dirty_room(env)
+    with pytest.raises(hosp.HospError) as e:
+        hk.start(db, ORG, ANNA, u["id"])
+    assert "Assign room" in str(e.value.message if hasattr(e.value, "message") else e.value)
+    assert hk_of(db, u) == "dirty"
+    hk._patch_task(db, ORG, hk._live_task(db, ORG, u["id"])["id"], {"assigned_to": ANNA})
     hk.start(db, ORG, ANNA, u["id"])
-    assert hk._live_task(db, ORG, u["id"])["assigned_to"] == ANNA
+    assert hk_of(db, u) == "cleaning"
 
 
 def test_finishing_with_supplies_deducts_stock_once_and_records_them(env, staff_and_stock):
@@ -125,7 +130,7 @@ def test_incomplete_checklist_deducts_nothing(env, staff_and_stock):
     db, prop, std, suite, units = env
     set_store(db, prop)
     u = dirty_room(env)
-    hk.start(db, ORG, USER, u["id"])
+    start_it(db, ORG, USER, u["id"])
     with pytest.raises(hosp.HospError):
         hk.finish(db, ORG, USER, u["id"], None, [{"product_id": SOAP, "variant": "", "quantity": 1}])
     assert staff_and_stock == []

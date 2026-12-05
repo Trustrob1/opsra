@@ -147,12 +147,12 @@ def start(db, org_id: str, user_id: Optional[str], unit_id: Any, can_sign: bool 
     if task["status"] != "open":
         raise hosp.HospError("INVALID_STATE", "Someone has already started this room.", 409)
     mine = task.get("assigned_to")
-    if mine and user_id and str(mine) != str(user_id) and not can_sign:
+    if not mine:
+        raise hosp.HospError("INVALID_STATE", f"Assign room {unit['number']} to a cleaner before cleaning starts.", 409)
+    if user_id and str(mine) != str(user_id) and not can_sign:
         who = inv.staff_names(db, org_id, [mine]).get(mine) or "someone else"
         raise hosp.HospError("INVALID_STATE", f"Room {unit['number']} is assigned to {who}. Ask a supervisor to change it.", 409)
     patch = {"status": "cleaning", "started_by": user_id, "started_at": rs._now()}
-    if not mine and user_id:       # whoever starts an unassigned room takes it
-        patch.update({"assigned_to": user_id, "assigned_by": user_id, "assigned_at": rs._now()})
     _patch_task(db, org_id, task["id"], patch)
     _set_unit(db, org_id, unit["id"], "cleaning")
     return {**task, **patch}

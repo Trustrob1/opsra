@@ -15,6 +15,16 @@ def hk_of(db, unit):
     return next(u for u in db.t["units"] if u["id"] == unit["id"])["hk_status"]
 
 
+def start_it(db, org, who, unit_id, **kw):
+    """Start cleaning the way the app does: a room must have someone assigned first."""
+    unit = hk._unit(db, org, unit_id)
+    if unit.get("hk_status") == "dirty":
+        task = hk.ensure_task(db, org, unit, "manual")
+        if not task.get("assigned_to"):
+            hk._patch_task(db, org, task["id"], {"assigned_to": who})
+    return hk.start(db, org, who, unit_id, **kw)
+
+
 def dirty_room(env, number="101"):
     db, prop, std, suite, units = env
     u = units[number]
@@ -23,7 +33,7 @@ def dirty_room(env, number="101"):
 
 
 def clean_it(db, unit, tick_all=True):
-    hk.start(db, ORG, USER, unit["id"])
+    start_it(db, ORG, USER, unit["id"])
     n = len(hk._live_task(db, ORG, unit["id"])["checklist"])
     for i in range(n):
         hk.tick(db, ORG, USER, unit["id"], i, True)
@@ -82,13 +92,13 @@ def test_cleaning_rules(env):
     db, prop, std, suite, units = env
     u = units["101"]
     with pytest.raises(hosp.HospError):
-        hk.start(db, ORG, USER, u["id"])                                 # a clean room is not waiting
+        start_it(db, ORG, USER, u["id"])                                 # a clean room is not waiting
     dirty_room(env)
     with pytest.raises(hosp.HospError):
         hk.tick(db, ORG, USER, u["id"], 0, True)                         # not started
-    hk.start(db, ORG, USER, u["id"])
+    start_it(db, ORG, USER, u["id"])
     with pytest.raises(hosp.HospError):
-        hk.start(db, ORG, USER, u["id"])                                 # already started
+        start_it(db, ORG, USER, u["id"])                                 # already started
     with pytest.raises(hosp.HospError) as e:
         hk.finish(db, ORG, USER, u["id"])                                # nothing ticked
     assert e.value.field == "checklist"
@@ -101,7 +111,7 @@ def test_cleaning_rules(env):
 def test_a_ticked_item_can_be_unticked(env):
     db, prop, std, suite, units = env
     u = dirty_room(env)
-    hk.start(db, ORG, USER, u["id"])
+    start_it(db, ORG, USER, u["id"])
     assert hk.tick(db, ORG, USER, u["id"], 0, True)["checklist"][0]["done"] is True
     assert hk.tick(db, ORG, USER, u["id"], 0, False)["checklist"][0]["done"] is False
 
@@ -173,7 +183,7 @@ def test_a_blocking_report_takes_the_room_out_and_resolving_puts_it_back_dirty(e
     t = next(x for x in rs.availability(db, ORG, prop["id"], d(0), d(2))["types"] if x["name"] == "Standard")
     assert t["available"] == 2 and all(x["id"] != u["id"] for x in t["units"])         # the room is not offered
     with pytest.raises(hosp.HospError):
-        hk.start(db, ORG, USER, u["id"])
+        start_it(db, ORG, USER, u["id"])
     hk.resolve_issue(db, ORG, USER, i["id"], "AC replaced")
     assert hk_of(db, u) == "dirty" and db.t["unit_blocks"] == []
     assert [t["status"] for t in db.t["hk_tasks"]] == ["cancelled", "open"] and db.t["hk_tasks"][1]["source"] == "repair"
@@ -242,6 +252,9 @@ def test_cleaner_flow_over_http_and_who_may_do_what(client):
     assert client.get(f"{base}/properties/{prop['id']}/housekeeping").status_code == 200
     assert client.post(f"{base}/units/{uid}/start").status_code == 403
     client.state["org"] = _payload("sales_agent", {"housekeeping": True})                      # a cleaner
+    assert client.post(f"{base}/units/{uid}/start").status_code == 409                          # nobody assigned yet
+    task = hk.ensure_task(db, ORG, hk._unit(db, ORG, uid), "manual")
+    hk._patch_task(db, ORG, task["id"], {"assigned_to": USER})
     assert client.post(f"{base}/units/{uid}/start").status_code == 200
     for i in range(7):
         assert client.post(f"{base}/units/{uid}/checklist", json={"index": i, "done": True}).status_code == 200
