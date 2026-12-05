@@ -9,8 +9,10 @@ stock allows, so a dish whose ingredient has run out can be greyed out with the 
 from __future__ import annotations
 
 import logging
+import secrets
 from typing import Any, Optional
 
+from app.services import hospitality_media_service as media
 from app.services import hospitality_service as hosp
 from app.services import hospitality_stock_service as hs
 from app.services import reservation_service as rs
@@ -276,6 +278,34 @@ def update_item(db, org_id: str, item_id: Any, body: dict) -> dict:
     return get_item(db, org_id, rows[0]["id"])
 
 
+def set_item_photo(db, org_id: str, item_id: Any, data: bytes) -> dict:
+    """One photo per dish: re-drawn and stored in the public catalog bucket under a random name. A new photo replaces the old one."""
+    rows = rs._rows(db.table("menu_items").select("*").eq("org_id", org_id).eq("id", str(item_id)).limit(1).execute())
+    if not rows:
+        raise hosp._missing("Menu item")
+    out = media.clean_photo(data)
+    path = f"menu-photos/{secrets.token_hex(12)}.jpg"
+    try:
+        url = media._put(db, path, out)
+    except Exception:
+        logger.error("menu photo: upload failed org=%s", org_id, exc_info=True)
+        raise hosp.HospError("UPLOAD_FAILED", "Could not save the photo. Please try again.", 503, "file")
+    if not url.lower().startswith("https://"):
+        raise hosp.HospError("UPLOAD_FAILED", "Could not save the photo. Please try again.", 503, "file")
+    db.table("menu_items").update({"photo_url": url, "photo_path": path, "updated_at": rs._now()}).eq("org_id", org_id).eq("id", rows[0]["id"]).execute()
+    media._remove(db, rows[0].get("photo_path"))
+    return get_item(db, org_id, rows[0]["id"])
+
+
+def clear_item_photo(db, org_id: str, item_id: Any) -> dict:
+    rows = rs._rows(db.table("menu_items").select("*").eq("org_id", org_id).eq("id", str(item_id)).limit(1).execute())
+    if not rows:
+        raise hosp._missing("Menu item")
+    db.table("menu_items").update({"photo_url": None, "photo_path": None, "updated_at": rs._now()}).eq("org_id", org_id).eq("id", rows[0]["id"]).execute()
+    media._remove(db, rows[0].get("photo_path"))
+    return get_item(db, org_id, rows[0]["id"])
+
+
 def _shape(row: dict, lines: list, names: dict, units: dict, avail: dict) -> dict:
     rec, portions = [], None
     for l in lines:
@@ -298,7 +328,7 @@ def _shape(row: dict, lines: list, names: dict, units: dict, avail: dict) -> dic
                 break
     status = "untracked" if not lines or portions is None else "out" if portions <= 0 else "low" if portions <= LOW_PORTIONS else "ok"
     return {"id": row["id"], "property_id": row["property_id"], "name": row["name"], "category": row.get("category"), "outlet": row["outlet"],
-            "price_kobo": int(row.get("price_kobo") or 0), "is_active": row.get("is_active", True), "recipe": rec,
+            "price_kobo": int(row.get("price_kobo") or 0), "is_active": row.get("is_active", True), "photo": row.get("photo_url"), "recipe": rec,
             "portions": portions, "stock_status": status, "limited_by": short if status in ("out", "low") else None}
 
 

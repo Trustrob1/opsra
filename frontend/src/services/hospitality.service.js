@@ -182,6 +182,12 @@ export const getWaitlist    = (id) => api.get(`/api/v1/hospitality/properties/${
 
 // ── HOSP-3f: photos and a YouTube/Vimeo link for the property and each room type ──
 export const getMedia        = (id) => api.get(`/api/v1/hospitality/properties/${id}/media`).then(d)
+export const uploadMenuPhoto = (itemId, file) => {
+  const form = new FormData()
+  form.append('file', file)
+  return api.post(`/api/v1/hospitality/menu/${itemId}/photo`, form).then(d)
+}
+export const removeMenuPhoto = (itemId) => api.delete(`/api/v1/hospitality/menu/${itemId}/photo`).then(d)
 export const uploadPhoto     = (id, file, typeId) => {
   const form = new FormData()
   form.append('file', file)

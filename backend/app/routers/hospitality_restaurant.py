@@ -22,7 +22,7 @@ from datetime import date
 from typing import List, Literal, Optional, Union
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, File, Query, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.database import get_supabase
@@ -30,6 +30,7 @@ from app.dependencies import get_current_org
 from app.models.common import ok
 from app.routers.hospitality import _deny, _fail
 from app.routers.hospitality_reservations import _org_id, _perms, _user_id
+from app.services import hospitality_media_service as media
 from app.services import hospitality_service as hosp
 from app.services import hospitality_batch_service as hb
 from app.services import hospitality_stock_service as hs
@@ -204,6 +205,27 @@ def menu_new(property_id: UUID, body: MenuIn, db=Depends(get_supabase), org=Depe
         return _deny()
     try:
         return ok(data=rest.create_item(db, _org_id(org), property_id, _dump(body)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/menu/{item_id}/photo")
+async def menu_photo(item_id: UUID, file: UploadFile = File(...), db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return _deny()
+    data = await file.read(media.MAX_BYTES + 1)
+    try:
+        return ok(data=rest.set_item_photo(db, _org_id(org), item_id, data))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.delete("/hospitality/menu/{item_id}/photo")
+def menu_photo_remove(item_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return _deny()
+    try:
+        return ok(data=rest.clear_item_photo(db, _org_id(org), item_id))
     except hosp.HospError as e:
         return _fail(e)
 

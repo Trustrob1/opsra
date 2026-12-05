@@ -114,6 +114,7 @@ function OrderScreen({ orderId, property, setErr, onBack }) {
   const [order, setOrder] = useState(null)
   const [menu, setMenu] = useState([])
   const [cat, setCat] = useState('')
+  const [q, setQ] = useState('')
   const [busy, setBusy] = useState(false)
   const [panel, setPanel] = useState('')            // '' | pay | room | cancel
   const [voidId, setVoidId] = useState('')
@@ -133,7 +134,8 @@ function OrderScreen({ orderId, property, setErr, onBack }) {
   const cats = useMemo(() => [...new Set(menu.map((m) => m.category || 'Other'))], [menu])
   if (!order) return <div style={{ color: ds.gray }}>Loading…</div>
   const open = order.status === 'open'
-  const shown = menu.filter((m) => !cat || (m.category || 'Other') === cat)
+  const needle = q.trim().toLowerCase()
+  const shown = menu.filter((m) => (!cat || (m.category || 'Other') === cat) && (!needle || String(m.name).toLowerCase().includes(needle)))
   const live = order.lines.filter((l) => l.status !== 'void')
   const wantKind = { bank_transfer: 'bank', pos: 'pos' }[pay.method]
   const options = wantKind ? accounts.filter((a) => a.kind === wantKind) : []
@@ -144,27 +146,35 @@ function OrderScreen({ orderId, property, setErr, onBack }) {
         <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={onBack}>‹ Orders</button>
         <div><strong style={{ color: ds.dark, fontSize: 18 }}>Order #{order.number} · {where(order)}</strong>{order.guest_name && <span style={{ color: ds.gray }}> · {order.guest_name}</span>} <Chip style={['#374151', '#EEF0F3']}>{ORDER_STATUS[order.status]}</Chip></div>
       </div>
-      <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', alignItems: 'start' }}>
+      <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'flex-start' }}>
         {open && (
-          <div style={{ ...card, padding: 14 }}>
+          <div style={{ ...card, padding: 14, flex: '1 1 520px', minWidth: 0 }}>
+            <label htmlFor="menu-search" style={lab}>Search the menu</label>
+            <input id="menu-search" style={{ ...inp, ...tap, marginBottom: 10 }} value={q} maxLength={60} placeholder="Type a dish or drink" onChange={(e) => setQ(e.target.value)} />
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
               {['', ...cats].map((c) => <button key={c || 'all'} type="button" aria-pressed={cat === c} style={{ ...pill(cat === c), padding: '0 12px', fontSize: 13 }} onClick={() => setCat(c)}>{c || 'All'}</button>)}
             </div>
-            {shown.length === 0 && <p style={{ color: ds.gray, margin: 0 }}>No menu items yet. Add them on the Menu tab.</p>}
-            <div style={{ display: 'grid', gap: 8, gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))' }}>
+            {shown.length === 0 && <p style={{ color: ds.gray, margin: 0 }}>{menu.length === 0 ? 'No menu items yet. Add them on the Menu tab.' : 'Nothing matches that. Clear the search or pick All.'}</p>}
+            <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))' }}>
               {shown.map((m) => {
                 const out = m.stock_status === 'out'
                 return (
                   <button key={m.id} type="button" disabled={busy || out} onClick={() => act(() => addOrderLine(order.id, { menu_item_id: m.id, quantity: 1 }))} title={out ? `Out: ${m.limited_by || 'stock'} has run out` : undefined}
-                    style={{ textAlign: 'left', background: out ? '#F6F6F7' : '#fff', border: `1.5px solid ${ds.border}`, borderRadius: 10, padding: 10, minHeight: 74, cursor: out ? 'not-allowed' : 'pointer', opacity: out ? 0.6 : 1, font: 'inherit' }}>
-                    <div style={{ color: ds.dark, fontWeight: 600, fontSize: 14.5 }}>{m.name}</div>
-                    <div style={{ color: ds.gray, fontSize: 13 }}>{money(m.price_kobo)}</div>
-                    {STOCK_STYLE[m.stock_status] && <div style={{ marginTop: 4 }}><Chip style={STOCK_STYLE[m.stock_status]}>{out ? `Out: ${m.limited_by || 'stock'}` : `${m.portions} left`}</Chip></div>}
+                    aria-label={`Add ${m.name}, ${money(m.price_kobo)}`}
+                    style={{ textAlign: 'left', background: out ? '#F6F6F7' : '#fff', border: `1.5px solid ${ds.border}`, borderRadius: 12, padding: 0, overflow: 'hidden', cursor: out ? 'not-allowed' : 'pointer', opacity: out ? 0.6 : 1, font: 'inherit', display: 'flex', flexDirection: 'column' }}>
+                    {m.photo
+                      ? <img src={m.photo} alt="" loading="lazy" style={{ width: '100%', height: 96, objectFit: 'cover', display: 'block' }} />
+                      : <div aria-hidden="true" style={{ height: 96, background: '#EEF1F6', color: '#5B6270', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 30, fontWeight: 700 }}>{String(m.name).charAt(0).toUpperCase()}</div>}
+                    <div style={{ padding: '10px 12px 12px', display: 'grid', gap: 4 }}>
+                      <div style={{ color: ds.dark, fontWeight: 600, fontSize: 14.5 }}>{m.name}</div>
+                      <div style={{ color: ds.dark, fontWeight: 700, fontSize: 15 }}>{money(m.price_kobo)}</div>
+                      {STOCK_STYLE[m.stock_status] && <div><Chip style={STOCK_STYLE[m.stock_status]}>{out ? `Out: ${m.limited_by || 'stock'}` : `${m.portions} left`}</Chip></div>}
+                    </div>
                   </button>)
               })}
             </div>
           </div>)}
-        <div style={{ ...card, padding: 14 }}>
+        <div style={{ ...card, padding: 14, flex: '1 1 340px', minWidth: 0, ...(open ? { maxWidth: 440, position: 'sticky', top: 12 } : {}) }}>
           {live.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>{open ? 'Tap a dish to add it.' : 'No items.'}</p> : live.map((l) => (
             <div key={l.id} style={{ padding: '8px 0', borderBottom: `1px solid ${ds.border}` }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>

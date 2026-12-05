@@ -16,7 +16,7 @@ import { ExpiryPanel, PackFields } from './StockExtras'
 import { StockReports, TrailPanel } from './StockReports'
 import { packBody, packFromItem, emptyPack } from './stockPack'
 import {
-  getOverview, getProperties, getStockItems, createStockItem, receiveStockItem, updateStockItem, archiveStockItem, restoreStockItem, getMenu, createMenuItem, updateMenuItem,
+  getOverview, getProperties, uploadMenuPhoto, removeMenuPhoto, getStockItems, createStockItem, receiveStockItem, updateStockItem, archiveStockItem, restoreStockItem, getMenu, createMenuItem, updateMenuItem,
   getTables, createTable, updateTable, getSections, createSection, updateSection, setSectionPrices, hospError, hospErrorField, toKobo, toNaira,
 } from '../../services/hospitality.service'
 
@@ -266,7 +266,12 @@ function MenuTab({ property, canManage, setErr }) {
             {rows.map((m) => (
               <div key={m.id} style={{ ...card, padding: 14, opacity: m.is_active ? 1 : 0.55 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-                  <div><strong style={{ color: ds.dark }}>{m.name}</strong>{m.category && <span style={{ color: ds.gray, fontSize: 13 }}> · {m.category}</span>}{!m.is_active && <span style={{ color: ds.gray, fontSize: 13 }}> · Hidden</span>}</div>
+                  <div style={{ display: 'flex', gap: 12, alignItems: 'center', minWidth: 0 }}>
+                    {m.photo
+                      ? <img src={m.photo} alt={m.name} loading="lazy" style={{ width: 64, height: 64, objectFit: 'cover', borderRadius: 10, flex: '0 0 64px' }} />
+                      : <div aria-hidden="true" style={{ width: 64, height: 64, flex: '0 0 64px', borderRadius: 10, background: '#EEF1F6', color: ds.gray, fontSize: 11, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>No photo</div>}
+                    <div><strong style={{ color: ds.dark }}>{m.name}</strong>{m.category && <span style={{ color: ds.gray, fontSize: 13 }}> · {m.category}</span>}{!m.is_active && <span style={{ color: ds.gray, fontSize: 13 }}> · Hidden</span>}</div>
+                  </div>
                   <strong style={{ color: ds.dark }}>{naira(toNaira(m.price_kobo))}</strong>
                 </div>
                 {sections.some((x) => m.section_prices?.[x.id]) && <div style={{ color: ds.gray, fontSize: 13.5, marginTop: 4 }}>
@@ -282,6 +287,17 @@ function MenuTab({ property, canManage, setErr }) {
                     setDraft(Object.fromEntries(sections.map((x) => { const o = m.section_prices?.[x.id]; return [x.id, { price: o && !o.not_sold && o.price_kobo != null ? String(toNaira(o.price_kobo)) : '', notSold: !!o?.not_sold }] })))
                   }}>Section prices</button>}
                   <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => hide(m)}>{m.is_active ? 'Hide' : 'Show'}</button>
+                  <label style={{ ...btnG, minHeight: 40, display: 'inline-flex', alignItems: 'center', position: 'relative', cursor: busy ? 'wait' : 'pointer' }}>
+                    {m.photo ? 'Change photo' : 'Add photo'}
+                    <input type="file" accept="image/png,image/jpeg,image/webp" disabled={busy} style={{ position: 'absolute', width: 1, height: 1, opacity: 0, overflow: 'hidden' }}
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0]; e.target.value = ''
+                        if (!f) return
+                        setBusy(true); setErr('')
+                        try { await uploadMenuPhoto(m.id, f); load() } catch (er) { setErr(hospError(er)) } finally { setBusy(false) }
+                      }} />
+                  </label>
+                  {m.photo && <button type="button" style={{ ...btnG, minHeight: 40 }} disabled={busy} onClick={() => { setBusy(true); removeMenuPhoto(m.id).then(load).catch((er) => setErr(hospError(er))).finally(() => setBusy(false)) }}>Remove photo</button>}
                 </div>}
                 {canManage && priceFor === m.id && (
                   <div style={{ marginTop: 10, display: 'grid', gap: 8 }}>

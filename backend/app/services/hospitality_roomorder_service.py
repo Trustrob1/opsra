@@ -101,7 +101,7 @@ def menu(db, token: str) -> dict:
     unit, org_id, prop = _room(db, token)
     items = [i for i in rest.list_menu(db, org_id, prop["id"]) if i.get("outlet") == "room_service" and i.get("is_active", True) and i.get("stock_status") != "out"]
     return {"property": prop.get("name"), "currency": "NGN",
-            "items": [{"id": i["id"], "name": i["name"], "category": i.get("category"), "price_kobo": int(i.get("price_kobo") or 0)} for i in items],
+            "items": [{"id": i["id"], "name": i["name"], "category": i.get("category"), "price_kobo": int(i.get("price_kobo") or 0), "photo": i.get("photo")} for i in items],
             "can_pay_online": bool(online._secret(db, org_id))}
 
 

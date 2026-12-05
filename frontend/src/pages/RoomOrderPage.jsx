@@ -90,7 +90,10 @@ export default function RoomOrderPage({ code, orderToken }) {
           <div style={{ fontWeight: 800, marginBottom: 8 }}>{cat}</div>
           {list.map((i) => (
             <div key={i.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '8px 0', borderTop: `1px solid ${ds.border}` }}>
-              <div><div style={{ fontWeight: 600 }}>{i.name}</div><div style={{ color: ds.gray, fontSize: 14 }}>{naira(i.price_kobo)}</div></div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                {i.photo && <img src={i.photo} alt="" loading="lazy" style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 10, flex: '0 0 56px' }} />}
+                <div><div style={{ fontWeight: 600 }}>{i.name}</div><div style={{ color: ds.gray, fontSize: 14 }}>{naira(i.price_kobo)}</div></div>
+              </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <button type="button" style={step} aria-label={`Remove one ${i.name}`} onClick={() => bump(i.id, -1)}>−</button>
                 <span style={{ minWidth: 20, textAlign: 'center' }}>{qty[i.id] || 0}</span>
