@@ -68,7 +68,12 @@ def qr_svg(url: str) -> bytes:
     import segno
     buf = io.BytesIO()
     segno.make(url, error="m").save(buf, kind="svg", scale=10, border=2, dark="#0F1B2D", xmldecl=False)
-    return buf.getvalue()
+    svg = buf.getvalue().decode()
+    # Keep the real size for the download, and add a viewBox so the code can be shown smaller without being cropped.
+    m = re.search(r'width="(\d+)" height="(\d+)"', svg)
+    if m and "viewBox" not in svg:
+        svg = svg.replace("<svg ", f'<svg viewBox="0 0 {m.group(1)} {m.group(2)}" ', 1)
+    return svg.encode()
 
 
 # ------------------------------------------------------------------ finding the room and the guest

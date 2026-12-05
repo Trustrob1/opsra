@@ -60,7 +60,7 @@ export default function RoomCodes({ property, setErr }) {
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill,minmax(150px,1fr))', gap: 10 }}>
             {rooms.map((r) => (
               <div key={r.unit_id} style={{ border: `1px solid ${ds.border}`, borderRadius: 10, padding: 10, textAlign: 'center' }}>
-                <div style={{ width: 120, height: 120, margin: '0 auto' }} dangerouslySetInnerHTML={{ __html: (svgs[r.unit_id] || '').replace('<svg', '<svg width="120" height="120"') }} />
+                <div style={{ width: 120, height: 120, margin: '0 auto' }} dangerouslySetInnerHTML={{ __html: (svgs[r.unit_id] || '').replace(/ width="\d+" height="\d+"/, '').replace('<svg', '<svg width="120" height="120"') }} />
                 <div style={{ fontWeight: 700 }}>Room {r.number}</div>
                 <button type="button" style={{ ...btnG, ...tap, marginTop: 6 }} disabled={busy === r.unit_id} onClick={() => renew(r)}>New code</button>
               </div>

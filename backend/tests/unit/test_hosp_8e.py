@@ -54,3 +54,12 @@ def test_only_managers_can_change_dish_photos_and_bad_files_are_refused(client, 
 def test_a_photo_of_another_business_menu_item_is_not_found(client, store, fake_stock):
     r = client.post("/api/v1/hospitality/menu/99999999-9999-4999-8999-999999999999/photo", files={"file": ("a.jpg", jpeg(), "image/jpeg")})
     assert r.status_code == 404
+
+
+def test_room_qr_can_be_shown_smaller_without_being_cropped():
+    from app.services import hospitality_roomorder_service as ro
+    svg = ro.qr_svg("https://opsra.com.ng/room/AbCdEfGhIjKlMnOpQrSt").decode()
+    import re
+    w, h = re.search(r'width="(\d+)" height="(\d+)"', svg).groups()
+    assert f'viewBox="0 0 {w} {h}"' in svg                         # without it, resizing crops the code
+    assert svg.count("viewBox") == 1
