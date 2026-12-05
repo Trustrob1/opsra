@@ -7,10 +7,10 @@ import { pill } from './tabPill'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import useAuthStore from '../../store/authStore'
-import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
+import { card, lab, inp, btnP, btnG, disabled, errBox, naira } from '../inventory/stockUi'
 import {
   getOverview, getProperties, getToday, getReservations, getBlocks, createBlock, deleteBlock, getUnits, hospError,
-  isoToday, addDays, niceDay,
+  isoToday, addDays, niceDay, toNaira,
 } from '../../services/hospitality.service'
 import ReservationCalendar from './ReservationCalendar'
 import ReservationDetail from './ReservationDetail'
@@ -49,24 +49,73 @@ function TodayTab({ property, refreshKey, onOpen }) {
   )
 }
 
+const SOURCE = { walk_in: 'Walk-in', staff: 'Front desk', phone: 'Phone', online: 'Website' }
+const STATUS_LOOK = {
+  confirmed: ['#3B4254', '#EEF0F4'], held: ['#8A5A00', '#FFF1D6'], checked_in: ['#1B43B8', '#E8EEFD'],
+  checked_out: ['#136B3A', '#DDF3E6'], cancelled: ['#9B1C1C', '#FBE4E4'], no_show: ['#8A5A00', '#FFF1D6'],
+}
+const FILTERS = [['all', 'Everyone', () => true], ['house', 'In house', (r) => r.status === 'checked_in'], ['coming', 'Coming up', (r) => ['confirmed', 'held'].includes(r.status)],
+  ['done', 'Checked out', (r) => r.status === 'checked_out'], ['off', 'Cancelled or no-show', (r) => ['cancelled', 'no_show'].includes(r.status)]]
+const initials = (n) => String(n || '?').split(' ').filter(Boolean).map((w) => w[0]).slice(0, 2).join('').toUpperCase()
+
+function StatusPill({ status }) {
+  const [fg, bg] = STATUS_LOOK[status] || STATUS_LOOK.confirmed
+  return <span style={{ fontSize: 12, fontWeight: 700, padding: '4px 10px', borderRadius: 999, background: bg, color: fg, whiteSpace: 'nowrap' }}>{STATUS[status] || status}</span>
+}
+
 function AllTab({ property, refreshKey, onOpen }) {
+  const mobile = useIsMobile()
   const [rows, setRows] = useState(null)
   const [q, setQ] = useState('')
-  const [status, setStatus] = useState('')
+  const [f, setF] = useState('all')
   const [err, setErr] = useState('')
   useEffect(() => {
-    getReservations(property.id, { start: addDays(isoToday(), -30), end: addDays(isoToday(), 180), ...(status ? { status } : {}), ...(q.trim() ? { q: q.trim() } : {}) })
+    getReservations(property.id, { start: addDays(isoToday(), -30), end: addDays(isoToday(), 180) })
       .then((x) => { setRows(x); setErr('') }).catch((e) => setErr(hospError(e)))
-  }, [property.id, q, status, refreshKey])
+  }, [property.id, refreshKey])
+  if (err && !rows) return <div style={errBox} role="alert">{err}</div>
+  if (!rows) return <div style={{ color: ds.gray }}>Loading…</div>
+  const needle = q.trim().toLowerCase()
+  const keep = FILTERS.find((x) => x[0] === f)[2]
+  const shown = rows.filter(keep).filter((r) => !needle || `${r.guest_name} ${r.guest_phone || ''} ${r.unit_number || ''}`.toLowerCase().includes(needle))
+  const count = (fn) => rows.filter(fn).length
+  const stat = (label, value) => <div style={{ ...card, padding: 14 }}><div style={lab}>{label}</div><div style={{ fontSize: 26, fontWeight: 700, color: ds.dark }}>{value}</div></div>
+  const heads = ['Guest', 'Room', 'Stay', 'Nights', 'Booked via', 'Room total', 'Status']
+  const cols = { display: 'grid', gridTemplateColumns: '1.6fr 1fr 1.5fr 70px 1fr 1fr 120px', gap: 12, alignItems: 'center' }
   return (
-    <div>
+    <div style={{ display: 'grid', gap: 14 }}>
       {err && <div style={errBox} role="alert">{err}</div>}
-      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
-        <input aria-label="Search by guest name or phone" placeholder="Search guest name or phone" style={{ ...inp, maxWidth: 300 }} value={q} onChange={(e) => setQ(e.target.value)} />
-        <select aria-label="Status" style={{ ...inp, maxWidth: 200 }} value={status} onChange={(e) => setStatus(e.target.value)}>
-          <option value="">All statuses</option>{Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 12 }}>
+        {stat('Bookings shown', rows.length)}{stat('In house', count(FILTERS[1][2]))}{stat('Coming up', count(FILTERS[2][2]))}{stat('Cancelled or no-show', count(FILTERS[4][2]))}
       </div>
-      {!rows ? <div style={{ color: ds.gray }}>Loading…</div> : rows.length === 0 ? <p style={{ color: ds.gray }}>No bookings found (showing the last 30 days and the next 6 months).</p> : rows.map((r) => <Row key={r.id} r={r} onOpen={onOpen} />)}
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', flex: 1 }}>
+          {FILTERS.map(([k, l, fn]) => <button key={k} type="button" aria-pressed={f === k} style={{ ...pill(f === k), padding: '0 12px' }} onClick={() => setF(k)}>{l} · {count(fn)}</button>)}
+        </div>
+        <input aria-label="Search by guest name, phone or room" placeholder="Search guest, phone or room" style={{ ...inp, maxWidth: 280 }} value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+      {shown.length === 0 ? <div style={{ ...card, color: ds.gray }}>{rows.length === 0 ? 'No bookings yet (showing the last 30 days and the next 6 months).' : 'No bookings match.'}</div>
+        : mobile ? shown.map((r) => <Row key={r.id} r={r} onOpen={onOpen} />) : (
+          <div style={{ ...card, padding: 0, overflowX: 'auto' }}>
+            <div style={{ minWidth: 900 }}>
+              <div style={{ ...cols, padding: '10px 18px', borderBottom: `1px solid ${ds.border}`, color: ds.gray, fontSize: 12, fontWeight: 700, letterSpacing: '.06em' }}>{heads.map((h) => <span key={h}>{h.toUpperCase()}</span>)}</div>
+              {shown.map((r) => (
+                <button key={r.id} type="button" onClick={() => onOpen(r.id)} aria-label={`Open booking for ${r.guest_name}`}
+                  style={{ ...cols, width: '100%', textAlign: 'left', padding: '12px 18px', background: '#fff', border: 0, borderBottom: `1px solid ${ds.border}`, cursor: 'pointer', font: 'inherit', color: ds.dark, minHeight: 56 }}>
+                  <span style={{ display: 'flex', gap: 10, alignItems: 'center', minWidth: 0 }}>
+                    <span aria-hidden="true" style={{ width: 34, height: 34, borderRadius: '50%', background: (STATUS_LOOK[r.status] || STATUS_LOOK.confirmed)[1], color: (STATUS_LOOK[r.status] || STATUS_LOOK.confirmed)[0], display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 13, flex: '0 0 34px' }}>{initials(r.guest_name)}</span>
+                    <span style={{ minWidth: 0 }}><b>{r.guest_name}</b><br /><span style={{ color: ds.gray, fontSize: 12 }}>{r.guest_phone || 'No phone'}</span></span>
+                  </span>
+                  <span><b>{r.unit_number || '—'}</b><br /><span style={{ color: ds.gray, fontSize: 12 }}>{r.type_name}</span></span>
+                  <span>{niceDay(r.check_in)} to {niceDay(r.check_out)}</span>
+                  <span>{r.nights ?? '—'}</span>
+                  <span>{SOURCE[r.source] || '—'}</span>
+                  <b>{r.total_kobo != null ? naira(toNaira(r.total_kobo)) : '—'}</b>
+                  <StatusPill status={r.status} />
+                </button>))}
+            </div>
+          </div>)}
+      <div style={{ color: ds.gray, fontSize: 13 }}>Showing the last 30 days and the next 6 months. Tap a booking to take payment, check in or out.</div>
     </div>
   )
 }

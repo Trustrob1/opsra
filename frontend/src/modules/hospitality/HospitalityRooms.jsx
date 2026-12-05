@@ -8,7 +8,7 @@ import { ds } from '../../utils/ds'
 import MediaManager from './MediaManager'
 import { card, lab, inp, btnP, btnG, disabled, errBox, nairaShort } from '../inventory/stockUi'
 import {
-  getUnitTypes, createUnitType, updateUnitType, getRates, addRate, deleteRate, getUnits, createUnits,
+  getMedia, getUnitTypes, createUnitType, updateUnitType, getRates, addRate, deleteRate, getUnits, createUnits,
   hospError, toKobo, toNaira,
 } from '../../services/hospitality.service'
 
@@ -73,6 +73,30 @@ function TypeRow({ type, canManage, onChanged, onError }) {
   )
 }
 
+/* HOSP-8g: room types as a catalogue of photo cards. Opening a card shows the price and special-price editor. */
+function TypeCard({ type, units, cover, open, onToggle, canManage, onChanged, onError }) {
+  const mine = units.filter((u) => u.unit_type_id === type.id)
+  return (
+    <div style={{ border: `1.5px solid ${open ? ds.teal : ds.border}`, borderRadius: 14, overflow: 'hidden', background: '#fff', display: 'flex', flexDirection: 'column' }}>
+      {cover
+        ? <img src={cover} alt={`${type.name}`} loading="lazy" style={{ width: '100%', height: 170, objectFit: 'cover', display: 'block' }} />
+        : <div style={{ height: 170, background: '#EEF1F6', color: ds.gray, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14 }}>No photo yet</div>}
+      <div style={{ padding: 14, display: 'grid', gap: 8 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'baseline', flexWrap: 'wrap' }}>
+          <strong style={{ color: ds.dark, fontSize: 17 }}>{type.name}</strong>
+          <span style={{ color: ds.gray, fontSize: 13 }}>Sleeps {type.max_guests} · {mine.length} room{mine.length === 1 ? '' : 's'}</span>
+        </div>
+        <div style={{ color: ds.dark }}><span style={{ fontSize: 22, fontWeight: 800 }}>{nairaShort(toNaira(type.base_rate_kobo))}</span><span style={{ color: ds.gray, fontSize: 13 }}> a night</span></div>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {mine.map((u) => <span key={u.id} style={{ fontSize: 12, fontWeight: 700, padding: '3px 9px', borderRadius: 6, background: '#EEF1F6', color: '#3B4254' }}>{u.number}</span>)}
+        </div>
+        <div><button type="button" style={{ ...btnG, minHeight: 44 }} aria-expanded={open} onClick={onToggle}>{open ? 'Close' : canManage ? 'Edit price and special prices' : 'See special prices'}</button></div>
+      </div>
+      {open && <div style={{ padding: '0 14px 14px' }}><TypeRow type={type} canManage={canManage} onChanged={onChanged} onError={onError} /></div>}
+    </div>
+  )
+}
+
 export default function HospitalityRooms({ property, canManage }) {
   const [types, setTypes] = useState([])
   const [units, setUnits] = useState([])
@@ -81,6 +105,8 @@ export default function HospitalityRooms({ property, canManage }) {
   const [add, setAdd] = useState({ unit_type_id: '', mode: 'floor', prefix: '', start: 1, count: 4, floors: 1, per_floor: 4 })
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
+  const [covers, setCovers] = useState({})
+  const [openId, setOpenId] = useState('')
 
   const load = useCallback(() => {
     Promise.all([getUnitTypes(property.id), getUnits(property.id)])
@@ -88,6 +114,9 @@ export default function HospitalityRooms({ property, canManage }) {
       .catch((e) => setErr(hospError(e)))
   }, [property.id])
   useEffect(() => { load() }, [load])
+  useEffect(() => {
+    getMedia(property.id).then((m) => setCovers(Object.fromEntries((m.types || []).map((t) => [t.id, t.photos?.[0]?.url || ''])))).catch(() => setCovers({}))
+  }, [property.id])
 
   const run = async (fn) => {
     setBusy(true); setErr(''); setNote('')
@@ -101,7 +130,9 @@ export default function HospitalityRooms({ property, canManage }) {
       <section style={card} aria-label="Room types and prices">
         <h3 style={h}>Room types and prices</h3>
         {types.length === 0 && <p style={{ color: ds.gray, margin: 0 }}>No room types yet.{canManage ? ' Add your first one below.' : ''}</p>}
-        {types.map((t) => <TypeRow key={t.id} type={t} canManage={canManage} onChanged={load} onError={setErr} />)}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 14 }}>
+          {types.map((t) => <TypeCard key={t.id} type={t} units={units} cover={covers[t.id]} open={openId === t.id} onToggle={() => setOpenId(openId === t.id ? '' : t.id)} canManage={canManage} onChanged={load} onError={setErr} />)}
+        </div>
         {canManage && (
           <div style={{ ...grid, marginTop: 14, paddingTop: 14, borderTop: `1px solid ${ds.border}` }}>
             <div><label style={lab} htmlFor="nt-n">New room type</label>
