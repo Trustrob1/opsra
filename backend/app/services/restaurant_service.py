@@ -32,7 +32,7 @@ def list_tables(db, org_id: str, property_id: Any, include_inactive: bool = Fals
     rows = rs._rows(db.table("dining_tables").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"])).execute())
     rows = [r for r in rows if include_inactive or r.get("is_active", True)]
     names = {x["id"]: x["name"] for x in list_sections(db, org_id, property_id, include_inactive=True)}
-    rows = [{**r, "section_name": names.get(r.get("section_id")) or r.get("area")} for r in rows]
+    rows = [{**{k: v for k, v in r.items() if k != "order_token"}, "section_name": names.get(r.get("section_id")) or r.get("area")} for r in rows]   # the table QR token is a secret
     rows.sort(key=lambda r: (str(r.get("section_name") or "").lower(), str(r.get("name") or "").lower()))
     return rows
 

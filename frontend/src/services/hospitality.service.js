@@ -219,3 +219,8 @@ export const getRoomCodes      = (id) => api.get(`${P(id)}/room-codes`).then(d)
 export const newRoomCode       = (unitId) => api.post(`/api/v1/hospitality/rooms/${unitId}/room-code/new`).then(d)
 export const roomCodeQrUrl     = (id, unitId) => `${P(id)}/room-codes/${unitId}/qr.svg`
 export const getRoomCodeQr     = (id, unitId) => api.get(roomCodeQrUrl(id, unitId), { responseType: 'text', transformResponse: (x) => x }).then((r) => r.data)
+
+// HOSP-9a - QR codes for restaurant tables
+export const getTableCodes     = (id) => api.get(`${P(id)}/table-codes`).then(d)
+export const newTableCode      = (tableId) => api.post(`/api/v1/hospitality/tables/${tableId}/table-code/new`).then(d)
+export const getTableCodeQr    = (id, tableId) => api.get(`${P(id)}/table-codes/${tableId}/qr.svg`, { responseType: 'text', transformResponse: (x) => x }).then((r) => r.data)

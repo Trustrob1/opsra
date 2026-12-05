@@ -9,6 +9,7 @@ import { card, btnP, btnG, btnDanger, disabled, naira } from '../inventory/stock
 import { getGuestOrders, confirmGuestOrder, declineGuestOrder, hospError, toNaira } from '../../services/hospitality.service'
 
 const tap = { minHeight: 44 }
+const PAY = { room: 'Charge to room', paystack: 'Paid online', table: 'Pays at the table', counter: 'Pays at the counter' }
 const money = (k) => naira(toNaira(k))
 const ago = (iso) => { if (!iso) return ''; const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000)); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ago` }
 
@@ -31,11 +32,11 @@ export default function GuestOrders({ property, setErr, onChanged }) {
         {list.map((o) => (
           <div key={o.id} style={{ border: `1px solid ${ds.border}`, borderRadius: 10, padding: 12 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-              <strong>Room {o.room} · {o.guest_name}</strong><span style={{ color: ds.gray, fontSize: 13 }}>{ago(o.created_at)}</span>
+              <strong>{o.source === 'table' ? o.table : `Room ${o.room}`}{o.guest_name ? ` · ${o.guest_name}` : ''}</strong><span style={{ color: ds.gray, fontSize: 13 }}>{ago(o.created_at)}</span>
             </div>
             <ul style={{ margin: '6px 0', paddingLeft: 18 }}>{o.lines.map((l, i) => <li key={i}>{l.quantity} × {l.name}{l.note ? ` (${l.note})` : ''}</li>)}</ul>
             {o.note && <div style={{ color: ds.gray, fontSize: 14 }}>Note: {o.note}</div>}
-            <div style={{ fontSize: 14, margin: '6px 0' }}>{money(o.total_kobo)} · {o.paid ? 'Paid online' : 'Charge to room'}</div>
+            <div style={{ fontSize: 14, margin: '6px 0' }}>{money(o.total_kobo)} · {PAY[o.pay] || 'Charge to room'}</div>
             {declining === o.id ? (
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 <input style={{ flex: 1, minWidth: 180, ...tap, border: `1px solid ${ds.border}`, borderRadius: 8, padding: '0 10px' }} aria-label="Reason for the guest" placeholder="Reason the guest will see (optional)" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} />

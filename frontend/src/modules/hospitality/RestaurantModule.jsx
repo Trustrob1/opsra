@@ -12,6 +12,7 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import useAuthStore from '../../store/authStore'
 import { card, lab, inp, btnP, btnG, disabled, errBox, naira } from '../inventory/stockUi'
 import { OrdersTab, KitchenTab } from './OrdersModule'
+import TableCodes from './TableCodes'
 import { ExpiryPanel, PackFields } from './StockExtras'
 import { StockReports, TrailPanel } from './StockReports'
 import { packBody, packFromItem, emptyPack } from './stockPack'
@@ -411,6 +412,7 @@ function TablesTab({ property, canManage, setErr }) {
               <option value="">No section</option>{sections.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
             <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => run(() => updateTable(t.id, { is_active: !t.is_active }))}>{t.is_active ? 'Hide' : 'Show'}</button></div>}
         </div>))}
+      {canManage && rows.length > 0 && <TableCodes property={property} setErr={setErr} />}
     </div>
   )
 }

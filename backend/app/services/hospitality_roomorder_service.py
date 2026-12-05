@@ -111,7 +111,7 @@ def menu(db, token: str) -> dict:
 
 
 # ------------------------------------------------------------------ placing an order (public)
-def _clean(db, org_id: str, prop: dict, raw: Any) -> tuple:
+def _clean(db, org_id: str, prop: dict, raw: Any, outlets: tuple = ("room_service",)) -> tuple:
     if not isinstance(raw, list) or not raw:
         raise hosp._bad("Choose something to order.", "lines")
     if len(raw) > MAX_LINES:
@@ -121,7 +121,7 @@ def _clean(db, org_id: str, prop: dict, raw: Any) -> tuple:
         mid = str((ln or {}).get("menu_item_id") or "")
         qty = hosp._int((ln or {}).get("quantity", 1), "quantity", 1, MAX_QTY)
         row = rs._rows(db.table("menu_items").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"])).eq("id", mid).limit(1).execute())
-        if not row or row[0].get("is_active") is False or row[0].get("outlet") != "room_service":
+        if not row or row[0].get("is_active") is False or row[0].get("outlet") not in outlets:
             raise hosp._bad("One of the dishes is no longer on the menu.", "lines")
         if mid in seen:
             raise hosp._bad("Each dish should appear once. Change its quantity instead.", "lines")
@@ -150,7 +150,7 @@ def place(db, token: str, body: dict) -> dict:
     tok = secrets.token_urlsafe(18)
     row = {"org_id": org_id, "property_id": str(prop["id"]), "reservation_id": str(res["id"]), "unit_id": str(unit["id"]), "room_number": unit.get("number"),
            "guest_name": res.get("guest_name"), "lines": lines, "note": hosp._text(body.get("note"), "note", 300), "pay_choice": choice, "total_kobo": total,
-           "status": "awaiting_payment" if choice == "paystack" else "waiting", "token_hash": _hash(tok), "created_at": _now(), "updated_at": _now()}
+           "source": "room", "status": "awaiting_payment" if choice == "paystack" else "waiting", "token_hash": _hash(tok), "created_at": _now(), "updated_at": _now()}
     made = rs._rows(db.table("hotel_guest_orders").insert(row).execute())
     if not made:
         raise hosp.HospError("INTEGRATION_ERROR", "We couldn't place the order. Please try again.", 503)
@@ -188,7 +188,8 @@ def _by_token(db, token: str) -> dict:
 
 def _guest_view(o: dict) -> dict:
     return {"status": o["status"], "total_kobo": int(o.get("total_kobo") or 0), "pay": o["pay_choice"], "lines": [{"name": x["name"], "quantity": x["quantity"]} for x in o.get("lines") or []],
-            "reason": o.get("decline_reason"), "refund": bool(o.get("refunded"))}
+            "reason": o.get("decline_reason"), "refund": bool(o.get("refunded")), "source": o.get("source") or "room", "table": o.get("table_name"),
+            "can_cancel": o["status"] in ("awaiting_payment", "waiting")}
 
 
 def status(db, otoken: str) -> dict:
@@ -209,8 +210,8 @@ def waiting(db, org_id: str, property_id: Any) -> list:
     prop = hosp._property(db, org_id, property_id)
     rows = [r for r in rs._rows(db.table("hotel_guest_orders").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"])).eq("status", "waiting").execute())]
     rows.sort(key=lambda r: str(r.get("created_at")))
-    return [{"id": r["id"], "room": r.get("room_number"), "guest_name": r.get("guest_name"), "lines": r.get("lines") or [], "note": r.get("note"), "pay": r["pay_choice"],
-             "paid": r["pay_choice"] == "paystack", "total_kobo": int(r.get("total_kobo") or 0), "created_at": r.get("created_at")} for r in rows]
+    return [{"id": r["id"], "room": r.get("room_number"), "table": r.get("table_name"), "source": r.get("source") or "room", "guest_name": r.get("guest_name"), "lines": r.get("lines") or [],
+             "note": r.get("note"), "pay": r["pay_choice"], "paid": r["pay_choice"] == "paystack", "total_kobo": int(r.get("total_kobo") or 0), "created_at": r.get("created_at")} for r in rows]
 
 
 def _mine(db, org_id: str, oid: Any) -> dict:
@@ -229,17 +230,20 @@ def confirm(db, org_id: str, user_id: Optional[str], oid: Any) -> dict:
     if not claimed:
         raise hosp.HospError("INVALID_STATE", "This order has already been dealt with.", 409)
     try:
-        order = orders.open_order(db, org_id, user_id, o["property_id"], {"outlet": "room_service", "reservation_id": o["reservation_id"], "note": o.get("note")})
-        for ln in o.get("lines") or []:
-            orders.add_line(db, org_id, user_id, order["id"], {"menu_item_id": ln["menu_item_id"], "quantity": ln["quantity"], "note": ln.get("note")})
-        if o["pay_choice"] == "room":
-            done = orders.settle(db, org_id, user_id, order["id"], {"mode": "room"})
+        if o.get("source") == "table":
+            done = _confirm_table(db, org_id, user_id, o)
         else:
-            done = orders.settle(db, org_id, user_id, order["id"], {"mode": "pay", "method": "other", "reference": o.get("pay_reference")})
+            order = orders.open_order(db, org_id, user_id, o["property_id"], {"outlet": "room_service", "reservation_id": o["reservation_id"], "note": o.get("note")})
+            for ln in o.get("lines") or []:
+                orders.add_line(db, org_id, user_id, order["id"], {"menu_item_id": ln["menu_item_id"], "quantity": ln["quantity"], "note": ln.get("note")})
+            if o["pay_choice"] == "room":
+                done = orders.settle(db, org_id, user_id, order["id"], {"mode": "room"})
+            else:
+                done = orders.settle(db, org_id, user_id, order["id"], {"mode": "pay", "method": "other", "reference": o.get("pay_reference")})
     except Exception:
         db.table("hotel_guest_orders").update({"status": "waiting", "confirmed_by": None, "confirmed_at": None, "updated_at": _now()}).eq("id", o["id"]).execute()
         raise
-    db.table("hotel_guest_orders").update({"pos_order_id": order["id"]}).eq("id", o["id"]).execute()
+    db.table("hotel_guest_orders").update({"pos_order_id": done.get("id")}).eq("id", o["id"]).execute()
     return {"confirmed": True, "order_number": done.get("number")}
 
 
@@ -257,3 +261,129 @@ def decline(db, org_id: str, user_id: Optional[str], oid: Any, reason: Any = Non
         else:
             online._tell_manager(db, org_id, f"Room {o.get('room_number')}'s room-service order was declined but the Paystack refund of {folio._money(int(o['paid_kobo']))} failed. Refund it by hand.", o["id"])
     return {"declined": True, "refunded": refunded}
+
+
+# ------------------------------------------------------------------ HOSP-9a: the guest changes their mind
+def cancel_by_guest(db, otoken: str) -> dict:
+    """The guest cancels while the team has not confirmed yet. A pay-now order that was already paid is refunded."""
+    o = _by_token(db, otoken)
+    got = rs._rows(db.table("hotel_guest_orders").update({"status": "cancelled", "updated_at": _now()}).eq("id", o["id"]).in_("status", ["awaiting_payment", "waiting"]).execute())
+    if not got:
+        raise hosp.HospError("INVALID_STATE", "The team has already picked this order up, so it can't be cancelled here. Please call reception.", 409)
+    refunded = False
+    if o["pay_choice"] == "paystack" and int(o.get("paid_kobo") or 0) > 0:
+        refunded = online._paystack_refund(db, o["org_id"], o["pay_reference"], int(o["paid_kobo"]))
+        if refunded:
+            db.table("hotel_guest_orders").update({"refunded": True}).eq("id", o["id"]).execute()
+        else:
+            online._tell_manager(db, o["org_id"], f"A guest cancelled a paid room-service order but the Paystack refund of {folio._money(int(o['paid_kobo']))} failed. Refund it by hand.", o["id"])
+    return {"cancelled": True, "refunded": refunded}
+
+
+# ------------------------------------------------------------------ HOSP-9a: scanning the code on a restaurant table
+TABLE_OUTLETS = ("restaurant", "bar")
+
+
+def table_codes(db, org_id: str, property_id: Any) -> list:
+    """Every active table with its QR link, making codes for tables that have none yet."""
+    prop = hosp._property(db, org_id, property_id)
+    out = []
+    rows = [r for r in rs._rows(db.table("dining_tables").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"])).execute()) if r.get("is_active", True)]
+    for t in sorted(rows, key=lambda x: str(x.get("name"))):
+        tok = t.get("order_token")
+        if not tok:
+            tok = secrets.token_urlsafe(18)
+            db.table("dining_tables").update({"order_token": tok}).eq("org_id", org_id).eq("id", t["id"]).execute()
+        out.append({"table_id": t["id"], "name": t.get("name"), "url": f"{_base()}/table/{tok}"})
+    return out
+
+
+def rotate_table_code(db, org_id: str, table_id: Any) -> dict:
+    t = rs._rows(db.table("dining_tables").select("id, name").eq("org_id", org_id).eq("id", str(table_id)).limit(1).execute())
+    if not t:
+        raise hosp._missing("Table")
+    tok = secrets.token_urlsafe(18)
+    db.table("dining_tables").update({"order_token": tok}).eq("org_id", org_id).eq("id", t[0]["id"]).execute()
+    return {"table_id": t[0]["id"], "name": t[0]["name"], "url": f"{_base()}/table/{tok}"}
+
+
+def _table(db, token: str) -> tuple:
+    """(table, org_id, property) for a table QR token. Same answer for a wrong or retired code."""
+    if not token or len(token) < 16 or len(token) > 80:
+        raise hosp._missing("Table")
+    t = rs._rows(db.table("dining_tables").select("*").eq("order_token", token).limit(1).execute())
+    if not t or t[0].get("is_active") is False:
+        raise hosp._missing("Table")
+    org_id = str(t[0]["org_id"])
+    return t[0], org_id, hosp._property(db, org_id, t[0]["property_id"])
+
+
+def table_menu(db, token: str) -> dict:
+    tbl, org_id, prop = _table(db, token)
+    items = [i for i in rest.list_menu(db, org_id, prop["id"]) if i.get("outlet") in TABLE_OUTLETS and i.get("is_active", True) and i.get("stock_status") != "out"]
+    return {"property": prop.get("name"), "table": tbl.get("name"), "currency": "NGN",
+            "items": [{"id": i["id"], "name": i["name"], "category": i.get("category"), "price_kobo": int(i.get("price_kobo") or 0), "photo": i.get("photo")} for i in items]}
+
+
+def _room_by_number(db, org_id: str, prop: dict, number: Any) -> dict:
+    n = str(number or "").strip()
+    deny = hosp.HospError("NOT_VERIFIED", "We couldn't match that room and surname to a guest staying with us. Please check them, or choose another way to pay.", 403, "surname")
+    if not n or len(n) > 20:
+        raise deny
+    u = rs._rows(db.table("units").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"])).eq("number", n).limit(1).execute())
+    if not u:
+        raise deny
+    return u[0]
+
+
+def place_table(db, token: str, body: dict) -> dict:
+    tbl, org_id, prop = _table(db, token)
+    choice = body.get("pay")
+    if choice not in ("table", "counter", "room"):
+        raise hosp._bad("Choose how you would like to pay.", "pay")
+    lines, total = _clean(db, org_id, prop, body.get("lines"), TABLE_OUTLETS)
+    if total <= 0:
+        raise hosp._bad("There is nothing to pay on this order.", "lines")
+    res = None
+    if choice == "room":
+        res = _stay(db, org_id, _room_by_number(db, org_id, prop, body.get("room")), body.get("surname"))
+    who = hosp._text(body.get("name"), "name", 40)
+    open_ones = rs._rows(db.table("hotel_guest_orders").select("id").eq("org_id", org_id).eq("table_id", str(tbl["id"])).eq("status", "waiting").execute())
+    if len(open_ones) >= 4:
+        raise hosp.HospError("TOO_MANY", "This table already has orders waiting for the team. Please wait a moment, or call a waiter.", 429)
+    tok = secrets.token_urlsafe(18)
+    row = {"org_id": org_id, "property_id": str(prop["id"]), "reservation_id": str(res["id"]) if res else None, "unit_id": str(res["unit_id"]) if res else None,
+           "room_number": str(body.get("room")).strip() if res else None, "guest_name": (res.get("guest_name") if res else None) or who, "table_id": str(tbl["id"]), "table_name": tbl.get("name"),
+           "lines": lines, "note": hosp._text(body.get("note"), "note", 300), "pay_choice": choice, "total_kobo": total, "source": "table", "status": "waiting",
+           "token_hash": _hash(tok), "created_at": _now(), "updated_at": _now()}
+    made = rs._rows(db.table("hotel_guest_orders").insert(row).execute())
+    if not made:
+        raise hosp.HospError("INTEGRATION_ERROR", "We couldn't place the order. Please try again.", 503)
+    _tell_table(db, org_id, made[0], who)
+    return {"token": tok, "status": "waiting", "total_kobo": total}
+
+
+def _tell_table(db, org_id: str, o: dict, who: Optional[str]) -> None:
+    try:
+        from app.services import demo_service as ds
+        mgr = ds._get_manager_id(db, org_id)
+        if mgr:
+            ds._insert_notification(db, org_id, mgr, "hotel_table_order", f"{o.get('table_name')} wants to order",
+                                    f"{who or 'A guest'} at {o.get('table_name')} ordered ({folio._money(int(o['total_kobo']))}). Confirm it to send it to the kitchen or bar.", o.get("id"))
+    except Exception:
+        logger.warning("table order notify failed", exc_info=True)
+
+
+def _confirm_table(db, org_id: str, user_id: Optional[str], o: dict) -> dict:
+    """A table order: the lines join the table's open bill (or start one) and go to the kitchen or bar. Paying by room charges only this order."""
+    who = o.get("guest_name")
+    if o["pay_choice"] == "room":                    # its own bill, so it never mixes with other people's food at the table
+        order = orders.open_order(db, org_id, user_id, o["property_id"], {"outlet": "restaurant", "guest_name": who, "note": f"{o.get('table_name')}. {o.get('note') or ''}".strip()})
+    else:
+        open_ones = rs._rows(db.table("pos_orders").select("id").eq("org_id", org_id).eq("table_id", str(o["table_id"])).eq("status", "open").limit(1).execute())
+        order = {"id": open_ones[0]["id"]} if open_ones else orders.open_order(db, org_id, user_id, o["property_id"], {"outlet": "restaurant", "table_id": o["table_id"], "guest_name": who, "note": o.get("note")})
+    for ln in o.get("lines") or []:
+        orders.add_line(db, org_id, user_id, order["id"], {"menu_item_id": ln["menu_item_id"], "quantity": ln["quantity"], "note": ln.get("note")})
+    if o["pay_choice"] == "room":
+        return orders.settle(db, org_id, user_id, order["id"], {"mode": "room", "reservation_id": o["reservation_id"]})
+    return orders.send(db, org_id, user_id, order["id"])

@@ -264,6 +264,12 @@ export default function App() {
     const RoomOrderPage = require('./pages/RoomOrderPage').default
     return <RoomOrderPage code={_roomMatch?.[1]} orderToken={_roomOrder?.[1]} />
   }
+  // HOSP-9a — anyone in the restaurant orders from the QR code on their table (/table/:code); no login.
+  const _tableMatch = window.location.pathname.match(/^\/table\/([A-Za-z0-9_-]{16,80})$/)
+  if (_tableMatch) {
+    const TableOrderPage = require('./pages/TableOrderPage').default
+    return <TableOrderPage code={_tableMatch[1]} />
+  }
   // BOOKING-1 — a lead's private booking page (the token names the lead and the business; no login).
   const _bookMatch = window.location.pathname.match(/^\/b\/([A-Za-z0-9_-]{20,64})$/)
   if (_bookMatch) {

@@ -135,7 +135,54 @@ class RoomOrderIn(_Strict):
     website: Optional[str] = Field(None, max_length=200)      # honeypot
 
 
+class TableOrderIn(_Strict):
+    pay: str = Field(..., pattern="^(table|counter|room)$")
+    name: Optional[str] = Field(None, max_length=40)
+    room: Optional[str] = Field(None, max_length=20)
+    surname: Optional[str] = Field(None, max_length=60)
+    lines: list[RoomLineIn] = Field(..., min_length=1, max_length=20)
+    note: Optional[str] = Field(None, max_length=300)
+    website: Optional[str] = Field(None, max_length=200)      # honeypot
+
+
 # ---------------------------------------------------------------- HOSP-3k: room service from the QR code in the room
+@router.post("/public/room/order/{otoken}/cancel")
+def room_order_cancel(otoken: str, request: Request, response: Response, db=Depends(get_supabase)):
+    if (r := _limit(request, "rc", 12, 600)):
+        return r
+    try:
+        return _done(roomorder.cancel_by_guest(db, otoken), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+# ---------------------------------------------------------------- HOSP-9a: the menu from the QR code on a restaurant table (no login)
+@router.get("/public/table/{token}")
+def table_menu(token: str, request: Request, response: Response, db=Depends(get_supabase)):
+    if (r := _limit(request, "tm", 60, 60)):
+        return r
+    try:
+        return _done(roomorder.table_menu(db, token), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/public/table/{token}/order")
+def table_order(token: str, body: TableOrderIn, request: Request, response: Response, db=Depends(get_supabase)):
+    if body.website:                                           # a bot: look like it worked, do nothing
+        return _done({"token": "x", "status": "waiting", "total_kobo": 0}, response)
+    if (r := _limit(request, "tp", 10, 600)):
+        return r
+    if wc.rate_limited(f"staytable:{token[:24]}", 30, 600):    # one table cannot flood the team, and room surnames cannot be guessed through it
+        return _fail(hosp.HospError("RATE_LIMITED", "Too many orders from this table just now. Please call a waiter.", 429))
+    if body.pay == "room" and wc.rate_limited(f"stayroomtry:{ip_hash(_ip(request))}", 8, 600):
+        return _fail(hosp.HospError("RATE_LIMITED", "Too many tries. Please ask a waiter for help.", 429))
+    try:
+        return _done(roomorder.place_table(db, token, {**body.model_dump(), "lines": [ln.model_dump() for ln in body.lines]}), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
 @router.get("/public/room/order/{otoken}")
 def room_order_status(otoken: str, request: Request, response: Response, db=Depends(get_supabase)):
     if (r := _limit(request, "ro", 120, 60)):

@@ -285,3 +285,41 @@ def room_code_qr(property_id: UUID, unit_id: UUID, download: bool = False, db=De
     if download:
         headers["Content-Disposition"] = f'attachment; filename="room-{row["number"]}-qr.svg"'
     return Response(content=roomorder.qr_svg(row["url"]), media_type="image/svg+xml", headers=headers)
+
+
+# ---------------------------------------------------------------- HOSP-9a: QR codes for restaurant tables
+@router.get("/hospitality/properties/{property_id}/table-codes")
+def table_codes(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return _deny()
+    try:
+        return ok(data=roomorder.table_codes(db, _org_id(org), property_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/tables/{table_id}/table-code/new")
+def table_code_new(table_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return _deny()
+    try:
+        return ok(data=roomorder.rotate_table_code(db, _org_id(org), table_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.get("/hospitality/properties/{property_id}/table-codes/{table_id}/qr.svg")
+def table_code_qr(property_id: UUID, table_id: UUID, download: bool = False, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return _deny()
+    try:
+        row = next((c for c in roomorder.table_codes(db, _org_id(org), property_id) if str(c["table_id"]) == str(table_id)), None)
+    except hosp.HospError as e:
+        return _fail(e)
+    if not row:
+        return _fail(hosp._missing("Table"))
+    headers = {"Cache-Control": "no-store"}
+    if download:
+        safe = "".join(ch if ch.isalnum() else "-" for ch in str(row["name"]))[:30] or "table"
+        headers["Content-Disposition"] = f'attachment; filename="table-{safe}-qr.svg"'
+    return Response(content=roomorder.qr_svg(row["url"]), media_type="image/svg+xml", headers=headers)

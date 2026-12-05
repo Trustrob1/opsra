@@ -23,3 +23,8 @@ export const cancelStayBooking = (token) => pub.post(`/api/v1/public/stay/manage
 export const getRoomMenu    = (token) => pub.get(`/api/v1/public/room/${token}`).then(unwrap)
 export const placeRoomOrder = (token, body) => pub.post(`/api/v1/public/room/${token}/order`, body).then(unwrap)
 export const getRoomOrder   = (otoken) => pub.get(`/api/v1/public/room/order/${otoken}`).then(unwrap)
+
+// HOSP-9a - cancel an order before the team confirms it, and the menu from the QR code on a restaurant table
+export const cancelRoomOrder = (otoken) => pub.post(`/api/v1/public/room/order/${otoken}/cancel`).then(unwrap)
+export const getTableMenu    = (token) => pub.get(`/api/v1/public/table/${token}`).then(unwrap)
+export const placeTableOrder = (token, body) => pub.post(`/api/v1/public/table/${token}/order`, body).then(unwrap)
