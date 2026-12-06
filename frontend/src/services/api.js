@@ -32,6 +32,49 @@ export const _supabase = createClient(
 // ── Axios instance ───────────────────────────────────────────────────────────
 const api = axios.create({ baseURL: BASE })
 
+// ── DB-INDEX-2: fewer repeat calls ───────────────────────────────────────────
+// Every data call is an HTTPS round trip (~100-400 ms) and a screen opens with many of them, so:
+//  1. identical GETs that are already in flight share ONE request (two cards asking for the same thing);
+//  2. a short list of read-only, rarely-changing GETs is reused for 20 s (switching tabs/screens no longer re-fetches);
+//  3. any successful write (POST/PUT/PATCH/DELETE) empties the reuse list, so people see their own changes at once.
+// Polled endpoints (pending, notifications, guest-orders, ...) are never reused: they must show fresh data.
+const _REUSE_MS = 20_000
+const _REUSABLE = [
+  /\/api\/v1\/billing\/plan$/, /\/api\/v1\/onboarding\/checklist$/, /\/api\/v1\/platform\/status$/,
+  /\/api\/v1\/admin\/pipeline-stages$/, /\/api\/v1\/webchat\/settings$/, /\/api\/v1\/briefing$/,
+  /\/api\/v1\/hospitality\/overview$/, /\/api\/v1\/hospitality\/properties$/,
+  /\/api\/v1\/hospitality\/properties\/[^/]+\/(dashboard|board|sections|tables|units|unit-types|settings|media|branding|hotel-info|services)$/,
+]
+const _reuse = new Map()      // key -> { at, response }
+const _inflight = new Map()   // key -> Promise<response>
+const _copy = (r) => ({ ...r, data: typeof structuredClone === 'function' && r.data !== undefined ? structuredClone(r.data) : r.data })
+const _baseAdapter = axios.getAdapter(api.defaults.adapter)
+api.defaults.adapter = async (config) => {
+  const method = String(config.method || 'get').toLowerCase()
+  if (method !== 'get') {
+    const res = await _baseAdapter(config)
+    _reuse.clear()
+    return res
+  }
+  const path = String(config.url || '').split('?')[0]
+  const key = `${config.baseURL || ''}${config.url}|${JSON.stringify(config.params || {})}|${config.headers?.Authorization ?? config.headers?.get?.('Authorization') ?? ''}`
+  const reusable = _REUSABLE.some((re) => re.test(path))
+  if (reusable) {
+    const hit = _reuse.get(key)
+    if (hit && Date.now() - hit.at < _REUSE_MS) return _copy(hit.response)
+  }
+  if (_inflight.has(key)) return _copy(await _inflight.get(key))
+  const p = _baseAdapter(config)
+  _inflight.set(key, p)
+  try {
+    const res = await p
+    if (reusable) _reuse.set(key, { at: Date.now(), response: res })
+    return _copy(res)
+  } finally {
+    _inflight.delete(key)
+  }
+}
+
 // ── Request interceptor — inject current token ───────────────────────────────
 api.interceptors.request.use(async (config) => {
   // Lazy import to avoid circular dependency at module load time
