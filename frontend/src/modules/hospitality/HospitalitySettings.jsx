@@ -36,11 +36,16 @@ export default function HospitalitySettings({ property, canManage }) {
   useEffect(() => {
     let live = true
     getLocations().then((r) => { if (live) setLocs((r?.locations || []).filter((l) => l.is_active !== false)) }).catch(() => {})
-    Promise.all([getHospSettings(property.id), getHousekeeping(property.id).catch(() => null)]).then(([s, b]) => {
+    // DB-INDEX-3: show the form as soon as the settings arrive; the (slow) housekeeping board is only needed for
+    // supply item names, so it fills those in afterwards without touching anything the person has already typed.
+    getHospSettings(property.id).then((s) => { if (live) setF(toForm(s, {})) }).catch((e) => { if (live) setErr(hospError(e)) })
+    getHousekeeping(property.id).then((b) => {
+      if (!live) return
       const labels = {}
       ;(b?.supplies?.defaults || []).forEach((x) => { labels[`${x.product_id}|${x.variant || ''}`] = x.label })
-      if (live) { setSupplyItems(b?.supplies?.items || []); setF(toForm(s, labels)) }
-    }).catch((e) => { if (live) setErr(hospError(e)) })
+      setSupplyItems(b?.supplies?.items || [])
+      setF((cur) => (cur ? { ...cur, hk_default_supplies: (cur.hk_default_supplies || []).map((x) => (x.label === 'Item' ? { ...x, label: labels[`${x.product_id}|${x.variant || ''}`] || x.label } : x)) } : cur))
+    }).catch(() => {})
     return () => { live = false }
   }, [property.id])
 
