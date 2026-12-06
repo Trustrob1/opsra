@@ -63,7 +63,7 @@ import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from 'recharts'
 import { ds } from '../../utils/ds'
-import { getDirectSales, getDirectSalesSummary, getDirectSalesFilterOptions, getCommissionRates, downloadSalesReport } from '../../services/growth.service'
+import { getDirectSales, getDirectSalesSummary, getDirectSalesFilterOptions, getCommissionRates, downloadSalesReport, getSalesMissingSize, updateDirectSale } from '../../services/growth.service'
 import DateRangePresets from './DateRangePresets'
 import { getPartPaid } from '../../services/invoices.service'   // INV-SALES-2
 import InvoiceEditor from '../invoices/InvoiceEditor'           // INV-SALES-2
@@ -635,6 +635,7 @@ export default function SalesRecordTab({ isActive }) {
           </div>
 
           <PartPaidCard dateFrom={dateFrom} dateTo={dateTo} repName={repName} region={region} fmtCurrency={fmtCurrency} />
+          <MissingSizeCard dateFrom={dateFrom} dateTo={dateTo} fmtCurrency={fmtCurrency} onFixed={load} />
 
           <div style={{ display: 'flex', gap: 12, marginBottom: 20 }}>
             <BreakdownCard title="Revenue by Region" rows={regionBreakdown} formatValue={fmtCurrency} />
@@ -698,6 +699,91 @@ export default function SalesRecordTab({ isActive }) {
             <button onClick={() => setPage(p => p + 1)} disabled={!hasMore} style={{ ...INP, cursor: !hasMore ? 'not-allowed' : 'pointer', opacity: !hasMore ? 0.5 : 1 }}>Next</button>
           </div>
         </>
+      )}
+    </div>
+  )
+}
+
+
+// SALES-SIZE-2: mattress sales saved with no size. A manager picks the size here; it is saved on the sale and the
+// next report shows it. Pillows and other unsized products are never listed.
+function MissingSizeCard({ dateFrom, dateTo, fmtCurrency, onFixed }) {
+  const [data, setData] = useState(null)
+  const [open, setOpen] = useState(false)
+  const [pick, setPick] = useState({})
+  const [busy, setBusy] = useState('')
+  const [err, setErr] = useState('')
+  const [tick, setTick] = useState(0)
+  useEffect(() => {
+    let live = true
+    const params = {}
+    if (dateFrom) params.date_from = dateFrom
+    if (dateTo) params.date_to = dateTo
+    getSalesMissingSize(params).then((d) => { if (live) setData(d) }).catch(() => { if (live) setData(null) })
+    return () => { live = false }
+  }, [dateFrom, dateTo, tick])
+  if (!data || !data.count) return null
+  const save = async (it) => {
+    if (!pick[it.id]) return
+    setBusy(it.id); setErr('')
+    try {
+      await updateDirectSale(it.id, { variant: pick[it.id] })
+      setTick((t) => t + 1)
+      onFixed?.()
+    } catch (e) {
+      setErr(e?.response?.data?.detail?.message || 'Could not save the size. Please try again.')
+    } finally { setBusy('') }
+  }
+  const cell = { padding: '8px 12px', fontSize: 13, color: '#1B1F28' }
+  return (
+    <div style={{ ...CARD, marginBottom: 16, borderColor: '#F5C77E' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+        <div style={{ flex: '1 1 240px' }}>
+          <p style={{ fontSize: 12.5, fontWeight: 700, color: '#1B1F28', margin: 0 }}>Missing size</p>
+          <p style={{ fontSize: 12, color: '#5B6270', margin: '2px 0 0' }}>
+            {data.count.toLocaleString()} {data.count === 1 ? 'sale has' : 'sales have'} no size. Set it here so reports show it.
+          </p>
+        </div>
+        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
+          style={{ ...INP, cursor: 'pointer', fontWeight: 600, minHeight: 36 }}>{open ? 'Hide list' : 'Set sizes'}</button>
+      </div>
+      {open && (
+        <div style={{ marginTop: 12, overflowX: 'auto' }}>
+          {err && <p role="alert" style={{ color: '#C0392B', fontSize: 13, margin: '0 0 8px' }}>{err}</p>}
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <thead>
+              <tr style={{ background: '#F8FBFC' }}>
+                {['Date', 'Rep', 'Customer', 'Product', 'Amount', 'Size', ''].map((h) => (
+                  <th key={h} style={{ textAlign: 'left', padding: '8px 12px', fontSize: 11, fontWeight: 700, color: '#5B6270', textTransform: 'uppercase', letterSpacing: '0.6px' }}>{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {data.items.map((it) => (
+                <tr key={it.id} style={{ borderTop: '1px solid #F0F7FA' }}>
+                  <td style={cell}>{it.sale_date}</td>
+                  <td style={cell}>{it.rep_name ?? 'Not recorded'}</td>
+                  <td style={cell}>{it.customer_name ?? '—'}</td>
+                  <td style={cell}>{it.model ?? it.product}</td>
+                  <td style={cell}>{it.amount != null ? fmtCurrency(it.amount) : '—'}</td>
+                  <td style={cell}>
+                    <select aria-label={`Size for ${it.customer_name || 'sale'} ${it.model || ''}`} value={pick[it.id] || ''}
+                      onChange={(e) => setPick((p) => ({ ...p, [it.id]: e.target.value }))} style={{ ...INP, width: 'auto', minHeight: 36 }}>
+                      <option value="">Choose the size</option>
+                      {it.sizes.map((s) => <option key={s} value={s}>{s}</option>)}
+                    </select>
+                  </td>
+                  <td style={cell}>
+                    <button type="button" disabled={!pick[it.id] || busy === it.id} onClick={() => save(it)}
+                      style={{ ...INP, cursor: pick[it.id] ? 'pointer' : 'not-allowed', fontWeight: 600, minHeight: 36, opacity: pick[it.id] ? 1 : 0.5 }}>
+                      {busy === it.id ? 'Saving…' : 'Save size'}
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   )

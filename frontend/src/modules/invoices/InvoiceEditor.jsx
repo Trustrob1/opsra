@@ -462,6 +462,9 @@ function DraftForm({ form, set, settings, preview, isNew, isMobile, regions, sto
             <div style={{ display: 'grid', gap: 6, ...(isMobile ? { gridColumn: '1 / -1' } : {}) }}>
               <input style={inp} maxLength={500} placeholder="What you are selling" aria-label={`Line ${i + 1} description`}
                 value={l.description} onChange={(e) => setLine(l.key, { description: e.target.value })} />
+              {!l.product_id && l.description.trim() && (
+                <small style={{ color: ds.gray }}>Custom item: no size or stock is saved. For mattresses, use Add from catalogue.</small>
+              )}
               {l.sizes?.length > 0 && (
                 <select style={{ ...inp, borderColor: l.variant ? ds.border : ds.accent }} aria-label={`Line ${i + 1} size`}
                   value={l.variant} onChange={(e) => pickSize(l, e.target.value)}>
@@ -489,13 +492,13 @@ function DraftForm({ form, set, settings, preview, isNew, isMobile, regions, sto
           </div>
         ))}
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
-          <button type="button" style={btnG} onClick={() => addLine()}><Plus size={16} />Add line</button>
           <ProductPicker onPick={(p) => {
             const sizes = p.sizes || []
             const only = sizes.length === 1 ? sizes[0] : null
             addLine({ product_id: p.id, description: p.title, quantity: 1, sizes, variant: only ? only.title : '',
               unit_price: only && only.price != null ? only.price : (sizes.length ? '' : (p.price ?? '')) })
           }} />
+          <button type="button" style={btnG} onClick={() => addLine()}><Plus size={16} />Custom item</button>   {/* SALES-SIZE-2: catalogue first; typed lines are the exception */}
           {form.lead_id && <FillFromChat leadId={form.lead_id} onLines={(lines) => set({
             items: [...form.items.filter((l) => l.description.trim() || l.product_id || l.unit_price !== ''), ...lines.map(toLine)],
           })} />}
@@ -600,7 +603,7 @@ export function ProductPicker({ onPick }) {   // SALE-1: also used by Make a sal
       </div>
       <div style={{ maxHeight: 220, overflowY: 'auto', marginTop: 8 }}>
         {rows === null && <p style={{ color: ds.gray, fontSize: 14, margin: 6 }}>Loading…</p>}
-        {rows && rows.length === 0 && <p style={{ color: ds.gray, fontSize: 14, margin: 6 }}>No products found. Type the line yourself with Add line.</p>}
+        {rows && rows.length === 0 && <p style={{ color: ds.gray, fontSize: 14, margin: 6 }}>No products found. Type the line yourself with Custom item.</p>}
         {rows && rows.map((p) => (
           <button key={p.id} type="button" onClick={() => onPick(p)}
             style={{ display: 'flex', width: '100%', gap: 10, alignItems: 'center', border: 'none', background: '#fff', borderRadius: 8, padding: '8px 10px', marginBottom: 4, cursor: 'pointer', fontFamily: ds.fontDm, minHeight: 44, textAlign: 'left' }}>

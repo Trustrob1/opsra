@@ -159,6 +159,7 @@ class DirectSaleUpdate(BaseModel):
     utm_source:    Optional[str]   = Field(None, max_length=100)
     source_team:   Optional[str]   = Field(None, max_length=100)
     notes:         Optional[str]   = None
+    variant:       Optional[str]   = Field(None, max_length=100)   # SALES-SIZE-2: set a missing size
 
 
 class SheetsImportBody(BaseModel):
@@ -1361,6 +1362,38 @@ def delete_commission_rate(
         "updated_at": _now_iso(),
     }).eq("id", org["org_id"]).execute()
     return _success({"commission_rates": new_rates}, "Commission rate removed")
+
+
+@router.get("/growth/direct-sales/missing-size")
+def get_sales_missing_size(
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    db=Depends(get_supabase),
+    org: dict = Depends(get_current_org),
+):
+    """
+    SALES-SIZE-2: sales with no size whose model is a catalogue product that comes in sizes (pillows etc. are not
+    listed). Each row carries the sizes that product is sold in, so a manager can set the size from the Sales Record.
+    """
+    _require_owner_or_ops(org)
+    from app.services import invoice_service as inv
+    q = (
+        db.table("direct_sales")
+        .select("id, sale_date, rep_name, customer_name, model, units, amount")
+        .eq("org_id", org["org_id"]).is_("variant", "null")
+    )
+    if date_from:
+        q = q.gte("sale_date", date_from)
+    if date_to:
+        q = q.lte("sale_date", date_to)
+    rows = q.order("sale_date", desc=True).limit(500).execute().data or []
+    sized = inv.sized_products(db, org["org_id"])
+    items = []
+    for r in rows:
+        title, opts = inv.size_options_for(r.get("model"), sized)
+        if title and opts:
+            items.append({**r, "product": title, "sizes": opts})
+    return _success({"count": len(items), "items": items[:100]})
 
 
 @router.get("/growth/direct-sales/filter-options")

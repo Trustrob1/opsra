@@ -659,20 +659,72 @@ def next_number(db, org_id: str, kind: str, prefix: str) -> str:
     return f"{prefix or ''}{int(value):04d}"
 
 
+_SIZE_TOKEN = re.compile(r"\d{1,2}(?:\.\d)?\s*/\s*\d{1,2}(?:\.\d)?|\d+\s*[x\u00d7]\s*\d+", re.I)
+
+
+def _norm_name(text: Optional[str]) -> str:
+    """SALES-SIZE-2: lower case, size text and punctuation removed ("Elite cool 6/7" -> "elite cool")."""
+    t = _SIZE_TOKEN.sub(" ", str(text or "").lower())
+    return re.sub(r"[^a-z0-9]+", " ", t).strip()
+
+
+def sized_products(db, org_id: str) -> list:
+    """SALES-SIZE-2: the business's catalogue products that come in sizes."""
+    try:
+        res = db.table("products").select("id, title, variants").eq("org_id", org_id).limit(1000).execute()
+    except Exception:
+        return []
+    return [p for p in ((res.data or []) if res else []) if product_sizes(p)]
+
+
+def size_options_for(text: Optional[str], sized: list) -> tuple:
+    """SALES-SIZE-2: (product title, [size names]) when the text names a sized catalogue product, else (None, []).
+    The longest matching title wins; products sharing that title pool their sizes."""
+    n = _norm_name(text)
+    if not n:
+        return None, []
+    best, best_len = None, 0
+    for p in sized:
+        t = _norm_name(p.get("title"))
+        if t and (t in n or (len(n) >= 4 and n in t)) and len(t) > best_len:
+            best, best_len = t, len(t)
+    if not best:
+        return None, []
+    title, opts = None, []
+    for p in sized:
+        if _norm_name(p.get("title")) == best:
+            title = title or p.get("title")
+            for sz in product_sizes(p):
+                if sz["title"] not in opts:
+                    opts.append(sz["title"])
+    return title, opts
+
+
 def _sizes_picked(db, org_id: str, doc_id: str) -> None:
-    """INV-SALES-2: every catalogue line whose product comes in sizes must have its size picked."""
+    """INV-SALES-2: every catalogue line whose product comes in sizes must have its size picked.
+    SALES-SIZE-2: a hand-typed line that names a product that comes in sizes must be picked from the catalogue too,
+    otherwise the sale is saved with no size."""
     res = db.table("invoice_items").select("product_id, description, variant").eq("invoice_id", doc_id) \
         .eq("org_id", org_id).execute()
-    lines = [i for i in ((res.data or []) if res else []) if i.get("product_id") and not i.get("variant")]
-    if not lines:
-        return
-    prods = db.table("products").select("id, title, variants").eq("org_id", org_id) \
-        .in_("id", sorted({i["product_id"] for i in lines})).execute()
-    sized = {p["id"]: p.get("title") for p in ((prods.data or []) if prods else []) if product_sizes(p)}
-    for i in lines:
-        if i["product_id"] in sized:
-            raise InvoiceError("VALIDATION_ERROR", f"Choose the size for {sized[i['product_id']] or i.get('description')}.",
-                               422, "variant")
+    items = [i for i in ((res.data or []) if res else []) if not i.get("variant")]
+    lines = [i for i in items if i.get("product_id")]
+    if lines:
+        prods = db.table("products").select("id, title, variants").eq("org_id", org_id) \
+            .in_("id", sorted({i["product_id"] for i in lines})).execute()
+        sized = {p["id"]: p.get("title") for p in ((prods.data or []) if prods else []) if product_sizes(p)}
+        for i in lines:
+            if i["product_id"] in sized:
+                raise InvoiceError("VALIDATION_ERROR", f"Choose the size for {sized[i['product_id']] or i.get('description')}.",
+                                   422, "variant")
+    typed = [i for i in items if not i.get("product_id") and (i.get("description") or "").strip()]
+    if typed:
+        catalogue = sized_products(db, org_id)
+        for i in typed:
+            title, _opts = size_options_for(i.get("description"), catalogue)
+            if title:
+                raise InvoiceError("VALIDATION_ERROR",
+                                   f"\"{(i.get('description') or '').strip()}\" comes in sizes. Remove the line and add {title} "
+                                   "from the product list, then choose its size.", 422, "variant")
 
 
 def issue(db, org_id: str, user_id: Optional[str], doc_id: str, sources: Optional[dict] = None,

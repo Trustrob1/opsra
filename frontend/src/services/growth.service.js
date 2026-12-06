@@ -143,6 +143,12 @@ export async function getDirectSalesFilterOptions() {
   return r.data.data
 }
 
+// SALES-SIZE-2: sales with no size whose product comes in sizes, with the sizes to pick from
+export async function getSalesMissingSize(params = {}) {
+  const r = await axios.get(`${BASE}/api/v1/growth/direct-sales/missing-size`, { ...(_h()), params })
+  return r.data.data
+}
+
 // REPORTS-DEPT-1 Phase 4b: commission-relevant sales (narrower fields,
 // broader access — owner/ops_manager/sales_agent) for the Commissions tab.
 export async function getDirectSalesSummary(filters = {}) {

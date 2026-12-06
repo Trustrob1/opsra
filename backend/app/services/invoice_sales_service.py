@@ -23,6 +23,7 @@ S14: writing or removing sales never stops a payment. sync_* never raise; the da
 from __future__ import annotations
 
 import logging
+import re
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Optional
@@ -206,6 +207,34 @@ def _insert(db, rows: list) -> int:
         raise
 
 
+# ───────────────────────────── size from line text ─────────────────────────────
+
+_SIZE_IN_TEXT = re.compile(r"(?<![\d.])(\d{1,2}(?:\.\d)?)\s*/\s*(\d{1,2}(?:\.\d)?)(?![\d.])")
+
+
+def size_from_text(text: Optional[str], known: list) -> Optional[str]:
+    """SALES-SIZE-1: a hand-typed invoice line ("Elite cool 6/7") has no picked size. Take the size from the text and
+    match it to a size name already used on this business's sales ("California king: 6/7 ft."); else keep it as typed."""
+    m = _SIZE_IN_TEXT.search(str(text or ""))
+    if not m:
+        return None
+    token = f"{m.group(1)}/{m.group(2)}"
+    for k in known:
+        km = _SIZE_IN_TEXT.search(k or "")
+        if km and f"{km.group(1)}/{km.group(2)}" == token:
+            return k
+    return f"{token} ft."
+
+
+def known_sizes(db, org_id: str) -> list:
+    try:
+        res = db.table("direct_sales").select("variant").eq("org_id", org_id).not_.is_("variant", "null") \
+            .limit(1000).execute()
+        return sorted({r["variant"] for r in ((res.data or []) if res else []) if r.get("variant")})
+    except Exception:
+        return []
+
+
 # ───────────────────────────── invoice ─────────────────────────────
 
 def build_invoice_rows(db, org_id: str, doc: dict, receipts: list) -> list:
@@ -216,6 +245,7 @@ def build_invoice_rows(db, org_id: str, doc: dict, receipts: list) -> list:
     live = [r for r in receipts if not r.get("voided_at")]
     shares = split_total([inv._money(i.get("line_total") or 0) for i in items], inv._money(doc.get("total") or 0))
     models = commission_models(db, org_id)
+    sizes = known_sizes(db, org_id) if any(not i.get("variant") for i in items) else []
     maker = doc.get("created_by") or doc.get("issued_by")
     rep = _user_name(db, org_id, maker)
     last_paid = max((r.get("paid_at") or "" for r in live), default="")
@@ -228,7 +258,7 @@ def build_invoice_rows(db, org_id: str, doc: dict, receipts: list) -> list:
             "currency": doc.get("currency") or "NGN", "sale_date": str(_lagos_day(last_paid)),
             "channel": SOURCE, "import_source": SOURCE, "region": doc.get("region"), "rep_name": rep,
             "recorded_by": maker, "model": match_model(item.get("description"), models),
-            "units": inv._f(inv._d(item.get("quantity") or 0)), "variant": item.get("variant"),
+            "units": inv._f(inv._d(item.get("quantity") or 0)), "variant": item.get("variant") or size_from_text(item.get("description"), sizes),
             "reconciliation_status": status,
             "notes": f"Invoice {doc.get('number') or ''}".strip(),
             "invoice_id": doc["id"], "source_ref": f"inv:{item['id']}",
