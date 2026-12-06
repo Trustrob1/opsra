@@ -16,6 +16,7 @@ import {
 } from '../../services/hospitality.service'
 import { printBill, printSlip } from './printBill'
 import GuestOrders from './GuestOrders'
+import { Badge } from './PendingBadge'
 
 const tap = { minHeight: 44 }
 const money = (k) => naira(toNaira(k))
@@ -33,8 +34,8 @@ function Chip({ style: [fg, bg, label], children }) {
 }
 
 /* ------------------------------------------------------------------ orders list */
-export function OrdersTab({ property, setErr }) {
-  const [which, setWhich] = useState('open')
+export function OrdersTab({ property, setErr, counts = {} }) {
+  const which = 'open'                                  // closed orders live in Order history
   const [list, setList] = useState(null)
   const [tables, setTables] = useState([])
   const [sections, setSections] = useState([])
@@ -43,7 +44,7 @@ export function OrdersTab({ property, setErr }) {
   const [guests, setGuests] = useState([])
   const [busy, setBusy] = useState(false)
   const load = useCallback(() => { getOrders(property.id, which).then(setList).catch((e) => setErr(hospError(e))) }, [property.id, which, setErr])
-  useEffect(() => { setList(null); load() }, [load])
+  useEffect(() => { setList(null); load(); const t = setInterval(() => { if (document.visibilityState === 'visible') load() }, 30000); return () => clearInterval(t) }, [load])
   useEffect(() => { if (f.outlet === 'room_service') getInHouse(property.id).then((g) => { setGuests(g); setF((x) => (x.reservation_id || !g[0] ? x : { ...x, reservation_id: g[0].reservation_id })) }).catch(() => setGuests([])) }, [f.outlet, property.id])
   useEffect(() => { getTables(property.id).then(setTables).catch(() => {}); getSections(property.id).then(setSections).catch(() => setSections([])) }, [property.id])
   if (current) return <OrderScreen key={current} orderId={current} property={property} setErr={setErr} onBack={() => { setCurrent(''); load() }} />
@@ -56,7 +57,7 @@ export function OrdersTab({ property, setErr }) {
   }
   return (
     <div style={{ display: 'grid', gap: 12 }}>
-      <GuestOrders property={property} setErr={setErr} onChanged={load} />
+      <GuestOrders property={property} setErr={setErr} onChanged={load} signal={counts.guest_orders} />
       <div style={{ ...card, padding: 14 }}>
         <div style={{ ...lab, marginBottom: 8 }}>New order</div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end' }}>
@@ -85,12 +86,8 @@ export function OrdersTab({ property, setErr }) {
           <button type="button" style={disabled({ ...btnP, ...tap }, busy || (f.outlet === 'room_service' && !f.reservation_id))} disabled={busy || (f.outlet === 'room_service' && !f.reservation_id)} onClick={create}>Start order</button>
         </div>
       </div>
-      <div style={{ display: 'flex', gap: 6 }}>
-        {[['open', 'Open orders'], ['closed', 'Recently closed']].map(([k, v]) => (
-          <button key={k} type="button" aria-pressed={which === k} style={{ ...pill(which === k) }} onClick={() => setWhich(k)}>{v}</button>))}
-      </div>
       {!list ? <div style={{ color: ds.gray }}>Loading…</div> : list.length === 0
-        ? <p style={{ color: ds.gray, margin: 0 }}>{which === 'open' ? 'No open orders. Start one above.' : 'Nothing closed yet.'}</p>
+        ? <p style={{ color: ds.gray, margin: 0 }}>No open orders. Start one above. Paid and cancelled orders are in Order history.</p>
         : list.map((o) => (
           <button key={o.id} type="button" onClick={() => setCurrent(o.id)} style={{ ...card, padding: 14, textAlign: 'left', cursor: 'pointer', width: '100%', font: 'inherit' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -110,7 +107,7 @@ export function OrdersTab({ property, setErr }) {
 }
 
 /* ------------------------------------------------------------------ one order */
-function OrderScreen({ orderId, property, setErr, onBack }) {
+export function OrderScreen({ orderId, property, setErr, onBack }) {
   const [order, setOrder] = useState(null)
   const [menu, setMenu] = useState([])
   const [cat, setCat] = useState('')
@@ -252,18 +249,19 @@ function OrderScreen({ orderId, property, setErr, onBack }) {
 /* ------------------------------------------------------------------ kitchen and bar tickets */
 const NEXT = { sent: ['preparing', 'Start'], preparing: ['ready', 'Ready'], ready: ['served', 'Served'] }
 
-export function KitchenTab({ property, setErr }) {
+export function KitchenTab({ property, setErr, counts = {} }) {
   const [place, setPlace] = useState('kitchen')
   const [tickets, setTickets] = useState(null)
   const [busy, setBusy] = useState(false)
   const load = useCallback(() => { getKitchen(property.id, place).then(setTickets).catch((e) => setErr(hospError(e))) }, [property.id, place, setErr])
-  useEffect(() => { setTickets(null); load(); const t = setInterval(load, 15000); return () => clearInterval(t) }, [load])
+  useEffect(() => { setTickets(null); load() }, [load, counts.kitchen, counts.bar])
+  useEffect(() => { const t = setInterval(() => { if (document.visibilityState === 'visible') load() }, 30000); return () => clearInterval(t) }, [load])
   const move = async (lid, status) => { setBusy(true); setErr(''); try { await setLineStatus(lid, status); await load() } catch (e) { setErr(hospError(e)); load() } finally { setBusy(false) } }
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-        {[['kitchen', 'Kitchen'], ['bar', 'Bar']].map(([k, v]) => <button key={k} type="button" aria-pressed={place === k} style={{ ...pill(place === k) }} onClick={() => setPlace(k)}>{v}</button>)}
-        <span style={{ color: ds.gray, fontSize: 13.5 }}>Updates every 15 seconds.</span>
+        {[['kitchen', 'Kitchen'], ['bar', 'Bar']].map(([k, v]) => <button key={k} type="button" aria-pressed={place === k} style={{ ...pill(place === k), display: 'inline-flex', alignItems: 'center' }} onClick={() => setPlace(k)}>{v}<Badge n={counts[k]} /></button>)}
+        <span style={{ color: ds.gray, fontSize: 13.5 }}>Updates by itself when something new arrives.</span>
       </div>
       {!tickets ? <div style={{ color: ds.gray }}>Loading…</div> : tickets.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>Nothing waiting.</p> : (
         <div style={{ display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))' }}>

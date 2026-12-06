@@ -13,14 +13,14 @@ const tap = { minHeight: 44 }
 const money = (k) => naira(toNaira(k))
 const ago = (iso) => { if (!iso) return ''; const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000)); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ago` }
 
-export default function GuestRequests({ property, scope, setErr, onChanged }) {
+export default function GuestRequests({ property, scope, setErr, onChanged, signal }) {
   const [list, setList] = useState(null)
   const [busy, setBusy] = useState('')
   const [declining, setDeclining] = useState('')
   const [reason, setReason] = useState('')
   const [amount, setAmount] = useState({})
   const load = useCallback(() => { getGuestRequests(property.id, scope).then(setList).catch(() => setList([])) }, [property.id, scope])
-  useEffect(() => { load(); const t = setInterval(() => { if (document.visibilityState === 'visible') load() }, 15000); return () => clearInterval(t) }, [load])
+  useEffect(() => { load(); const t = setInterval(() => { if (document.visibilityState === 'visible') load() }, signal === undefined ? 15000 : 60000); return () => clearInterval(t) }, [load, signal])
   const act = async (id, fn) => {
     setBusy(id); setErr('')
     try { await fn(); setDeclining(''); setReason(''); load(); if (onChanged) onChanged() } catch (e) { setErr(hospError(e)) } finally { setBusy('') }

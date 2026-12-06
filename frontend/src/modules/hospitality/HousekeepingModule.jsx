@@ -14,6 +14,8 @@ import useAuthStore from '../../store/authStore'
 import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
 import SupplyLines from './SupplyLines'
 import GuestRequests from './GuestRequests'
+import usePending from './usePending'
+import { Badge as PendingBadge, SoundToggle } from './PendingBadge'
 import {
   getOverview, getProperties, getHousekeeping, getIssues, markRoomDirty, startCleaning, tickChecklist, finishCleaning,
   approveRoom, sendRoomBack, markRoomClean, returnToService, getHkStaff, assignRoom, getSupplies, createSupply, receiveSupply, updateStockItem, archiveStockItem, reportIssue, resolveIssue, hospError, hospErrorField, isoToday, addDays, niceDay,
@@ -314,6 +316,7 @@ export default function HousekeepingModule() {
   const [properties, setProperties] = useState([])
   const [propertyId, setPropertyId] = useState('')
   const [tab, setTab] = useState('rooms')
+  const counts = usePending(propertyId, ['hk_requests'])
   const [filter, setFilter] = useState('all')
   const [board, setBoard] = useState(null)
   const [staff, setStaff] = useState([])
@@ -354,11 +357,13 @@ export default function HousekeepingModule() {
         {[['rooms', 'Rooms'], ['issues', 'Problems'], ...(perms.canClean ? [['minibar', 'Mini-bar']] : []), ...(perms.canSign ? [['supplies', 'Supplies']] : [])].map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} style={{ ...pill(tab === id), display: 'inline-flex', alignItems: 'center', gap: 8 }}>
             {label}
+            {id === 'rooms' && <PendingBadge n={counts.hk_requests} />}
             {id === 'issues' && openCount > 0 && <span aria-label={`${openCount} open`} style={{ background: '#C53030', color: '#fff', borderRadius: 999, fontSize: 12, fontWeight: 700, minWidth: 20, height: 20, padding: '0 6px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{openCount}</span>}
           </button>))}
+        <span style={{ marginLeft: 'auto' }}><SoundToggle /></span>
       </div>
       {err && <div style={errBox} role="alert">{err}</div>}
-      {perms.canClean && <div style={{ marginBottom: 16 }}><GuestRequests property={property} scope="housekeeping" setErr={setErr} onChanged={reload} /></div>}
+      {perms.canClean && <div style={{ marginBottom: 16 }}><GuestRequests property={property} scope="housekeeping" setErr={setErr} onChanged={reload} signal={counts.hk_requests} /></div>}
 
       {tab === 'rooms' && (!board ? <div style={{ color: ds.gray }}>Loading…</div> : (
         <>

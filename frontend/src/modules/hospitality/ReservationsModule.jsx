@@ -5,6 +5,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import GuestRequests from './GuestRequests'
 import GuestCalls from './GuestCalls'
+import usePending from './usePending'
+import { Badge, SoundToggle } from './PendingBadge'
 import { pill } from './tabPill'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -31,7 +33,7 @@ function Row({ r, onOpen }) {
   )
 }
 
-function TodayTab({ property, refreshKey, onOpen }) {
+function TodayTab({ property, refreshKey, onOpen, counts }) {
   const [b, setB] = useState(null)
   const [err, setErr] = useState('')
   useEffect(() => { getToday(property.id).then((x) => { setB(x); setErr('') }).catch((e) => setErr(hospError(e))) }, [property.id, refreshKey])
@@ -40,8 +42,8 @@ function TodayTab({ property, refreshKey, onOpen }) {
   const stat = (label, value) => <div style={card}><div style={lab}>{label}</div><div style={{ fontSize: 22, fontWeight: 700, color: ds.dark }}>{value}</div></div>
   return (
     <div style={{ display: 'grid', gap: 16 }}>
-      <GuestCalls property={property} scope="reception" setErr={setErr} />
-      <GuestRequests property={property} scope="desk" setErr={setErr} />
+      <GuestCalls property={property} scope="reception" setErr={setErr} signal={counts?.reception_calls} />
+      <GuestRequests property={property} scope="desk" setErr={setErr} signal={counts?.desk_requests} />
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
         {stat('Arriving', b.arrivals.length)}{stat('Leaving', b.departures.length)}{stat('In house', b.in_house)}{stat('Occupancy', `${b.occupancy_percent}%`)}
       </div>
@@ -174,6 +176,7 @@ export default function ReservationsModule() {
   const [properties, setProperties] = useState([])
   const [propertyId, setPropertyId] = useState('')
   const [tab, setTab] = useState('today')
+  const counts = usePending(propertyId, ['desk_requests', 'reception_calls'])
   const [openId, setOpenId] = useState(null)
   const [prefill, setPrefill] = useState(null)
   const [bump, setBump] = useState(0)
@@ -202,10 +205,11 @@ export default function ReservationsModule() {
       </div>
       <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
         {TABS.filter(([id]) => id !== 'new' || canAct).map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => { setTab(id); if (id !== 'new') setPrefill(null) }} style={{ ...pill(tab === id) }}>{label}</button>))}
+          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => { setTab(id); if (id !== 'new') setPrefill(null) }} style={{ ...pill(tab === id), display: 'inline-flex', alignItems: 'center' }}>{label}{id === 'today' && <Badge n={(counts.desk_requests || 0) + (counts.reception_calls || 0)} />}</button>))}
+        <span style={{ marginLeft: 'auto' }}><SoundToggle /></span>
       </div>
 
-      {tab === 'today' && <TodayTab key={property.id} property={property} refreshKey={bump} onOpen={setOpenId} />}
+      {tab === 'today' && <TodayTab key={property.id} property={property} refreshKey={bump} onOpen={setOpenId} counts={counts} />}
       {tab === 'inhouse' && <GuestsTable key={property.id} property={property} onOpen={setOpenId} />}
       {tab === 'calendar' && <ReservationCalendar key={property.id} property={property} refreshKey={bump} onOpen={setOpenId}
         onBookFrom={(day, unit) => { if (!canAct || day < isoToday()) return; setPrefill({ check_in: day, check_out: addDays(day, 1), unit }); setTab('new') }} />}

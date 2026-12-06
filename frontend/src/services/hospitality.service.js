@@ -239,3 +239,7 @@ export const getHotelInfo   = (pid) => api.get(`/api/v1/hospitality/properties/$
 export const saveHotelInfo  = (pid, body) => api.put(`/api/v1/hospitality/properties/${pid}/hotel-info`, body).then(d)
 export const getGuestCalls  = (pid, scope) => api.get(`/api/v1/hospitality/properties/${pid}/guest-calls`, { params: { scope } }).then(d)
 export const doneGuestCall  = (cid) => api.post(`/api/v1/hospitality/guest-calls/${cid}/done`).then(d)
+
+// HOSP-9d - counts for tab badges and sound alerts, and the Order history list
+export const getPending      = (pid) => api.get(`/api/v1/hospitality/properties/${pid}/pending`).then(d)
+export const getOrderHistory = (pid, params) => api.get(`/api/v1/hospitality/properties/${pid}/order-history`, { params }).then(d)

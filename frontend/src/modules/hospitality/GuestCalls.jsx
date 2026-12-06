@@ -10,11 +10,11 @@ import { getGuestCalls, doneGuestCall, hospError } from '../../services/hospital
 
 const ago = (iso) => { if (!iso) return ''; const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000)); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ago` }
 
-export default function GuestCalls({ property, scope, setErr }) {
+export default function GuestCalls({ property, scope, setErr, signal }) {
   const [list, setList] = useState(null)
   const [busy, setBusy] = useState('')
   const load = useCallback(() => { getGuestCalls(property.id, scope).then(setList).catch(() => setList([])) }, [property.id, scope])
-  useEffect(() => { load(); const t = setInterval(() => { if (document.visibilityState === 'visible') load() }, 10000); return () => clearInterval(t) }, [load])
+  useEffect(() => { load(); const t = setInterval(() => { if (document.visibilityState === 'visible') load() }, signal === undefined ? 10000 : 60000); return () => clearInterval(t) }, [load, signal])
   const done = async (id) => {
     setBusy(id); setErr('')
     try { await doneGuestCall(id); load() } catch (e) { setErr(hospError(e)) } finally { setBusy('') }

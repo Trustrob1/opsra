@@ -408,8 +408,10 @@ def set_line_status(db, org_id: str, user_id: Optional[str], line_id: Any, statu
     patch = {"status": status}
     if status == "ready":
         patch["ready_at"] = _now()
+        patch["ready_by"] = user_id
     if status == "served":
         patch["served_at"] = _now()
+        patch["served_by"] = user_id
         patch.setdefault("ready_at", ln.get("ready_at") or _now())
     _patch_lines(db, org_id, [ln["id"]], patch)
     return _line_view({**ln, **patch})

@@ -14,6 +14,9 @@ import { card, lab, inp, btnP, btnG, disabled, errBox, naira } from '../inventor
 import { OrdersTab, KitchenTab } from './OrdersModule'
 import TableCodes from './TableCodes'
 import GuestCalls from './GuestCalls'
+import OrderHistory from './OrderHistory'
+import usePending from './usePending'
+import { Badge, SoundToggle } from './PendingBadge'
 import { ExpiryPanel, PackFields } from './StockExtras'
 import { StockReports, TrailPanel } from './StockReports'
 import { packBody, packFromItem, emptyPack } from './stockPack'
@@ -426,6 +429,7 @@ export default function RestaurantModule() {
   const [propertyId, setPropertyId] = useState('')
   const [tab, setTab] = useState('')
   const [err, setErr] = useState('')
+  const counts = usePending(propertyId, ['guest_orders', 'table_calls', 'kitchen', 'bar'])
   useEffect(() => { Promise.all([getOverview(), getProperties()]).then(([o, p]) => { setOverview(o); setProperties(p); setPropertyId(p[0]?.id || '') }).catch((e) => setErr(hospError(e))) }, [])
   if (!overview) return <div style={{ ...pad, color: ds.gray }}>{err ? <div style={errBox} role="alert">{err}</div> : 'Loading…'}</div>
   const property = properties.find((p) => p.id === propertyId)
@@ -435,8 +439,9 @@ export default function RestaurantModule() {
   const canStock = canManage || has('storekeeper')
   const canOrder = canManage || has('front_desk') || has('pos_cashier')
   const canKitchen = canOrder || has('kitchen')
-  const tabs = [...(canOrder ? [['orders', 'Orders']] : []), ...(canKitchen ? [['kitchen', 'Kitchen']] : []), ['menu', 'Menu'], ['stock', 'Stock'], ...(canStock ? [['reports', 'Stock reports']] : []), ['tables', 'Tables'], ['sections', 'Sections']]
+  const tabs = [...(canOrder ? [['orders', 'Orders'], ['history', 'Order history']] : []), ...(canKitchen ? [['kitchen', 'Kitchen']] : []), ['menu', 'Menu'], ['stock', 'Stock'], ...(canStock ? [['reports', 'Stock reports']] : []), ['tables', 'Tables'], ['sections', 'Sections']]
   const active = tab || tabs[0][0]
+  const badge = { orders: (counts.guest_orders || 0) + (counts.table_calls || 0), kitchen: (counts.kitchen || 0) + (counts.bar || 0) }
   return (
     <div style={pad}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
@@ -447,12 +452,14 @@ export default function RestaurantModule() {
       </div>
       <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16 }}>
         {tabs.map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={active === id} onClick={() => { setTab(id); setErr('') }} style={{ ...pill(active === id) }}>{label}</button>))}
+          <button key={id} type="button" role="tab" aria-selected={active === id} onClick={() => { setTab(id); setErr('') }} style={{ ...pill(active === id), display: 'inline-flex', alignItems: 'center' }}>{label}<Badge n={badge[id]} /></button>))}
+        <span style={{ marginLeft: 'auto' }}><SoundToggle /></span>
       </div>
       {err && <div style={errBox} role="alert">{err}</div>}
-      {canOrder && <div style={{ marginBottom: 16 }}><GuestCalls key={property.id} property={property} scope="restaurant" setErr={setErr} /></div>}
-      {active === 'orders' && <OrdersTab key={property.id} property={property} setErr={setErr} />}
-      {active === 'kitchen' && <KitchenTab key={property.id} property={property} setErr={setErr} />}
+      {canOrder && <div style={{ marginBottom: 16 }}><GuestCalls key={property.id} property={property} scope="restaurant" setErr={setErr} signal={counts.table_calls} /></div>}
+      {active === 'orders' && <OrdersTab key={property.id} property={property} setErr={setErr} counts={counts} />}
+      {active === 'history' && <OrderHistory key={property.id} property={property} setErr={setErr} />}
+      {active === 'kitchen' && <KitchenTab key={property.id} property={property} setErr={setErr} counts={counts} />}
       {active === 'menu' && <MenuTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
       {active === 'stock' && <StockTab key={property.id} property={property} canStock={canStock} setErr={setErr} />}
       {active === 'reports' && canStock && <StockReports key={property.id} property={property} setErr={setErr} />}
