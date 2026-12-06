@@ -506,8 +506,12 @@ export default function LeadsPipeline({ onOpenLead, onOpenDemoQueue }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stageKeysSignature, isMobile])
 
-  // Filter changes — every column resets to page 1 and refetches fresh
+  // Filter changes — every column resets to page 1 and refetches fresh.
+  // DB-INDEX-1: skip the first run (mount): the initial-load effect above already fetches every column,
+  // so running both made each stage load twice on opening the app.
+  const filtersMountedRef = useRef(false)
   useEffect(() => {
+    if (!filtersMountedRef.current) { filtersMountedRef.current = true; return }
     if (isMobile) return
     pipelineStages.forEach(s => fetchColumn(s.key, 'initial'))
     // eslint-disable-next-line react-hooks/exhaustive-deps

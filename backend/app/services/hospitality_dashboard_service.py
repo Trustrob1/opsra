@@ -130,29 +130,51 @@ def _forecast(db, org_id: str, pid: str, day: date, total: int, days: int = 14) 
     return out
 
 
+def _par(jobs: dict) -> dict:
+    """DB-INDEX-1: run independent lookups side by side. Each job is a no-argument function; a job that raises
+    re-raises here (jobs that must not fail the page are wrapped in _safe by the caller)."""
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=min(8, len(jobs))) as ex:
+        futs = {k: ex.submit(fn) for k, fn in jobs.items()}
+        return {k: f.result() for k, f in futs.items()}
+
+
 def dashboard(db, org_id: str, property_id: Any, day: Optional[date] = None, with_money: bool = True) -> dict:
     prop = hosp._property(db, org_id, property_id)
     pid = str(prop["id"])
     day = day or recon.today()
-    units = _units(db, org_id, pid)
-    stays = _stay_rows(db, org_id, pid, day)
+    # The page used to run ~30 lookups one after another (3-4 s). These groups do not depend on each other.
+    first = _par({
+        "units": lambda: _units(db, org_id, pid),
+        "stays": lambda: _stay_rows(db, org_id, pid, day),
+        "expiring": lambda: _safe("expiry", lambda: hb.list_batches(db, org_id, pid, None, 7), []),
+        "out_of_stock": lambda: _safe("stock", lambda: [i for i in hs.list_items(db, org_id, pid) if i.get("on_hand") == 0], []),
+        "decisions": lambda: _safe("decisions", lambda: recon.needs_decision(db, org_id, pid, 3, with_money), []),
+        "unbilled": lambda: _safe("minibar", lambda: [c for c in rs._rows(db.table("minibar_checks").select("total_kobo, billed, checked_at").eq("org_id", org_id).eq("property_id", pid).execute())
+                                                      if c.get("total_kobo") and not c.get("billed")], []),
+        "board": lambda: _safe("board", lambda: board.board(db, org_id, pid, day), None),
+    })
+    units, stays = first["units"], first["stays"]
     rooms = _rooms_now(units, stays["in_house"])
     total = len(units)
+    second = _par({
+        "arrivals": lambda: _arrival_rows(db, org_id, stays["arrivals"]),
+        "forecast": lambda: _safe("forecast", lambda: _forecast(db, org_id, pid, day, total), []),
+        "revenue": lambda: (_safe("revenue", lambda: _revenue(db, org_id, pid, day, stays["tonight"]), {"total_kobo": 0, "departments": []}) if with_money else None),
+    })
     out = {"day": day.isoformat(), "units": total, "occupancy_pct": round(100 * rooms["occupied"] / total) if total else 0,
            "in_house": len(stays["in_house"]), "arrivals_count": len(stays["arrivals"]), "departures_count": len(stays["leaving"]),
-           "rooms": rooms, "arrivals": _arrival_rows(db, org_id, stays["arrivals"])}
-    expiring = _safe("expiry", lambda: hb.list_batches(db, org_id, pid, None, 7), [])
-    out_of_stock = _safe("stock", lambda: [i for i in hs.list_items(db, org_id, pid) if i.get("on_hand") == 0], [])
+           "rooms": rooms, "arrivals": second["arrivals"]}
+    expiring, out_of_stock = first["expiring"], first["out_of_stock"]
     out["stock"] = {"expiring": len(expiring), "out": len(out_of_stock),
                     "items": ([{"label": b.get("label") or b.get("title"), "what": "expiring", "days_left": b.get("days_left")} for b in expiring[:3]]
                               + [{"label": i["label"], "what": "out"} for i in out_of_stock[:3]])}
-    out["forecast"] = _safe("forecast", lambda: _forecast(db, org_id, pid, day, total), [])
-    out["needs_decision"] = _safe("decisions", lambda: recon.needs_decision(db, org_id, pid, 3, with_money), [])[:5]
-    unbilled = _safe("minibar", lambda: [c for c in rs._rows(db.table("minibar_checks").select("total_kobo, billed, checked_at").eq("org_id", org_id).eq("property_id", pid).execute())
-                                         if c.get("total_kobo") and not c.get("billed")], [])
+    out["forecast"] = second["forecast"]
+    out["needs_decision"] = list(first["decisions"])[:5]
+    unbilled = first["unbilled"]
     if unbilled:
         out["needs_decision"].append({"kind": "minibar", "day": day.isoformat(), "text": f"{len(unbilled)} mini-bar check{'s' if len(unbilled) != 1 else ''} found missing items that could not be billed.", "action": "Open mini-bar"})
-    b = _safe("board", lambda: board.board(db, org_id, pid, day), None)
+    b = first["board"]
     if b:
         out["room_tiles"] = [{"unit_id": r["unit_id"], "number": r["number"], "status": r["status"], "guest_name": (r["guest"] or {}).get("name")} for r in b["rooms"]]
         out["leaving"] = [{"reservation_id": r["guest"]["reservation_id"], "room": r["number"], "guest_name": r["guest"]["name"],
@@ -164,5 +186,5 @@ def dashboard(db, org_id: str, property_id: Any, day: Optional[date] = None, wit
             amt = f" {_naira(b['owing']['total_kobo'])}" if with_money else ""
             out["needs_decision"].append({"kind": "owing", "day": day.isoformat(), "text": f"{n} guest{'s' if n != 1 else ''} in house still owe{'' if n != 1 else 's'}{amt}.", "action": "Open in-house list"})
     if with_money:
-        out["revenue"] = _safe("revenue", lambda: _revenue(db, org_id, pid, day, stays["tonight"]), {"total_kobo": 0, "departments": []})
+        out["revenue"] = second["revenue"]
     return out
