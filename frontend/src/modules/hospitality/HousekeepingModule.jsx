@@ -13,6 +13,7 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import useAuthStore from '../../store/authStore'
 import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
 import SupplyLines from './SupplyLines'
+import GuestRequests from './GuestRequests'
 import {
   getOverview, getProperties, getHousekeeping, getIssues, markRoomDirty, startCleaning, tickChecklist, finishCleaning,
   approveRoom, sendRoomBack, markRoomClean, returnToService, getHkStaff, assignRoom, getSupplies, createSupply, receiveSupply, updateStockItem, archiveStockItem, reportIssue, resolveIssue, hospError, hospErrorField, isoToday, addDays, niceDay,
@@ -357,6 +358,7 @@ export default function HousekeepingModule() {
           </button>))}
       </div>
       {err && <div style={errBox} role="alert">{err}</div>}
+      {perms.canClean && <div style={{ marginBottom: 16 }}><GuestRequests property={property} scope="housekeeping" setErr={setErr} onChanged={reload} /></div>}
 
       {tab === 'rooms' && (!board ? <div style={{ color: ds.gray }}>Loading…</div> : (
         <>

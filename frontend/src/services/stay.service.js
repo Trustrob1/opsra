@@ -28,3 +28,8 @@ export const getRoomOrder   = (otoken) => pub.get(`/api/v1/public/room/order/${o
 export const cancelRoomOrder = (otoken) => pub.post(`/api/v1/public/room/order/${otoken}/cancel`).then(unwrap)
 export const getTableMenu    = (token) => pub.get(`/api/v1/public/table/${token}`).then(unwrap)
 export const placeTableOrder = (token, body) => pub.post(`/api/v1/public/table/${token}/order`, body).then(unwrap)
+
+// HOSP-9b - laundry, car wash, housekeeping requests and problem reports from the room QR code
+export const placeGuestRequest  = (token, body) => pub.post(`/api/v1/public/room/${token}/request`, body).then(unwrap)
+export const getGuestRequest    = (rtoken) => pub.get(`/api/v1/public/room/request/${rtoken}`).then(unwrap)
+export const cancelGuestRequest = (rtoken) => pub.post(`/api/v1/public/room/request/${rtoken}/cancel`).then(unwrap)

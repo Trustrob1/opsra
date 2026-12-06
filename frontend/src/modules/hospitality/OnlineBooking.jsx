@@ -8,6 +8,7 @@ import { ds } from '../../utils/ds'
 import BookingBranding from './BookingBranding'
 import BookingShare from './BookingShare'
 import RoomCodes from './RoomCodes'
+import HotelServices from './HotelServices'
 import ChiomaChatCard from './ChiomaChatCard'
 import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
 import { getOnline, saveOnline, getWaitlist, hospError, niceDay } from '../../services/hospitality.service'
@@ -92,6 +93,7 @@ export default function OnlineBooking({ property, canManage }) {
       {on.slug && <BookingBranding property={property} canManage={canManage} style={gap} onColor={setBrandColor} />}
       {on.slug && <BookingShare property={property} canManage={canManage} color={brandColor} style={gap} />}
       {canManage && <div style={gap}><RoomCodes property={property} setErr={setErr} /></div>}
+      {canManage && <div style={gap}><HotelServices property={property} setErr={setErr} /></div>}
       {canManage && on.slug && <div style={gap}><ChiomaChatCard /></div>}
 
       <div style={{ ...card, ...gap }}>

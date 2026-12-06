@@ -259,10 +259,11 @@ export default function App() {
   }
   // HOSP-3k — a guest orders room service from the QR code in their room (/room/:code) and follows the order (/room/order/:token); no login.
   const _roomOrder = window.location.pathname.match(/^\/room\/order\/([A-Za-z0-9_-]{16,80})$/)
+  const _roomRequest = window.location.pathname.match(/^\/room\/request\/([A-Za-z0-9_-]{16,80})$/)
   const _roomMatch = window.location.pathname.match(/^\/room\/([A-Za-z0-9_-]{16,80})$/)
-  if (_roomOrder || _roomMatch) {
+  if (_roomOrder || _roomRequest || _roomMatch) {
     const RoomOrderPage = require('./pages/RoomOrderPage').default
-    return <RoomOrderPage code={_roomMatch?.[1]} orderToken={_roomOrder?.[1]} />
+    return <RoomOrderPage code={_roomMatch?.[1]} orderToken={_roomOrder?.[1]} requestToken={_roomRequest?.[1]} />
   }
   // HOSP-9a — anyone in the restaurant orders from the QR code on their table (/table/:code); no login.
   const _tableMatch = window.location.pathname.match(/^\/table\/([A-Za-z0-9_-]{16,80})$/)

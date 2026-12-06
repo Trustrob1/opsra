@@ -29,6 +29,7 @@ from app.dependencies import get_current_org
 from app.models.common import ok
 from app.services import hospitality_media_service as media
 from app.services import hospitality_online_service as online
+from app.services import hospitality_guest_services as guestsvc
 from app.services import hospitality_roomorder_service as roomorder
 from app.services import hospitality_share_service as share
 from app.services import hospitality_service as hosp
@@ -135,6 +136,26 @@ class RoomOrderIn(_Strict):
     website: Optional[str] = Field(None, max_length=200)      # honeypot
 
 
+class RequestLineIn(_Strict):
+    name: str = Field(..., max_length=40)
+    quantity: int = Field(1, ge=1, le=30)
+
+
+class GuestRequestIn(_Strict):
+    kind: str = Field(..., pattern="^(service|housekeeping|problem)$")
+    surname: str = Field(..., max_length=60)
+    service_id: Optional[str] = Field(None, max_length=60)
+    lines: Optional[list[RequestLineIn]] = Field(None, max_length=30)
+    option: Optional[str] = Field(None, max_length=30)
+    plate: Optional[str] = Field(None, max_length=20)
+    pickup: Optional[str] = Field(None, max_length=20)
+    hk_type: Optional[str] = Field(None, max_length=20)
+    quantity: Optional[int] = Field(None, ge=1, le=5)
+    category: Optional[str] = Field(None, max_length=20)
+    note: Optional[str] = Field(None, max_length=500)
+    website: Optional[str] = Field(None, max_length=200)      # honeypot
+
+
 class TableOrderIn(_Strict):
     pay: str = Field(..., pattern="^(table|counter|room)$")
     name: Optional[str] = Field(None, max_length=40)
@@ -183,6 +204,42 @@ def table_order(token: str, body: TableOrderIn, request: Request, response: Resp
         return _fail(e)
 
 
+@router.get("/public/room/request/{rtoken}")
+def room_request_status(rtoken: str, request: Request, response: Response, db=Depends(get_supabase)):
+    if (r := _limit(request, "rrs", 120, 60)):
+        return r
+    try:
+        return _done(guestsvc.status(db, rtoken), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/public/room/request/{rtoken}/cancel")
+def room_request_cancel(rtoken: str, request: Request, response: Response, db=Depends(get_supabase)):
+    if (r := _limit(request, "rrc", 12, 600)):
+        return r
+    try:
+        return _done(guestsvc.cancel_by_guest(db, rtoken), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/public/room/{token}/request")
+def room_request(token: str, body: GuestRequestIn, request: Request, response: Response, db=Depends(get_supabase)):
+    if body.website:                                           # a bot: look like it worked, do nothing
+        return _done({"token": "x", "status": "waiting", "total_kobo": 0}, response)
+    if (r := _limit(request, "rq", 10, 600)):
+        return r
+    if wc.rate_limited(f"stayroom:{token[:24]}", 12, 600):     # guessing surnames for one room (shared with room service)
+        return _fail(hosp.HospError("RATE_LIMITED", "Too many tries. Please ask reception for help.", 429))
+    try:
+        data = body.model_dump()
+        data["lines"] = [ln.model_dump() for ln in body.lines] if body.lines else None
+        return _done(guestsvc.place(db, token, data), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
 @router.get("/public/room/order/{otoken}")
 def room_order_status(otoken: str, request: Request, response: Response, db=Depends(get_supabase)):
     if (r := _limit(request, "ro", 120, 60)):
@@ -198,7 +255,7 @@ def room_menu(token: str, request: Request, response: Response, db=Depends(get_s
     if (r := _limit(request, "rm", 60, 60)):
         return r
     try:
-        return _done(roomorder.menu(db, token), response)
+        return _done(guestsvc.menu(db, token), response)
     except hosp.HospError as e:
         return _fail(e)
 

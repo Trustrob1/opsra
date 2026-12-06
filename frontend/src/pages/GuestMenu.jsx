@@ -23,6 +23,8 @@ const input = { width: '100%', minHeight: 46, border: '1px solid #D5DAE3', borde
 const stepBtn = { width: 44, height: 44, borderRadius: 12, border: '1px solid #D5DAE3', background: '#fff', fontSize: 20, cursor: 'pointer', fontFamily: 'inherit', color: NAVY }
 const linkBtn = { background: 'none', border: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 14, fontWeight: 700, minHeight: 44, padding: '0 4px' }
 const tint = ['#F3E9DC', '#E6EEE6', '#F1E3E3', '#E4E9F2']
+// eslint-disable-next-line react-refresh/only-export-components
+export const ui = { NAVY, BLUE, GREY, LINE, RED, page, shell, card, primary, ghost, input, stepBtn, linkBtn, naira }
 
 const split = (name) => { const w = String(name || '').trim().split(/\s+/); return w.length < 2 ? ['', w[0] || ''] : [w[0], w.slice(1).join(' ')] }
 
@@ -95,7 +97,7 @@ export function OrderTrack({ orderToken, onMore }) {
 /**
  * mode: 'room' | 'table'. menu: { property, table?, items[], can_pay_online? }. onPlace(payload) resolves { token, pay_url? }.
  */
-export default function GuestMenu({ mode, menu, onPlace }) {
+export default function GuestMenu({ mode, menu, onPlace, onHome }) {
   const items = useMemo(() => menu.items || [], [menu])
   const cats = useMemo(() => [...new Set(items.map((i) => i.category || 'Menu'))], [items])
   const [view, setView] = useState('hero')
@@ -229,6 +231,7 @@ export default function GuestMenu({ mode, menu, onPlace }) {
   const [w1, w2] = split(hero?.name)
   return (
     <div style={page}><div style={shell}>
+      {onHome && <button type="button" style={{ ...linkBtn, color: GREY, marginLeft: -4 }} onClick={onHome}>‹ Home</button>}
       <div style={{ fontSize: 13, color: GREY }}>{menu.property}{mode === 'table' ? <> · <b style={{ color: NAVY }}>{menu.table}</b></> : null}</div>
       <div style={{ fontSize: 28, lineHeight: 1.08, margin: '6px 0 0' }}>
         {mode === 'table' ? <><span style={{ fontWeight: 300 }}>Hungry?</span><br /><span style={{ fontWeight: 800 }}>Order from here</span></> : <><span style={{ fontWeight: 300 }}>Room</span><br /><span style={{ fontWeight: 800 }}>service</span></>}

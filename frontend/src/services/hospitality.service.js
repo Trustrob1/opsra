@@ -224,3 +224,12 @@ export const getRoomCodeQr     = (id, unitId) => api.get(roomCodeQrUrl(id, unitI
 export const getTableCodes     = (id) => api.get(`${P(id)}/table-codes`).then(d)
 export const newTableCode      = (tableId) => api.post(`/api/v1/hospitality/tables/${tableId}/table-code/new`).then(d)
 export const getTableCodeQr    = (id, tableId) => api.get(`${P(id)}/table-codes/${tableId}/qr.svg`, { responseType: 'text', transformResponse: (x) => x }).then((r) => r.data)
+
+// HOSP-9b - the hotel's own services (laundry, car wash, other) and the requests guests make
+export const getHotelServices     = (id) => api.get(`${P(id)}/services`).then(d)
+export const createHotelService   = (id, body) => api.post(`${P(id)}/services`, body).then(d)
+export const updateHotelService   = (sid, body) => api.patch(`/api/v1/hospitality/services/${sid}`, body).then(d)
+export const getGuestRequests     = (id, scope) => api.get(`${P(id)}/guest-requests`, { params: { scope } }).then(d)
+export const confirmGuestRequest  = (rid) => api.post(`/api/v1/hospitality/guest-requests/${rid}/confirm`).then(d)
+export const declineGuestRequest  = (rid, reason) => api.post(`/api/v1/hospitality/guest-requests/${rid}/decline`, { reason: reason || null }).then(d)
+export const doneGuestRequest     = (rid, amountKobo) => api.post(`/api/v1/hospitality/guest-requests/${rid}/done`, amountKobo == null ? {} : { amount_kobo: amountKobo }).then(d)

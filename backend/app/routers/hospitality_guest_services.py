@@ -1,0 +1,148 @@
+"""
+HOSP-9b - the hotel's own services (laundry, car wash, other) and the requests guests make from the QR code in their room.
+
+  GET   /hospitality/properties/{id}/services                 manager: every service, switched on or off
+  POST  /hospitality/properties/{id}/services                 manager: add one
+  PATCH /hospitality/services/{id}                            manager: change it, or switch it off
+  GET   /hospitality/properties/{id}/guest-requests?scope=desk|housekeeping    requests waiting for staff (desk: services; housekeeping: towels, clean room)
+  POST  /hospitality/guest-requests/{id}/confirm | decline {reason?} | done {amount_kobo?}
+
+Who: managers and front desk handle service requests; managers, front desk and housekeeping handle housekeeping requests. Plan feature: hospitality.
+"""
+from __future__ import annotations
+
+from typing import Literal, Optional
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.database import get_supabase
+from app.dependencies import get_current_org
+from app.models.common import ok
+from app.routers.hospitality import _deny, _fail
+from app.routers.hospitality_housekeeping import can_clean
+from app.routers.hospitality_reservations import _org_id, _user_id, can_front_desk
+from app.services import hospitality_guest_services as gs
+from app.services import hospitality_service as hosp
+from app.services import plan_gate_service as plan_gate
+
+router = APIRouter(dependencies=[Depends(plan_gate.require("hospitality"))])
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class ItemIn(_Strict):
+    name: str = Field(..., max_length=40)
+    price_kobo: int = Field(0, ge=0, le=100_000_000)
+
+
+class ServiceIn(_Strict):
+    kind: Literal["laundry", "car_wash", "other"]
+    name: str = Field(..., max_length=60)
+    description: Optional[str] = Field(None, max_length=200)
+    price_mode: Literal["per_item", "flat", "on_request"]
+    flat_price_kobo: int = Field(0, ge=0, le=100_000_000)
+    items: list[ItemIn] = Field(default_factory=list, max_length=30)
+    options: list[str] = Field(default_factory=list, max_length=8)
+    asks_plate: bool = False
+    is_active: bool = True
+
+
+class ServicePatch(_Strict):
+    kind: Optional[Literal["laundry", "car_wash", "other"]] = None
+    name: Optional[str] = Field(None, max_length=60)
+    description: Optional[str] = Field(None, max_length=200)
+    price_mode: Optional[Literal["per_item", "flat", "on_request"]] = None
+    flat_price_kobo: Optional[int] = Field(None, ge=0, le=100_000_000)
+    items: Optional[list[ItemIn]] = Field(None, max_length=30)
+    options: Optional[list[str]] = Field(None, max_length=8)
+    asks_plate: Optional[bool] = None
+    is_active: Optional[bool] = None
+
+
+class DeclineIn(_Strict):
+    reason: Optional[str] = Field(None, max_length=200)
+
+
+class DoneIn(_Strict):
+    amount_kobo: Optional[int] = Field(None, ge=0, le=100_000_000)
+
+
+def _body(m: BaseModel, patch: bool = False) -> dict:
+    d = m.model_dump(exclude_unset=patch)
+    return d
+
+
+@router.get("/hospitality/properties/{property_id}/services")
+def list_services(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return _deny()
+    try:
+        return ok(data=gs.list_services(db, _org_id(org), property_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/properties/{property_id}/services")
+def create_service(property_id: UUID, body: ServiceIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return _deny()
+    try:
+        return ok(data=gs.create_service(db, _org_id(org), property_id, _body(body)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.patch("/hospitality/services/{service_id}")
+def update_service(service_id: UUID, body: ServicePatch, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return _deny()
+    try:
+        return ok(data=gs.update_service(db, _org_id(org), service_id, _body(body, True)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+def _can_handle(org: dict, kind: str) -> bool:
+    return can_clean(org) if kind == "housekeeping" else (hosp.can_manage(org) or can_front_desk(org))
+
+
+@router.get("/hospitality/properties/{property_id}/guest-requests")
+def guest_requests(property_id: UUID, scope: Literal["desk", "housekeeping"] = Query("desk"), db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not _can_handle(org, scope):
+        return _deny()
+    try:
+        return ok(data=gs.list_requests(db, _org_id(org), property_id, scope))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+def _act(org: dict, db, request_id: UUID, fn):
+    try:
+        row = gs._mine(db, _org_id(org), request_id)
+    except hosp.HospError as e:
+        return _fail(e)
+    if not _can_handle(org, "housekeeping" if row["kind"] == "housekeeping" else "desk"):
+        return _deny()
+    try:
+        return ok(data=fn())
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/guest-requests/{request_id}/confirm")
+def request_confirm(request_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _act(org, db, request_id, lambda: gs.confirm(db, _org_id(org), _user_id(org), request_id))
+
+
+@router.post("/hospitality/guest-requests/{request_id}/decline")
+def request_decline(request_id: UUID, body: DeclineIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _act(org, db, request_id, lambda: gs.decline(db, _org_id(org), _user_id(org), request_id, body.reason))
+
+
+@router.post("/hospitality/guest-requests/{request_id}/done")
+def request_done(request_id: UUID, body: DoneIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _act(org, db, request_id, lambda: gs.finish(db, _org_id(org), _user_id(org), request_id, body.amount_kobo))

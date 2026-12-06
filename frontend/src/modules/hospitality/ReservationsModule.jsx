@@ -3,6 +3,7 @@
  * HOSP-2a — Reservations: Today (arrivals, departures), Calendar, New booking, All bookings, Room blocks.
  */
 import { useCallback, useEffect, useState } from 'react'
+import GuestRequests from './GuestRequests'
 import { pill } from './tabPill'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -38,6 +39,7 @@ function TodayTab({ property, refreshKey, onOpen }) {
   const stat = (label, value) => <div style={card}><div style={lab}>{label}</div><div style={{ fontSize: 22, fontWeight: 700, color: ds.dark }}>{value}</div></div>
   return (
     <div style={{ display: 'grid', gap: 16 }}>
+      <GuestRequests property={property} scope="desk" setErr={setErr} />
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
         {stat('Arriving', b.arrivals.length)}{stat('Leaving', b.departures.length)}{stat('In house', b.in_house)}{stat('Occupancy', `${b.occupancy_percent}%`)}
       </div>
