@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { ui } from './GuestMenu'
-import { placeGuestRequest, getGuestRequest, cancelGuestRequest, stayError } from '../services/stay.service'
+import { placeGuestRequest, getGuestRequest, cancelGuestRequest, callReception, stayError } from '../services/stay.service'
 
 const { NAVY, BLUE, GREY, LINE, RED, shell, page, card, primary, ghost, input, stepBtn, linkBtn, naira } = ui
 const PICKUPS = [['now', 'Now'], ['this_evening', 'This evening'], ['tomorrow', 'Tomorrow']]
@@ -215,6 +215,60 @@ export function RequestTrack({ token }) {
       </div>
       {err && <div role="alert" style={{ color: RED, marginBottom: 10 }}>{err}</div>}
       {r.can_cancel && <button type="button" style={{ ...ghost, color: RED, opacity: busy ? 0.6 : 1 }} disabled={busy} onClick={cancel}>{busy ? 'Cancelling…' : 'Cancel this request'}</button>}
+    </div></div>
+  )
+}
+
+const tel = (p) => `tel:${String(p).replace(/[^\d+]/g, '')}`
+
+/** Reception: ring them, or leave a short message so they get in touch. */
+export function ReceptionView({ code, menu, onBack }) {
+  const phone = menu.info?.reception_phone
+  const [surname, setSurname] = useState(getSurname)
+  const [website, setWebsite] = useState('')
+  const [message, setMessage] = useState('')
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [sent, setSent] = useState(false)
+  const ready = !busy && surname.trim().length >= 2
+  const send = async () => {
+    setBusy(true); setErr('')
+    try { await callReception(code, { surname: surname.trim(), message: message.trim() || null, website }); setSent(true) } catch (e) { setErr(stayError(e)) } finally { setBusy(false) }
+  }
+  return (
+    <div style={page}><div style={shell}>
+      <button type="button" style={{ ...linkBtn, color: GREY }} onClick={onBack}>‹ Home</button>
+      <Title a="CALL" b="RECEPTION" />
+      {phone && <a href={tel(phone)} style={{ ...primary, display: 'block', textAlign: 'center', textDecoration: 'none', marginBottom: 12 }}>Call {phone}</a>}
+      {sent ? (
+        <div style={card} role="status">Reception has been told. Someone will call or visit your room shortly.</div>
+      ) : (
+        <>
+          <p style={{ color: GREY, margin: '0 0 10px' }}>{phone ? 'Or ask reception to get in touch with you.' : 'Ask reception to get in touch with you.'}</p>
+          <div style={card}><input aria-label="Message" style={input} maxLength={200} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="What is it about? (optional)" /></div>
+          <Who surname={surname} setSurname={setSurname} website={website} setWebsite={setWebsite} err={err} />
+          <Bar label={busy ? 'Sending…' : 'Ask reception to call me'} right="" enabled={ready} onClick={send} />
+        </>
+      )}
+    </div></div>
+  )
+}
+
+/** Wifi, check-out time and the hotel's own notes. */
+export function InfoView({ menu, onBack }) {
+  const i = menu.info || {}
+  const row = (k, v) => v ? <div key={k} style={{ padding: '10px 0', borderTop: `1px solid ${LINE}` }}><div style={{ fontSize: 12, color: GREY, textTransform: 'uppercase', letterSpacing: 0.5 }}>{k}</div><div style={{ fontWeight: 700, fontSize: 16, wordBreak: 'break-word' }}>{v}</div></div> : null
+  return (
+    <div style={page}><div style={shell}>
+      <button type="button" style={{ ...linkBtn, color: GREY }} onClick={onBack}>‹ Home</button>
+      <Title a="HOTEL" b="INFO" />
+      <div style={card}>
+        {row('Wifi', i.wifi_name)}
+        {row('Wifi password', i.wifi_password)}
+        {row('Check-out', i.checkout_time)}
+        {row('Reception', i.reception_phone ? <a href={tel(i.reception_phone)} style={{ color: BLUE }}>{i.reception_phone}</a> : '')}
+        {(i.items || []).map((n) => row(n.title, n.text))}
+      </div>
     </div></div>
   )
 }

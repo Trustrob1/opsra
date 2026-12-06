@@ -186,8 +186,30 @@ def _by_token(db, token: str) -> dict:
     return rows[0]
 
 
-def _guest_view(o: dict) -> dict:
-    return {"status": o["status"], "total_kobo": int(o.get("total_kobo") or 0), "pay": o["pay_choice"], "lines": [{"name": x["name"], "quantity": x["quantity"]} for x in o.get("lines") or []],
+STEPS = {"sent": 1, "preparing": 2, "ready": 3, "served": 4}
+STEP_KEYS = {1: "received", 2: "preparing", 3: "ready", 4: "served"}
+
+
+def _progress(db, o: dict) -> Optional[str]:
+    """Where the kitchen or bar is with this guest's order: the slowest item decides. None until the order has gone to the kitchen."""
+    ids = o.get("pos_line_ids") or []
+    if o.get("status") != "confirmed" or not ids:
+        return None
+    try:
+        rows = rs._rows(db.table("pos_order_lines").select("status").eq("org_id", o["org_id"]).in_("id", [str(i) for i in ids[:60]]).execute())
+    except Exception:
+        return None
+    live = [STEPS[r["status"]] for r in rows if r.get("status") in STEPS]
+    return STEP_KEYS[min(live)] if live else None
+
+
+def _new_line_ids(db, org_id: str, order_id: Any) -> list:
+    rows = rs._rows(db.table("pos_order_lines").select("id, status").eq("org_id", org_id).eq("order_id", str(order_id)).eq("status", "new").execute())
+    return [str(r["id"]) for r in rows]
+
+
+def _guest_view(o: dict, progress: Optional[str] = None) -> dict:
+    return {"progress": progress, "status": o["status"], "total_kobo": int(o.get("total_kobo") or 0), "pay": o["pay_choice"], "lines": [{"name": x["name"], "quantity": x["quantity"]} for x in o.get("lines") or []],
             "reason": o.get("decline_reason"), "refund": bool(o.get("refunded")), "source": o.get("source") or "room", "table": o.get("table_name"),
             "can_cancel": o["status"] in ("awaiting_payment", "waiting")}
 
@@ -202,7 +224,7 @@ def status(db, otoken: str) -> dict:
             if got:
                 o = got[0]
                 _tell(db, o["org_id"], o)
-    return _guest_view(o)
+    return _guest_view(o, _progress(db, o))
 
 
 # ------------------------------------------------------------------ staff
@@ -231,11 +253,12 @@ def confirm(db, org_id: str, user_id: Optional[str], oid: Any) -> dict:
         raise hosp.HospError("INVALID_STATE", "This order has already been dealt with.", 409)
     try:
         if o.get("source") == "table":
-            done = _confirm_table(db, org_id, user_id, o)
+            done, line_ids = _confirm_table(db, org_id, user_id, o)
         else:
             order = orders.open_order(db, org_id, user_id, o["property_id"], {"outlet": "room_service", "reservation_id": o["reservation_id"], "note": o.get("note")})
             for ln in o.get("lines") or []:
                 orders.add_line(db, org_id, user_id, order["id"], {"menu_item_id": ln["menu_item_id"], "quantity": ln["quantity"], "note": ln.get("note")})
+            line_ids = _new_line_ids(db, org_id, order["id"])
             if o["pay_choice"] == "room":
                 done = orders.settle(db, org_id, user_id, order["id"], {"mode": "room"})
             else:
@@ -243,7 +266,7 @@ def confirm(db, org_id: str, user_id: Optional[str], oid: Any) -> dict:
     except Exception:
         db.table("hotel_guest_orders").update({"status": "waiting", "confirmed_by": None, "confirmed_at": None, "updated_at": _now()}).eq("id", o["id"]).execute()
         raise
-    db.table("hotel_guest_orders").update({"pos_order_id": done.get("id")}).eq("id", o["id"]).execute()
+    db.table("hotel_guest_orders").update({"pos_order_id": done.get("id"), "pos_line_ids": line_ids}).eq("id", o["id"]).execute()
     return {"confirmed": True, "order_number": done.get("number")}
 
 
@@ -384,6 +407,7 @@ def _confirm_table(db, org_id: str, user_id: Optional[str], o: dict) -> dict:
         order = {"id": open_ones[0]["id"]} if open_ones else orders.open_order(db, org_id, user_id, o["property_id"], {"outlet": "restaurant", "table_id": o["table_id"], "guest_name": who, "note": o.get("note")})
     for ln in o.get("lines") or []:
         orders.add_line(db, org_id, user_id, order["id"], {"menu_item_id": ln["menu_item_id"], "quantity": ln["quantity"], "note": ln.get("note")})
+    line_ids = _new_line_ids(db, org_id, order["id"])
     if o["pay_choice"] == "room":
-        return orders.settle(db, org_id, user_id, order["id"], {"mode": "room", "reservation_id": o["reservation_id"]})
-    return orders.send(db, org_id, user_id, order["id"])
+        return orders.settle(db, org_id, user_id, order["id"], {"mode": "room", "reservation_id": o["reservation_id"]}), line_ids
+    return orders.send(db, org_id, user_id, order["id"]), line_ids

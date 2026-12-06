@@ -209,6 +209,7 @@ from app.routers import hospitality_housekeeping as hospitality_housekeeping_rou
 from app.routers import hospitality_restaurant as hospitality_restaurant_router  # HOSP-6a
 from app.routers import hospitality_orders as hospitality_orders_router  # HOSP-6b
 from app.routers import hospitality_guest_services as hospitality_guest_services_router  # HOSP-9b
+from app.routers import hospitality_guest_calls as hospitality_guest_calls_router  # HOSP-9c
 from app.routers import public_invoices as public_invoices_router  # INV-3 - the customer's /i/{token} page
 from app.routers import webchat as webchat_router  # WEBCHAT-1
 from app.routers import credits as credits_router  # CREDITS-2
@@ -328,6 +329,7 @@ app.include_router(hospitality_housekeeping_router.router,         prefix="/api/
 app.include_router(hospitality_restaurant_router.router,            prefix="/api/v1",    tags=["hospitality_restaurant"])  # HOSP-6a - stock items, menu and recipes, tables; plan feature hospitality
 app.include_router(hospitality_orders_router.router,                prefix="/api/v1",    tags=["hospitality_orders"])  # HOSP-6b - orders, kitchen tickets, pay or charge to room; plan feature hospitality
 app.include_router(hospitality_guest_services_router.router,      prefix="/api/v1",    tags=["hospitality_guest_services"])  # HOSP-9b - laundry, car wash, guest requests; plan feature hospitality
+app.include_router(hospitality_guest_calls_router.router,         prefix="/api/v1",    tags=["hospitality_guest_calls"])  # HOSP-9c - hotel info page, waiter and reception calls; plan feature hospitality
 app.include_router(public_hotel_router.router,              prefix="/api/v1",    tags=["public_hotel"])  # HOSP-3 - public booking page, no login
 app.include_router(public_hotel_router.staff,               prefix="/api/v1",    tags=["hospitality"])  # HOSP-3 - Online booking settings + waitlist; plan feature hospitality
 app.include_router(hospitality_router.router,                  prefix="/api/v1",    tags=["hospitality"])  # HOSP-1 - properties, rooms, rates, settings, onboarding; plan feature hospitality

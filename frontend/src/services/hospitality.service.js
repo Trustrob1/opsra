@@ -233,3 +233,9 @@ export const getGuestRequests     = (id, scope) => api.get(`${P(id)}/guest-reque
 export const confirmGuestRequest  = (rid) => api.post(`/api/v1/hospitality/guest-requests/${rid}/confirm`).then(d)
 export const declineGuestRequest  = (rid, reason) => api.post(`/api/v1/hospitality/guest-requests/${rid}/decline`, { reason: reason || null }).then(d)
 export const doneGuestRequest     = (rid, amountKobo) => api.post(`/api/v1/hospitality/guest-requests/${rid}/done`, amountKobo == null ? {} : { amount_kobo: amountKobo }).then(d)
+
+// HOSP-9c - hotel info page, and guest calls (waiter, bill, reception)
+export const getHotelInfo   = (pid) => api.get(`/api/v1/hospitality/properties/${pid}/hotel-info`).then(d)
+export const saveHotelInfo  = (pid, body) => api.put(`/api/v1/hospitality/properties/${pid}/hotel-info`, body).then(d)
+export const getGuestCalls  = (pid, scope) => api.get(`/api/v1/hospitality/properties/${pid}/guest-calls`, { params: { scope } }).then(d)
+export const doneGuestCall  = (cid) => api.post(`/api/v1/hospitality/guest-calls/${cid}/done`).then(d)

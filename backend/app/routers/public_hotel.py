@@ -29,6 +29,7 @@ from app.dependencies import get_current_org
 from app.models.common import ok
 from app.services import hospitality_media_service as media
 from app.services import hospitality_online_service as online
+from app.services import hospitality_guest_calls as guestcalls
 from app.services import hospitality_guest_services as guestsvc
 from app.services import hospitality_roomorder_service as roomorder
 from app.services import hospitality_share_service as share
@@ -236,6 +237,46 @@ def room_request(token: str, body: GuestRequestIn, request: Request, response: R
         data = body.model_dump()
         data["lines"] = [ln.model_dump() for ln in body.lines] if body.lines else None
         return _done(guestsvc.place(db, token, data), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+class WaiterCallIn(_Strict):
+    kind: str = Field("waiter", pattern="^(waiter|bill)$")
+    name: Optional[str] = Field(None, max_length=40)
+    website: Optional[str] = Field(None, max_length=200)      # honeypot
+
+
+class ReceptionCallIn(_Strict):
+    surname: str = Field(..., max_length=60)
+    message: Optional[str] = Field(None, max_length=200)
+    website: Optional[str] = Field(None, max_length=200)      # honeypot
+
+
+@router.post("/public/table/{token}/call")
+def table_call(token: str, body: WaiterCallIn, request: Request, response: Response, db=Depends(get_supabase)):
+    if body.website:
+        return _done({"called": True}, response)
+    if (r := _limit(request, "tc", 6, 600)):
+        return r
+    if wc.rate_limited(f"staycall:{token[:24]}", 20, 600):     # one table cannot ring the team all evening
+        return _fail(hosp.HospError("RATE_LIMITED", "A waiter has been called. Please wait a moment.", 429))
+    try:
+        return _done(guestcalls.call_waiter(db, token, body.model_dump()), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/public/room/{token}/call")
+def room_call(token: str, body: ReceptionCallIn, request: Request, response: Response, db=Depends(get_supabase)):
+    if body.website:
+        return _done({"called": True}, response)
+    if (r := _limit(request, "rcl", 6, 600)):
+        return r
+    if wc.rate_limited(f"stayroom:{token[:24]}", 12, 600):     # shared surname-guess limit for this room
+        return _fail(hosp.HospError("RATE_LIMITED", "Too many tries. Please call reception.", 429))
+    try:
+        return _done(guestcalls.call_reception(db, token, body.model_dump()), response)
     except hosp.HospError as e:
         return _fail(e)
 

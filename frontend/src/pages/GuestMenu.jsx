@@ -5,7 +5,7 @@
  * No login. Money travels as kobo. Every order waits for the hotel team to confirm it.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { getRoomOrder, cancelRoomOrder, stayError } from '../services/stay.service'
+import { getRoomOrder, cancelRoomOrder, callWaiter, stayError } from '../services/stay.service'
 
 const naira = (k) => `₦${(Number(k || 0) / 100).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`
 const NAVY = '#14213D'
@@ -45,6 +45,33 @@ function Stepper({ n, name, onMinus, onPlus }) {
   )
 }
 
+/** Two one-tap buttons on a restaurant table page: call a waiter, ask for the bill. Remembers the table code so the tracking page can offer them too. */
+export function CallBar({ code }) {
+  const [sent, setSent] = useState({})
+  const [busy, setBusy] = useState('')
+  const [err, setErr] = useState('')
+  const ring = async (kind) => {
+    setBusy(kind); setErr('')
+    try {
+      await callWaiter(code, { kind })
+      setSent((x) => ({ ...x, [kind]: true }))
+      setTimeout(() => setSent((x) => ({ ...x, [kind]: false })), 90000)
+    } catch (e) { setErr(stayError(e)) } finally { setBusy('') }
+  }
+  const one = (kind, label, done) => (
+    <button type="button" disabled={!!busy || sent[kind]} onClick={() => ring(kind)} aria-live="polite"
+      style={{ flex: 1, minHeight: 44, borderRadius: 999, border: `1px solid ${sent[kind] ? '#0F8A63' : '#D5DAE3'}`, background: sent[kind] ? '#E3F4EE' : '#fff', color: sent[kind] ? '#0F8A63' : NAVY, fontWeight: 700, fontSize: 14, fontFamily: 'inherit', cursor: 'pointer' }}>
+      {sent[kind] ? done : busy === kind ? 'Sending…' : label}
+    </button>
+  )
+  return (
+    <div style={{ margin: '12px 0' }}>
+      <div style={{ display: 'flex', gap: 8 }}>{one('waiter', 'Call a waiter', 'A waiter is coming')}{one('bill', 'Ask for the bill', 'Bill is on its way')}</div>
+      {err && <div role="alert" style={{ color: RED, fontSize: 13, marginTop: 6 }}>{err}</div>}
+    </div>
+  )
+}
+
 const STATUS = {
   awaiting_payment: ['Waiting for your payment', 'Finish paying on Paystack and this page updates by itself.'],
   waiting: ['Order received', 'The team is confirming it. This page updates by itself.'],
@@ -54,6 +81,8 @@ const STATUS = {
 }
 
 /** Follow one order. Shared by both pages. */
+const tableCode = () => { try { return sessionStorage.getItem('rs_table') || '' } catch { return '' } }
+
 export function OrderTrack({ orderToken, onMore }) {
   const [o, setO] = useState(null)
   const [err, setErr] = useState('')
@@ -67,20 +96,29 @@ export function OrderTrack({ orderToken, onMore }) {
   if (!o) return err ? <div style={card} role="alert">{err}</div> : <div style={card}>Loading…</div>
   const [title, line] = STATUS[o.status] || ['Your order', '']
   const where = o.source === 'table' ? `We bring it to ${o.table || 'your table'}.` : 'It will be brought to your room.'
-  const steps = [['Received', true], ['Confirmed by the team', o.status === 'confirmed'], [o.source === 'table' ? 'On its way to you' : 'On its way to your room', false]]
+  const rank = { received: 1, preparing: 2, ready: 3, served: 4 }[o.progress] || 0
+  const table = o.source === 'table'
+  const steps = o.status === 'confirmed' && rank > 0
+    ? [['Order confirmed', true], ['Sent to the kitchen or bar', rank >= 1], ['Being prepared', rank >= 2], [table ? 'Ready, coming to your table' : 'Ready, on its way to your room', rank >= 3], ['Served. Enjoy!', rank >= 4]]
+    : [['Received', true], ['Confirmed by the team', o.status === 'confirmed'], [table ? 'On its way to you' : 'On its way to your room', false]]
+  const now = steps.findIndex(([, done]) => !done)
+  const kitchenLine = { received: 'Your order is with the kitchen or bar.', preparing: 'It is being prepared now.', ready: table ? 'It is ready and coming to your table.' : 'It is ready and on its way to your room.', served: 'Served. Enjoy!' }[o.progress]
   const paid = o.pay === 'room' ? 'charged to your room' : o.pay === 'paystack' ? 'paid online' : o.pay === 'counter' ? 'pay at the counter' : 'pay at the table'
   return (
     <div aria-live="polite">
       <div style={{ fontSize: 28, lineHeight: 1.05, margin: '8px 0 6px' }}>{title.split(' ').slice(0, 1).map((w) => <span key={w} style={{ fontWeight: 300 }}>{w} </span>)}<span style={{ fontWeight: 900 }}>{title.split(' ').slice(1).join(' ')}</span></div>
-      <p style={{ color: GREY, margin: '0 0 14px' }}>{o.status === 'declined' ? `${o.reason || ''}${o.refund ? ' Your payment has been refunded.' : ''}` : o.status === 'cancelled' ? `${line}${o.refund ? ' Your payment has been refunded.' : ''}` : `${line} ${o.status === 'confirmed' ? where : ''}`}</p>
+      <p style={{ color: GREY, margin: '0 0 14px' }}>{o.status === 'declined' ? `${o.reason || ''}${o.refund ? ' Your payment has been refunded.' : ''}` : o.status === 'cancelled' ? `${line}${o.refund ? ' Your payment has been refunded.' : ''}` : o.status === 'confirmed' && kitchenLine ? kitchenLine : `${line} ${o.status === 'confirmed' ? where : ''}`}</p>
       {(o.status === 'waiting' || o.status === 'confirmed') && (
         <div style={{ margin: '0 0 14px' }}>
-          {steps.map(([s, done], i) => (
-            <div key={s} style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 34 }}>
-              <span aria-hidden="true" style={{ width: 22, height: 22, borderRadius: '50%', background: done || (i === 1 && o.status === 'waiting') ? (done ? '#0F8A63' : BLUE) : '#fff', border: done ? 0 : `2px solid ${i === 1 && o.status === 'waiting' ? BLUE : '#D5DAE3'}`, color: '#fff', fontSize: 12, display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: i === 1 && o.status === 'waiting' ? '0 0 0 5px #D6E0FB' : 'none' }}>{done ? '✓' : ''}</span>
-              <span style={{ fontWeight: 700, color: done || (i === 1 && o.status === 'waiting') ? NAVY : '#8A90A0' }}>{s}</span>
-            </div>
-          ))}
+          {steps.map(([s, done], i) => {
+            const cur = i === (o.status === 'waiting' ? 1 : now)
+            return (
+              <div key={s} style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 34 }}>
+                <span aria-hidden="true" style={{ width: 22, height: 22, borderRadius: '50%', background: done ? '#0F8A63' : cur ? BLUE : '#fff', border: done ? 0 : `2px solid ${cur ? BLUE : '#D5DAE3'}`, color: '#fff', fontSize: 12, display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: cur && !done ? '0 0 0 5px #D6E0FB' : 'none' }}>{done ? '✓' : ''}</span>
+                <span style={{ fontWeight: 700, color: done || cur ? NAVY : '#8A90A0' }}>{s}</span>
+              </div>
+            )
+          })}
         </div>
       )}
       <div style={card}>
@@ -89,6 +127,7 @@ export function OrderTrack({ orderToken, onMore }) {
       </div>
       {err && <div role="alert" style={{ color: RED, marginBottom: 10 }}>{err}</div>}
       {o.can_cancel && <button type="button" style={{ ...ghost, color: RED, marginBottom: 10, opacity: busy ? 0.6 : 1 }} disabled={busy} onClick={cancel}>{busy ? 'Cancelling…' : 'Cancel this order'}</button>}
+      {table && tableCode() && o.status !== 'cancelled' && o.status !== 'declined' && <CallBar code={tableCode()} />}
       {onMore && <button type="button" style={ghost} onClick={onMore}>Order something else</button>}
     </div>
   )
@@ -97,7 +136,7 @@ export function OrderTrack({ orderToken, onMore }) {
 /**
  * mode: 'room' | 'table'. menu: { property, table?, items[], can_pay_online? }. onPlace(payload) resolves { token, pay_url? }.
  */
-export default function GuestMenu({ mode, menu, onPlace, onHome }) {
+export default function GuestMenu({ mode, menu, onPlace, onHome, code }) {
   const items = useMemo(() => menu.items || [], [menu])
   const cats = useMemo(() => [...new Set(items.map((i) => i.category || 'Menu'))], [items])
   const [view, setView] = useState('hero')
@@ -236,6 +275,7 @@ export default function GuestMenu({ mode, menu, onPlace, onHome }) {
       <div style={{ fontSize: 28, lineHeight: 1.08, margin: '6px 0 0' }}>
         {mode === 'table' ? <><span style={{ fontWeight: 300 }}>Hungry?</span><br /><span style={{ fontWeight: 800 }}>Order from here</span></> : <><span style={{ fontWeight: 300 }}>Room</span><br /><span style={{ fontWeight: 800 }}>service</span></>}
       </div>
+      {mode === 'table' && code && <CallBar code={code} />}
       {hero && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, margin: '18px 0 6px', minHeight: 220 }}>
           <div style={{ marginLeft: -44 }}><Plate item={hero} size={210} shadow /></div>

@@ -14,9 +14,9 @@ const card = { background: '#fff', border: '1px solid #E3E6EC', borderRadius: 16
 export default function TableOrderPage({ code }) {
   const [menu, setMenu] = useState(null)
   const [fatal, setFatal] = useState('')
-  useEffect(() => { document.title = 'Order from your table' }, [])
+  useEffect(() => { document.title = 'Order from your table'; try { sessionStorage.setItem('rs_table', code) } catch { /* private mode */ } }, [code])
   useEffect(() => { getTableMenu(code).then(setMenu).catch((e) => setFatal(stayError(e, 'This code is not working. Please ask a waiter for help.'))) }, [code])
   if (fatal) return <div style={wrap}><div style={box}><div style={card} role="alert">{fatal}</div></div></div>
   if (!menu) return <div style={wrap}><div style={box}>Loading…</div></div>
-  return <GuestMenu mode="table" menu={menu} onPlace={(body) => placeTableOrder(code, body)} />
+  return <GuestMenu mode="table" code={code} menu={menu} onPlace={(body) => placeTableOrder(code, body)} />
 }

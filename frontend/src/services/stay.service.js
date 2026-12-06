@@ -33,3 +33,7 @@ export const placeTableOrder = (token, body) => pub.post(`/api/v1/public/table/$
 export const placeGuestRequest  = (token, body) => pub.post(`/api/v1/public/room/${token}/request`, body).then(unwrap)
 export const getGuestRequest    = (rtoken) => pub.get(`/api/v1/public/room/request/${rtoken}`).then(unwrap)
 export const cancelGuestRequest = (rtoken) => pub.post(`/api/v1/public/room/request/${rtoken}/cancel`).then(unwrap)
+
+// HOSP-9c - call a waiter from a table, call reception from a room
+export const callWaiter    = (token, body) => pub.post(`/api/v1/public/table/${token}/call`, body).then(unwrap)
+export const callReception = (token, body) => pub.post(`/api/v1/public/room/${token}/call`, body).then(unwrap)

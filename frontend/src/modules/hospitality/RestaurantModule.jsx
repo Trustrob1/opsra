@@ -13,6 +13,7 @@ import useAuthStore from '../../store/authStore'
 import { card, lab, inp, btnP, btnG, disabled, errBox, naira } from '../inventory/stockUi'
 import { OrdersTab, KitchenTab } from './OrdersModule'
 import TableCodes from './TableCodes'
+import GuestCalls from './GuestCalls'
 import { ExpiryPanel, PackFields } from './StockExtras'
 import { StockReports, TrailPanel } from './StockReports'
 import { packBody, packFromItem, emptyPack } from './stockPack'
@@ -449,6 +450,7 @@ export default function RestaurantModule() {
           <button key={id} type="button" role="tab" aria-selected={active === id} onClick={() => { setTab(id); setErr('') }} style={{ ...pill(active === id) }}>{label}</button>))}
       </div>
       {err && <div style={errBox} role="alert">{err}</div>}
+      {canOrder && <div style={{ marginBottom: 16 }}><GuestCalls key={property.id} property={property} scope="restaurant" setErr={setErr} /></div>}
       {active === 'orders' && <OrdersTab key={property.id} property={property} setErr={setErr} />}
       {active === 'kitchen' && <KitchenTab key={property.id} property={property} setErr={setErr} />}
       {active === 'menu' && <MenuTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}

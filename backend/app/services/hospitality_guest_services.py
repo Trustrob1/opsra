@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from app.services import folio_service as folio
+from app.services import hospitality_guest_calls as gcalls
 from app.services import hospitality_roomorder_service as ro
 from app.services import hospitality_service as hosp
 from app.services import housekeeping_service as hk
@@ -162,6 +163,7 @@ def menu(db, token: str) -> dict:
     m["services"] = public_services(db, org_id, prop["id"])
     m["housekeeping"] = [{"key": k, "label": v} for k, v in HK_TYPES.items()]
     m["problems"] = [{"key": k, "label": v} for k, v in PROBLEMS.items()]
+    m["info"] = gcalls.public_info(db, org_id, prop["id"])
     return m
 
 
