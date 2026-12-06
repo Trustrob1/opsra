@@ -57,6 +57,18 @@ if "redbeat" not in sys.modules:
 # Shared fixtures
 # ---------------------------------------------------------------------------
 
+@pytest.fixture(autouse=True)
+def _clear_auth_token_cache():
+    """DB-INDEX-1: the JWT check is cached for a few seconds in production; tests must never share it."""
+    try:
+        from app import dependencies
+        dependencies._token_cache.clear()
+        dependencies._user_cache.clear()
+    except Exception:
+        pass
+    yield
+
+
 @pytest.fixture
 def org_id() -> str:
     return "00000000-0000-0000-0000-000000000001"

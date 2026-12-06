@@ -72,6 +72,20 @@ _user_cache: TTLCache = TTLCache(maxsize=500, ttl=30)
 # ---------------------------------------------------------------------------
 _user_locks: dict = {}
 
+# DB-INDEX-1: remember a successful JWT check for a short time. Every API call used to make a blocking round trip to
+# Supabase Auth (get_user) before doing any real work, which cost ~150-400 ms per request and stalled the worker's
+# event loop. Only SUCCESSFUL checks are kept, keyed by a hash of the token (the token itself is never stored).
+# A token that expires or is revoked can therefore still work for up to AUTH_TOKEN_CACHE_SECONDS (default 30,
+# the same window as _user_cache above). Switch off without a deploy: env AUTH_TOKEN_CACHE_SECONDS=0.
+import hashlib as _hashlib
+import os as _os
+
+try:
+    _TOKEN_TTL = max(0, int(_os.environ.get("AUTH_TOKEN_CACHE_SECONDS", "30")))
+except ValueError:
+    _TOKEN_TTL = 30
+_token_cache: TTLCache = TTLCache(maxsize=500, ttl=max(_TOKEN_TTL, 1))
+
 
 # ---------------------------------------------------------------------------
 # get_current_user — verify JWT with Supabase Auth
@@ -85,12 +99,20 @@ async def get_current_user(
     Verify the Bearer JWT with Supabase Auth.
     Retries once on network/SSL timeout before raising 401.
     """
+    token_key = _hashlib.sha256((token.credentials or "").encode()).hexdigest() if _TOKEN_TTL else None
+    if token_key:
+        hit = _token_cache.get(token_key)
+        if hit is not None:
+            return hit
+
     last_exc = None
     for attempt in range(2):
         try:
             auth_response = supabase.auth.get_user(token.credentials)
             if not auth_response or not auth_response.user:
                 raise ValueError("No user returned from Supabase Auth.")
+            if token_key:
+                _token_cache[token_key] = auth_response.user
             return auth_response.user
         except Exception as exc:
             last_exc = exc
