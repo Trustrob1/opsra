@@ -24,8 +24,8 @@ import useAuthStore from '../../store/authStore'
 const TABS = [['overview', 'Overview'], ['guests', 'Rooms and guests'], ['report', 'Reports']]
 const SETUP_GROUPS = [
   ['Property', [['rooms', 'Rooms and prices', Hotel]]],
-  ['Booking', [['online', 'Online booking', Globe], ['accounts', 'Payment accounts', CreditCard]]],
-  ['Operations', [['settings', 'Hotel settings', SlidersHorizontal]]],
+  ['Booking', [['online', 'Online booking', Globe]]],
+  ['Hotel settings', [['settings', 'Hotel settings', SlidersHorizontal], ['accounts', 'Payment accounts', CreditCard]]],
 ]
 
 export default function HospitalityModule() {
