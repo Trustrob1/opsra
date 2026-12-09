@@ -19,6 +19,9 @@ import {
 import ReservationCalendar from './ReservationCalendar'
 import ReservationDetail from './ReservationDetail'
 import BookingForm from './BookingForm'
+import BookingSaved from './BookingSaved'     // BOOKING-FLOW-1
+import BookingGroupPanel from './BookingGroupPanel'
+import DiscountApprovals from './DiscountApprovals'
 import TodayRow, { Chip, StayingRow } from './TodayRow'     // TODAY-DESK-1
 import ReservationSearch from './ReservationSearch'     // TODAY-DESK-1d
 import { ArrowLeft, Plus } from 'lucide-react'
@@ -76,6 +79,7 @@ function TodayTab({ property, refreshKey, onOpen, counts, canAct, canManage, onC
     </button>)
   return (
     <div style={{ display: 'grid', gap: 16 }}>
+      {canManage && <DiscountApprovals property={property} signal={counts?.discount_approvals} onChanged={onChanged} />}
       <GuestCalls property={property} scope="reception" setErr={setErr} signal={counts?.reception_calls} />
       <GuestRequests property={property} scope="desk" setErr={setErr} signal={counts?.desk_requests} />
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
@@ -219,10 +223,12 @@ export default function ReservationsModule() {
   const [properties, setProperties] = useState([])
   const [propertyId, setPropertyId] = useState('')
   const [tab, setTab] = useState('today')
-  const counts = usePending(propertyId, ['desk_requests', 'reception_calls'])
+  const counts = usePending(propertyId, overview?.can_manage ? ['desk_requests', 'reception_calls', 'discount_approvals'] : ['desk_requests', 'reception_calls'])
   const [openId, setOpenId] = useState(null)
   const [openMode, setOpenMode] = useState('')     // TODAY-DESK-1: 'checkin' opens the booking straight into the check-in form
   const [prefill, setPrefill] = useState(null)
+  const [saved, setSaved] = useState(null)         // BOOKING-FLOW-1: the result of the booking just made
+  const [groupId, setGroupId] = useState(null)
   const [bump, setBump] = useState(0)
   const [err, setErr] = useState('')
 
@@ -240,7 +246,8 @@ export default function ReservationsModule() {
   const changed = () => setBump((n) => n + 1)
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
   const waiting = [counts.desk_requests > 0 && plural(counts.desk_requests, 'guest request waiting', 'guest requests waiting'),
-    counts.reception_calls > 0 && plural(counts.reception_calls, 'guest asking for reception', 'guests asking for reception')].filter(Boolean)
+    counts.reception_calls > 0 && plural(counts.reception_calls, 'guest asking for reception', 'guests asking for reception'),
+    canManage && counts.discount_approvals > 0 && plural(counts.discount_approvals, 'discount to approve', 'discounts to approve')].filter(Boolean)
   const openBooking = (id, mode = '') => { setOpenMode(typeof mode === 'string' ? mode : ''); setOpenId(id) }
 
   return (
@@ -255,12 +262,12 @@ export default function ReservationsModule() {
             <select aria-label="Property" value={propertyId} onChange={(e) => setPropertyId(e.target.value)} style={{ minHeight: 44, borderRadius: 10, border: `1.5px solid ${ds.border}`, padding: '0 12px', fontSize: 14 }}>
               {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
           <ReservationSearch key={property.id} property={property} canAct={canAct} refreshKey={bump} onOpen={openBooking} />
-          {canAct && tab !== 'new' && <button type="button" style={{ ...btnP, minHeight: 44 }} onClick={() => { setPrefill(null); setTab('new') }}><Plus size={18} aria-hidden="true" />New booking</button>}
+          {canAct && tab !== 'new' && <button type="button" style={{ ...btnP, minHeight: 44 }} onClick={() => { setPrefill(null); setSaved(null); setTab('new') }}><Plus size={18} aria-hidden="true" />New booking</button>}
         </div>
       </div>
       {tab === 'new' && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 16, flexWrap: 'wrap' }}>
-          <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setTab('today'); setPrefill(null) }}><ArrowLeft size={16} aria-hidden="true" />Today</button>
+          <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setTab('today'); setPrefill(null); setSaved(null) }}><ArrowLeft size={16} aria-hidden="true" />Today</button>
           <h2 style={{ margin: 0, fontSize: 20, color: ds.dark }}>New booking</h2>
         </div>)}
       {tab !== 'new' && <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
@@ -280,12 +287,20 @@ export default function ReservationsModule() {
       {tab === 'inhouse' && <GuestsTable key={property.id} property={property} onOpen={openBooking} />}
       {tab === 'calendar' && <ReservationCalendar key={property.id} property={property} refreshKey={bump} onOpen={openBooking}
         onBookFrom={(day, unit) => { if (!canAct || day < isoToday()) return; setPrefill({ check_in: day, check_out: addDays(day, 1), unit }); setTab('new') }} />}
-      {tab === 'new' && canAct && <BookingForm key={`${property.id}-${prefill?.check_in || ''}-${prefill?.unit?.id || ''}`} property={property} prefill={prefill}
-        onBooked={(r) => { changed(); setPrefill(null); setTab('today'); openBooking(r.id) }} />}
+      {tab === 'new' && canAct && !saved && <BookingForm key={`${property.id}-${prefill?.check_in || ''}-${prefill?.unit?.id || ''}`} property={property} prefill={prefill}
+        onBooked={(r) => { changed(); setPrefill(null); setSaved(r); window.scrollTo({ top: 0 }) }} />}
+      {tab === 'new' && canAct && saved && <BookingSaved result={saved}
+        onOpen={(id) => { setSaved(null); setTab('today'); openBooking(id) }}
+        onOpenGroup={() => { const g = saved.group; setSaved(null); setTab('today'); setGroupId(g?.id || null) }}
+        onPay={() => { const r = saved; setSaved(null); setTab('today'); if (r.group) setGroupId(r.group.id); else openBooking(r.reservations[0].id) }}
+        onAnother={() => setSaved(null)} onToday={() => { setSaved(null); setTab('today') }} />}
       {tab === 'all' && <AllTab key={property.id} property={property} refreshKey={bump} onOpen={openBooking} />}
       {tab === 'blocks' && <BlocksTab key={property.id} property={property} canManage={canManage} />}
 
-      {openId && <ReservationDetail key={`${openId}-${openMode}`} id={openId} initialMode={openMode} canAct={canAct} canManage={canManage} onClose={() => setOpenId(null)} onChanged={changed} />}
+      {openId && <ReservationDetail key={`${openId}-${openMode}`} id={openId} initialMode={openMode} canAct={canAct} canManage={canManage} onClose={() => setOpenId(null)} onChanged={changed}
+        onOpenGroup={(gid) => { setOpenId(null); setGroupId(gid) }} />}
+      {groupId && <BookingGroupPanel key={groupId} groupId={groupId} propertyId={property.id} canAct={canAct} onClose={() => setGroupId(null)} onChanged={changed}
+        onOpenBooking={(id) => { setGroupId(null); openBooking(id) }} />}
     </div>
   )
 }

@@ -1,0 +1,477 @@
+"""
+app/services/booking_flow_service.py
+------------------------------------
+BOOKING-FLOW-1 (stages B, C, D) - the New booking flow on the front desk.
+
+  create_booking     one or several rooms for one guest or company, with an optional discount and an optional payment,
+                     in one go. The booking is saved first; a discount that needs a manager or a payment that fails
+                     never takes the booking back.
+  pay_reservations   one payment shared across several rooms (in proportion to what each room still owes).
+  get_group          the rooms of one group booking with each room's bill and the group total.
+  request_discount / list_requests / decide
+                     a discount bigger than the limit the manager set. A manager approves or declines; an approved
+                     discount goes on the bill (shared across the rooms of a group) with who asked and who approved.
+
+Money is in kobo. Every id is checked against org_id in the services this file calls.
+"""
+from __future__ import annotations
+
+import logging
+from typing import Any, Optional
+
+from app.services import folio_service as folio
+from app.services import hospitality_service as hosp
+from app.services import reservation_service as rs
+
+logger = logging.getLogger(__name__)
+
+MAX_ROOMS = 10
+PAY_KINDS = ("deposit", "full", "other", "later")
+BILLABLE = ("confirmed", "held", "checked_in")
+
+
+# ---------------------------------------------------------------- small helpers
+
+def _money(kobo: int) -> str:
+    return folio._money(kobo)
+
+
+def split_amount(amount: int, weights: list) -> list:
+    """Share `amount` (whole kobo) over `weights` so the parts add up exactly. The biggest weights take the odd kobo."""
+    total = sum(weights)
+    if amount <= 0 or total <= 0:
+        return [0 for _ in weights]
+    base = [amount * w // total for w in weights]
+    left = amount - sum(base)
+    order = sorted(range(len(weights)), key=lambda i: (-weights[i], i))
+    i = 0
+    while left > 0 and order:
+        base[order[i % len(order)]] += 1
+        left -= 1
+        i += 1
+    return base
+
+
+def discount_limit_pct(db, org_id: str, property_id: Any) -> float:
+    s = {**hosp.SETTING_DEFAULTS, **hosp.ensure_settings(db, org_id, property_id)}
+    try:
+        return max(0.0, min(100.0, float(s.get("staff_discount_limit_pct") or 0)))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def allowed_discount_kobo(room_total_kobo: int, pct: float) -> int:
+    return int(room_total_kobo * pct // 100) if pct > 0 else 0
+
+
+def _user_name(db, org_id: str, user_id: Optional[str]) -> Optional[str]:
+    if not user_id:
+        return None
+    try:
+        rows = rs._rows(db.table("users").select("full_name").eq("id", str(user_id)).eq("org_id", org_id).limit(1).execute())
+        return (rows[0].get("full_name") or None) if rows else None
+    except Exception:
+        return None
+
+
+def _notify_managers(db, org_id: str, title: str, body: str, request_id: str) -> None:
+    """Tell the manager a discount is waiting. Never raises: the request is already saved."""
+    try:
+        from app.services import demo_service as ds
+        mgr = ds._get_manager_id(db, org_id)
+        if not mgr:
+            return
+        import uuid
+        db.table("notifications").insert({
+            "id": str(uuid.uuid4()), "org_id": org_id, "user_id": mgr, "type": "hotel_discount_request", "title": title,
+            "body": body, "resource_type": "discount_request", "resource_id": request_id, "is_read": False, "created_at": rs._now(),
+        }).execute()
+        try:
+            from app.routers.push_notifications import send_push_notification
+            send_push_notification(db=db, user_id=mgr, title=title, body=body)
+        except Exception:
+            logger.warning("discount request push failed", exc_info=True)
+    except Exception:
+        logger.warning("could not notify a manager about discount request %s", request_id, exc_info=True)
+
+
+def _group_rows(db, org_id: str, group_id: Any) -> list:
+    return rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("group_id", str(group_id)).execute())
+
+
+def _group(db, org_id: str, group_id: Any) -> dict:
+    rows = rs._rows(db.table("booking_groups").select("*").eq("org_id", org_id).eq("id", str(group_id)).limit(1).execute())
+    if not rows:
+        raise hosp._missing("Group booking")
+    return rows[0]
+
+
+def _take_back(db, org_id: str, reservations: list, group: Optional[dict]) -> None:
+    """A room in a multi-room booking could not be saved: remove the rooms already saved so nothing half-done is left."""
+    for r in reservations:
+        try:
+            db.table("reservation_events").delete().eq("org_id", org_id).eq("reservation_id", r["id"]).execute()
+            db.table("reservations").delete().eq("org_id", org_id).eq("id", r["id"]).execute()
+        except Exception:
+            logger.warning("could not take back booking %s", r.get("id"), exc_info=True)
+    if group:
+        try:
+            db.table("booking_groups").delete().eq("org_id", org_id).eq("id", group["id"]).execute()
+        except Exception:
+            logger.warning("could not take back group %s", group.get("id"), exc_info=True)
+
+
+# ---------------------------------------------------------------- discounts
+
+def _apply_discount(db, org_id: str, user_id: Optional[str], reservations: list, amount: int, reason: str) -> list:
+    """Put `amount` on the bills of these reservations, shared in proportion to each room's price."""
+    weights = [int(r.get("total_kobo") or 0) for r in reservations]
+    shares = split_amount(amount, weights)
+    done = []
+    for r, share in zip(reservations, shares):
+        if share > 0:
+            done.append(folio.add_entry(db, org_id, user_id, r["id"], "discount", reason, share)["entry"])
+    return done
+
+
+def _discount_amount(body: dict, room_total: int) -> int:
+    """Whole kobo asked for: a percentage of the room price, or an exact amount."""
+    pct, amt = body.get("percent"), body.get("amount_kobo")
+    if pct in (None, "") and amt in (None, ""):
+        raise rs._bad("Say how much discount: a percentage or an amount.", "discount")
+    if pct not in (None, ""):
+        try:
+            p = float(pct)
+        except (TypeError, ValueError):
+            raise rs._bad("Enter the discount as a number, like 5.", "percent")
+        if not 0 < p <= 100:
+            raise rs._bad("A discount percentage must be more than 0 and no more than 100.", "percent")
+        amount = int(round(room_total * p / 100))
+    else:
+        if isinstance(amt, bool) or not isinstance(amt, int) or amt <= 0:
+            raise rs._bad("Enter the discount as a whole amount in naira.", "amount")
+        amount = amt
+    if amount <= 0:
+        raise rs._bad("That discount comes to nothing. Enter a bigger one.", "discount")
+    if amount > room_total:
+        raise rs._bad("A discount cannot be more than the room price.", "discount")
+    return amount
+
+
+def _reason(body: dict) -> str:
+    why = hosp._text(body.get("reason"), "reason", 200, required=False)
+    if not why or len(why) < 3:
+        raise rs._bad("Say what the discount is for.", "reason")
+    return why
+
+
+def _open_request(db, org_id: str, user_id: Optional[str], property_id: str, reservations: list, group_id: Optional[str],
+                  amount: int, reason: str, room_total: int) -> dict:
+    pct = round(amount * 100 / room_total, 2) if room_total else None
+    row = {"org_id": org_id, "property_id": property_id,
+           "reservation_id": None if group_id else reservations[0]["id"], "group_id": group_id,
+           "percent": pct if pct and 0 < pct <= 100 else None, "amount_kobo": amount, "reason": reason,
+           "status": "pending", "requested_by": user_id, "created_at": rs._now()}
+    out = rs._rows(db.table("discount_requests").insert(row).execute())
+    if not out:
+        raise hosp.HospError("INTEGRATION_ERROR", "Could not save that. Please try again.", 503)
+    req = out[0]
+    who = _user_name(db, org_id, user_id) or "Front desk"
+    guest = reservations[0].get("guest_name") or "a guest"
+    _notify_managers(db, org_id, "Discount needs your approval",
+                     f"{who} asks for {_money(amount)} off {guest}'s booking: {reason}", str(req["id"]))
+    return req
+
+
+def request_discount(db, org_id: str, user_id: Optional[str], body: dict, reservation_id: Any = None, group_id: Any = None) -> dict:
+    """Ask a manager for a discount that is more than the front desk may give. For one booking or a whole group."""
+    reason = _reason(body)
+    if group_id:
+        g = _group(db, org_id, group_id)
+        rows = [r for r in _group_rows(db, org_id, g["id"]) if r.get("status") in BILLABLE]
+        prop_id, gid = g["property_id"], str(g["id"])
+    else:
+        r = rs._reservation(db, org_id, reservation_id)
+        folio._need_open(r, "Asking for a discount")
+        rows, prop_id, gid = [r], r["property_id"], None
+    if not rows:
+        raise hosp.HospError("INVALID_STATE", "There is no open booking to give a discount on.", 409)
+    room_total = sum(int(r.get("total_kobo") or 0) for r in rows)
+    amount = _discount_amount(body, room_total)
+    open_now = rs._rows(db.table("discount_requests").select("id, status").eq("org_id", org_id).eq("status", "pending")
+                        .eq("group_id" if gid else "reservation_id", gid or rows[0]["id"]).execute())
+    if open_now:
+        raise hosp.HospError("ALREADY_ASKED", "A manager has not answered the earlier request for this booking yet.", 409)
+    return _open_request(db, org_id, user_id, prop_id, rows, gid, amount, reason, room_total)
+
+
+def list_requests(db, org_id: str, property_id: Any, status: str = "pending") -> list:
+    prop = rs._property(db, org_id, property_id)
+    rows = rs._rows(db.table("discount_requests").select("*").eq("org_id", org_id).eq("property_id", prop["id"]).execute())
+    if status != "all":
+        rows = [r for r in rows if r.get("status") == status]
+    rows.sort(key=lambda r: str(r.get("created_at")), reverse=(status != "pending"))
+    return [_describe(db, org_id, r) for r in rows[:100]]
+
+
+def requests_for(db, org_id: str, reservation_id: Any) -> list:
+    """Requests that concern this booking: its own, and its group's."""
+    r = rs._reservation(db, org_id, reservation_id)
+    rows = rs._rows(db.table("discount_requests").select("*").eq("org_id", org_id).eq("reservation_id", r["id"]).execute())
+    if r.get("group_id"):
+        rows += rs._rows(db.table("discount_requests").select("*").eq("org_id", org_id).eq("group_id", str(r["group_id"])).execute())
+    rows.sort(key=lambda x: str(x.get("created_at")), reverse=True)
+    return [_describe(db, org_id, x) for x in rows[:20]]
+
+
+def _describe(db, org_id: str, q: dict) -> dict:
+    out = dict(q)
+    if q.get("group_id"):
+        try:
+            g = _group(db, org_id, q["group_id"])
+            rows = _group_rows(db, org_id, g["id"])
+            out["group_name"], out["rooms"] = g.get("name"), len(rows)
+        except hosp.HospError:
+            rows = []
+    else:
+        rows = [rs._reservation(db, org_id, q["reservation_id"])] if q.get("reservation_id") else []
+        out["rooms"] = len(rows)
+    out["guest_name"] = rows[0].get("guest_name") if rows else None
+    out["room_total_kobo"] = sum(int(r.get("total_kobo") or 0) for r in rows)
+    out["check_in"] = min((str(r.get("check_in")) for r in rows), default=None)
+    out["requested_by_name"] = _user_name(db, org_id, q.get("requested_by"))
+    out["decided_by_name"] = _user_name(db, org_id, q.get("decided_by"))
+    out["limit_pct"] = discount_limit_pct(db, org_id, q["property_id"]) if q.get("property_id") else 0
+    return out
+
+
+def decide(db, org_id: str, manager_id: Optional[str], request_id: Any, approve: bool, note: Any = None) -> dict:
+    rows = rs._rows(db.table("discount_requests").select("*").eq("org_id", org_id).eq("id", str(request_id)).limit(1).execute())
+    if not rows:
+        raise hosp._missing("Discount request")
+    q = rows[0]
+    if q["status"] != "pending":
+        raise hosp.HospError("INVALID_STATE", f"This request was already {q['status']}.", 409)
+    why = hosp._text(note, "note", 200, required=False) or None
+    if approve:
+        res = _group_rows(db, org_id, q["group_id"]) if q.get("group_id") else [rs._reservation(db, org_id, q["reservation_id"])]
+        res = [r for r in res if r.get("status") in BILLABLE]
+        if not res:
+            raise hosp.HospError("INVALID_STATE", "That booking is no longer open, so a discount can't be added.", 409)
+        who = _user_name(db, org_id, manager_id) or "a manager"
+        label = f"{q['reason']} (approved by {who})"[:200]
+        _apply_discount(db, org_id, manager_id, res, int(q["amount_kobo"]), label)
+        for r in res:
+            rs._event(db, org_id, r["id"], "discount_approved", manager_id,
+                      {"request_id": q["id"], "amount_kobo": int(q["amount_kobo"]), "requested_by": q.get("requested_by"), "reason": q["reason"]})
+    status = "approved" if approve else "declined"
+    patch = {"status": status, "decided_by": manager_id, "decided_at": rs._now(), "decision_note": why}
+    db.table("discount_requests").update(patch).eq("org_id", org_id).eq("id", q["id"]).execute()
+    return _describe(db, org_id, {**q, **patch})
+
+
+def pending_count(db, org_id: str, property_id: str) -> int:
+    try:
+        return len(rs._rows(db.table("discount_requests").select("id").eq("org_id", org_id).eq("property_id", property_id)
+                            .eq("status", "pending").execute()))
+    except Exception:
+        return 0
+
+
+# ---------------------------------------------------------------- payments
+
+def pay_reservations(db, org_id: str, user_id: Optional[str], reservations: list, amount: int, method: Any,
+                     reference: Any = None, payment_account_id: Any = None) -> dict:
+    """One payment shared across several rooms in proportion to what each still owes. Returns receipts and any error;
+    receipts already written stand (a payment is never silently rolled back)."""
+    if amount <= 0:
+        raise rs._bad("Enter an amount to take.", "amount")
+    open_rows, owed = [], []
+    for r in reservations:
+        if r.get("status") not in BILLABLE:
+            continue
+        bal = max(0, folio._view(db, org_id, r)["balance_kobo"])
+        if bal > 0:
+            open_rows.append(r)
+            owed.append(bal)
+    total = sum(owed)
+    if total <= 0:
+        raise rs._bad("Nothing is owed on these rooms.", "amount")
+    if amount > total:
+        raise rs._bad(f"That is more than the balance due ({_money(total)}).", "amount")
+    shares = split_amount(amount, owed)
+    receipts, error = [], None
+    for r, share in zip(open_rows, shares):
+        if share <= 0:
+            continue
+        try:
+            receipts.append(folio.record_payment(db, org_id, user_id, r["id"], share, method, reference, None, payment_account_id)["receipt"])
+        except hosp.HospError as e:
+            error = {"code": e.code, "message": e.message, "field": e.field}
+            break
+        except Exception:
+            logger.warning("group payment failed for %s", r.get("id"), exc_info=True)
+            error = {"code": "INTEGRATION_ERROR", "message": "Could not record part of that payment. Please try again.", "field": None}
+            break
+    paid = sum(round(float(x.get("amount") or 0) * 100) for x in receipts)
+    return {"amount_kobo": paid, "receipts": receipts, "error": error, "rooms": len(receipts)}
+
+
+def pay_group(db, org_id: str, user_id: Optional[str], group_id: Any, amount: int, method: Any, reference: Any = None,
+              payment_account_id: Any = None) -> dict:
+    g = _group(db, org_id, group_id)
+    out = pay_reservations(db, org_id, user_id, _group_rows(db, org_id, g["id"]), amount, method, reference, payment_account_id)
+    if out["error"] and not out["receipts"]:
+        raise hosp.HospError(out["error"]["code"], out["error"]["message"], 422, out["error"].get("field"))
+    return {**out, "group": get_group(db, org_id, g["id"])}
+
+
+def get_group(db, org_id: str, group_id: Any, can_view_id: bool = False) -> dict:
+    g = _group(db, org_id, group_id)
+    rows = _group_rows(db, org_id, g["id"])
+    rows.sort(key=lambda r: (str(r.get("check_in")), str(r.get("created_at"))))
+    prop_id = g["property_id"]
+    dec = rs._decorate(rows, rs._all_units(db, org_id, prop_id), hosp.list_unit_types(db, org_id, prop_id), can_view_id)
+    totals = {"charges_kobo": 0, "paid_kobo": 0, "balance_kobo": 0, "deposit_outstanding_kobo": 0}
+    for r in dec:
+        try:
+            f = folio._view(db, org_id, r)
+        except Exception:
+            logger.warning("group %s: bill of %s could not be read", g["id"], r.get("id"), exc_info=True)
+            r["folio"] = None
+            continue
+        r["folio"] = {k: f[k] for k in ("room_kobo", "discounts_kobo", "charges_kobo", "net_paid_kobo", "balance_kobo", "deposit_outstanding_kobo")}
+        if r.get("status") in BILLABLE:
+            totals["charges_kobo"] += f["charges_kobo"]
+            totals["paid_kobo"] += f["net_paid_kobo"]
+            totals["balance_kobo"] += max(0, f["balance_kobo"])
+            totals["deposit_outstanding_kobo"] += f["deposit_outstanding_kobo"]
+    return {"group": g, "reservations": dec, "totals": totals}
+
+
+# ---------------------------------------------------------------- the booking itself
+
+def _clean_rooms(body: dict) -> list:
+    rooms = body.get("rooms")
+    if not isinstance(rooms, list) or not rooms:
+        raise rs._bad("Choose at least one room.", "rooms")
+    if len(rooms) > MAX_ROOMS:
+        raise rs._bad(f"Book up to {MAX_ROOMS} rooms at once.", "rooms")
+    return rooms
+
+
+def _plan_payment(db, org_id: str, user_id: Optional[str], pay_body: Optional[dict], created: list) -> dict:
+    """Take the payment asked for. Never raises: the booking is already saved, so a problem comes back as a message."""
+    kind = (pay_body or {}).get("kind") or "later"
+    if kind not in PAY_KINDS:
+        return {"status": "failed", "error": {"code": "VALIDATION_ERROR", "message": "Choose deposit, full payment, another amount or pay later.", "field": "payment"}}
+    if kind == "later":
+        return {"status": "later"}
+    try:
+        views = [folio._view(db, org_id, r) for r in created]
+        due = {"deposit": sum(v["deposit_outstanding_kobo"] for v in views),
+               "full": sum(max(0, v["balance_kobo"]) for v in views)}
+        if kind == "other":
+            amount = pay_body.get("amount_kobo")
+            if isinstance(amount, bool) or not isinstance(amount, int) or amount <= 0:
+                raise rs._bad("Enter the amount the guest is paying.", "amount")
+        else:
+            amount = due[kind]
+        if amount <= 0:
+            return {"status": "none", "message": "No deposit is due on this booking." if kind == "deposit" else "Nothing is owed."}
+        if not pay_body.get("method"):
+            raise rs._bad("Choose how the guest paid.", "method")
+        if len(created) == 1:
+            res = folio.record_payment(db, org_id, user_id, created[0]["id"], amount, pay_body["method"], pay_body.get("reference"),
+                                       None, pay_body.get("payment_account_id"))
+            return {"status": "paid", "amount_kobo": amount, "receipts": [res["receipt"]], "rooms": 1, "error": None}
+        out = pay_reservations(db, org_id, user_id, created, amount, pay_body["method"], pay_body.get("reference"),
+                               pay_body.get("payment_account_id"))
+        return {"status": "paid" if out["receipts"] and not out["error"] else ("partial" if out["receipts"] else "failed"), **out}
+    except hosp.HospError as e:
+        return {"status": "failed", "error": {"code": e.code, "message": e.message, "field": e.field}}
+    except Exception:
+        logger.warning("booking flow: payment failed", exc_info=True)
+        return {"status": "failed", "error": {"code": "INTEGRATION_ERROR", "message": "Could not record the payment. Open the booking and take it from the bill.", "field": None}}
+
+
+def create_booking(db, org_id: str, user_id: Optional[str], body: dict, is_manager: bool = False) -> dict:
+    prop = rs._property(db, org_id, body.get("property_id"))
+    rooms = _clean_rooms(body)
+    multi = len(rooms) > 1
+    lead = hosp._text(body.get("guest_name"), "guest_name", 120)
+    if not lead:
+        raise rs._bad("Enter the guest's name.", "guest_name")
+    group = None
+    created: list = []
+    try:
+        if multi:
+            gname = hosp._text(body.get("company"), "company", 120, required=False) or lead
+            rows = rs._rows(db.table("booking_groups").insert({
+                "org_id": org_id, "property_id": prop["id"], "name": gname, "lead_name": lead,
+                "lead_phone": (body.get("guest_phone") or None), "lead_email": (body.get("guest_email") or None),
+                "created_by": user_id, "created_at": rs._now()}).execute())
+            if not rows:
+                raise hosp.HospError("INTEGRATION_ERROR", "Could not save that. Please try again.", 503)
+            group = rows[0]
+        for n, room in enumerate(rooms, start=1):
+            one = {"property_id": prop["id"], "unit_type_id": room.get("unit_type_id"), "unit_id": room.get("unit_id"),
+                   "check_in": body.get("check_in"), "check_out": body.get("check_out"),
+                   "adults": room.get("adults", 1), "children": room.get("children", 0),
+                   "guest_name": (room.get("guest_name") or lead), "guest_phone": body.get("guest_phone"),
+                   "guest_email": body.get("guest_email"), "source": body.get("source") or "staff", "notes": body.get("notes")}
+            if not multi and body.get("check_in_now"):
+                one.update({"check_in_now": True, "id_type": body.get("id_type"), "id_number": body.get("id_number"),
+                            "override_reason": body.get("override_reason")})
+            try:
+                made = rs.create_reservation(db, org_id, user_id, one, is_manager=is_manager)
+            except hosp.HospError as e:
+                if multi:
+                    raise hosp.HospError(e.code, f"Room {n}: {e.message}", e.status, e.field)
+                raise
+            created.append(made)
+            if group:
+                db.table("reservations").update({"group_id": group["id"]}).eq("org_id", org_id).eq("id", made["id"]).execute()
+                made["group_id"] = group["id"]
+    except Exception:
+        _take_back(db, org_id, created if multi else [], group)
+        raise
+
+    # discount: in the limit (or a manager) goes straight on the bill; a bigger one waits for a manager
+    discount = {"status": "none"}
+    dbody = body.get("discount")
+    if dbody:
+        try:
+            room_total = sum(int(r.get("total_kobo") or 0) for r in created)
+            amount = _discount_amount(dbody, room_total)
+            reason = _reason(dbody)
+            limit = discount_limit_pct(db, org_id, prop["id"])
+            if is_manager or amount <= allowed_discount_kobo(room_total, limit):
+                _apply_discount(db, org_id, user_id, created, amount, reason)
+                discount = {"status": "applied", "amount_kobo": amount}
+            else:
+                req = _open_request(db, org_id, user_id, prop["id"], created, group["id"] if group else None, amount, reason, room_total)
+                discount = {"status": "requested", "amount_kobo": amount, "request_id": req["id"], "limit_pct": limit}
+        except hosp.HospError as e:
+            discount = {"status": "failed", "error": {"code": e.code, "message": e.message, "field": e.field}}
+        except Exception:
+            logger.warning("booking flow: discount failed", exc_info=True)
+            discount = {"status": "failed", "error": {"code": "INTEGRATION_ERROR", "message": "Could not add the discount. Add it from the bill.", "field": None}}
+
+    payment = _plan_payment(db, org_id, user_id, body.get("payment"), created)
+
+    # several rooms and "check them in now": check in the rooms that can be, say which could not
+    not_checked_in = []
+    if multi and body.get("check_in_now"):
+        for r in created:
+            try:
+                rs.check_in(db, org_id, user_id, r["id"], {"id_type": body.get("id_type"), "id_number": body.get("id_number"),
+                                                            "override_reason": body.get("override_reason")}, is_manager=is_manager)
+            except hosp.HospError as e:
+                not_checked_in.append({"reservation_id": r["id"], "message": e.message})
+
+    fresh = [rs._reservation(db, org_id, r["id"]) for r in created]
+    views = [folio._view(db, org_id, r) for r in fresh]
+    return {"group": group, "reservations": fresh, "discount": discount, "payment": payment, "not_checked_in": not_checked_in,
+            "totals": {"charges_kobo": sum(v["charges_kobo"] for v in views), "paid_kobo": sum(v["net_paid_kobo"] for v in views),
+                       "balance_kobo": sum(max(0, v["balance_kobo"]) for v in views)}}

@@ -9,6 +9,7 @@ import ReceiptActions from '../invoices/ReceiptActions'   // the same print / PD
 import { card, lab, inp, btnP, btnG, disabled, errBox, nairaShort } from '../inventory/stockUi'
 import {
   getFolio, addCharge, takePayment, refundGuest, voidEntry, voidPayment, getConfirmation, getPaymentAccounts,
+  askDiscount, getBookingDiscountRequests, errorCode,
   hospError, hospErrorField, toKobo, toNaira,
 } from '../../services/hospitality.service'
 
@@ -35,9 +36,13 @@ export default function ReservationBill({ reservationId, propertyId, status, can
   const [acct, setAcct] = useState('')
   const [justPaid, setJustPaid] = useState(null)   // the receipt for the payment just saved
   const [openRcpt, setOpenRcpt] = useState('')    // a payment line whose receipt buttons are showing
+  const [reqs, setReqs] = useState([])            // BOOKING-FLOW-1: discounts asked of a manager for this booking
+  const [needApproval, setNeedApproval] = useState(false)   // the discount just tried is above the front desk limit
 
   const load = useCallback(() => { getFolio(reservationId).then(setF).catch((e) => setErr(hospError(e))) }, [reservationId])
   useEffect(() => { load() }, [load])
+  const loadReqs = useCallback(() => { getBookingDiscountRequests(reservationId).then(setReqs).catch(() => setReqs([])) }, [reservationId])
+  useEffect(() => { loadReqs() }, [loadReqs])
   useEffect(() => { getPaymentAccounts(propertyId, true).then(setAccounts).catch(() => setAccounts([])) }, [propertyId])
   const set = (k, v) => setForm((x) => ({ ...x, [k]: v }))
   // Bank transfers pick a bank account and POS picks a terminal, once the property has set some up
@@ -50,16 +55,24 @@ export default function ReservationBill({ reservationId, propertyId, status, can
       <select id="bill-acct" style={{ ...inp, ...(field === 'payment_account_id' ? { borderColor: '#C53030' } : {}) }} value={acctId} onChange={(e) => setAcct(e.target.value)}>
         <option value="">Choose…</option>{options.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</select></div>)
 
-  const close = () => { setMode(''); setTarget(null); setErr(''); setField('') }
+  const close = () => { setMode(''); setTarget(null); setErr(''); setField(''); setNeedApproval(false) }
 
   const run = async (fn) => {
-    setBusy(true); setErr(''); setField('')
+    setBusy(true); setErr(''); setField(''); setNeedApproval(false)
     try {
       const out = await fn()
       setF(out?.folio || out)
       setMode(''); setTarget(null); setForm((x) => ({ ...x, amount: '', reference: '', description: '', reason: '' }))
       onChanged()
-    } catch (e) { setErr(hospError(e)); setField(hospErrorField(e) || '') } finally { setBusy(false) }
+    } catch (e) { setErr(hospError(e)); setField(hospErrorField(e) || ''); setNeedApproval(errorCode(e) === 'NEEDS_APPROVAL') } finally { setBusy(false) }
+  }
+
+  const ask = async () => {
+    setBusy(true); setErr('')
+    try {
+      await askDiscount(reservationId, { amount_kobo: amountKobo, reason: form.description.trim() })
+      setNeedApproval(false); setMode(''); setForm((x) => ({ ...x, amount: '', description: '' })); loadReqs()
+    } catch (e) { setErr(hospError(e)) } finally { setBusy(false) }
   }
 
   const openPay = () => { setMode('pay'); setErr(''); set('amount', f && f.balance_kobo > 0 ? String(toNaira(f.deposit_outstanding_kobo || f.balance_kobo)) : '') }
@@ -111,6 +124,15 @@ export default function ReservationBill({ reservationId, propertyId, status, can
           {f.deposit_paid ? 'Deposit paid' : `Deposit still due: ${money(f.deposit_outstanding_kobo)} of ${money(f.deposit_due_kobo)}`}
         </div>)}
 
+      {reqs.filter((q) => q.status === 'pending').map((q) => (
+        <div key={q.id} role="status" style={{ marginTop: 10, background: '#FFF7E0', border: '1px solid #F0D78A', borderRadius: 10, padding: '10px 12px', color: '#7A5300', fontSize: 14 }}>
+          <strong>Waiting for a manager:</strong> {money(q.amount_kobo)} off{q.group_id ? ' for the whole group' : ''} · {q.reason}
+        </div>))}
+      {reqs.filter((q) => q.status === 'declined').slice(0, 1).map((q) => (
+        <div key={q.id} role="status" style={{ marginTop: 10, background: '#FBE4E4', border: '1px solid #F2B8B8', borderRadius: 10, padding: '10px 12px', color: '#8A1C1C', fontSize: 14 }}>
+          <strong>A manager declined</strong> {money(q.amount_kobo)} off · {q.reason}{q.decision_note ? ` · “${q.decision_note}”` : ''}
+        </div>))}
+
       {justPaid && !mode && (
         <div role="status" style={{ marginTop: 12, background: '#F0FAF4', border: '1px solid #BFE3CD', borderRadius: 10, padding: 12 }}>
           <div style={{ fontWeight: 600, color: ds.dark, marginBottom: 8 }}>Payment saved · receipt {justPaid.number}</div>
@@ -150,6 +172,11 @@ export default function ReservationBill({ reservationId, propertyId, status, can
             <button type="button" style={btnG} onClick={close}>Back</button>
           </div>
           {chargeWhy && <p role="status" style={hintStyle}>{chargeWhy}</p>}
+          {needApproval && !chargeWhy && (
+            <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+              <button type="button" style={disabled(btnP, busy)} disabled={busy} onClick={ask}>Ask a manager to approve</button>
+              <span style={{ fontSize: 13.5, color: ds.gray }}>The manager gets it on their phone or laptop. It goes on the bill once they approve.</span>
+            </div>)}
         </div>)}
 
       {mode === 'refund' && (

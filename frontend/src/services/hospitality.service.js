@@ -243,3 +243,14 @@ export const doneGuestCall  = (cid) => api.post(`/api/v1/hospitality/guest-calls
 // HOSP-9d - counts for tab badges and sound alerts, and the Order history list
 export const getPending      = (pid) => api.get(`/api/v1/hospitality/properties/${pid}/pending`).then(d)
 export const getOrderHistory = (pid, params) => api.get(`/api/v1/hospitality/properties/${pid}/order-history`, { params }).then(d)
+
+// BOOKING-FLOW-1: several rooms, payment, discount limit and manager approval (backend: routers/hospitality_booking_flow.py)
+export const getBookingOptions   = (id) => api.get(`${P(id)}/booking-options`).then(d)
+export const createBooking       = (id, body) => api.post(`${P(id)}/bookings`, body).then(d)
+export const getBookingGroup     = (gid) => api.get(`/api/v1/hospitality/booking-groups/${gid}`).then(d)
+export const payBookingGroup     = (gid, body) => api.post(`/api/v1/hospitality/booking-groups/${gid}/payments`, body).then(d)
+export const askDiscount         = (rid, body) => api.post(`${R(rid)}/discount-requests`, body).then(d)
+export const askGroupDiscount    = (gid, body) => api.post(`/api/v1/hospitality/booking-groups/${gid}/discount-requests`, body).then(d)
+export const getBookingDiscountRequests = (rid) => api.get(`${R(rid)}/discount-requests`).then(d)
+export const getDiscountRequests = (id, status = 'pending') => api.get(`${P(id)}/discount-requests`, { params: { status } }).then(d)
+export const decideDiscount      = (qid, approve, note) => api.post(`/api/v1/hospitality/discount-requests/${qid}/decide`, { approve, note: note || null }).then(d)

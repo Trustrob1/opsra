@@ -205,6 +205,7 @@ from app.routers import hospitality as hospitality_router  # HOSP-1
 from app.routers import public_hotel as public_hotel_router  # HOSP-3
 from app.routers import hospitality_reservations as hospitality_reservations_router  # HOSP-2a
 from app.routers import hospitality_folio as hospitality_folio_router  # HOSP-2b
+from app.routers import hospitality_booking_flow as hospitality_booking_flow_router  # BOOKING-FLOW-1
 from app.routers import hospitality_housekeeping as hospitality_housekeeping_router  # HOSP-4a
 from app.routers import hospitality_restaurant as hospitality_restaurant_router  # HOSP-6a
 from app.routers import hospitality_orders as hospitality_orders_router  # HOSP-6b
@@ -326,6 +327,7 @@ app.include_router(inventory_router.router,                   prefix="/api/v1", 
 app.include_router(invoices_router.router,                    prefix="/api/v1",    tags=["invoices"])  # INV-1 — quotes/invoices; all product modes (no crm_only), plan feature invoices
 app.include_router(hospitality_reservations_router.router,        prefix="/api/v1",    tags=["hospitality_reservations"])  # HOSP-2a - reservations, availability, calendar, check-in/out, blocks; plan feature hospitality
 app.include_router(hospitality_folio_router.router,              prefix="/api/v1",    tags=["hospitality_folio"])  # HOSP-2b - the guest bill, payments (receipts), refunds, confirmation text; plan feature hospitality
+app.include_router(hospitality_booking_flow_router.router,       prefix="/api/v1",    tags=["hospitality_booking_flow"])  # BOOKING-FLOW-1 - several rooms, payment, discount limit and manager approval; plan feature hospitality
 app.include_router(hospitality_housekeeping_router.router,         prefix="/api/v1",    tags=["hospitality_housekeeping"])  # HOSP-4a - housekeeping board, cleaning jobs, room problem reports; plan feature hospitality
 app.include_router(hospitality_restaurant_router.router,            prefix="/api/v1",    tags=["hospitality_restaurant"])  # HOSP-6a - stock items, menu and recipes, tables; plan feature hospitality
 app.include_router(hospitality_orders_router.router,                prefix="/api/v1",    tags=["hospitality_orders"])  # HOSP-6b - orders, kitchen tickets, pay or charge to room; plan feature hospitality

@@ -99,6 +99,7 @@ class SettingsIn(_Strict):
     hk_default_supplies: Optional[List[SupplyLine]] = Field(None, max_length=30)
     id_photo_enabled: Optional[bool] = None
     id_photo_retention_days: Optional[int] = Field(None, ge=1, le=3650)
+    staff_discount_limit_pct: Optional[float] = Field(None, ge=0, le=100)
 
 
 class UnitTypeIn(_Strict):

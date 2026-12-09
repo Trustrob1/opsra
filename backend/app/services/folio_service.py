@@ -189,7 +189,10 @@ def _pick_account(db, org_id: str, property_id: str, method: str, account_id: An
 
 # ---------------------------------------------------------------- extras and discounts
 
-def add_entry(db, org_id: str, user_id: Optional[str], reservation_id: Any, kind: Any, description: Any, amount_kobo: Any) -> dict:
+def add_entry(db, org_id: str, user_id: Optional[str], reservation_id: Any, kind: Any, description: Any, amount_kobo: Any,
+              enforce_limit: bool = False, is_manager: bool = True) -> dict:
+    """enforce_limit is set by the staff route: front desk may give a discount up to the percentage the manager set (of the
+    room price, all discounts on the booking together); a bigger one must be asked for (booking_flow_service)."""
     if kind not in ("extra", "discount"):
         raise rs._bad("Choose extra or discount.", "kind")
     r = rs._reservation(db, org_id, reservation_id)
@@ -202,6 +205,16 @@ def add_entry(db, org_id: str, user_id: Optional[str], reservation_id: Any, kind
         f = _view(db, org_id, r)
         if amt > f["charges_kobo"]:
             raise rs._bad("A discount cannot be more than the bill.", "amount")
+        if enforce_limit and not is_manager:
+            from app.services import booking_flow_service as bf
+            pct = bf.discount_limit_pct(db, org_id, r["property_id"])
+            room = int(r.get("total_kobo") or 0)
+            room_cap = bf.allowed_discount_kobo(room, pct)
+            if f["discounts_kobo"] + amt > room_cap:
+                left = max(0, room_cap - f["discounts_kobo"])
+                msg = (f"You can give up to {pct:g}% off the room without a manager ({_money(left)} left on this booking). Ask a manager to approve this one."
+                       if pct > 0 else "Only a manager can give a discount here. Ask a manager to approve this one.")
+                raise hosp.HospError("NEEDS_APPROVAL", msg, 422, "amount")
     row = {"org_id": org_id, "reservation_id": r["id"], "kind": kind, "description": desc, "amount_kobo": amt,
            "created_by": user_id, "created_at": rs._now()}
     res = db.table("folio_entries").insert(row).execute()

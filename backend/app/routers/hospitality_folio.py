@@ -84,7 +84,8 @@ def add_charge(reservation_id: UUID, body: ChargeIn, db=Depends(get_supabase), o
     if not can_front_desk(org):
         return _deny()
     try:
-        return ok(data=folio.add_entry(db, _org_id(org), _user_id(org), reservation_id, body.kind, body.description, body.amount_kobo))
+        return ok(data=folio.add_entry(db, _org_id(org), _user_id(org), reservation_id, body.kind, body.description, body.amount_kobo,
+                                        enforce_limit=True, is_manager=hosp.can_manage(org)))
     except hosp.HospError as e:
         return _fail(e)
 

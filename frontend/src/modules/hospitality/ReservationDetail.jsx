@@ -17,7 +17,7 @@ const STATUS = { confirmed: 'Booked', held: 'Held', checked_in: 'In house', chec
 const EVENT = { created: 'Booked', moved: 'Moved to another room', dates_changed: 'Dates changed', cancelled: 'Cancelled', no_show: 'Marked no-show', checked_in: 'Checked in', checked_out: 'Checked out' }
 const when = (v) => new Date(v).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
-export default function ReservationDetail({ id, canAct, canManage, onClose, onChanged, initialMode = '' }) {
+export default function ReservationDetail({ id, canAct, canManage, onClose, onChanged, initialMode = '', onOpenGroup }) {
   const [r, setR] = useState(null)
   const [err, setErr] = useState('')
   const [field, setField] = useState('')
@@ -74,6 +74,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
               <div style={{ marginTop: 8, color: ds.dark }}>Total {nairaShort(toNaira(r.total_kobo))}{r.deposit_due_kobo > 0 ? ` · deposit due ${nairaShort(toNaira(r.deposit_due_kobo))}` : ''}</div>
               {r.guest_id_type && <div style={{ color: ds.gray, fontSize: 14, marginTop: 4 }}>ID: {r.guest_id_type} {r.guest_id_number}</div>}
               {r.notes && <div style={{ color: ds.gray, fontSize: 14, marginTop: 6 }}>{r.notes}</div>}
+              {r.group_id && onOpenGroup && <button type="button" style={{ ...btnG, marginTop: 10 }} onClick={() => onOpenGroup(r.group_id, r.property_id)}>Part of a group booking · see all rooms</button>}
             </div>
 
             <ReservationBill key={`${r.check_in}-${r.check_out}-${r.status}-${r.unit_id}`} reservationId={r.id} propertyId={r.property_id} status={r.status} canAct={canAct} canManage={canManage} onChanged={onChanged} />

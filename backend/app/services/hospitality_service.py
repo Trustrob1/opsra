@@ -36,6 +36,7 @@ SETTING_DEFAULTS: dict = {
     "stock_deduct_on": {"kitchen": "sent", "bar": "sent"},
     "id_details_enabled": False, "id_photo_enabled": False, "id_photo_retention_days": 90,
     "hk_requires_inspection": True,
+    "staff_discount_limit_pct": 0,
     "hk_stock_location_id": None, "hk_default_supplies": [],
     "kitchen_stock_location_id": None, "bar_stock_location_id": None,
 }
@@ -278,6 +279,14 @@ def _clean_settings(body: dict) -> dict:
             out[key] = str(body[key]) if body[key] else None
     if body.get("hk_default_supplies") is not None:
         out["hk_default_supplies"] = _clean_supplies(body["hk_default_supplies"], "hk_default_supplies")
+    if body.get("staff_discount_limit_pct") is not None:
+        try:
+            pct = round(float(body["staff_discount_limit_pct"]), 2)
+        except (TypeError, ValueError):
+            raise _bad("Enter the discount limit as a number, like 5.", "staff_discount_limit_pct")
+        if not 0 <= pct <= 100:
+            raise _bad("The discount limit must be between 0 and 100.", "staff_discount_limit_pct")
+        out["staff_discount_limit_pct"] = pct
     if body.get("id_photo_retention_days") is not None:
         out["id_photo_retention_days"] = _int(body["id_photo_retention_days"], "id_photo_retention_days", 1, 3650)
     return out

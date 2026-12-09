@@ -76,6 +76,7 @@ export default function TodayRow({ r, kind, today, canAct, canManage, onOpen, on
             <span style={{ display: 'block', color: ds.dark, fontWeight: 700, fontSize: 16 }}>{r.guest_name}</span>
             <span style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', color: ds.gray, fontSize: 13.5 }}>
               {online && <Chip tone="info">Website</Chip>}
+              {r.group_id && <Chip tone="info">Group</Chip>}
               {late && <Chip tone="warn">{kind === 'arrival' ? `Late: was due ${niceDay(r.check_in)}` : `Overdue: was due ${niceDay(r.check_out)}`}</Chip>}
               <span>{r.nights} night{Number(r.nights) === 1 ? '' : 's'}{guests ? ` · ${guests} guest${guests === 1 ? '' : 's'}` : ''}</span>
             </span>
