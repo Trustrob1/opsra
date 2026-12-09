@@ -19,6 +19,8 @@ const cleanAmt = (v) => { const t = String(v).replace(/[^0-9.]/g, ''); const i =
 const fmtAmt = (v) => { const [w, f] = String(v ?? '').split('.'); const n = w.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, ','); return f === undefined ? n : `${n}.${f}` }
 const row = { display: 'flex', justifyContent: 'space-between', gap: 12, padding: '4px 0', color: ds.dark, fontSize: 14.5 }
 
+const hintStyle = { gridColumn: '1 / -1', margin: 0, fontSize: 13.5, color: ds.gray }
+
 export default function ReservationBill({ reservationId, propertyId, status, canAct, canManage, onChanged }) {
   const [f, setF] = useState(null)
   const [err, setErr] = useState('')
@@ -73,6 +75,11 @@ export default function ReservationBill({ reservationId, propertyId, status, can
   const goodPayments = f.payments.filter((p) => !p.voided_at)
   const amountKobo = toKobo(form.amount)
 
+  // BOOKING-FLOW-1b: say why a button is greyed out
+  const payWhy = amountKobo < 1 ? 'Enter the amount the guest is paying.' : (needAcct && !acctId) ? 'Choose the bank account or POS terminal.' : ''
+  const chargeWhy = !form.description.trim() ? (form.kind === 'discount' ? 'Say what this discount is for.' : 'Say what this charge is for.') : amountKobo < 1 ? 'Enter the amount.' : ''
+  const refundWhy = amountKobo < 1 ? 'Enter the amount to give back.' : form.reason.trim().length < 3 ? 'Give a reason, at least 3 letters.' : (needAcct && !acctId) ? 'Choose the bank account or POS terminal.' : ''
+  const voidWhy = form.reason.trim().length < 3 ? 'Say why, at least 3 letters.' : ''
   return (
     <div style={card} aria-label="Bill">
       <div style={{ ...lab, marginBottom: 8 }}>Bill</div>
@@ -130,6 +137,7 @@ export default function ReservationBill({ reservationId, propertyId, status, can
             <button type="button" style={disabled(btnP, busy || amountKobo < 1 || (needAcct && !acctId))} disabled={busy || amountKobo < 1 || (needAcct && !acctId)} onClick={() => run(async () => { const out = await takePayment(reservationId, { amount_kobo: amountKobo, method: form.method, reference: form.reference.trim() || null, payment_account_id: acctId || null }); setJustPaid(out.receipt); setOpenRcpt(''); return out })}>Save payment</button>
             <button type="button" style={btnG} onClick={close}>Back</button>
           </div>
+          {payWhy && <p role="status" style={hintStyle}>{payWhy}</p>}
         </div>)}
 
       {mode === 'charge' && (
@@ -141,6 +149,7 @@ export default function ReservationBill({ reservationId, propertyId, status, can
             <button type="button" style={disabled(btnP, busy || amountKobo < 1 || !form.description.trim())} disabled={busy || amountKobo < 1 || !form.description.trim()} onClick={() => run(() => addCharge(reservationId, { kind: form.kind, description: form.description.trim(), amount_kobo: amountKobo }))}>Add to bill</button>
             <button type="button" style={btnG} onClick={close}>Back</button>
           </div>
+          {chargeWhy && <p role="status" style={hintStyle}>{chargeWhy}</p>}
         </div>)}
 
       {mode === 'refund' && (
@@ -153,6 +162,7 @@ export default function ReservationBill({ reservationId, propertyId, status, can
             <button type="button" style={disabled(btnP, busy || amountKobo < 1 || form.reason.trim().length < 3 || (needAcct && !acctId))} disabled={busy || amountKobo < 1 || form.reason.trim().length < 3 || (needAcct && !acctId)} onClick={() => run(() => refundGuest(reservationId, { amount_kobo: amountKobo, method: form.method, reason: form.reason.trim(), payment_account_id: acctId || null }))}>Record refund</button>
             <button type="button" style={btnG} onClick={close}>Back</button>
           </div>
+          {refundWhy && <p role="status" style={hintStyle}>{refundWhy}</p>}
           <p style={{ gridColumn: '1 / -1', margin: 0, fontSize: 13, color: ds.gray }}>This records money you have already handed back. It does not move any money by itself.</p>
         </div>)}
 
@@ -165,6 +175,7 @@ export default function ReservationBill({ reservationId, propertyId, status, can
               onClick={() => run(() => (target.type === 'entry' ? voidEntry(target.id, form.reason.trim()) : voidPayment(target.id, form.reason.trim())))}>Void it</button>
             <button type="button" style={btnG} onClick={close}>Keep it</button>
           </div>
+          {voidWhy && <p role="status" style={{ margin: '8px 0 0', fontSize: 13.5, color: ds.gray }}>{voidWhy}</p>}
         </div>)}
 
       {msg && (
