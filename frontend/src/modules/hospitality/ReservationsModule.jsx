@@ -245,7 +245,9 @@ export default function ReservationsModule() {
   const [openMode, setOpenMode] = useState('')     // TODAY-DESK-1: 'checkin' opens the booking straight into the check-in form
   const [prefill, setPrefill] = useState(null)
   const [saved, setSaved] = useState(null)         // BOOKING-FLOW-1: the result of the booking just made
-  const [groupId, setGroupId] = useState(null)
+  const [groupId, setGroupIdState] = useState(null)
+  const [groupIntent, setGroupIntent] = useState('')
+  const setGroupId = (id, intent = '') => { setGroupIntent(['remind', 'release', 'pay'].includes(intent) ? intent : ''); setGroupIdState(id) }
   const [groupsView, setGroupsView] = useState('open')
   const [bump, setBump] = useState(0)
   const [err, setErr] = useState('')
@@ -296,7 +298,7 @@ export default function ReservationsModule() {
         <MoreMenu active={tab === 'blocks'} items={[['blocks', 'Room blocks']]} onPick={(id) => { setTab(id); setPrefill(null) }} />
         <span style={{ marginLeft: 'auto' }}><SoundToggle /></span>
       </div>}
-      {tab !== 'today' && waiting.length > 0 && (
+      {tab !== 'today' && tab !== 'groups' && waiting.length > 0 && (
         <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', background: '#FFF1D6', border: '1px solid #F0D9A0', borderRadius: 12, padding: '10px 16px', marginBottom: 16, fontFamily: ds.fontDm }}>
           <Chip tone="warn">Needs you now</Chip>
           <span style={{ fontWeight: 600, fontSize: 15, color: '#5E3C00' }}>{waiting.join(' · ')}</span>
@@ -316,12 +318,12 @@ export default function ReservationsModule() {
         onPay={() => { const r = saved; setSaved(null); setTab('today'); if (r.group) setGroupId(r.group.id); else openBooking(r.reservations[0].id) }}
         onAnother={() => setSaved(null)} onToday={() => { setSaved(null); setTab('today') }} />}
       {tab === 'all' && <AllTab key={property.id} property={property} refreshKey={bump} onOpen={openBooking} onOpenGroup={setGroupId} />}
-      {tab === 'groups' && <GroupsList key={`${property.id}-${groupsView}`} property={property} refreshKey={bump} initialView={groupsView} onOpenGroup={setGroupId} />}
+      {tab === 'groups' && <GroupsList key={`${property.id}-${groupsView}`} property={property} refreshKey={bump} initialView={groupsView} canAct={canAct} onOpenGroup={setGroupId} />}
       {tab === 'blocks' && <BlocksTab key={property.id} property={property} canManage={canManage} />}
 
       {openId && <ReservationDetail key={`${openId}-${openMode}`} id={openId} initialMode={openMode} canAct={canAct} canManage={canManage} onClose={() => setOpenId(null)} onChanged={changed}
         onOpenGroup={(gid) => { setOpenId(null); setGroupId(gid) }} />}
-      {groupId && <BookingGroupPanel key={groupId} groupId={groupId} propertyId={property.id} canAct={canAct} onClose={() => setGroupId(null)} onChanged={changed}
+      {groupId && <BookingGroupPanel key={`${groupId}-${groupIntent}`} intent={groupIntent} groupId={groupId} propertyId={property.id} canAct={canAct} onClose={() => setGroupId(null)} onChanged={changed}
         onOpenBooking={(id) => { setGroupId(null); openBooking(id) }} />}
     </div>
   )

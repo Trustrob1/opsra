@@ -5,7 +5,7 @@
  * BOOKING-FLOW-2: when each guest pays their own room it also shows who has paid, the hold deadline, sends each guest their
  * payment details (WhatsApp, SMS or email opens with the message typed), extends the hold, and releases the rooms nobody paid for.
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, btnG, disabled, errBox, nairaShort } from '../inventory/stockUi'
@@ -24,7 +24,7 @@ const STATUS = { confirmed: 'Booked', held: 'Held', checked_in: 'In house', chec
 const money = (k) => nairaShort(toNaira(k))
 const cleanAmt = (v) => String(v).replace(/[^0-9.]/g, '')
 
-export default function BookingGroupPanel({ groupId, propertyId, canAct, onClose, onChanged, onOpenBooking }) {
+export default function BookingGroupPanel({ groupId, propertyId, canAct, onClose, onChanged, onOpenBooking, intent = '' }) {
   const [g, setG] = useState(null)
   const [err, setErr] = useState('')
   const [ok, setOk] = useState('')
@@ -85,6 +85,17 @@ export default function BookingGroupPanel({ groupId, propertyId, canAct, onClose
     window.open(sendLink(via, { ...row, message: text }), '_blank', 'noopener')
     setDraft(null); setAsked({ row, via })                       // marked as sent only when they say so
   }
+  // BOOKING-FLOW-2g: a button on a group card opens the group already at that step (remind, release or take payment)
+  const didIntent = useRef(false)
+  useEffect(() => {
+    if (!intent || didIntent.current || !g || !canAct) return
+    if (intent === 'remind' && g.hold?.mode === 'guests' && !pr) return
+    didIntent.current = true
+    if (intent === 'remind' && pr) remindAll()
+    else if (intent === 'release') setConfirmRelease(true)
+    else if (intent === 'pay' && g.totals.balance_kobo > 0) { setMode('pay'); set('amount', String(toNaira(g.totals.deposit_outstanding_kobo || g.totals.balance_kobo))) }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [intent, g, pr, canAct])
   const confirmSent = async () => {
     const { row, via } = asked
     try { await markPaymentDetailsSent(row.reservation_id, via); setOk(`Marked as sent to ${row.guest_name}.`); load() } catch (e) { setErr(hospError(e)) }
