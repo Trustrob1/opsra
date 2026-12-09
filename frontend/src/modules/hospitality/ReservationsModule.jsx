@@ -23,6 +23,7 @@ import BookingSaved from './BookingSaved'     // BOOKING-FLOW-1
 import BookingGroupPanel from './BookingGroupPanel'
 import DiscountApprovals from './DiscountApprovals'
 import GroupsList from './GroupsList'
+import ReservedRooms from './ReservedRooms'     // BOOKING-FLOW-2e
 import LateArrivals from './LateArrivals'     // BOOKING-FLOW-2c
 import TodayRow, { Chip, GroupChip, StayingRow } from './TodayRow'     // TODAY-DESK-1
 import ReservationSearch from './ReservationSearch'     // TODAY-DESK-1d
@@ -30,7 +31,7 @@ import { ArrowLeft, Plus } from 'lucide-react'
 import { SectionHead, NoneLine } from './SectionHead'
 import { GuestsTable } from './RoomsBoard'   // HOSP-8a
 
-const TABS = [['today', 'Today'], ['inhouse', 'In house'], ['calendar', 'Calendar'], ['new', 'New booking'], ['all', 'All bookings'], ['groups', 'Groups'], ['blocks', 'Room blocks']]
+const TABS = [['today', 'Today'], ['inhouse', 'In house'], ['calendar', 'Calendar'], ['reserved', 'Reserved rooms'], ['new', 'New booking'], ['all', 'All bookings'], ['groups', 'Groups'], ['blocks', 'Room blocks']]
 const STATUS = { confirmed: 'Booked', held: 'Held', checked_in: 'In house', checked_out: 'Checked out', cancelled: 'Cancelled', no_show: 'No-show' }
 
 function Row({ r, onOpen, onOpenGroup }) {
@@ -303,6 +304,7 @@ export default function ReservationsModule() {
         </div>)}
 
       {tab === 'today' && <TodayTab key={property.id} property={property} refreshKey={bump} onOpen={openBooking} counts={counts} canAct={canAct} canManage={canManage} onChanged={changed} goTab={setTab} onOpenGroup={setGroupId} onReviewHolds={() => { setGroupsView('ended'); setTab('groups') }} />}
+      {tab === 'reserved' && <ReservedRooms key={property.id} property={property} canAct={canAct} refreshKey={bump} onOpen={openBooking} onOpenGroup={setGroupId} onChanged={changed} />}
       {tab === 'inhouse' && <GuestsTable key={property.id} property={property} onOpen={openBooking} />}
       {tab === 'calendar' && <ReservationCalendar key={property.id} property={property} refreshKey={bump} onOpen={openBooking}
         onBookFrom={(day, unit) => { if (!canAct || day < isoToday()) return; setPrefill({ check_in: day, check_out: addDays(day, 1), unit }); setTab('new') }} />}

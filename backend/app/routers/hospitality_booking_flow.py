@@ -347,3 +347,23 @@ def release_late_arrivals(property_id: UUID, body: LateReleaseIn, db=Depends(get
         return ok(data=bf.release_late(db, _org_id(org), _user_id(org), property_id, [str(i) for i in body.reservation_ids], body.reason))
     except hosp.HospError as e:
         return _fail(e)
+
+
+@router.get("/hospitality/properties/{property_id}/reserved-rooms")
+def reserved_rooms(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_front_desk(org):
+        return _deny()
+    try:
+        return ok(data=bf.reserved_rooms(db, _org_id(org), property_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/properties/{property_id}/reserved-rooms/release")
+def release_reserved_rooms(property_id: UUID, body: LateReleaseIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_front_desk(org):
+        return _deny()
+    try:
+        return ok(data=bf.release_reserved(db, _org_id(org), _user_id(org), property_id, [str(i) for i in body.reservation_ids], body.reason))
+    except hosp.HospError as e:
+        return _fail(e)

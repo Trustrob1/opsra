@@ -267,3 +267,6 @@ export const addGroupRoom       = (gid, body) => api.post(`/api/v1/hospitality/b
 // BOOKING-FLOW-2c: booked guests who have not come and still hold a room
 export const getLateArrivals     = (pid) => api.get(`${P(pid)}/late-arrivals`).then(d)
 export const releaseLateArrivals = (pid, reservation_ids, reason) => api.post(`${P(pid)}/late-arrivals/release`, { reservation_ids, reason }).then(d)
+// BOOKING-FLOW-2e: every room reserved for a guest who is not in yet
+export const getReservedRooms     = (pid) => api.get(`${P(pid)}/reserved-rooms`).then(d)
+export const releaseReservedRooms = (pid, reservation_ids, reason) => api.post(`${P(pid)}/reserved-rooms/release`, { reservation_ids, reason }).then(d)

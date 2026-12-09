@@ -984,3 +984,68 @@ def release_late(db, org_id: str, user_id: Optional[str], property_id: Any, ids:
             if rid in paid:
                 paid.remove(rid)
     return {"released": released, "errors": errors, "paid": paid, **late_arrivals(db, org_id, prop["id"])}
+
+
+# ---------------------------------------------------------------- BOOKING-FLOW-2e: Reserved rooms (every room blocked for a guest who has not checked in)
+RESERVED_CAP = 200
+
+
+def reserved_rooms(db, org_id: str, property_id: Any) -> dict:
+    """One list of every room that is reserved for a guest who is not in the room yet, nearest arrival first. Each row says where it stands:
+    overdue (the guest has not come), waiting (held until someone pays), unpaid (booked, money still owed) or paid."""
+    prop = rs._property(db, org_id, property_id)
+    today = rs.today_for(prop)
+    rows = rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"]))
+                    .in_("status", ["confirmed", "held"]).gt("check_out", today.isoformat()).order("check_in").limit(RESERVED_CAP + 1).execute())
+    truncated = len(rows) > RESERVED_CAP
+    rows = rows[:RESERVED_CAP]
+    late = {str(r["id"]): (why, days) for r, why, days, _ in _late_rows(db, org_id, prop)}
+    gids = sorted({str(r["group_id"]) for r in rows if r.get("group_id")})
+    groups = {}
+    if gids:
+        for g in rs._rows(db.table("booking_groups").select("id,name,hold_until,payment_mode").eq("org_id", org_id).in_("id", gids).execute()):
+            groups[str(g["id"])] = g
+    dec = {str(x["id"]): x for x in rs._decorate(rows, rs._all_units(db, org_id, prop["id"]), hosp.list_unit_types(db, org_id, prop["id"]), False)}
+    out, counts = [], {"overdue": 0, "waiting": 0, "unpaid": 0, "paid": 0}
+    for r in rows:
+        v = folio._view(db, org_id, r)
+        bal = max(0, v["balance_kobo"])
+        g = groups.get(str(r.get("group_id") or ""), {})
+        hold = r.get("hold_expires_at") or (g.get("hold_until") if r["status"] == "held" else None)
+        state = "overdue" if str(r["id"]) in late else "waiting" if r["status"] == "held" else "unpaid" if bal > 0 else "paid"
+        counts[state] += 1
+        d = dec[str(r["id"])]
+        ab = _parse_time(r.get("arrive_by"))
+        out.append({"id": r["id"], "state": state, "guest_name": d.get("guest_name"), "guest_phone": d.get("guest_phone"), "unit_number": d.get("unit_number"),
+                    "type_name": d.get("type_name"), "check_in": r["check_in"], "check_out": r["check_out"], "status": r["status"], "group_id": r.get("group_id"),
+                    "group_name": g.get("name"), "source": r.get("source"), "arrive_by": ab.isoformat() if ab else None, "hold_until": str(hold) if hold else None,
+                    "days_late": late[str(r["id"])][1] if str(r["id"]) in late else 0, "paid_kobo": v["net_paid_kobo"], "balance_kobo": bal})
+    order = {"overdue": 0, "waiting": 1, "unpaid": 2, "paid": 3}
+    out.sort(key=lambda x: (order[x["state"]] if x["state"] == "overdue" else 1, str(x["check_in"])))
+    return {"rows": out, "counts": {**counts, "all": len(out)}, "truncated": truncated}
+
+
+def release_reserved(db, org_id: str, user_id: Optional[str], property_id: Any, ids: list, reason: Any) -> dict:
+    """Free the chosen rooms. A guest who was due and did not come is marked no-show; a booking not yet due is cancelled. A reason is always needed.
+    Money already paid stays on the bill and the booking is listed so the desk deals with it."""
+    prop = rs._property(db, org_id, property_id)
+    why = _need_reason(reason, "Say why you are releasing these rooms.")
+    today = rs.today_for(prop)
+    released, errors, paid = [], [], []
+    for rid in dict.fromkeys(str(i) for i in ids):
+        try:
+            r = rs._reservation(db, org_id, rid)
+            if str(r["property_id"]) != str(prop["id"]):
+                raise hosp._missing("Booking")
+            if folio._view(db, org_id, r)["net_paid_kobo"] > 0:
+                paid.append(rid)
+            if rs._date(r["check_in"], "x") <= today:
+                rs.no_show(db, org_id, user_id, rid, reason=why)
+            else:
+                rs.cancel(db, org_id, user_id, rid, why)
+            released.append(rid)
+        except hosp.HospError as e:
+            errors.append({"reservation_id": rid, "message": e.message})
+            if rid in paid:
+                paid.remove(rid)
+    return {"released": released, "errors": errors, "paid": paid, **reserved_rooms(db, org_id, prop["id"])}
