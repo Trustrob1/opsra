@@ -25,7 +25,7 @@ import { GuestsTable } from './RoomsBoard'   // HOSP-8a
 const TABS = [['today', 'Today'], ['inhouse', 'In house'], ['calendar', 'Calendar'], ['new', 'New booking'], ['all', 'All bookings'], ['blocks', 'Room blocks']]
 const STATUS = { confirmed: 'Booked', held: 'Held', checked_in: 'In house', checked_out: 'Checked out', cancelled: 'Cancelled', no_show: 'No-show' }
 
-function TodayTab({ property, refreshKey, onOpen, counts, canAct, onChanged }) {
+function TodayTab({ property, refreshKey, onOpen, counts, canAct, canManage, onChanged }) {
   const [b, setB] = useState(null)
   const [err, setErr] = useState('')
   useEffect(() => { getToday(property.id).then((x) => { setB(x); setErr('') }).catch((e) => setErr(hospError(e))) }, [property.id, refreshKey])
@@ -40,7 +40,7 @@ function TodayTab({ property, refreshKey, onOpen, counts, canAct, onChanged }) {
         {stat('Arriving', b.arrivals.length)}{stat('Leaving', b.departures.length)}{stat('In house', b.in_house)}{stat('Occupancy', `${b.occupancy_percent}%`)}
       </div>
       <section><h3 style={{ margin: '0 0 8px', fontSize: 16, color: ds.dark }}>Arrivals{b.arrivals.length > 0 && <span style={{ marginLeft: 8, fontSize: 13.5, fontWeight: 400, color: ds.gray }}>{b.arrivals.length} to check in</span>}</h3>
-        {b.arrivals.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>Nobody is due to arrive.</p> : b.arrivals.map((r) => <TodayRow key={r.id} r={r} kind="arrival" today={b.date} canAct={canAct} onOpen={onOpen} onChanged={onChanged} />)}</section>
+        {b.arrivals.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>Nobody is due to arrive.</p> : b.arrivals.map((r) => <TodayRow key={r.id} r={r} kind="arrival" today={b.date} canAct={canAct} canManage={canManage} onOpen={onOpen} onChanged={onChanged} />)}</section>
       <section><h3 style={{ margin: '0 0 8px', fontSize: 16, color: ds.dark }}>Departures{b.departures.length > 0 && <span style={{ marginLeft: 8, fontSize: 13.5, fontWeight: 400, color: ds.gray }}>{b.departures.length} to check out</span>}</h3>
         {b.departures.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>Nobody is due to leave.</p> : b.departures.map((r) => <TodayRow key={r.id} r={r} kind="departure" today={b.date} canAct={canAct} onOpen={onOpen} onChanged={onChanged} />)}</section>
     </div>
@@ -203,7 +203,7 @@ export default function ReservationsModule() {
         <span style={{ marginLeft: 'auto' }}><SoundToggle /></span>
       </div>
 
-      {tab === 'today' && <TodayTab key={property.id} property={property} refreshKey={bump} onOpen={openBooking} counts={counts} canAct={canAct} onChanged={changed} />}
+      {tab === 'today' && <TodayTab key={property.id} property={property} refreshKey={bump} onOpen={openBooking} counts={counts} canAct={canAct} canManage={canManage} onChanged={changed} />}
       {tab === 'inhouse' && <GuestsTable key={property.id} property={property} onOpen={openBooking} />}
       {tab === 'calendar' && <ReservationCalendar key={property.id} property={property} refreshKey={bump} onOpen={openBooking}
         onBookFrom={(day, unit) => { if (!canAct || day < isoToday()) return; setPrefill({ check_in: day, check_out: addDays(day, 1), unit }); setTab('new') }} />}

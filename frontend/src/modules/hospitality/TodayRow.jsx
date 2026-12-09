@@ -16,12 +16,18 @@ export function Chip({ tone = 'info', children }) {
   return <span style={{ display: 'inline-block', fontSize: 12, fontWeight: 700, padding: '3px 10px', borderRadius: 999, background: bg, color: fg, whiteSpace: 'nowrap' }}>{children}</span>
 }
 
+// TODAY-DESK-1b: why the room can't take the guest yet, in words the front desk can act on (the server still decides at check-in)
+const NOT_READY = {
+  cleaning: (m) => (m ? 'Room not ready. You can check in with a reason.' : 'Room not ready. Ask housekeeping or a manager.'),
+  occupied: () => 'The earlier guest has not checked out yet.',
+  out_of_service: () => 'Room is out of service. Move the guest to another room.',
+}
 const ROOM = { ready: ['ok', 'Room ready'], cleaning: ['warn', 'Being cleaned'], occupied: ['warn', 'Earlier guest still in'], out_of_service: ['bad', 'Out of service'] }
 
 // Whole minutes left on an online booking's room hold (0 or less = about to be released).
 const minutesLeft = (iso) => (iso ? Math.ceil((new Date(iso).getTime() - Date.now()) / 60000) : null)
 
-export default function TodayRow({ r, kind, today, canAct, onOpen, onChanged }) {
+export default function TodayRow({ r, kind, today, canAct, canManage, onOpen, onChanged }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [, tick] = useState(0)
@@ -38,6 +44,7 @@ export default function TodayRow({ r, kind, today, canAct, onOpen, onChanged }) 
   const late = kind === 'arrival' ? r.check_in < today : r.check_out < today
   const left = held ? minutesLeft(r.hold_expires_at) : null
   const room = kind === 'arrival' ? ROOM[r.room_state] : null
+  const notReady = kind === 'arrival' && !held && NOT_READY[r.room_state] ? NOT_READY[r.room_state](canManage) : ''
 
   const checkOut = async () => {
     setBusy(true); setErr('')
@@ -91,6 +98,7 @@ export default function TodayRow({ r, kind, today, canAct, onOpen, onChanged }) 
 
         {action}
       </div>
+      {notReady && <div style={{ marginTop: 8, background: '#FFF1D6', color: '#8A5A00', borderRadius: 8, padding: '6px 10px', fontSize: 13.5 }}>{notReady}</div>}
       {err && <div role="alert" style={{ marginTop: 8, color: '#9B2C2C', fontSize: 13.5 }}>{err}</div>}
     </div>
   )
