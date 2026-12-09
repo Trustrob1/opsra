@@ -70,7 +70,11 @@ class DatesIn(_Strict):
 
 
 class CancelIn(_Strict):
-    reason: Optional[str] = Field(None, max_length=500)
+    reason: str = Field(..., min_length=3, max_length=500)          # releasing a room always needs a reason
+
+
+class NoShowIn(_Strict):
+    reason: str = Field(..., min_length=3, max_length=500)
 
 
 class CheckInIn(_Strict):
@@ -204,11 +208,11 @@ def cancel(reservation_id: UUID, body: CancelIn, db=Depends(get_supabase), org=D
 
 
 @router.post("/hospitality/reservations/{reservation_id}/no-show")
-def no_show(reservation_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+def no_show(reservation_id: UUID, body: NoShowIn, db=Depends(get_supabase), org=Depends(get_current_org)):
     if not can_front_desk(org):
         return _deny()
     try:
-        return ok(data=rs.no_show(db, _org_id(org), _user_id(org), reservation_id))
+        return ok(data=rs.no_show(db, _org_id(org), _user_id(org), reservation_id, reason=body.reason))
     except hosp.HospError as e:
         return _fail(e)
 

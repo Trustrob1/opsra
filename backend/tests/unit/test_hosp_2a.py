@@ -457,7 +457,7 @@ def test_another_business_cannot_see_or_change_a_booking(client):
     rid = client.post(f"{base}/reservations", json=_booking_body(client.env)).json()["data"]["id"]
     client.state["org"] = _payload("owner", org=OTHER_ORG)
     assert client.get(f"/api/v1/hospitality/reservations/{rid}").status_code == 404
-    assert client.post(f"/api/v1/hospitality/reservations/{rid}/cancel", json={}).status_code == 404
+    assert client.post(f"/api/v1/hospitality/reservations/{rid}/cancel", json={"reason": "Test"}).status_code == 404
     assert client.get(f"{base}/calendar", params={"start": d(0), "days": 7}).status_code == 404
 
 

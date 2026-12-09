@@ -86,7 +86,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
                 <button type="button" style={btnG} onClick={() => setMode('dates')}>{r.status === 'checked_in' ? 'Change departure' : 'Change dates'}</button>
                 <button type="button" style={btnG} onClick={openMove}>Move room</button>
                 {r.status !== 'checked_in' && <button type="button" style={btnG} onClick={() => setMode('cancel')}>Cancel booking</button>}
-                {r.status !== 'checked_in' && r.check_in <= isoToday() && <button type="button" style={btnG} disabled={busy} onClick={() => run(() => markNoShow(r.id))}>No-show</button>}
+                {r.status !== 'checked_in' && r.check_in <= isoToday() && <button type="button" style={btnG} disabled={busy} onClick={() => setMode('noshow')}>No-show</button>}
               </div>)}
 
             {mode === 'checkin' && (
@@ -137,11 +137,22 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
 
             {mode === 'cancel' && (
               <div style={card}>
-                <label style={lab} htmlFor="cn-r">Reason (optional)</label>
+                <label style={lab} htmlFor="cn-r">Why is it being cancelled? (required)</label>
                 <input id="cn-r" style={inp} maxLength={500} value={form.reason} onChange={(e) => set('reason', e.target.value)} />
                 <p style={{ margin: '10px 0 0', color: ds.gray, fontSize: 13.5 }}>The room becomes free straight away. Any money already paid stays on the bill; a manager can record a refund there.</p>
                 <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-                  <button type="button" style={disabled(btnDanger, busy)} disabled={busy} onClick={() => run(() => cancelReservation(r.id, form.reason.trim()))}>Cancel this booking</button>
+                  <button type="button" style={disabled(btnDanger, busy || form.reason.trim().length < 3)} disabled={busy || form.reason.trim().length < 3} onClick={() => run(() => cancelReservation(r.id, form.reason.trim()))}>Cancel this booking</button>
+                  <button type="button" style={btnG} onClick={() => setMode('')}>Keep it</button>
+                </div>
+              </div>)}
+
+            {mode === 'noshow' && (
+              <div style={card}>
+                <label style={lab} htmlFor="ns-r">Why is the guest a no-show? (required)</label>
+                <input id="ns-r" style={inp} maxLength={500} value={form.reason} onChange={(e) => set('reason', e.target.value)} placeholder="For example: phone off, did not arrive" />
+                <p style={{ margin: '10px 0 0', color: ds.gray, fontSize: 13.5 }}>The room becomes free straight away. Any money already paid stays on the bill.</p>
+                <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+                  <button type="button" style={disabled(btnDanger, busy || form.reason.trim().length < 3)} disabled={busy || form.reason.trim().length < 3} onClick={() => run(() => markNoShow(r.id, form.reason.trim()))}>Mark as no-show</button>
                   <button type="button" style={btnG} onClick={() => setMode('')}>Keep it</button>
                 </div>
               </div>)}

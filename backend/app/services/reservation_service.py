@@ -546,15 +546,16 @@ def cancel(db, org_id: str, user_id: Optional[str], reservation_id: Any, reason:
     return {**r, **patch, "policy": policy}
 
 
-def no_show(db, org_id: str, user_id: Optional[str], reservation_id: Any, today: Optional[date] = None) -> dict:
+def no_show(db, org_id: str, user_id: Optional[str], reservation_id: Any, today: Optional[date] = None, reason: Any = None) -> dict:
     r = _reservation(db, org_id, reservation_id)
     _need_status(r, ("held", "confirmed"), "marked no-show")
     prop = _property(db, org_id, r["property_id"])
     if _date(r["check_in"], "x") > (today or today_for(prop)):
         raise _bad("The guest isn't due yet.")
-    patch = {"status": "no_show", "updated_at": _now()}
+    why = hosp._text(reason, "reason", 500, required=False)
+    patch = {"status": "no_show", "updated_at": _now(), **({"cancel_reason": why} if why else {})}
     db.table("reservations").update(patch).eq("org_id", org_id).eq("id", r["id"]).execute()
-    _event(db, org_id, r["id"], "no_show", user_id)
+    _event(db, org_id, r["id"], "no_show", user_id, {"reason": why} if why else None)
     return {**r, **patch}
 
 

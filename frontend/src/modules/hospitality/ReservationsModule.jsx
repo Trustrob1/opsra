@@ -23,6 +23,7 @@ import BookingSaved from './BookingSaved'     // BOOKING-FLOW-1
 import BookingGroupPanel from './BookingGroupPanel'
 import DiscountApprovals from './DiscountApprovals'
 import GroupsList from './GroupsList'
+import LateArrivals from './LateArrivals'     // BOOKING-FLOW-2c
 import TodayRow, { Chip, GroupChip, StayingRow } from './TodayRow'     // TODAY-DESK-1
 import ReservationSearch from './ReservationSearch'     // TODAY-DESK-1d
 import { ArrowLeft, Plus } from 'lucide-react'
@@ -64,6 +65,7 @@ function MoreMenu({ active, items, onPick }) {
 function TodayTab({ property, refreshKey, onOpen, onOpenGroup, onReviewHolds, counts, canAct, canManage, onChanged, goTab }) {
   const [b, setB] = useState(null)
   const [err, setErr] = useState('')
+  const [lateIds, setLateIds] = useState([])
   useEffect(() => { getToday(property.id).then((x) => { setB(x); setErr('') }).catch((e) => setErr(hospError(e))) }, [property.id, refreshKey])
   if (err) return <div style={errBox} role="alert">{err}</div>
   if (!b) return <div style={{ color: ds.gray }}>Loading…</div>
@@ -86,6 +88,12 @@ function TodayTab({ property, refreshKey, onOpen, onOpenGroup, onReviewHolds, co
           <span style={{ fontWeight: 600, fontSize: 15, color: '#5E3C00' }}>{counts.group_holds_ended === 1 ? '1 group hold has ended' : `${counts.group_holds_ended} group holds have ended`} with rooms still unpaid. Rooms stay blocked until you release them.</span>
           <button type="button" style={{ ...btnP, minHeight: 40, marginLeft: 'auto' }} onClick={onReviewHolds}>Review them</button>
         </div>)}
+      {counts?.late_arrivals > 0 && (
+        <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', background: '#FFF1D6', border: '1px solid #F0D9A0', borderRadius: 12, padding: '12px 16px', fontFamily: ds.fontDm }}>
+          <Chip tone="warn">Needs action</Chip>
+          <span style={{ fontWeight: 600, fontSize: 15, color: '#5E3C00' }}>{counts.late_arrivals === 1 ? '1 booking is overdue' : `${counts.late_arrivals} bookings are overdue`} and still holding {counts.late_arrivals === 1 ? 'a room' : 'rooms'}. The guests have not come. Rooms stay blocked until you release them.</span>
+          <button type="button" style={{ ...btnP, minHeight: 40, marginLeft: 'auto' }} onClick={() => jump('today-late')}>Review them</button>
+        </div>)}
       {canManage && <DiscountApprovals property={property} signal={counts?.discount_approvals} onChanged={onChanged} />}
       <GuestCalls property={property} scope="reception" setErr={setErr} signal={counts?.reception_calls} />
       <GuestRequests property={property} scope="desk" setErr={setErr} signal={counts?.desk_requests} />
@@ -95,8 +103,9 @@ function TodayTab({ property, refreshKey, onOpen, onOpenGroup, onReviewHolds, co
         {stat('In house', b.in_house, 'guests staying', 'Go to the staying tonight list', () => jump('today-staying'))}
         {stat('Occupancy', `${b.occupancy_percent}%`, `${b.in_house} of ${b.units} rooms`, 'Open the calendar', () => goTab('calendar'))}
       </div>
+      <LateArrivals property={property} canAct={canAct} refreshKey={refreshKey} onOpen={onOpen} onChanged={onChanged} onLoaded={setLateIds} />
       <section id="today-arrivals"><SectionHead kind="arrival" label="Arrivals" count={b.arrivals.length} hint="to check in" />
-        {b.arrivals.length === 0 ? <NoneLine>Nobody is due to arrive today.</NoneLine> : b.arrivals.map((r) => <TodayRow key={r.id} r={r} kind="arrival" today={b.date} canAct={canAct} canManage={canManage} onOpen={onOpen} onOpenGroup={onOpenGroup} onChanged={onChanged} />)}</section>
+        {b.arrivals.filter((r) => !lateIds.includes(r.id)).length === 0 ? <NoneLine>Nobody is due to arrive today.</NoneLine> : b.arrivals.filter((r) => !lateIds.includes(r.id)).map((r) => <TodayRow key={r.id} r={r} kind="arrival" today={b.date} canAct={canAct} canManage={canManage} onOpen={onOpen} onOpenGroup={onOpenGroup} onChanged={onChanged} />)}</section>
       <section id="today-departures"><SectionHead kind="departure" label="Departures" count={b.departures.length} hint="to check out" />
         {b.departures.length === 0 ? <NoneLine>Nobody is due to leave today.</NoneLine> : b.departures.map((r) => <TodayRow key={r.id} r={r} kind="departure" today={b.date} canAct={canAct} onOpen={onOpen} onOpenGroup={onOpenGroup} onChanged={onChanged} />)}</section>
       <section id="today-staying"><SectionHead kind="staying" label="Staying tonight" count={b.staying ? b.staying.length : 0} hint="in house, not leaving today" />
@@ -230,7 +239,7 @@ export default function ReservationsModule() {
   const [properties, setProperties] = useState([])
   const [propertyId, setPropertyId] = useState('')
   const [tab, setTab] = useState('today')
-  const counts = usePending(propertyId, overview?.can_manage ? ['desk_requests', 'reception_calls', 'discount_approvals', 'group_holds_ended'] : ['desk_requests', 'reception_calls', 'group_holds_ended'])
+  const counts = usePending(propertyId, overview?.can_manage ? ['desk_requests', 'reception_calls', 'discount_approvals', 'group_holds_ended'] : ['desk_requests', 'reception_calls', 'group_holds_ended', 'late_arrivals'])
   const [openId, setOpenId] = useState(null)
   const [openMode, setOpenMode] = useState('')     // TODAY-DESK-1: 'checkin' opens the booking straight into the check-in form
   const [prefill, setPrefill] = useState(null)
@@ -255,6 +264,7 @@ export default function ReservationsModule() {
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
   const waiting = [counts.desk_requests > 0 && plural(counts.desk_requests, 'guest request waiting', 'guest requests waiting'),
     counts.reception_calls > 0 && plural(counts.reception_calls, 'guest asking for reception', 'guests asking for reception'),
+    canAct && counts.late_arrivals > 0 && plural(counts.late_arrivals, 'booking overdue', 'bookings overdue'),
     canAct && counts.group_holds_ended > 0 && plural(counts.group_holds_ended, 'group hold ended', 'group holds ended'),
     canManage && counts.discount_approvals > 0 && plural(counts.discount_approvals, 'discount to approve', 'discounts to approve')].filter(Boolean)
   const openBooking = (id, mode = '') => { setOpenMode(typeof mode === 'string' ? mode : ''); setOpenId(id) }
@@ -281,7 +291,7 @@ export default function ReservationsModule() {
         </div>)}
       {tab !== 'new' && <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
         {TABS.filter(([id]) => !['new', 'inhouse', 'blocks'].includes(id)).map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => { setTab(id); if (id === 'groups') setGroupsView('open'); if (id !== 'new') setPrefill(null) }} style={{ ...pill(tab === id), display: 'inline-flex', alignItems: 'center' }}>{label}{id === 'today' && <Badge n={(counts.desk_requests || 0) + (counts.reception_calls || 0)} />}{id === 'groups' && <Badge n={counts.group_holds_ended || 0} />}</button>))}
+          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => { setTab(id); if (id === 'groups') setGroupsView('open'); if (id !== 'new') setPrefill(null) }} style={{ ...pill(tab === id), display: 'inline-flex', alignItems: 'center' }}>{label}{id === 'today' && <Badge n={(counts.desk_requests || 0) + (counts.reception_calls || 0) + (counts.late_arrivals || 0)} />}{id === 'groups' && <Badge n={counts.group_holds_ended || 0} />}</button>))}
         <MoreMenu active={tab === 'blocks'} items={[['blocks', 'Room blocks']]} onPick={(id) => { setTab(id); setPrefill(null) }} />
         <span style={{ marginLeft: 'auto' }}><SoundToggle /></span>
       </div>}

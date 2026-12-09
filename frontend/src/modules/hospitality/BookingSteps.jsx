@@ -411,6 +411,12 @@ export function StepPayment({ b }) {
             {many && b.payKobo > 0 && <p style={{ ...note('info'), margin: '12px 0 0' }}>One payment for all {b.rooms.length} rooms. It is shared between the rooms in proportion to what each one owes.</p>}</div>}
           {b.payMode === 'rest' && <p style={{ margin: '12px 0 0', color: ds.gray, fontSize: 14 }}>The rest is collected before check-in. You can take it from the booking at any time.</p>}
         </>)}
+      {b.payMode !== 'guests' && !b.checkNow && (
+        <div style={{ marginTop: 22, maxWidth: 320 }}>
+          <label style={lab} htmlFor="ab-t">Guest will arrive by (optional)</label>
+          <input id="ab-t" type="time" style={inp} value={b.arriveBy} onChange={(e) => b.setArriveBy(e.target.value)} />
+          <p style={{ margin: '8px 0 0', color: ds.gray, fontSize: 13.5 }}>On {niceDay(b.ci)}. If this time passes, the booking shows under Late arrivals on Today. The room is never released by itself.</p>
+        </div>)}
       <NavBar sticky={b.mobile} totalText={b.totalText} onBack={b.back} backLabel="Back to guests" canNext={b.canNext[4]} why={b.why[4]} nextLabel="Next: Review" onNext={b.next} />
     </StepCard>)
 }

@@ -655,6 +655,9 @@ def create_booking(db, org_id: str, user_id: Optional[str], body: dict, is_manag
         check_contact(room.get("guest_contact"), f"Room {n}" if multi else "The guest")
     pay_in = body.get("payment") or {}
     guests_pay = pay_in.get("kind") == "guests"
+    arrive_by = _arrive_by(body, rs.today_for(prop)) if body.get("arrive_by") else None
+    if arrive_by and guests_pay:
+        raise rs._bad("Rooms held for guests to pay already have a hold time. Use that instead of an arrive-by time.", "arrive_by")
     hold_until = None
     if guests_pay:
         if not multi:
@@ -699,6 +702,11 @@ def create_booking(db, org_id: str, user_id: Optional[str], body: dict, is_manag
     except Exception:
         _take_back(db, org_id, created if multi else [], group)
         raise
+
+    if arrive_by:                                            # the front desk promised to hold the room only until this time
+        for r in created:
+            db.table("reservations").update({"arrive_by": arrive_by.isoformat()}).eq("org_id", org_id).eq("id", r["id"]).execute()
+            r["arrive_by"] = arrive_by.isoformat()
 
     # discount: in the limit (or a manager) goes straight on the bill; a bigger one waits for a manager
     discount = {"status": "none"}
@@ -898,3 +906,81 @@ def add_room(db, org_id: str, user_id: Optional[str], group_id: Any, body: dict,
     db.table("reservations").update({"group_id": g["id"]}).eq("org_id", org_id).eq("id", made["id"]).execute()
     rs._event(db, org_id, made["id"], "added_to_group", user_id, {"group_id": str(g["id"])})
     return {"added": made["id"], **get_group(db, org_id, g["id"])}
+
+
+# ---------------------------------------------------------------- bookings that are overdue and still holding a room
+
+def _arrive_by(body: dict, today) -> datetime:
+    """The time the front desk holds a booked room until. Must be ahead of now and no later than the check-out day."""
+    t = _parse_time(body.get("arrive_by"))
+    if not t:
+        raise rs._bad("Choose a valid arrive-by time.", "arrive_by")
+    if t < _now_utc() + timedelta(minutes=10):
+        raise rs._bad("The arrive-by time must be at least 10 minutes from now.", "arrive_by")
+    if t > _now_utc() + timedelta(days=MAX_HOLD_DAYS):
+        raise rs._bad(f"An arrive-by time can be up to {MAX_HOLD_DAYS} days ahead.", "arrive_by")
+    return t
+
+
+def _late_rows(db, org_id: str, prop: dict) -> list:
+    """Booked or held reservations whose guest has not come: the arrival day has passed, or the arrive-by time has. Online holds that expire
+    on their own are left out."""
+    today = rs.today_for(prop)
+    now = _now_utc()
+    rows = rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"]))
+                    .in_("status", ["confirmed", "held"]).lt("check_in", (today + timedelta(days=1)).isoformat()).gt("check_out", today.isoformat()).execute())
+    out = []
+    for r in rows:
+        if r.get("status") == "held" and r.get("hold_expires_at"):
+            continue
+        ab = _parse_time(r.get("arrive_by"))
+        if str(r["check_in"]) < today.isoformat():
+            out.append((r, "late", (today - rs._date(r["check_in"], "x")).days, ab))
+        elif ab and ab < now:
+            out.append((r, "arrive_by", 0, ab))
+    return out
+
+
+def late_count(db, org_id: str, property_id: str) -> int:
+    try:
+        return len(_late_rows(db, org_id, rs._property(db, org_id, property_id)))
+    except Exception:
+        return 0
+
+
+def late_arrivals(db, org_id: str, property_id: Any) -> dict:
+    prop = rs._property(db, org_id, property_id)
+    found = _late_rows(db, org_id, prop)
+    rows = [f[0] for f in found]
+    dec = {str(x["id"]): x for x in rs._decorate(rows, rs._all_units(db, org_id, prop["id"]), hosp.list_unit_types(db, org_id, prop["id"]), False)}
+    out = []
+    for r, why, days, ab in found:
+        v = folio._view(db, org_id, r)
+        d = dec[str(r["id"])]
+        out.append({"id": r["id"], "guest_name": d.get("guest_name"), "guest_phone": d.get("guest_phone"), "unit_number": d.get("unit_number"), "type_name": d.get("type_name"),
+                    "check_in": r["check_in"], "check_out": r["check_out"], "status": r["status"], "group_id": r.get("group_id"), "source": r.get("source"),
+                    "why": why, "days_late": days, "arrive_by": ab.isoformat() if ab else None, "paid_kobo": v["net_paid_kobo"], "balance_kobo": max(0, v["balance_kobo"])})
+    out.sort(key=lambda x: (x["why"] != "arrive_by", str(x["check_in"])))
+    return {"rows": out, "count": len(out)}
+
+
+def release_late(db, org_id: str, user_id: Optional[str], property_id: Any, ids: list, reason: Any) -> dict:
+    """Mark the chosen bookings no-show so their rooms are free again. A reason is always needed; a booking with money paid is marked too,
+    and listed so the desk deals with the money."""
+    prop = rs._property(db, org_id, property_id)
+    why = _need_reason(reason, "Say why you are releasing these rooms.")
+    released, errors, paid = [], [], []
+    for rid in dict.fromkeys(str(i) for i in ids):
+        try:
+            r = rs._reservation(db, org_id, rid)
+            if str(r["property_id"]) != str(prop["id"]):
+                raise hosp._missing("Booking")
+            if folio._view(db, org_id, r)["net_paid_kobo"] > 0:
+                paid.append(rid)
+            rs.no_show(db, org_id, user_id, rid, reason=why)
+            released.append(rid)
+        except hosp.HospError as e:
+            errors.append({"reservation_id": rid, "message": e.message})
+            if rid in paid:
+                paid.remove(rid)
+    return {"released": released, "errors": errors, "paid": paid, **late_arrivals(db, org_id, prop["id"])}

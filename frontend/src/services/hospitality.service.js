@@ -48,8 +48,8 @@ export const createReservation = (id, body) => api.post(`${P(id)}/reservations`,
 export const getReservation    = (rid) => api.get(`/api/v1/hospitality/reservations/${rid}`).then(d)
 export const moveReservation   = (rid, unit_id) => api.post(`/api/v1/hospitality/reservations/${rid}/move`, { unit_id }).then(d)
 export const changeDates       = (rid, body) => api.post(`/api/v1/hospitality/reservations/${rid}/dates`, body).then(d)
-export const cancelReservation = (rid, reason) => api.post(`/api/v1/hospitality/reservations/${rid}/cancel`, { reason: reason || null }).then(d)
-export const markNoShow        = (rid) => api.post(`/api/v1/hospitality/reservations/${rid}/no-show`).then(d)
+export const cancelReservation = (rid, reason) => api.post(`/api/v1/hospitality/reservations/${rid}/cancel`, { reason }).then(d)
+export const markNoShow        = (rid, reason) => api.post(`/api/v1/hospitality/reservations/${rid}/no-show`, { reason }).then(d)
 export const checkInGuest      = (rid, body = {}) => api.post(`/api/v1/hospitality/reservations/${rid}/check-in`, body).then(d)
 export const checkOutGuest     = (rid) => api.post(`/api/v1/hospitality/reservations/${rid}/check-out`).then(d)
 export const getBlocks         = (id) => api.get(`${P(id)}/blocks`).then(d)
@@ -264,3 +264,6 @@ export const listBookingGroups  = (pid, view = 'open') => api.get(`${P(pid)}/boo
 export const cancelBookingGroup = (gid, reason) => api.post(`/api/v1/hospitality/booking-groups/${gid}/cancel`, { reason }).then(d)
 export const changeGroupDates   = (gid, check_in, check_out) => api.post(`/api/v1/hospitality/booking-groups/${gid}/dates`, { check_in, check_out }).then(d)
 export const addGroupRoom       = (gid, body) => api.post(`/api/v1/hospitality/booking-groups/${gid}/rooms`, body).then(d)
+// BOOKING-FLOW-2c: booked guests who have not come and still hold a room
+export const getLateArrivals     = (pid) => api.get(`${P(pid)}/late-arrivals`).then(d)
+export const releaseLateArrivals = (pid, reservation_ids, reason) => api.post(`${P(pid)}/late-arrivals/release`, { reservation_ids, reason }).then(d)

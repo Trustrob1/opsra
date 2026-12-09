@@ -76,6 +76,7 @@ class PaymentIn(_Strict):
 
 
 class BookingFlowIn(_Strict):
+    arrive_by: Optional[str] = Field(None, max_length=40)            # hold the room until this time (ISO), single bookings and groups the booker pays for
     check_in: str = Field(..., max_length=10)
     check_out: str = Field(..., max_length=10)
     rooms: List[RoomIn] = Field(..., min_length=1, max_length=bf.MAX_ROOMS)
@@ -110,6 +111,11 @@ class HoldIn(_Strict):
 
 
 class ReleaseIn(_Strict):
+    reason: str = Field(..., min_length=3, max_length=300)
+
+
+class LateReleaseIn(_Strict):
+    reservation_ids: List[UUID] = Field(..., min_length=1, max_length=50)
     reason: str = Field(..., min_length=3, max_length=300)
 
 
@@ -319,5 +325,25 @@ def add_group_room(group_id: UUID, body: AddRoomIn, db=Depends(get_supabase), or
         return _deny()
     try:
         return ok(data=bf.add_room(db, _org_id(org), _user_id(org), group_id, _uuids(body.model_dump()), is_manager=hosp.can_manage(org)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.get("/hospitality/properties/{property_id}/late-arrivals")
+def late_arrivals(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_front_desk(org):
+        return _deny()
+    try:
+        return ok(data=bf.late_arrivals(db, _org_id(org), property_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/properties/{property_id}/late-arrivals/release")
+def release_late_arrivals(property_id: UUID, body: LateReleaseIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_front_desk(org):
+        return _deny()
+    try:
+        return ok(data=bf.release_late(db, _org_id(org), _user_id(org), property_id, [str(i) for i in body.reservation_ids], body.reason))
     except hosp.HospError as e:
         return _fail(e)

@@ -59,6 +59,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
   const [via, setVia] = useState('whatsapp')
   const [payNote, setPayNote] = useState('')                // says what changed when the payment choice is switched away from 'each guest pays'
   const [cleared, setCleared] = useState(false)           // the dates changed after rooms were chosen, so those rooms were cleared
+  const [arriveBy, setArriveBy] = useState('')            // BOOKING-FLOW-2c: optional time the guest promised to arrive by (HH:MM, on the check-in day)
   const [payNow, setPayNow] = useState(null)              // guests pay: the room (0-based) the booker pays for now
   const [err, setErr] = useState('')
   const [field, setField] = useState('')
@@ -217,6 +218,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
         notes: guest.notes.trim() || null, source: guest.source, check_in_now: checkNow,
         id_type: guest.id_type.trim() || null, id_number: guest.id_number.trim() || null,
         ...(disc.on ? { discount: { ...(disc.kind === 'percent' ? { percent: dv } : { amount_kobo: toKobo(dv) }), reason: disc.reason.trim() } } : {}),
+        ...(arriveBy && !guestsPay && !checkNow ? { arrive_by: new Date(`${ci}T${arriveBy}:00`).toISOString() } : {}),
         payment,
       })
       onBooked(r)
@@ -237,7 +239,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
     today, ci, co, nights, av, err, step, mobile, totalText, setDates, mode, setMode, count, setCount, guest, setG, field,
     slots, setSlot, rooms, typeOf, unitOf, taken, setType, pickUnit, suggest, openSlot, setOpenSlot, sameNames, tooMany, canCheckInNow, checkNow,
     bookerHasContact, contactOk, opts, limit, allowed, disc, setDisc, discOk, discKobo, needsApproval, appliedNow, total, effective, depositDue,
-    bankAccts, payTo, setPayTo, guestAcct, cleared, payNote, payMode: eff, setPayMode, payKind, setPayKind, pay, setPay, payKobo, acctKind, acctOpts, hold, setHold, holdText, via, setVia, payNow, setPayNow, shares,
+    bankAccts, payTo, setPayTo, guestAcct, cleared, payNote, arriveBy, setArriveBy, payMode: eff, setPayMode, payKind, setPayKind, pay, setPay, payKobo, acctKind, acctOpts, hold, setHold, holdText, via, setVia, payNow, setPayNow, shares,
     canNext, why, next, back, go, busy, saveLabel, submit,
   }
 
