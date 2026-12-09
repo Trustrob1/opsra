@@ -19,7 +19,7 @@ import {
 import ReservationCalendar from './ReservationCalendar'
 import ReservationDetail from './ReservationDetail'
 import BookingForm from './BookingForm'
-import TodayRow from './TodayRow'     // TODAY-DESK-1
+import TodayRow, { Chip } from './TodayRow'     // TODAY-DESK-1
 import ReservationSearch from './ReservationSearch'     // TODAY-DESK-1d
 import { Plus } from 'lucide-react'
 import { GuestsTable } from './RoomsBoard'   // HOSP-8a
@@ -36,23 +36,36 @@ function Row({ r, onOpen }) {
   )
 }
 
-function TodayTab({ property, refreshKey, onOpen, counts, canAct, canManage, onChanged }) {
+function TodayTab({ property, refreshKey, onOpen, counts, canAct, canManage, onChanged, goTab }) {
   const [b, setB] = useState(null)
   const [err, setErr] = useState('')
   useEffect(() => { getToday(property.id).then((x) => { setB(x); setErr('') }).catch((e) => setErr(hospError(e))) }, [property.id, refreshKey])
   if (err) return <div style={errBox} role="alert">{err}</div>
   if (!b) return <div style={{ color: ds.gray }}>Loading…</div>
-  const stat = (label, value) => <div style={card}><div style={lab}>{label}</div><div style={{ fontSize: 22, fontWeight: 700, color: ds.dark }}>{value}</div></div>
+  // TODAY-DESK-1e: each card is a shortcut to the thing it counts
+  const stillPaying = b.arrivals.filter((r) => r.status === 'held').length
+  const owing = b.departures.filter((r) => r.balance_kobo > 0).length
+  const jump = (id) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ block: 'start' }) }
+  const stat = (label, value, hint, what, go) => (
+    <button type="button" onClick={go} aria-label={`${label} ${value}. ${what}`} style={{ ...card, textAlign: 'left', cursor: 'pointer', font: 'inherit', width: '100%' }}>
+      <span style={lab}>{label}</span>
+      <span style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+        <span style={{ fontSize: 22, fontWeight: 700, color: ds.dark }}>{value}</span><span style={{ fontSize: 13.5, color: ds.gray }}>{hint}</span>
+      </span>
+    </button>)
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       <GuestCalls property={property} scope="reception" setErr={setErr} signal={counts?.reception_calls} />
       <GuestRequests property={property} scope="desk" setErr={setErr} signal={counts?.desk_requests} />
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
-        {stat('Arriving', b.arrivals.length)}{stat('Leaving', b.departures.length)}{stat('In house', b.in_house)}{stat('Occupancy', `${b.occupancy_percent}%`)}
+        {stat('Arriving', b.arrivals.length, stillPaying ? `${stillPaying} still paying` : 'to check in', 'Go to arrivals', () => jump('today-arrivals'))}
+        {stat('Leaving', b.departures.length, owing ? `${owing} ${owing === 1 ? 'owes' : 'owe'} money` : 'to check out', 'Go to departures', () => jump('today-departures'))}
+        {stat('In house', b.in_house, 'guests staying', 'Open the in house list', () => goTab('inhouse'))}
+        {stat('Occupancy', `${b.occupancy_percent}%`, `${b.in_house} of ${b.units} rooms`, 'Open the calendar', () => goTab('calendar'))}
       </div>
-      <section><h3 style={{ margin: '0 0 8px', fontSize: 16, color: ds.dark }}>Arrivals{b.arrivals.length > 0 && <span style={{ marginLeft: 8, fontSize: 13.5, fontWeight: 400, color: ds.gray }}>{b.arrivals.length} to check in</span>}</h3>
+      <section id="today-arrivals"><h3 style={{ margin: '0 0 8px', fontSize: 16, color: ds.dark }}>Arrivals{b.arrivals.length > 0 && <span style={{ marginLeft: 8, fontSize: 13.5, fontWeight: 400, color: ds.gray }}>{b.arrivals.length} to check in</span>}</h3>
         {b.arrivals.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>Nobody is due to arrive.</p> : b.arrivals.map((r) => <TodayRow key={r.id} r={r} kind="arrival" today={b.date} canAct={canAct} canManage={canManage} onOpen={onOpen} onChanged={onChanged} />)}</section>
-      <section><h3 style={{ margin: '0 0 8px', fontSize: 16, color: ds.dark }}>Departures{b.departures.length > 0 && <span style={{ marginLeft: 8, fontSize: 13.5, fontWeight: 400, color: ds.gray }}>{b.departures.length} to check out</span>}</h3>
+      <section id="today-departures"><h3 style={{ margin: '0 0 8px', fontSize: 16, color: ds.dark }}>Departures{b.departures.length > 0 && <span style={{ marginLeft: 8, fontSize: 13.5, fontWeight: 400, color: ds.gray }}>{b.departures.length} to check out</span>}</h3>
         {b.departures.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>Nobody is due to leave.</p> : b.departures.map((r) => <TodayRow key={r.id} r={r} kind="departure" today={b.date} canAct={canAct} onOpen={onOpen} onChanged={onChanged} />)}</section>
     </div>
   )
@@ -198,6 +211,9 @@ export default function ReservationsModule() {
   const canManage = !!overview.can_manage
   const canAct = canManage || useAuthStore.getState().hasPermission('front_desk')
   const changed = () => setBump((n) => n + 1)
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
+  const waiting = [counts.desk_requests > 0 && plural(counts.desk_requests, 'guest request waiting', 'guest requests waiting'),
+    counts.reception_calls > 0 && plural(counts.reception_calls, 'guest asking for reception', 'guests asking for reception')].filter(Boolean)
   const openBooking = (id, mode = '') => { setOpenMode(typeof mode === 'string' ? mode : ''); setOpenId(id) }
 
   return (
@@ -220,8 +236,14 @@ export default function ReservationsModule() {
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => { setTab(id); if (id !== 'new') setPrefill(null) }} style={{ ...pill(tab === id), display: 'inline-flex', alignItems: 'center' }}>{label}{id === 'today' && <Badge n={(counts.desk_requests || 0) + (counts.reception_calls || 0)} />}</button>))}
         <span style={{ marginLeft: 'auto' }}><SoundToggle /></span>
       </div>
+      {tab !== 'today' && waiting.length > 0 && (
+        <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', background: '#FFF1D6', border: '1px solid #F0D9A0', borderRadius: 12, padding: '10px 16px', marginBottom: 16, fontFamily: ds.fontDm }}>
+          <Chip tone="warn">Needs you now</Chip>
+          <span style={{ fontWeight: 600, fontSize: 15, color: '#5E3C00' }}>{waiting.join(' · ')}</span>
+          <button type="button" style={{ ...btnG, minHeight: 40, marginLeft: 'auto' }} onClick={() => { setTab('today'); setPrefill(null) }}>Go to Today</button>
+        </div>)}
 
-      {tab === 'today' && <TodayTab key={property.id} property={property} refreshKey={bump} onOpen={openBooking} counts={counts} canAct={canAct} canManage={canManage} onChanged={changed} />}
+      {tab === 'today' && <TodayTab key={property.id} property={property} refreshKey={bump} onOpen={openBooking} counts={counts} canAct={canAct} canManage={canManage} onChanged={changed} goTab={setTab} />}
       {tab === 'inhouse' && <GuestsTable key={property.id} property={property} onOpen={openBooking} />}
       {tab === 'calendar' && <ReservationCalendar key={property.id} property={property} refreshKey={bump} onOpen={openBooking}
         onBookFrom={(day, unit) => { if (!canAct || day < isoToday()) return; setPrefill({ check_in: day, check_out: addDays(day, 1), unit }); setTab('new') }} />}
