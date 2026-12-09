@@ -11,6 +11,7 @@ import { card, btnG, btnP, errBox, nairaShort } from '../inventory/stockUi'
 import { getLateArrivals, releaseLateArrivals, hospError, niceDay, toNaira } from '../../services/hospitality.service'
 import { ReasonBox } from './GroupSend'
 import { Chip } from './TodayRow'
+import SelectBar from './SelectBar'
 import Ic from './BtnIcon'
 
 const PRESETS = ['Guest did not arrive', 'Guest cancelled by phone', 'Could not reach the guest', 'Booked by mistake']
@@ -63,6 +64,7 @@ export default function LateArrivals({ property, canAct, refreshKey, onOpen, onC
           text={<span style={{ color: ds.dark, fontSize: 14.5 }}>They are marked as no-show and the rooms are free to book again.{paidRows.length > 0 ? ` Money already paid stays on the bill (${paidRows.map((r) => `${r.guest_name}: ${nairaShort(toNaira(r.paid_kobo))}`).join(', ')}). A manager can record a refund there.` : ''}</span>}
           presets={PRESETS} confirm={askRows.length === 1 ? 'Release the room' : `Release ${askRows.length} rooms`} keepLabel="Keep them" busy={busy}
           onConfirm={release} onCancel={() => setAsking(null)} />)}
+      {canAct && <SelectBar ids={rows.map((r) => r.id)} picked={picked} setPicked={setPicked} onRelease={() => setAsking(picked)} />}
       {rows.map((r) => (
         <div key={r.id} style={{ ...card, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           {canAct && <input type="checkbox" aria-label={`Select ${r.guest_name}`} checked={picked.includes(r.id)} onChange={() => toggle(r.id)} style={{ width: 22, height: 22 }} />}
@@ -81,10 +83,5 @@ export default function LateArrivals({ property, canAct, refreshKey, onOpen, onC
               <button type="button" style={btnP} onClick={() => setAsking([r.id])}><Ic n="release" />Release the room</button>
             </div>)}
         </div>))}
-      {canAct && rows.length > 1 && (
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button type="button" style={btnG} onClick={() => setPicked(picked.length === rows.length ? [] : rows.map((r) => r.id))}><Ic n="selectall" />{picked.length === rows.length ? 'Clear selection' : 'Select all'}</button>
-          <button type="button" style={{ ...btnP, opacity: picked.length ? 1 : 0.5 }} disabled={!picked.length} onClick={() => setAsking(picked)}><Ic n="release" />Release selected{picked.length ? ` (${picked.length})` : ''}</button>
-        </div>)}
     </section>)
 }

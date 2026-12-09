@@ -6,12 +6,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { BedDouble } from 'lucide-react'
 import { ds } from '../../utils/ds'
-import { card, btnG, btnP, errBox, nairaShort } from '../inventory/stockUi'
+import { card, btnG, errBox, nairaShort } from '../inventory/stockUi'
 import { getReservedRooms, releaseReservedRooms, hospError, niceDay, toNaira } from '../../services/hospitality.service'
 import { pill } from './tabPill'
 import { ReasonBox } from './GroupSend'
 import { Chip, GroupChip } from './TodayRow'
 import Ic from './BtnIcon'
+import SelectBar from './SelectBar'
 
 const FILTERS = [['all', 'All'], ['overdue', 'Overdue'], ['waiting', 'Waiting for payment'], ['unpaid', 'Not fully paid'], ['paid', 'Paid']]
 const PRESETS = ['Guest cancelled', 'Guest did not arrive', 'Could not reach the guest', 'Booked by mistake']
@@ -72,6 +73,7 @@ export default function ReservedRooms({ property, canAct, refreshKey, onOpen, on
           text={<span style={{ color: ds.dark, fontSize: 14.5 }}>Rooms for guests who were due are marked no-show. Rooms for later dates are cancelled. Either way the room is free to book again.{paidRows.length > 0 ? ` Money already paid stays on the bill (${paidRows.map((r) => `${r.guest_name}: ${nairaShort(toNaira(r.paid_kobo))}`).join(', ')}). A manager can record a refund there.` : ''}</span>}
           presets={PRESETS} confirm={askRows.length === 1 ? 'Release the room' : `Release ${askRows.length} rooms`} keepLabel="Keep them" busy={busy}
           onConfirm={release} onCancel={() => setAsking(null)} />)}
+      {canAct && <SelectBar ids={rows.map((r) => r.id)} picked={picked} setPicked={setPicked} onRelease={() => setAsking(picked)} />}
       {rows.length === 0 && <div style={{ background: '#EEF0F4', borderRadius: 10, padding: '14px 18px', color: '#3B4254', fontSize: 15 }}>{view === 'all' ? 'No rooms are reserved right now.' : 'No rooms in this group.'}</div>}
       {rows.map((r) => (
         <div key={r.id} style={{ ...card, display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
@@ -89,10 +91,5 @@ export default function ReservedRooms({ property, canAct, refreshKey, onOpen, on
           {r.group_id && (onOpenGroup ? <GroupChip id={r.group_id} onOpenGroup={onOpenGroup} /> : <Chip tone="info">Group</Chip>)}
           {canAct && <button type="button" style={btnG} onClick={() => setAsking([r.id])}><Ic n="release" />Release the room</button>}
         </div>))}
-      {canAct && rows.length > 1 && (
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button type="button" style={btnG} onClick={() => setPicked(rows.every((r) => picked.includes(r.id)) ? [] : rows.map((r) => r.id))}><Ic n="selectall" />{rows.every((r) => picked.includes(r.id)) ? 'Clear selection' : 'Select all'}</button>
-          <button type="button" style={{ ...btnP, opacity: picked.length ? 1 : 0.5 }} disabled={!picked.length} onClick={() => setAsking(picked)}><Ic n="release" />Release selected{picked.length ? ` (${picked.length})` : ''}</button>
-        </div>)}
     </div>)
 }
