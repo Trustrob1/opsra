@@ -470,43 +470,85 @@ def _need_status(r: dict, allowed: tuple, action: str) -> None:
         raise HospError("BAD_STATE", f"A booking that is {r['status'].replace('_', ' ')} can't be {action}.", 409)
 
 
-def move_unit(db, org_id: str, user_id: Optional[str], reservation_id: Any, unit_id: Any, today: Optional[date] = None) -> dict:
-    r = _reservation(db, org_id, reservation_id)
-    _need_status(r, ACTIVE, "moved")
+def _new_room(db, org_id: str, r: dict, unit_id: Any) -> dict:
     rows = _rows(db.table("units").select("*").eq("org_id", org_id).eq("id", str(unit_id)).limit(1).execute())
     if not rows or str(rows[0]["property_id"]) != str(r["property_id"]):
         raise hosp._missing("Room")
-    new = rows[0]
-    if str(new["id"]) == str(r["unit_id"]):
-        return r
-    if not new.get("is_active", True) or new.get("hk_status") == "out_of_service":
+    if not rows[0].get("is_active", True) or rows[0].get("hk_status") == "out_of_service":
         raise _conflict("That room is out of service.", "UNIT_UNAVAILABLE")
+    return rows[0]
+
+
+def _stay_rates(r: dict, fresh: dict, nights: list, today: date, reprice: bool) -> list:
+    """The price of each night. Normally a night already priced keeps its price and a new one takes the rate in `fresh`.
+    reprice (the guest goes to another room type and pays for it): every night not yet slept takes the rate in `fresh`."""
+    kept = {x["date"]: x["rate_kobo"] for x in (r.get("nightly_rates") or [])}
+    out = []
+    for n in nights:
+        iso = n.isoformat()
+        slept = r["status"] == "checked_in" and n < today
+        use_kept = iso in kept and (slept or not reprice)
+        out.append({"date": iso, "rate_kobo": kept[iso] if use_kept else fresh[iso]})
+    return out
+
+
+def _money_patch(db, org_id: str, r: dict, rates: list) -> dict:
+    settings = {**hosp.SETTING_DEFAULTS, **hosp.ensure_settings(db, org_id, r["property_id"])}
+    return {"nightly_rates": rates, "total_kobo": sum(x["rate_kobo"] for x in rates), "deposit_due_kobo": _deposit_due(settings, rates)}
+
+
+def _fresh(db, org_id: str, type_id: Any, nights: list) -> dict:
+    return {x["date"]: x["rate_kobo"] for x in _rates_for(db, org_id, _unit_type(db, org_id, type_id), nights)}
+
+
+def _leave_room(db, org_id: str, r: dict) -> None:
+    """The guest in the room leaves it dirty, with a cleaning job (a room out of service stays so)."""
+    old = _rows(db.table("units").select("hk_status").eq("org_id", org_id).eq("id", r["unit_id"]).limit(1).execute())
+    if not old or old[0].get("hk_status") != "out_of_service":
+        db.table("units").update({"hk_status": "dirty", "updated_at": _now()}).eq("org_id", org_id).eq("id", r["unit_id"]).execute()
+        from app.services import housekeeping_service as hk
+        hk.on_check_out(db, org_id, r["unit_id"], r["id"])
+
+
+def _moved_event(db, org_id: str, user_id: Optional[str], r: dict, new: dict, keep_price: bool, total: int) -> None:
+    details = {"from_unit": r["unit_id"], "to_unit": new["id"]}
+    if str(new["unit_type_id"]) != str(r["unit_type_id"]):
+        details.update({"from_type": r["unit_type_id"], "to_type": new["unit_type_id"], "price": "kept" if keep_price else "new_rate",
+                        "old_total_kobo": r.get("total_kobo"), "new_total_kobo": total})
+    _event(db, org_id, r["id"], "moved", user_id, details)
+
+
+def move_unit(db, org_id: str, user_id: Optional[str], reservation_id: Any, unit_id: Any, today: Optional[date] = None,
+              keep_price: bool = False) -> dict:
+    """Same room type: the price stays. Another type: the nights not yet slept take that type's rate, unless keep_price
+    (a free upgrade, or the move is the hotel's fault)."""
+    r = _reservation(db, org_id, reservation_id)
+    _need_status(r, ACTIVE, "moved")
+    if str(unit_id) == str(r["unit_id"]):
+        return r
+    new = _new_room(db, org_id, r, unit_id)
     ci, co = _date(r["check_in"], "x"), _date(r["check_out"], "x")
     res, blocks = _load_busy(db, org_id, r["property_id"], ci, co, exclude_id=r["id"])
     if not _free([new], res, blocks, ci, co):
         raise _conflict("That room is not free for these dates.")
+    patch = {"unit_id": new["id"], "unit_type_id": new["unit_type_id"], "updated_at": _now()}
+    if str(new["unit_type_id"]) != str(r["unit_type_id"]) and not keep_price:
+        today = today or today_for(_property(db, org_id, r["property_id"]))
+        nights = _nights_of(ci, co)
+        patch.update(_money_patch(db, org_id, r, _stay_rates(r, _fresh(db, org_id, new["unit_type_id"], nights), nights, today, True)))
     try:
-        db.table("reservations").update({"unit_id": new["id"], "updated_at": _now()}).eq("org_id", org_id).eq("id", r["id"]).execute()
+        db.table("reservations").update(patch).eq("org_id", org_id).eq("id", r["id"]).execute()
     except Exception as exc:
         if _is_overlap_error(exc):
             raise _conflict("That room was just taken. Choose another.")
         raise
-    if r["status"] == "checked_in":   # the guest leaves the old room dirty, with a cleaning job (a room out of service stays so)
-        old = _rows(db.table("units").select("hk_status").eq("org_id", org_id).eq("id", r["unit_id"]).limit(1).execute())
-        if not old or old[0].get("hk_status") != "out_of_service":
-            db.table("units").update({"hk_status": "dirty", "updated_at": _now()}).eq("org_id", org_id).eq("id", r["unit_id"]).execute()
-            from app.services import housekeeping_service as hk
-            hk.on_check_out(db, org_id, r["unit_id"], r["id"])
-    _event(db, org_id, r["id"], "moved", user_id, {"from_unit": r["unit_id"], "to_unit": new["id"]})
-    return {**r, "unit_id": new["id"]}
+    if r["status"] == "checked_in":
+        _leave_room(db, org_id, r)
+    _moved_event(db, org_id, user_id, r, new, keep_price, patch.get("total_kobo", r.get("total_kobo")))
+    return {**r, **patch}
 
 
-def change_dates(db, org_id: str, user_id: Optional[str], reservation_id: Any, check_in: Any = None, check_out: Any = None,
-                 today: Optional[date] = None) -> dict:
-    r = _reservation(db, org_id, reservation_id)
-    _need_status(r, ACTIVE, "changed")
-    prop = _property(db, org_id, r["property_id"])
-    today = today or today_for(prop)
+def _new_dates(r: dict, check_in: Any, check_out: Any, today: date) -> tuple:
     old_ci, old_co = _date(r["check_in"], "x"), _date(r["check_out"], "x")
     ci = _date(check_in, "check_in") if check_in else old_ci
     co = _date(check_out, "check_out") if check_out else old_co
@@ -514,26 +556,82 @@ def change_dates(db, org_id: str, user_id: Optional[str], reservation_id: Any, c
         raise _bad("A guest who has arrived keeps the arrival date. Change the departure date instead.", "check_in")
     if ci < today and ci != old_ci:
         raise _bad("Check-in can't be in the past.", "check_in")
-    n = _stay(ci, co)
+    _stay(ci, co)
+    if r["status"] == "checked_in" and (ci, co) != (old_ci, old_co) and co <= today:
+        raise _bad("The departure date must be after today. Use check-out to end the stay now.", "check_out")
+    return ci, co
+
+
+def room_options(db, org_id: str, reservation_id: Any, check_in: Any = None, check_out: Any = None, today: Optional[date] = None) -> dict:
+    """Other rooms this booking can go to (for its own dates, or the new dates asked for), each with the bill it would give."""
+    r = _reservation(db, org_id, reservation_id)
+    _need_status(r, ACTIVE, "moved")
+    prop = _property(db, org_id, r["property_id"])
+    today = today or today_for(prop)
+    changing = bool(check_in or check_out)
+    ci, co = _new_dates(r, check_in, check_out, today) if changing else (_date(r["check_in"], "x"), _date(r["check_out"], "x"))
+    nights = _nights_of(ci, co)
+    res, blocks = _load_busy(db, org_id, r["property_id"], ci, co, exclude_id=r["id"])
+    units = [u for u in _rows(db.table("units").select("*").eq("org_id", org_id).eq("property_id", r["property_id"]).execute())
+             if u.get("is_active", True) and u.get("hk_status") != "out_of_service" and str(u["id"]) != str(r["unit_id"])]
+    types = {str(t["id"]): t for t in hosp.list_unit_types(db, org_id, r["property_id"])}
+    fresh: dict = {}
+
+    def rates(type_id):
+        if str(type_id) not in fresh:
+            fresh[str(type_id)] = _fresh(db, org_id, type_id, nights)
+        return fresh[str(type_id)]
+
+    keep_total = sum(x["rate_kobo"] for x in _stay_rates(r, rates(r["unit_type_id"]), nights, today, False))
+    rooms = []
+    for u in _free(units, res, blocks, ci, co):
+        same = str(u["unit_type_id"]) == str(r["unit_type_id"])
+        t = types.get(str(u["unit_type_id"])) or {}
+        total = keep_total if same else sum(x["rate_kobo"] for x in _stay_rates(r, rates(u["unit_type_id"]), nights, today, True))
+        rooms.append({"unit_id": u["id"], "number": u.get("number"), "type_name": t.get("name"), "max_guests": t.get("max_guests"),
+                      "same_type": same, "hk_status": u.get("hk_status"), "new_total_kobo": total, "keep_total_kobo": keep_total})
+    rooms.sort(key=lambda x: (not x["same_type"], str(x["type_name"]), len(str(x["number"])), str(x["number"])))
+    return {"check_in": ci.isoformat(), "check_out": co.isoformat(), "current_total_kobo": r.get("total_kobo"), "rooms": rooms}
+
+
+def change_dates(db, org_id: str, user_id: Optional[str], reservation_id: Any, check_in: Any = None, check_out: Any = None,
+                 today: Optional[date] = None, unit_id: Any = None, keep_price: bool = False) -> dict:
+    """New dates, and in the same step a new room when the present one is taken then (unit_id)."""
+    r = _reservation(db, org_id, reservation_id)
+    _need_status(r, ACTIVE, "changed")
+    prop = _property(db, org_id, r["property_id"])
+    today = today or today_for(prop)
+    old_ci, old_co = _date(r["check_in"], "x"), _date(r["check_out"], "x")
+    ci, co = _new_dates(r, check_in, check_out, today)
     if r["status"] == "checked_in" and co <= today:
         raise _bad("The departure date must be after today. Use check-out to end the stay now.", "check_out")
-    unit_rows = _rows(db.table("units").select("*").eq("org_id", org_id).eq("id", r["unit_id"]).limit(1).execute())
+    moving = bool(unit_id) and str(unit_id) != str(r["unit_id"])
+    if moving:
+        room = _new_room(db, org_id, r, unit_id)
+    else:
+        rows = _rows(db.table("units").select("*").eq("org_id", org_id).eq("id", r["unit_id"]).limit(1).execute())
+        room = rows[0] if rows else {"id": r["unit_id"]}
     res, blocks = _load_busy(db, org_id, r["property_id"], ci, co, exclude_id=r["id"])
-    if not _free(unit_rows, res, blocks, ci, co):
-        raise _conflict("The room is not free for those dates. Move the guest to another room or choose different dates.", "DATES_BLOCKED")
-    ut = _unit_type(db, org_id, r["unit_type_id"])
-    kept = {x["date"]: x["rate_kobo"] for x in (r.get("nightly_rates") or [])}   # nights already priced keep their price
-    fresh = {x["date"]: x["rate_kobo"] for x in _rates_for(db, org_id, ut, _nights_of(ci, co))}
-    rates = [{"date": d.isoformat(), "rate_kobo": kept.get(d.isoformat(), fresh[d.isoformat()])} for d in _nights_of(ci, co)]
-    settings = {**hosp.SETTING_DEFAULTS, **hosp.ensure_settings(db, org_id, r["property_id"])}
-    patch = {"check_in": ci.isoformat(), "check_out": co.isoformat(), "nights": n, "nightly_rates": rates,
-             "total_kobo": sum(x["rate_kobo"] for x in rates), "deposit_due_kobo": _deposit_due(settings, rates), "updated_at": _now()}
+    if not _free([room], res, blocks, ci, co):
+        raise _conflict("That room is not free for those dates. Choose another." if moving
+                        else "The room is not free for those dates. Move the guest to another room or choose different dates.", "DATES_BLOCKED")
+    nights = _nights_of(ci, co)
+    reprice = moving and str(room["unit_type_id"]) != str(r["unit_type_id"]) and not keep_price
+    price_type = room["unit_type_id"] if reprice else r["unit_type_id"]
+    patch = {"check_in": ci.isoformat(), "check_out": co.isoformat(), "nights": len(nights), "updated_at": _now(),
+             **_money_patch(db, org_id, r, _stay_rates(r, _fresh(db, org_id, price_type, nights), nights, today, reprice))}
+    if moving:
+        patch.update({"unit_id": room["id"], "unit_type_id": room["unit_type_id"]})
     try:
         db.table("reservations").update(patch).eq("org_id", org_id).eq("id", r["id"]).execute()
     except Exception as exc:
         if _is_overlap_error(exc):
             raise _conflict("The room was just taken for those dates.", "DATES_BLOCKED")
         raise
+    if moving:
+        if r["status"] == "checked_in":
+            _leave_room(db, org_id, r)
+        _moved_event(db, org_id, user_id, r, room, keep_price, patch["total_kobo"])
     _event(db, org_id, r["id"], "dates_changed", user_id, {"from": [old_ci.isoformat(), old_co.isoformat()], "to": [ci.isoformat(), co.isoformat()]})
     return {**r, **patch}
 

@@ -11,6 +11,7 @@ manager. Room blocks and check-in override: managers only. The guest's ID number
   GET  /hospitality/properties/{id}/reservations?start=&end=&status=&q=
   POST /hospitality/properties/{id}/reservations                walk-in, phone or staff booking (check_in_now optional)
   GET  /hospitality/reservations/{id}
+  GET  /hospitality/reservations/{id}/room-options?check_in=&check_out=   rooms it can move to, with the new bill
   POST /hospitality/reservations/{id}/move | dates | cancel | check-in | check-out | no-show
   GET  /hospitality/properties/{id}/blocks            POST same (manager)        DELETE /hospitality/blocks/{id} (manager)
 
@@ -62,11 +63,14 @@ class BookingIn(_Strict):
 
 class MoveIn(_Strict):
     unit_id: UUID
+    keep_price: bool = False      # another room type: keep the price instead of charging the new rate
 
 
 class DatesIn(_Strict):
     check_in: Optional[str] = Field(None, max_length=10)
     check_out: Optional[str] = Field(None, max_length=10)
+    unit_id: Optional[UUID] = None   # move to this room in the same step
+    keep_price: bool = False
 
 
 class CancelIn(_Strict):
@@ -177,12 +181,24 @@ def get_reservation(reservation_id: UUID, db=Depends(get_supabase), org=Depends(
         return _fail(e)
 
 
+@router.get("/hospitality/reservations/{reservation_id}/room-options")
+def room_options(reservation_id: UUID, check_in: Optional[str] = Query(None, max_length=10), check_out: Optional[str] = Query(None, max_length=10),
+                 db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_front_desk(org):
+        return _deny()
+    try:
+        return ok(data=rs.room_options(db, _org_id(org), reservation_id, check_in, check_out))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
 @router.post("/hospitality/reservations/{reservation_id}/move")
 def move(reservation_id: UUID, body: MoveIn, db=Depends(get_supabase), org=Depends(get_current_org)):
     if not can_front_desk(org):
         return _deny()
     try:
-        return ok(data=rs.move_unit(db, _org_id(org), _user_id(org), reservation_id, body.unit_id))
+        return ok(data=rs.move_unit(db, _org_id(org), _user_id(org), reservation_id, body.unit_id,
+                                   keep_price=body.keep_price))
     except hosp.HospError as e:
         return _fail(e)
 
@@ -192,7 +208,8 @@ def dates(reservation_id: UUID, body: DatesIn, db=Depends(get_supabase), org=Dep
     if not can_front_desk(org):
         return _deny()
     try:
-        return ok(data=rs.change_dates(db, _org_id(org), _user_id(org), reservation_id, body.check_in, body.check_out))
+        return ok(data=rs.change_dates(db, _org_id(org), _user_id(org), reservation_id, body.check_in, body.check_out,
+                                      unit_id=body.unit_id, keep_price=body.keep_price))
     except hosp.HospError as e:
         return _fail(e)
 

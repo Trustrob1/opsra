@@ -9,11 +9,12 @@ import ReservationBill from './ReservationBill'
 import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, btnG, btnDanger, disabled, errBox, nairaShort } from '../inventory/stockUi'
 import {
-  getReservation, getFolio, checkInGuest, checkOutGuest, changeDates, moveReservation, cancelReservation, markNoShow, getAvailability,
+  getReservation, getFolio, checkInGuest, checkOutGuest, changeDates, moveReservation, cancelReservation, markNoShow, getRoomOptions,
   hospError, hospErrorField, errorCode, toNaira, isoToday, addDays, niceDay,
 } from '../../services/hospitality.service'
 import Ic from './BtnIcon'
 import { MinibarAsk } from './MinibarCheck'
+import RoomOptions from './RoomOptions'
 
 const STATUS = { confirmed: 'Booked', held: 'Held', checked_in: 'In house', checked_out: 'Checked out', cancelled: 'Cancelled', no_show: 'No-show', enquiry: 'Enquiry' }
 const EVENT = { created: 'Booked', moved: 'Moved to another room', dates_changed: 'Dates changed', cancelled: 'Cancelled', no_show: 'Marked no-show', checked_in: 'Checked in', checked_out: 'Checked out', minibar_check_asked: 'Mini-bar check asked' }
@@ -27,7 +28,9 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
   const [mode, setMode] = useState(initialMode)     // '' | checkin | dates | move | cancel (TODAY-DESK-1: the Today list can open it in checkin)
   const [form, setForm] = useState({ id_type: '', id_number: '', override_reason: '', check_in: '', check_out: '', reason: '' })
   const [needOverride, setNeedOverride] = useState(false)
-  const [rooms, setRooms] = useState([])
+  const [options, setOptions] = useState(null)   // BOOKING-MOVE-1: rooms it can move to {rooms, current_total_kobo, ...}
+  const [taken, setTaken] = useState(null)       // the room is taken for the new dates: {message, dates}
+  const [paid, setPaid] = useState(0)
   const [counted, setCounted] = useState(0)   // a mini-bar count came in: the bill is read again
   const onCounted = useCallback(() => setCounted((n) => n + 1), [])
   const [due, setDue] = useState(null)     // TODAY-DESK-1f: what is still owed, shown while checking in
@@ -50,13 +53,25 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
   }
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }))
 
+  const readPaid = () => getFolio(id).then((f) => setPaid(f.net_paid_kobo)).catch(() => setPaid(0))
   const openMove = async () => {
-    setMode('move'); setErr('')
-    try {
-      const from = r.check_in < isoToday() ? isoToday() : r.check_in
-      const av = await getAvailability(r.property_id, from, r.check_out > from ? r.check_out : addDays(from, 1))
-      setRooms(av.types.flatMap((t) => t.units.map((u) => ({ ...u, type: t.name }))).filter((u) => u.id !== r.unit_id))
-    } catch (e) { setErr(hospError(e)) }
+    setMode('move'); setErr(''); setOptions(null); readPaid()
+    try { setOptions(await getRoomOptions(r.id)) } catch (e) { setErr(hospError(e)) }
+  }
+  const openDates = () => { setMode('dates'); setErr(''); setTaken(null); setOptions(null); setForm((f) => ({ ...f, check_in: r.check_in, check_out: r.check_out })) }
+  const newDates = () => ({ ...(r.status !== 'checked_in' ? { check_in: form.check_in } : {}), check_out: form.check_out })
+  const setDate = (k, v) => { set(k, v); setTaken(null); setOptions(null) }
+  const saveDates = async () => {
+    const dates = newDates()
+    setBusy(true); setErr(''); setTaken(null); setOptions(null)
+    try { await changeDates(r.id, dates); setMode(''); load(); onChanged() } catch (e) {
+      if (errorCode(e) !== 'DATES_BLOCKED') setErr(hospError(e))
+      else {
+        setTaken(`Room ${r.unit_number} is not free for those dates. Choose another room below, or pick different dates.`)
+        readPaid()
+        try { setOptions(await getRoomOptions(r.id, dates)) } catch (e2) { setErr(hospError(e2)) }
+      }
+    } finally { setBusy(false) }
   }
 
   const live = r && ['confirmed', 'held', 'checked_in'].includes(r.status)
@@ -89,7 +104,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 {r.status !== 'checked_in' && <button type="button" style={btnP} onClick={() => setMode('checkin')}><Ic n="checkin" />Check in</button>}
                 {r.status === 'checked_in' && <button type="button" style={btnP} disabled={busy} onClick={() => run(() => checkOutGuest(r.id))}><Ic n="checkout" />Check out</button>}
-                <button type="button" style={btnG} onClick={() => setMode('dates')}><Ic n="dates" />{r.status === 'checked_in' ? 'Change departure' : 'Change dates'}</button>
+                <button type="button" style={btnG} onClick={openDates}><Ic n="dates" />{r.status === 'checked_in' ? 'Change departure' : 'Change dates'}</button>
                 <button type="button" style={btnG} onClick={openMove}><Ic n="move" />Move room</button>
                 {r.status !== 'checked_in' && <button type="button" style={btnG} onClick={() => setMode('cancel')}><Ic n="cancel" />Cancel booking</button>}
                 {r.status !== 'checked_in' && r.check_in <= isoToday() && <button type="button" style={btnG} disabled={busy} onClick={() => setMode('noshow')}><Ic n="noshow" />No-show</button>}
@@ -120,24 +135,27 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
             {mode === 'dates' && (
               <div style={card}>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
-                  {r.status !== 'checked_in' && <div><label style={lab} htmlFor="dt-i">Check-in</label><input id="dt-i" style={inp} type="date" min={isoToday()} value={form.check_in} onChange={(e) => set('check_in', e.target.value)} /></div>}
-                  <div><label style={lab} htmlFor="dt-o">Check-out</label><input id="dt-o" style={inp} type="date" min={addDays(form.check_in || r.check_in, 1)} value={form.check_out} onChange={(e) => set('check_out', e.target.value)} /></div>
+                  {r.status !== 'checked_in' && <div><label style={lab} htmlFor="dt-i">Check-in</label><input id="dt-i" style={inp} type="date" min={isoToday()} value={form.check_in} onChange={(e) => setDate('check_in', e.target.value)} /></div>}
+                  <div><label style={lab} htmlFor="dt-o">Check-out</label><input id="dt-o" style={inp} type="date" min={addDays(form.check_in || r.check_in, 1)} value={form.check_out} onChange={(e) => setDate('check_out', e.target.value)} /></div>
                 </div>
                 <p style={{ margin: '10px 0 0', color: ds.gray, fontSize: 13.5 }}>Nights already priced keep their price; new nights use today’s rates.</p>
                 <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-                  <button type="button" style={disabled(btnP, busy)} disabled={busy}
-                    onClick={() => run(() => changeDates(r.id, { ...(r.status !== 'checked_in' ? { check_in: form.check_in } : {}), check_out: form.check_out }))}><Ic n="save" />Save dates</button>
-                  <button type="button" style={btnG} onClick={() => setMode('')}><Ic n="back" />Back</button>
+                  <button type="button" style={disabled(btnP, busy)} disabled={busy} onClick={saveDates}><Ic n="save" />Save dates</button>
+                  <button type="button" style={btnG} onClick={() => { setMode(''); setErr('') }}><Ic n="back" />Back</button>
                 </div>
+                {taken && (
+                  <div style={{ marginTop: 12 }}>
+                    <div role="alert" style={{ ...errBox, marginBottom: 10 }}>{taken}</div>
+                    {options && <RoomOptions data={options} busy={busy} withDates paidKobo={paid}
+                      onMove={(unit_id, keep_price) => run(() => changeDates(r.id, { ...newDates(), unit_id, keep_price }), () => setTaken(null))} />}
+                  </div>)}
               </div>)}
 
             {mode === 'move' && (
               <div style={card}>
-                <div style={{ ...lab, marginBottom: 8 }}>Move to a free room</div>
-                {rooms.length === 0 && <p style={{ margin: 0, color: ds.gray }}>No other room is free for these dates.</p>}
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  {rooms.map((u) => <button key={u.id} type="button" style={btnG} disabled={busy} onClick={() => run(() => moveReservation(r.id, u.id))}>{u.number} · {u.type}</button>)}
-                </div>
+                <div style={{ ...lab, marginBottom: 8 }}>Move to a free room</div>{err && <div style={errBox} role="alert">{err}</div>}
+                {!options && !err && <p style={{ margin: 0, color: ds.gray }}>Loading…</p>}
+                {options && <RoomOptions data={options} busy={busy} paidKobo={paid} onMove={(unit_id, keep) => run(() => moveReservation(r.id, unit_id, keep))} />}
                 <div style={{ marginTop: 12 }}><button type="button" style={btnG} onClick={() => setMode('')}><Ic n="back" />Back</button></div>
               </div>)}
 
