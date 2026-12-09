@@ -97,3 +97,22 @@ export default function MediaManager({ property, canManage }) {
     </section>
   )
 }
+
+/** Photos and video link of ONE room type (typeId) or of the whole property (typeId empty), for use inside a dialog. */
+export function ScopedMedia({ property, canManage, typeId, title }) {
+  const [data, setData] = useState(null)
+  const [err, setErr] = useState('')
+  const [missing, setMissing] = useState(false)
+  const load = useCallback(() => { getMedia(property.id).then(setData).catch((e) => { if (e?.response?.status === 404) setMissing(true); else setErr(hospError(e)) }) }, [property.id])
+  useEffect(() => { load() }, [load])
+  if (missing) return null
+  if (!data) return err ? <div style={errBox} role="alert">{err}</div> : <div style={{ color: ds.gray, fontSize: 14 }}>Loading photos…</div>
+  const scope = typeId ? data.types.find((t) => t.id === typeId) : data.property
+  if (!scope) return null
+  return (
+    <div>
+      {err && <div style={errBox} role="alert">{err}</div>}
+      <Gallery title={title} sub="" scope={scope} cap={typeId ? data.limits.per_type : data.limits.per_property} property={property} canManage={canManage} onChanged={load} onError={setErr} />
+    </div>
+  )
+}
