@@ -16,6 +16,7 @@ import TableCodes from './TableCodes'
 import GuestCalls from './GuestCalls'
 import OrderHistory from './OrderHistory'
 import usePending from './usePending'
+import SetupShell from './SetupShell'
 import { Badge, SoundToggle } from './PendingBadge'
 import { ExpiryPanel, PackFields } from './StockExtras'
 import { StockReports, TrailPanel } from './StockReports'
@@ -428,6 +429,8 @@ export default function RestaurantModule() {
   const [properties, setProperties] = useState([])
   const [propertyId, setPropertyId] = useState('')
   const [tab, setTab] = useState('')
+  const [setup, setSetup] = useState(false)
+  const [setupTab, setSetupTab] = useState('menu')
   const [err, setErr] = useState('')
   const counts = usePending(propertyId, ['guest_orders', 'table_calls', 'kitchen', 'bar'])
   useEffect(() => { Promise.all([getOverview(), getProperties()]).then(([o, p]) => { setOverview(o); setProperties(p); setPropertyId(p[0]?.id || '') }).catch((e) => setErr(hospError(e))) }, [])
@@ -439,17 +442,35 @@ export default function RestaurantModule() {
   const canStock = canManage || has('storekeeper')
   const canOrder = canManage || has('front_desk') || has('pos_cashier')
   const canKitchen = canOrder || has('kitchen')
-  const tabs = [...(canOrder ? [['orders', 'Orders'], ['history', 'Order history']] : []), ...(canKitchen ? [['kitchen', 'Kitchen']] : []), ['menu', 'Menu'], ['stock', 'Stock'], ...(canStock ? [['reports', 'Stock reports']] : []), ['tables', 'Tables'], ['sections', 'Sections']]
+  // UI-REDESIGN-3: for owners and managers the menu, sections and tables are one-off setup, so they sit behind a Setup button.
+  // Everyone else keeps seeing them as tabs, exactly as before.
+  const setupGroups = [['Menu and seating', [['menu', 'Menu'], ['sections', 'Sections'], ['tables', 'Tables']]]]
+  const tabs = [...(canOrder ? [['orders', 'Orders'], ['history', 'Order history']] : []), ...(canKitchen ? [['kitchen', 'Kitchen']] : []),
+    ...(canManage ? [] : [['menu', 'Menu']]), ['stock', 'Stock'], ...(canStock ? [['reports', 'Stock reports']] : []), ...(canManage ? [] : [['tables', 'Tables'], ['sections', 'Sections']])]
   const active = tab || tabs[0][0]
   const badge = { orders: (counts.guest_orders || 0) + (counts.table_calls || 0), kitchen: (counts.kitchen || 0) + (counts.bar || 0) }
   return (
     <div style={pad}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
         <h1 style={{ margin: 0, fontSize: 22, color: ds.dark }}>Restaurant &amp; Bar</h1>
-        {properties.length > 1 && (
-          <select aria-label="Property" value={propertyId} onChange={(e) => setPropertyId(e.target.value)} style={{ minHeight: 42, borderRadius: 10, border: `1.5px solid ${ds.border}`, padding: '0 12px', fontSize: 14 }}>
-            {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+          {properties.length > 1 && (
+            <select aria-label="Property" value={propertyId} onChange={(e) => setPropertyId(e.target.value)} style={{ minHeight: 42, borderRadius: 10, border: `1.5px solid ${ds.border}`, padding: '0 12px', fontSize: 14 }}>
+              {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
+          {canManage && !setup && <button type="button" style={btnG} onClick={() => { setSetup(true); setErr('') }}>Setup</button>}
+        </div>
       </div>
+      {setup && canManage ? (
+        <>
+          {err && <div style={errBox} role="alert">{err}</div>}
+          <SetupShell backLabel="Restaurant & Bar" groups={setupGroups} active={setupTab} onPick={(id) => { setSetupTab(id); setErr('') }} onBack={() => setSetup(false)}>
+            {setupTab === 'menu' && <MenuTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
+            {setupTab === 'sections' && <SectionsTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
+            {setupTab === 'tables' && <TablesTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
+          </SetupShell>
+        </>
+      ) : (
+      <>
       <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16 }}>
         {tabs.map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={active === id} onClick={() => { setTab(id); setErr('') }} style={{ ...pill(active === id), display: 'inline-flex', alignItems: 'center' }}>{label}<Badge n={badge[id]} /></button>))}
@@ -465,6 +486,8 @@ export default function RestaurantModule() {
       {active === 'reports' && canStock && <StockReports key={property.id} property={property} setErr={setErr} />}
       {active === 'sections' && <SectionsTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
       {active === 'tables' && <TablesTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
+      </>
+      )}
     </div>
   )
 }

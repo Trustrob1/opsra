@@ -15,6 +15,7 @@ import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stock
 import SupplyLines from './SupplyLines'
 import GuestRequests from './GuestRequests'
 import usePending from './usePending'
+import SetupShell from './SetupShell'
 import { Badge as PendingBadge, SoundToggle } from './PendingBadge'
 import {
   getOverview, getProperties, getHousekeeping, getIssues, markRoomDirty, startCleaning, tickChecklist, finishCleaning,
@@ -316,6 +317,7 @@ export default function HousekeepingModule() {
   const [properties, setProperties] = useState([])
   const [propertyId, setPropertyId] = useState('')
   const [tab, setTab] = useState('rooms')
+  const [setup, setSetup] = useState(false)       // UI-REDESIGN-3: the supply list is set up once, so it lives behind Setup
   const counts = usePending(propertyId, ['hk_requests'])
   const [filter, setFilter] = useState('all')
   const [board, setBoard] = useState(null)
@@ -349,12 +351,24 @@ export default function HousekeepingModule() {
     <div style={pad}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
         <h1 style={{ margin: 0, fontSize: 22, color: ds.dark }}>Housekeeping</h1>
-        {properties.length > 1 && (
-          <select aria-label="Property" value={propertyId} onChange={(e) => { setPropertyId(e.target.value); setBoard(null) }} style={{ minHeight: 42, borderRadius: 10, border: `1.5px solid ${ds.border}`, padding: '0 12px', fontSize: 14 }}>
-            {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+          {properties.length > 1 && (
+            <select aria-label="Property" value={propertyId} onChange={(e) => { setPropertyId(e.target.value); setBoard(null) }} style={{ minHeight: 42, borderRadius: 10, border: `1.5px solid ${ds.border}`, padding: '0 12px', fontSize: 14 }}>
+              {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
+          {perms.canSign && !setup && <button type="button" style={btnG} onClick={() => { setSetup(true); setErr('') }}>Setup</button>}
+        </div>
       </div>
+      {setup && perms.canSign ? (
+        <>
+          {err && <div style={errBox} role="alert">{err}</div>}
+          <SetupShell backLabel="Housekeeping" groups={[['Operations', [['supplies', 'Cleaning supplies']]]]} active="supplies" onPick={() => {}} onBack={() => setSetup(false)}>
+            <SuppliesTab key={property.id} property={property} setErr={setErr} onChanged={reload} />
+          </SetupShell>
+        </>
+      ) : (
+      <>
       <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16 }}>
-        {[['rooms', 'Rooms'], ['issues', 'Problems'], ...(perms.canClean ? [['minibar', 'Mini-bar']] : []), ...(perms.canSign ? [['supplies', 'Supplies']] : [])].map(([id, label]) => (
+        {[['rooms', 'Rooms'], ['issues', 'Problems'], ...(perms.canClean ? [['minibar', 'Mini-bar']] : [])].map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} style={{ ...pill(tab === id), display: 'inline-flex', alignItems: 'center', gap: 8 }}>
             {label}
             {id === 'rooms' && <PendingBadge n={counts.hk_requests} />}
@@ -378,8 +392,9 @@ export default function HousekeepingModule() {
           </div>
         </>))}
       {tab === 'minibar' && perms.canClean && <MinibarTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
-      {tab === 'supplies' && perms.canSign && <SuppliesTab key={property.id} property={property} setErr={setErr} onChanged={reload} />}
       {tab === 'issues' && <IssuesTab key={property.id} property={property} canSign={perms.canSign} setErr={setErr} onChanged={reload} />}
+      </>
+      )}
     </div>
   )
 }
