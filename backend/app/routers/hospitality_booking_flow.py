@@ -9,6 +9,10 @@ Seeing and answering discount requests: managers only.
   POST /hospitality/properties/{id}/bookings                      one or more rooms, optional discount and payment
   GET  /hospitality/booking-groups/{id}                           the rooms of a group with each bill and the total
   POST /hospitality/booking-groups/{id}/payments                  one payment shared across the group's rooms
+  GET  /hospitality/booking-groups/{id}/payment-requests          each room's guest: what they owe, the message to send, sent or not
+  POST /hospitality/reservations/{id}/payment-details-sent        {via}   the front desk sent this guest their payment details
+  POST /hospitality/booking-groups/{id}/hold                      {hours?|hold_until?}   give the guests more time
+  POST /hospitality/booking-groups/{id}/release-unpaid            {reason?}   cancel the rooms nobody has paid anything for
   POST /hospitality/reservations/{id}/discount-requests           ask a manager for a bigger discount
   POST /hospitality/booking-groups/{id}/discount-requests
   GET  /hospitality/reservations/{id}/discount-requests           what was asked for this booking (front desk)
@@ -47,6 +51,7 @@ class RoomIn(_Strict):
     unit_type_id: UUID
     unit_id: Optional[UUID] = None
     guest_name: Optional[str] = Field(None, max_length=120)
+    guest_contact: Optional[str] = Field(None, max_length=200)
     adults: int = Field(1, ge=1, le=50)
     children: int = Field(0, ge=0, le=50)
 
@@ -58,11 +63,15 @@ class DiscountIn(_Strict):
 
 
 class PaymentIn(_Strict):
-    kind: Literal["deposit", "full", "other", "later"] = "later"
+    kind: Literal["deposit", "full", "other", "later", "guests"] = "later"
     amount_kobo: Optional[int] = Field(None, ge=1, le=1_000_000_000)
     method: Optional[Method] = None
     reference: Optional[str] = Field(None, max_length=200)
     payment_account_id: Optional[UUID] = None
+    hold_hours: Optional[int] = Field(None, ge=1, le=720)            # kind "guests": hold the rooms this long (default 24)
+    hold_until: Optional[str] = Field(None, max_length=40)           # or until this exact time (ISO)
+    send_via: Optional[Literal["whatsapp", "sms", "email"]] = None
+    pay_now_room: Optional[int] = Field(None, ge=0, le=bf.MAX_ROOMS - 1)   # the room the booker pays for now (0 = first room)
 
 
 class BookingFlowIn(_Strict):
@@ -88,6 +97,19 @@ class GroupPaymentIn(_Strict):
     method: Method
     reference: Optional[str] = Field(None, max_length=200)
     payment_account_id: Optional[UUID] = None
+
+
+class SentIn(_Strict):
+    via: Literal["whatsapp", "sms", "email"]
+
+
+class HoldIn(_Strict):
+    hours: Optional[int] = Field(None, ge=1, le=720)
+    hold_until: Optional[str] = Field(None, max_length=40)
+
+
+class ReleaseIn(_Strict):
+    reason: Optional[str] = Field(None, max_length=300)
 
 
 class AskIn(_Strict):
@@ -151,6 +173,46 @@ def pay_group(group_id: UUID, body: GroupPaymentIn, db=Depends(get_supabase), or
     try:
         return ok(data=bf.pay_group(db, _org_id(org), _user_id(org), group_id, body.amount_kobo, body.method, body.reference,
                                     str(body.payment_account_id) if body.payment_account_id else None))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.get("/hospitality/booking-groups/{group_id}/payment-requests")
+def group_payment_requests(group_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_front_desk(org):
+        return _deny()
+    try:
+        return ok(data=bf.payment_requests(db, _org_id(org), group_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/reservations/{reservation_id}/payment-details-sent")
+def payment_details_sent(reservation_id: UUID, body: SentIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_front_desk(org):
+        return _deny()
+    try:
+        return ok(data=bf.mark_sent(db, _org_id(org), _user_id(org), reservation_id, body.via))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/booking-groups/{group_id}/hold")
+def extend_group_hold(group_id: UUID, body: HoldIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_front_desk(org):
+        return _deny()
+    try:
+        return ok(data=bf.extend_hold(db, _org_id(org), _user_id(org), group_id, body.model_dump()))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/booking-groups/{group_id}/release-unpaid")
+def release_group_unpaid(group_id: UUID, body: ReleaseIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_front_desk(org):
+        return _deny()
+    try:
+        return ok(data=bf.release_unpaid(db, _org_id(org), _user_id(org), group_id, body.reason))
     except hosp.HospError as e:
         return _fail(e)
 

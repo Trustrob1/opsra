@@ -2,14 +2,18 @@
  * frontend/src/modules/hospitality/BookingGroupPanel.jsx
  * BOOKING-FLOW-1 (stage C) — a group booking: the rooms with each room's bill, the group total, one payment for all
  * the rooms, and a request for a group discount. Slides in from the right like a single booking.
+ * BOOKING-FLOW-2: when each guest pays their own room it also shows who has paid, the hold deadline, sends each guest their
+ * payment details (WhatsApp, SMS or email opens with the message typed), extends the hold, and releases the rooms nobody paid for.
  */
 import { useCallback, useEffect, useState } from 'react'
 import { X } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, btnG, disabled, errBox, nairaShort } from '../inventory/stockUi'
 import {
-  getBookingGroup, payBookingGroup, askGroupDiscount, getPaymentAccounts, hospError, toKobo, toNaira, niceDay,
+  getBookingGroup, payBookingGroup, askGroupDiscount, getPaymentAccounts, getPaymentRequests, markPaymentDetailsSent, extendGroupHold, releaseUnpaidRooms,
+  hospError, toKobo, toNaira, niceDay,
 } from '../../services/hospitality.service'
+import { sendLink, bestVia, VIA } from './payLinks'
 
 const METHODS = [['cash', 'Cash'], ['pos', 'POS'], ['bank_transfer', 'Bank transfer'], ['ussd', 'USSD'], ['other', 'Other']]
 const STATUS = { confirmed: 'Booked', held: 'Held', checked_in: 'In house', checked_out: 'Checked out', cancelled: 'Cancelled', no_show: 'No-show' }
@@ -24,9 +28,16 @@ export default function BookingGroupPanel({ groupId, propertyId, canAct, onClose
   const [mode, setMode] = useState('')    // '' | pay | discount
   const [f, setF] = useState({ amount: '', method: 'cash', account: '', reference: '', percent: '', reason: '' })
   const [accts, setAccts] = useState([])
+  const [pr, setPr] = useState(null)                 // BOOKING-FLOW-2: payment details per room (when each guest pays their own)
+  const [confirmRelease, setConfirmRelease] = useState(false)
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }))
 
-  const load = useCallback(() => { getBookingGroup(groupId).then(setG).catch((e) => setErr(hospError(e))) }, [groupId])
+  const load = useCallback(() => {
+    getBookingGroup(groupId).then((x) => {
+      setG(x)
+      if (x.hold?.mode === 'guests') getPaymentRequests(groupId).then(setPr).catch(() => setPr(null))
+    }).catch((e) => setErr(hospError(e)))
+  }, [groupId])
   useEffect(() => { load() }, [load])
   useEffect(() => { if (propertyId) getPaymentAccounts(propertyId, true).then(setAccts).catch(() => setAccts([])) }, [propertyId])
 
@@ -39,6 +50,16 @@ export default function BookingGroupPanel({ groupId, propertyId, canAct, onClose
   const pct = Number(f.percent)
   const roomTotal = g ? g.reservations.filter((r) => ['confirmed', 'held', 'checked_in'].includes(r.status)).reduce((s, r) => s + (r.folio?.room_kobo || 0), 0) : 0
   const discWhy = !(pct > 0 && pct <= 100) ? 'Enter a percentage between 1 and 100.' : f.reason.trim().length < 3 ? 'Say what the discount is for.' : ''
+
+  const leftText = (sec) => (sec == null ? '' : sec >= 7200 ? `${Math.floor(sec / 3600)}h left` : sec >= 60 ? `${Math.floor(sec / 60)} min left` : 'less than a minute left')
+  const whenText = (iso) => new Date(iso).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  const sendTo = async (row) => {
+    const via = bestVia(pr.send_via, row)
+    if (!via) { setErr('There is no phone or email for this guest. Open their booking to add one.'); return }
+    setErr(''); setOk('')
+    window.open(sendLink(via, row), '_blank', 'noopener')          // the front desk presses send in that app
+    try { await markPaymentDetailsSent(row.reservation_id, via); setOk(`Opened ${(VIA.find(([k]) => k === via) || [])[1]} for ${row.guest_name}. Press send there. Marked as sent.`); load() } catch (e) { setErr(hospError(e)) }
+  }
 
   const go = async (fn, done) => {
     setBusy(true); setErr(''); setOk('')
@@ -68,6 +89,40 @@ export default function BookingGroupPanel({ groupId, propertyId, canAct, onClose
                   <button type="button" style={btnG} onClick={() => { setMode('discount'); setErr(''); setOk('') }}>Ask for a group discount</button>
                 </div>)}
             </div>
+
+            {pr && g.hold?.mode === 'guests' && (
+              <div style={{ ...card, display: 'grid', gap: 10, borderColor: pr.hold.expired ? '#E5C27A' : undefined, background: pr.hold.expired ? '#FFFBF2' : undefined }} aria-label="Who has paid">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <strong style={{ color: ds.dark, fontSize: 16, flex: 1 }}>Who has paid</strong>
+                  <span style={{ fontSize: 13, fontWeight: 700, padding: '4px 10px', borderRadius: 999, background: pr.hold.expired ? '#FFF1D6' : '#E8EEFD', color: pr.hold.expired ? '#8A5A00' : ds.tealDark }}>
+                    {pr.hold.expired ? `The hold ended ${whenText(pr.hold.until)}` : `Pay by ${whenText(pr.hold.until)} · ${leftText(pr.hold.seconds_left)}`}</span>
+                </div>
+                <div style={{ height: 10, borderRadius: 5, background: '#E3E7EE', overflow: 'hidden' }} aria-hidden="true">
+                  <div style={{ width: `${pr.totals.paid_kobo + pr.totals.owed_kobo > 0 ? Math.round(100 * pr.totals.paid_kobo / (pr.totals.paid_kobo + pr.totals.owed_kobo)) : 0}%`, height: '100%', background: '#136B3A' }} /></div>
+                <div style={{ color: ds.gray, fontSize: 14 }}>{pr.totals.rooms_paid} of {pr.totals.rooms} rooms paid · {money(pr.totals.owed_kobo)} still owed</div>
+                {pr.hold.expired && pr.totals.owed_kobo > 0 && <div style={{ color: '#7A5300', fontSize: 14.5 }}>Nothing is released automatically. A room with a payment recorded is never released.</div>}
+                {pr.rooms.map((r) => (
+                  <div key={r.reservation_id} style={{ borderTop: `1px solid ${ds.border}`, paddingTop: 10, display: 'grid', gap: 6 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, color: ds.dark }}>
+                      <strong>Room {r.unit_number} · {r.guest_name}</strong><strong>{money(r.state === 'paid' ? r.paid_kobo : r.owed_kobo)}</strong></div>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: 12.5, fontWeight: 700, padding: '3px 9px', borderRadius: 999,
+                        background: r.state === 'paid' ? '#DDF3E6' : r.state === 'part' ? '#FFF1D6' : r.state === 'released' ? '#EEF0F4' : '#FFF1D6', color: r.state === 'paid' ? '#136B3A' : r.state === 'released' ? '#3B4254' : '#8A5A00' }}>
+                        {{ paid: 'Paid in full', part: 'Part paid', unpaid: r.sent_at ? 'Waiting' : 'Not sent', released: 'Released' }[r.state]}</span>
+                      <span style={{ color: ds.gray, fontSize: 13.5, flex: 1 }}>{r.sent_at ? `Sent by ${(VIA.find(([k]) => k === r.sent_via) || [])[1] || ''} ${whenText(r.sent_at)}` : (r.phone || r.email || 'No contact yet')}</span>
+                      {canAct && (r.state === 'unpaid' || r.state === 'part') && <button type="button" style={{ ...btnG, minHeight: 38, fontSize: 14 }} onClick={() => sendTo(r)}>{r.sent_at ? 'Send again' : 'Send details'}</button>}
+                      {canAct && (r.state === 'unpaid' || r.state === 'part') && <button type="button" style={{ ...btnP, minHeight: 38, fontSize: 14 }} onClick={() => onOpenBooking(r.reservation_id)}>Record payment</button>}
+                    </div>
+                  </div>))}
+                {canAct && pr.totals.owed_kobo > 0 && (
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', borderTop: `1px solid ${ds.border}`, paddingTop: 10 }}>
+                    <button type="button" style={disabled(btnG, busy)} disabled={busy} onClick={() => go(() => extendGroupHold(groupId, 24), 'The hold is extended by 24 hours.')}>Extend the hold by 24 hours</button>
+                    {!confirmRelease && <button type="button" style={btnG} onClick={() => setConfirmRelease(true)}>Release the unpaid rooms</button>}
+                    {confirmRelease && <>
+                      <button type="button" style={disabled(btnP, busy)} disabled={busy} onClick={() => { setConfirmRelease(false); go(() => releaseUnpaidRooms(groupId), 'The unpaid rooms are released. Rooms with a payment were kept.') }}>Yes, release rooms nobody has paid for</button>
+                      <button type="button" style={btnG} onClick={() => setConfirmRelease(false)}>Keep them</button></>}
+                  </div>)}
+              </div>)}
 
             {mode === 'pay' && (
               <div style={{ ...card, display: 'grid', gap: 10 }}>

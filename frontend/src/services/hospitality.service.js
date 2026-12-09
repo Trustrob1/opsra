@@ -254,3 +254,8 @@ export const askGroupDiscount    = (gid, body) => api.post(`/api/v1/hospitality/
 export const getBookingDiscountRequests = (rid) => api.get(`${R(rid)}/discount-requests`).then(d)
 export const getDiscountRequests = (id, status = 'pending') => api.get(`${P(id)}/discount-requests`, { params: { status } }).then(d)
 export const decideDiscount      = (qid, approve, note) => api.post(`/api/v1/hospitality/discount-requests/${qid}/decide`, { approve, note: note || null }).then(d)
+// BOOKING-FLOW-2: each guest pays their own room; the hold deadline
+export const getPaymentRequests  = (gid) => api.get(`/api/v1/hospitality/booking-groups/${gid}/payment-requests`).then(d)
+export const markPaymentDetailsSent = (rid, via) => api.post(`${R(rid)}/payment-details-sent`, { via }).then(d)
+export const extendGroupHold     = (gid, hours = 24) => api.post(`/api/v1/hospitality/booking-groups/${gid}/hold`, { hours }).then(d)
+export const releaseUnpaidRooms  = (gid, reason) => api.post(`/api/v1/hospitality/booking-groups/${gid}/release-unpaid`, { reason: reason || null }).then(d)

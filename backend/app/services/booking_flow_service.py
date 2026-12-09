@@ -12,11 +12,16 @@ BOOKING-FLOW-1 (stages B, C, D) - the New booking flow on the front desk.
                      a discount bigger than the limit the manager set. A manager approves or declines; an approved
                      discount goes on the bill (shared across the rooms of a group) with who asked and who approved.
 
+BOOKING-FLOW-2 adds the guided flow's "who is paying" choice: when each guest pays their own room, the rooms are held
+until a deadline, each guest gets their own amount (payment_requests), the front desk marks it sent, extends the hold, or
+releases the rooms that were not paid.
+
 Money is in kobo. Every id is checked against org_id in the services this file calls.
 """
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from app.services import folio_service as folio
@@ -26,7 +31,9 @@ from app.services import reservation_service as rs
 logger = logging.getLogger(__name__)
 
 MAX_ROOMS = 10
-PAY_KINDS = ("deposit", "full", "other", "later")
+PAY_KINDS = ("deposit", "full", "other", "later", "guests")
+SEND_VIA = ("whatsapp", "sms", "email")
+MAX_HOLD_DAYS = 30
 BILLABLE = ("confirmed", "held", "checked_in")
 
 
@@ -346,7 +353,191 @@ def get_group(db, org_id: str, group_id: Any, can_view_id: bool = False) -> dict
             totals["paid_kobo"] += f["net_paid_kobo"]
             totals["balance_kobo"] += max(0, f["balance_kobo"])
             totals["deposit_outstanding_kobo"] += f["deposit_outstanding_kobo"]
-    return {"group": g, "reservations": dec, "totals": totals}
+    return {"group": g, "reservations": dec, "totals": totals, "hold": _hold_view(g)}
+
+
+# ---------------------------------------------------------------- guests paying their own rooms
+
+def _split_contact(raw: Any) -> tuple:
+    """A phone or an email typed in one box. Returns (phone, email); either may be None."""
+    s = str(raw or "").strip()
+    if not s:
+        return None, None
+    return (None, s[:200]) if "@" in s else (s[:40], None)
+
+
+def _now_utc() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _parse_time(value: Any) -> Optional[datetime]:
+    if not value:
+        return None
+    try:
+        t = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+
+
+def _hold_until(body: dict) -> datetime:
+    """When the held rooms must be paid by: an exact time, or this many hours from now (default 24)."""
+    now = _now_utc()
+    if body.get("hold_until"):
+        until = _parse_time(body["hold_until"])
+        if not until:
+            raise rs._bad("Choose a valid time to hold the rooms until.", "hold_until")
+    else:
+        hours = body.get("hold_hours")
+        hours = 24 if hours is None else hours
+        if isinstance(hours, bool) or not isinstance(hours, int) or hours < 1:
+            raise rs._bad("Hold the rooms for at least 1 hour.", "hold_hours")
+        until = now + timedelta(hours=hours)
+    if until < now + timedelta(minutes=30):
+        raise rs._bad("Hold the rooms for at least 1 hour from now.", "hold_until")
+    if until > now + timedelta(days=MAX_HOLD_DAYS):
+        raise rs._bad(f"A hold can last up to {MAX_HOLD_DAYS} days.", "hold_until")
+    return until
+
+
+def _hold_view(g: dict) -> dict:
+    until = _parse_time(g.get("hold_until"))
+    mode = g.get("payment_mode") or "booker"
+    if mode != "guests" or not until:
+        return {"mode": mode, "until": None, "expired": False, "seconds_left": None}
+    left = int((until - _now_utc()).total_seconds())
+    return {"mode": mode, "until": until.isoformat(), "expired": left <= 0, "seconds_left": max(0, left)}
+
+
+def _day(value: Any) -> str:
+    try:
+        return datetime.fromisoformat(str(value)[:10]).strftime("%a %-d %b")
+    except Exception:
+        try:
+            return datetime.fromisoformat(str(value)[:10]).strftime("%a %d %b").replace(" 0", " ")
+        except Exception:
+            return str(value)
+
+
+def _local(prop: dict, t: datetime) -> str:
+    try:
+        from zoneinfo import ZoneInfo
+        loc = t.astimezone(ZoneInfo(prop.get("timezone") or "Africa/Lagos"))
+    except Exception:
+        loc = t.astimezone(timezone(timedelta(hours=1)))
+    return f"{_day(loc.date().isoformat())}, {loc.strftime('%H:%M')}"
+
+
+def _naira(kobo: int) -> str:
+    return f"\u20a6{kobo / 100:,.0f}" if kobo % 100 == 0 else f"\u20a6{kobo / 100:,.2f}"
+
+
+def _account_for(db, org_id: str, g: dict) -> Optional[dict]:
+    """The bank account whose details go to guests: the one chosen for this group, else the property's first active bank account."""
+    accts = [a for a in folio.list_accounts(db, org_id, g["property_id"], active_only=True) if a.get("kind") == "bank"]
+    if g.get("payment_account_id"):
+        for a in accts:
+            if str(a["id"]) == str(g["payment_account_id"]):
+                return a
+    return accts[0] if accts else None
+
+
+def _message(prop: dict, g: dict, r: dict, owed: int, acct: Optional[dict], type_name: str, unit_number: Any) -> str:
+    first = (str(r.get("guest_name") or "").split() or ["there"])[0]
+    room = f"{type_name} {unit_number}".strip() if unit_number else (type_name or "a room")
+    until = _parse_time(g.get("hold_until"))
+    pay_to = (f" Pay to {acct.get('bank_name')}, {acct.get('account_number')}"
+              f"{', ' + acct['account_name'] if acct.get('account_name') else ''}.") if acct else " Pay at the front desk."
+    by = f" Please pay by {_local(prop, until)} or the room will be released." if until else ""
+    return (f"Hello {first}, a room is held for you at {prop.get('name')}: {room}, {_day(r.get('check_in'))} to {_day(r.get('check_out'))}. "
+            f"Amount to pay: {_naira(owed)}.{pay_to}{by} Reply to this message once you have paid.")
+
+
+def payment_requests(db, org_id: str, group_id: Any) -> dict:
+    """What each room's guest owes, who to send it to, and the message to send (the front desk sends it from the screen)."""
+    g = _group(db, org_id, group_id)
+    prop = rs._property(db, org_id, g["property_id"])
+    rows = _group_rows(db, org_id, g["id"])
+    rows.sort(key=lambda r: (str(r.get("check_in")), str(r.get("created_at"))))
+    dec = rs._decorate(rows, rs._all_units(db, org_id, g["property_id"]), hosp.list_unit_types(db, org_id, g["property_id"]), False)
+    acct = _account_for(db, org_id, g)
+    out = []
+    for r in dec:
+        v = folio._view(db, org_id, r)
+        owed = max(0, v["balance_kobo"])
+        if r.get("status") in ("cancelled", "no_show"):
+            state = "released"
+        elif owed <= 0:
+            state = "paid"
+        elif v["net_paid_kobo"] > 0:
+            state = "part"
+        else:
+            state = "unpaid"
+        out.append({"reservation_id": r["id"], "unit_number": r.get("unit_number"), "type_name": r.get("type_name"),
+                    "guest_name": r.get("guest_name"), "phone": r.get("guest_phone"), "email": r.get("guest_email"),
+                    "room_kobo": v["charges_kobo"], "paid_kobo": v["net_paid_kobo"], "owed_kobo": owed, "state": state,
+                    "status": r.get("status"), "sent_at": r.get("payment_details_sent_at"), "sent_via": r.get("payment_details_via"),
+                    "message": _message(prop, g, r, owed, acct, r.get("type_name") or "", r.get("unit_number")) if state in ("unpaid", "part") else None,
+                    "subject": f"Your room at {prop.get('name')}"})
+    return {"group": g, "hold": _hold_view(g), "hotel_name": prop.get("name"), "send_via": g.get("send_via"),
+            "account": ({k: acct.get(k) for k in ("label", "bank_name", "account_name", "account_number")} if acct else None),
+            "rooms": out,
+            "totals": {"owed_kobo": sum(x["owed_kobo"] for x in out), "paid_kobo": sum(x["paid_kobo"] for x in out),
+                       "rooms_paid": sum(1 for x in out if x["state"] == "paid"), "rooms": sum(1 for x in out if x["state"] != "released")}}
+
+
+def mark_sent(db, org_id: str, user_id: Optional[str], reservation_id: Any, via: Any) -> dict:
+    if via not in SEND_VIA:
+        raise rs._bad("Choose WhatsApp, SMS or email.", "via")
+    r = rs._reservation(db, org_id, reservation_id)
+    patch = {"payment_details_sent_at": rs._now(), "payment_details_via": via}
+    db.table("reservations").update(patch).eq("org_id", org_id).eq("id", r["id"]).execute()
+    rs._event(db, org_id, r["id"], "payment_details_sent", user_id, {"via": via})
+    return {"reservation_id": r["id"], **patch}
+
+
+def _hold_group(db, org_id: str, group_id: Any) -> dict:
+    g = _group(db, org_id, group_id)
+    if (g.get("payment_mode") or "booker") != "guests":
+        raise hosp.HospError("INVALID_STATE", "This booking has no hold time to change.", 409)
+    return g
+
+
+def extend_hold(db, org_id: str, user_id: Optional[str], group_id: Any, body: dict) -> dict:
+    """Give the guests more time. Counts from the later of now and the current deadline."""
+    g = _hold_group(db, org_id, group_id)
+    if body.get("hold_until"):
+        until = _hold_until(body)
+    else:
+        hours = body.get("hours")
+        hours = 24 if hours is None else hours
+        if isinstance(hours, bool) or not isinstance(hours, int) or not 1 <= hours <= 24 * MAX_HOLD_DAYS:
+            raise rs._bad("Extend the hold by 1 hour up to 30 days.", "hours")
+        base = max(_now_utc(), _parse_time(g.get("hold_until")) or _now_utc())
+        until = base + timedelta(hours=hours)
+        if until > _now_utc() + timedelta(days=MAX_HOLD_DAYS):
+            raise rs._bad(f"A hold can last up to {MAX_HOLD_DAYS} days from now.", "hours")
+    db.table("booking_groups").update({"hold_until": until.isoformat()}).eq("org_id", org_id).eq("id", g["id"]).execute()
+    return payment_requests(db, org_id, g["id"])
+
+
+def release_unpaid(db, org_id: str, user_id: Optional[str], group_id: Any, reason: Any = None) -> dict:
+    """Cancel the rooms nobody has paid anything for. A room with any payment recorded, or a guest already in the house, stays."""
+    g = _group(db, org_id, group_id)
+    why = hosp._text(reason, "reason", 300, required=False) or "Not paid before the hold ended"
+    released, kept, errors = [], [], []
+    for r in _group_rows(db, org_id, g["id"]):
+        if r.get("status") not in ("confirmed", "held"):
+            continue
+        if folio._view(db, org_id, r)["net_paid_kobo"] > 0:
+            kept.append(r["id"])
+            continue
+        try:
+            rs.cancel(db, org_id, user_id, r["id"], why)
+            released.append(r["id"])
+        except hosp.HospError as e:
+            errors.append({"reservation_id": r["id"], "message": e.message})
+    return {"released": released, "kept": kept, "errors": errors, **payment_requests(db, org_id, g["id"])}
 
 
 # ---------------------------------------------------------------- the booking itself
@@ -367,6 +558,8 @@ def _plan_payment(db, org_id: str, user_id: Optional[str], pay_body: Optional[di
         return {"status": "failed", "error": {"code": "VALIDATION_ERROR", "message": "Choose deposit, full payment, another amount or pay later.", "field": "payment"}}
     if kind == "later":
         return {"status": "later"}
+    if kind == "guests":
+        return _plan_guest_payments(db, org_id, user_id, pay_body, created)
     try:
         views = [folio._view(db, org_id, r) for r in created]
         due = {"deposit": sum(v["deposit_outstanding_kobo"] for v in views),
@@ -395,6 +588,31 @@ def _plan_payment(db, org_id: str, user_id: Optional[str], pay_body: Optional[di
         return {"status": "failed", "error": {"code": "INTEGRATION_ERROR", "message": "Could not record the payment. Open the booking and take it from the bill.", "field": None}}
 
 
+def _plan_guest_payments(db, org_id: str, user_id: Optional[str], pay_body: dict, created: list) -> dict:
+    """Each guest pays their own room. Nothing is charged here except, if asked, the room the booker pays for now."""
+    out = {"status": "hold", "rooms": len(created), "error": None}
+    idx = pay_body.get("pay_now_room")
+    if idx is None:
+        return out
+    try:
+        if isinstance(idx, bool) or not isinstance(idx, int) or not 0 <= idx < len(created):
+            raise rs._bad("Choose which room the booker is paying for.", "pay_now_room")
+        if not pay_body.get("method"):
+            raise rs._bad("Choose how the booker is paying.", "method")
+        owed = max(0, folio._view(db, org_id, created[idx])["balance_kobo"])
+        if owed <= 0:
+            return out
+        res = folio.record_payment(db, org_id, user_id, created[idx]["id"], owed, pay_body["method"], pay_body.get("reference"),
+                                   None, pay_body.get("payment_account_id"))
+        out.update(amount_kobo=owed, receipts=[res["receipt"]], paid_room=created[idx]["id"])
+    except hosp.HospError as e:
+        out["error"] = {"code": e.code, "message": e.message, "field": e.field}
+    except Exception:
+        logger.warning("booking flow: booker's room payment failed", exc_info=True)
+        out["error"] = {"code": "INTEGRATION_ERROR", "message": "Could not record the payment. Take it from the booking.", "field": None}
+    return out
+
+
 def create_booking(db, org_id: str, user_id: Optional[str], body: dict, is_manager: bool = False) -> dict:
     prop = rs._property(db, org_id, body.get("property_id"))
     rooms = _clean_rooms(body)
@@ -402,6 +620,15 @@ def create_booking(db, org_id: str, user_id: Optional[str], body: dict, is_manag
     lead = hosp._text(body.get("guest_name"), "guest_name", 120)
     if not lead:
         raise rs._bad("Enter the guest's name.", "guest_name")
+    pay_in = body.get("payment") or {}
+    guests_pay = pay_in.get("kind") == "guests"
+    hold_until = None
+    if guests_pay:
+        if not multi:
+            raise rs._bad("Each guest paying their own room needs two or more rooms.", "payment")
+        if pay_in.get("send_via") not in (None, *SEND_VIA):
+            raise rs._bad("Choose WhatsApp, SMS or email.", "send_via")
+        hold_until = _hold_until(pay_in)
     group = None
     created: list = []
     try:
@@ -410,16 +637,19 @@ def create_booking(db, org_id: str, user_id: Optional[str], body: dict, is_manag
             rows = rs._rows(db.table("booking_groups").insert({
                 "org_id": org_id, "property_id": prop["id"], "name": gname, "lead_name": lead,
                 "lead_phone": (body.get("guest_phone") or None), "lead_email": (body.get("guest_email") or None),
-                "created_by": user_id, "created_at": rs._now()}).execute())
+                "created_by": user_id, "created_at": rs._now(),
+                **({"payment_mode": "guests", "hold_until": hold_until.isoformat(), "send_via": pay_in.get("send_via"),
+                    "payment_account_id": pay_in.get("payment_account_id")} if guests_pay else {})}).execute())
             if not rows:
                 raise hosp.HospError("INTEGRATION_ERROR", "Could not save that. Please try again.", 503)
             group = rows[0]
         for n, room in enumerate(rooms, start=1):
+            own_phone, own_email = _split_contact(room.get("guest_contact"))
             one = {"property_id": prop["id"], "unit_type_id": room.get("unit_type_id"), "unit_id": room.get("unit_id"),
                    "check_in": body.get("check_in"), "check_out": body.get("check_out"),
                    "adults": room.get("adults", 1), "children": room.get("children", 0),
-                   "guest_name": (room.get("guest_name") or lead), "guest_phone": body.get("guest_phone"),
-                   "guest_email": body.get("guest_email"), "source": body.get("source") or "staff", "notes": body.get("notes")}
+                   "guest_name": (room.get("guest_name") or lead), "guest_phone": own_phone or body.get("guest_phone"),
+                   "guest_email": own_email or body.get("guest_email"), "source": body.get("source") or "staff", "notes": body.get("notes")}
             if not multi and body.get("check_in_now"):
                 one.update({"check_in_now": True, "id_type": body.get("id_type"), "id_number": body.get("id_number"),
                             "override_reason": body.get("override_reason")})

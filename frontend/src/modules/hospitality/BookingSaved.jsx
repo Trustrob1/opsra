@@ -2,6 +2,7 @@
  * frontend/src/modules/hospitality/BookingSaved.jsx
  * BOOKING-FLOW-1 — the "Booking saved" screen after the New booking flow. Says what happened (booking, payment, discount,
  * check-in), and offers the next steps: take payment, open the booking or group, or start another booking.
+ * BOOKING-FLOW-2: when each guest pays their own room the rooms are held; this screen says until when and leads to sending the details.
  */
 import { CheckCircle2, AlertTriangle, Clock } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -18,11 +19,13 @@ const Line = ({ tone, Icon, children }) => {
 }
 
 export default function BookingSaved({ result, onOpen, onOpenGroup, onPay, onAnother, onToday }) {
-  const { group, reservations: rs, discount: dsc, payment: pay, not_checked_in: held, totals } = result
+  const { group, reservations: rs, discount: dsc, payment: pay, not_checked_in: notIn, totals } = result
   const first = rs[0]
   const many = rs.length > 1
   const owed = totals.balance_kobo
   const checkedIn = rs.filter((r) => r.status === 'checked_in').length
+  const held = pay.status === 'hold'
+  const until = group?.hold_until ? new Date(group.hold_until).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''
   return (
     <div style={{ ...card, maxWidth: 640, margin: '0 auto', display: 'grid', gap: 14 }} aria-label="Booking saved">
       <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -46,6 +49,9 @@ export default function BookingSaved({ result, onOpen, onOpenGroup, onPay, onAno
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 16, color: ds.dark }}><span>Still to pay</span><strong>{money(owed)}</strong></div>
       </div>
 
+      {held && <Line tone="warn" Icon={Clock}>The rooms are held until {until}. Each guest pays their own room. Send them their payment details from the group.</Line>}
+      {held && pay.paid_room && <Line tone="ok" Icon={CheckCircle2}>Payment of {money(pay.amount_kobo)} taken for the booker’s room. {pay.receipts?.length ? `Receipt ${pay.receipts.map((x) => x.number).join(', ')}.` : ''}</Line>}
+      {held && pay.error && <Line tone="bad" Icon={AlertTriangle}>The booker’s payment was not taken: {pay.error.message} Take it from the booking.</Line>}
       {pay.status === 'paid' && <Line tone="ok" Icon={CheckCircle2}>Payment of {money(pay.amount_kobo)} taken{many ? ` and shared across ${pay.rooms} rooms` : ''}. {pay.receipts?.length ? `Receipt${pay.receipts.length > 1 ? 's' : ''} ${pay.receipts.map((x) => x.number).join(', ')}.` : ''}</Line>}
       {pay.status === 'partial' && <Line tone="bad" Icon={AlertTriangle}>Only part of the payment was recorded ({money(pay.amount_kobo)}). {pay.error?.message} Take the rest from the booking.</Line>}
       {pay.status === 'failed' && <Line tone="bad" Icon={AlertTriangle}>The booking is saved, but the payment was not taken: {pay.error?.message} Take it from the booking.</Line>}
@@ -54,11 +60,12 @@ export default function BookingSaved({ result, onOpen, onOpenGroup, onPay, onAno
       {dsc.status === 'requested' && <Line tone="warn" Icon={Clock}>Discount of {money(dsc.amount_kobo)} is waiting for a manager to approve (your limit is {dsc.limit_pct}%). It goes on the bill once they do.</Line>}
       {dsc.status === 'failed' && <Line tone="bad" Icon={AlertTriangle}>The discount was not added: {dsc.error?.message} Add it from the bill.</Line>}
       {many && checkedIn > 0 && <Line tone="ok" Icon={CheckCircle2}>{checkedIn} of {rs.length} rooms checked in.</Line>}
-      {(held || []).map((h) => <Line key={h.reservation_id} tone="warn" Icon={AlertTriangle}>{h.message} That room stays booked; check the guest in from Today.</Line>)}
+      {(notIn || []).map((h) => <Line key={h.reservation_id} tone="warn" Icon={AlertTriangle}>{h.message} That room stays booked; check the guest in from Today.</Line>)}
 
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-        {owed > 0 && <button type="button" style={btnP} onClick={onPay}>Take payment</button>}
-        <button type="button" style={owed > 0 ? btnG : btnP} onClick={many ? onOpenGroup : () => onOpen(first.id)}>{many ? 'See all the rooms' : 'Open the booking'}</button>
+        {held && <button type="button" style={btnP} onClick={onOpenGroup}>Send payment details</button>}
+        {!held && owed > 0 && <button type="button" style={btnP} onClick={onPay}>Take payment</button>}
+        <button type="button" style={btnG} onClick={many ? onOpenGroup : () => onOpen(first.id)}>{many ? 'See all the rooms' : 'Open the booking'}</button>
         <button type="button" style={btnG} onClick={onAnother}>New booking</button>
         <button type="button" style={btnG} onClick={onToday}>Back to Today</button>
       </div>
