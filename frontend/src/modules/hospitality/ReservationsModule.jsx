@@ -21,7 +21,7 @@ import ReservationDetail from './ReservationDetail'
 import BookingForm from './BookingForm'
 import TodayRow, { Chip, StayingRow } from './TodayRow'     // TODAY-DESK-1
 import ReservationSearch from './ReservationSearch'     // TODAY-DESK-1d
-import { Plus } from 'lucide-react'
+import { ArrowLeft, Plus } from 'lucide-react'
 import { SectionHead, NoneLine } from './SectionHead'
 import { GuestsTable } from './RoomsBoard'   // HOSP-8a
 
@@ -255,15 +255,20 @@ export default function ReservationsModule() {
             <select aria-label="Property" value={propertyId} onChange={(e) => setPropertyId(e.target.value)} style={{ minHeight: 44, borderRadius: 10, border: `1.5px solid ${ds.border}`, padding: '0 12px', fontSize: 14 }}>
               {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
           <ReservationSearch key={property.id} property={property} canAct={canAct} refreshKey={bump} onOpen={openBooking} />
-          {canAct && <button type="button" style={{ ...btnP, minHeight: 44 }} onClick={() => { setPrefill(null); setTab('new') }}><Plus size={18} aria-hidden="true" />New booking</button>}
+          {canAct && tab !== 'new' && <button type="button" style={{ ...btnP, minHeight: 44 }} onClick={() => { setPrefill(null); setTab('new') }}><Plus size={18} aria-hidden="true" />New booking</button>}
         </div>
       </div>
-      <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
+      {tab === 'new' && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 16, flexWrap: 'wrap' }}>
+          <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setTab('today'); setPrefill(null) }}><ArrowLeft size={16} aria-hidden="true" />Today</button>
+          <h2 style={{ margin: 0, fontSize: 20, color: ds.dark }}>New booking</h2>
+        </div>)}
+      {tab !== 'new' && <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
         {TABS.filter(([id]) => !['new', 'inhouse', 'blocks'].includes(id)).map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => { setTab(id); if (id !== 'new') setPrefill(null) }} style={{ ...pill(tab === id), display: 'inline-flex', alignItems: 'center' }}>{label}{id === 'today' && <Badge n={(counts.desk_requests || 0) + (counts.reception_calls || 0)} />}</button>))}
         <MoreMenu active={tab === 'blocks'} items={[['blocks', 'Room blocks']]} onPick={(id) => { setTab(id); setPrefill(null) }} />
         <span style={{ marginLeft: 'auto' }}><SoundToggle /></span>
-      </div>
+      </div>}
       {tab !== 'today' && waiting.length > 0 && (
         <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', background: '#FFF1D6', border: '1px solid #F0D9A0', borderRadius: 12, padding: '10px 16px', marginBottom: 16, fontFamily: ds.fontDm }}>
           <Chip tone="warn">Needs you now</Chip>
@@ -275,7 +280,7 @@ export default function ReservationsModule() {
       {tab === 'inhouse' && <GuestsTable key={property.id} property={property} onOpen={openBooking} />}
       {tab === 'calendar' && <ReservationCalendar key={property.id} property={property} refreshKey={bump} onOpen={openBooking}
         onBookFrom={(day, unit) => { if (!canAct || day < isoToday()) return; setPrefill({ check_in: day, check_out: addDays(day, 1), unit }); setTab('new') }} />}
-      {tab === 'new' && canAct && <BookingForm key={`${property.id}-${prefill?.check_in || ''}`} property={property} prefill={prefill}
+      {tab === 'new' && canAct && <BookingForm key={`${property.id}-${prefill?.check_in || ''}-${prefill?.unit?.id || ''}`} property={property} prefill={prefill}
         onBooked={(r) => { changed(); setPrefill(null); setTab('today'); openBooking(r.id) }} />}
       {tab === 'all' && <AllTab key={property.id} property={property} refreshKey={bump} onOpen={openBooking} />}
       {tab === 'blocks' && <BlocksTab key={property.id} property={property} canManage={canManage} />}
