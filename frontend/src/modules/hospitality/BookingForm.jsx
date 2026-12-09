@@ -56,6 +56,8 @@ export default function BookingForm({ property, prefill, onBooked }) {
   const [payTouched, setPayTouched] = useState(false)
   const [hold, setHold] = useState({ kind: 'hours', hours: 24, at: '' })
   const [via, setVia] = useState('whatsapp')
+  const [payNote, setPayNote] = useState('')                // says what changed when the payment choice is switched away from 'each guest pays'
+  const [cleared, setCleared] = useState(false)           // the dates changed after rooms were chosen, so those rooms were cleared
   const [payNow, setPayNow] = useState(null)              // guests pay: the room (0-based) the booker pays for now
   const [err, setErr] = useState('')
   const [field, setField] = useState('')
@@ -100,7 +102,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
     const pick = free.find((u) => u.state === 'ready') || free[0]
     if (pick) pickUnit(id, pick.id)
   }
-  const setDates = (a, b) => { setCi(a); setCo(b); setSlots((ps) => ps.map((s) => ({ ...s, typeId: null, unitId: null }))); setOpenSlot(null) }
+  const setDates = (a, b) => { if (slots.some((s) => s.unitId)) setCleared(true); setCi(a); setCo(b); setSlots((ps) => ps.map((s) => ({ ...s, typeId: null, unitId: null }))); setOpenSlot(null) }
   const setMode = (m) => {
     setModeState(m)
     setSlots((ps) => (m === 'one' ? ps.slice(0, 1) : [...ps, ...Array.from({ length: Math.max(0, count - ps.length) }, mkSlot)]))
@@ -108,7 +110,10 @@ export default function BookingForm({ property, prefill, onBooked }) {
   }
   const setCount = (n) => { setCountState(n); setSlots((ps) => (n > ps.length ? [...ps, ...Array.from({ length: n - ps.length }, mkSlot)] : ps.slice(0, n))); setPayNow(null) }
   const sameNames = () => setSlots((ps) => ps.map((s) => ({ ...s, guest_name: '' })))
-  const setPayMode = (m) => { setPayModeState(m); if (m !== 'guests') setPayNow(null); if (m === 'rest') { setPayTouched(true); setPay((x) => ({ ...x, kind: 'deposit' })) } }
+  const setPayMode = (m) => {
+    if (payMode === 'guests' && m !== 'guests') setPayNote(`Each guest no longer pays their own room. The rooms are not held and no payment details will be sent.${payNow !== null ? ' The room you chose to pay now was cleared too.' : ''}`)
+    else setPayNote('')
+    setPayModeState(m); if (m !== 'guests') setPayNow(null); if (m === 'rest') { setPayTouched(true); setPay((x) => ({ ...x, kind: 'deposit' })) } }
   const setPayKind = (k) => { setPayTouched(true); setPay((x) => ({ ...x, kind: k })) }
 
   useEffect(() => {                                        // on the rooms screen, always have the next unfinished room open
@@ -210,7 +215,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
         payment,
       })
       onBooked(r)
-    } catch (e) { setErr(hospError(e, 'Could not save the booking.')); setField(hospErrorField(e) || ''); load(true); window.scrollTo({ top: 0, behavior: 'smooth' }) } finally { setBusy(false) }
+    } catch (e) { setErr(!e?.response ? 'No connection to Opsra. The booking may not have been saved. Check Today before you try again.' : (e.response.status >= 500 && !e.response.data?.error && !e.response.data?.detail) ? 'Opsra had a problem and the booking may not have been saved. Check Today before you try again. If it keeps happening, tell support.' : hospError(e, 'Could not save the booking.')); setField(hospErrorField(e) || ''); load(true); window.scrollTo({ top: 0, behavior: 'smooth' }) } finally { setBusy(false) }
   }
 
   const totalText = rooms.length ? `${money(effective)} · ${rooms.length} room${rooms.length === 1 ? '' : 's'} · ${nights} night${nights === 1 ? '' : 's'}` : `${nights} night${nights === 1 ? '' : 's'}`
@@ -227,7 +232,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
     today, ci, co, nights, av, err, step, mobile, totalText, setDates, mode, setMode, count, setCount, guest, setG, field,
     slots, setSlot, rooms, typeOf, unitOf, taken, setType, pickUnit, suggest, openSlot, setOpenSlot, sameNames, tooMany, canCheckInNow, checkNow,
     bookerHasContact, contactOk, opts, limit, allowed, disc, setDisc, discOk, discKobo, needsApproval, appliedNow, total, effective, depositDue,
-    payMode: eff, setPayMode, payKind, setPayKind, pay, setPay, payKobo, acctKind, acctOpts, hold, setHold, holdText, via, setVia, payNow, setPayNow, shares,
+    cleared, payNote, payMode: eff, setPayMode, payKind, setPayKind, pay, setPay, payKobo, acctKind, acctOpts, hold, setHold, holdText, via, setVia, payNow, setPayNow, shares,
     canNext, why, next, back, go, busy, saveLabel, submit,
   }
 

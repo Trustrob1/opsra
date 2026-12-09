@@ -31,6 +31,7 @@ export default function BookingGroupPanel({ groupId, propertyId, canAct, onClose
   const [accts, setAccts] = useState([])
   const [pr, setPr] = useState(null)                 // BOOKING-FLOW-2: payment details per room (when each guest pays their own)
   const [confirmRelease, setConfirmRelease] = useState(false)
+  const [asked, setAsked] = useState(null)               // { row, via }: the message app was opened; waiting for the front desk to say it was sent
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }))
 
   const load = useCallback(() => {
@@ -59,7 +60,12 @@ export default function BookingGroupPanel({ groupId, propertyId, canAct, onClose
     if (!via) { setErr('There is no phone or email for this guest. Open their booking to add one.'); return }
     setErr(''); setOk('')
     window.open(sendLink(via, row), '_blank', 'noopener')          // the front desk presses send in that app
-    try { await markPaymentDetailsSent(row.reservation_id, via); setOk(`Opened ${(VIA.find(([k]) => k === via) || [])[1]} for ${row.guest_name}. Press send there. Marked as sent.`); load() } catch (e) { setErr(hospError(e)) }
+    setAsked({ row, via })                                         // marked as sent only when they say so
+  }
+  const confirmSent = async () => {
+    const { row, via } = asked
+    setAsked(null)
+    try { await markPaymentDetailsSent(row.reservation_id, via); setOk(`Marked as sent to ${row.guest_name}.`); load() } catch (e) { setErr(hospError(e)) }
   }
 
   const go = async (fn, done) => {
@@ -115,11 +121,23 @@ export default function BookingGroupPanel({ groupId, propertyId, canAct, onClose
                       {canAct && (r.state === 'unpaid' || r.state === 'part') && <button type="button" style={{ ...btnP, minHeight: 38, fontSize: 14 }} onClick={() => onOpenBooking(r.reservation_id)}>Record payment</button>}
                     </div>
                   </div>))}
+                {asked && (
+                  <div role="alert" style={{ padding: '10px 12px', borderRadius: 10, background: '#F2F5FD', border: '1px solid #C9D6F7', display: 'grid', gap: 8 }}>
+                    <div><strong>Did you press send to {asked.row.guest_name}?</strong> <span style={{ color: ds.gray }}>We opened {(VIA.find(([k]) => k === asked.via) || [])[1]} with the message ready. Mark it as sent only after you pressed send there.</span></div>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                      <button type="button" style={btnP} onClick={confirmSent}>Yes, I sent it</button>
+                      <button type="button" style={btnG} onClick={() => setAsked(null)}>Not yet</button>
+                    </div>
+                  </div>)}
                 {canAct && pr.totals.owed_kobo > 0 && (
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', borderTop: `1px solid ${ds.border}`, paddingTop: 10 }}>
                     <button type="button" style={disabled(btnG, busy)} disabled={busy} onClick={() => go(() => extendGroupHold(groupId, 24), 'The hold is extended by 24 hours.')}>Extend the hold by 24 hours</button>
                     {!confirmRelease && <button type="button" style={btnG} onClick={() => setConfirmRelease(true)}>Release the unpaid rooms</button>}
                     {confirmRelease && <>
+                      <div style={{ flexBasis: '100%', fontSize: 14, color: ds.dark }}>
+                        {(() => { const rel = pr.rooms.filter((x) => x.state === 'unpaid' && !(x.paid_kobo > 0)); const keep = pr.rooms.filter((x) => !rel.includes(x) && x.state !== 'released'); const nm = (x) => `room ${x.unit_number} (${x.guest_name})`
+                          return <><div><strong>Will be released:</strong> {rel.length ? rel.map(nm).join(', ') : 'none'}.</div><div style={{ color: ds.gray }}><strong>Will be kept:</strong> {keep.length ? keep.map(nm).join(', ') : 'none'}.</div></> })()}
+                      </div>
                       <button type="button" style={disabled(btnP, busy)} disabled={busy} onClick={() => { setConfirmRelease(false); go(() => releaseUnpaidRooms(groupId), 'The unpaid rooms are released. Rooms with a payment were kept.') }}>Yes, release rooms nobody has paid for</button>
                       <button type="button" style={btnG} onClick={() => setConfirmRelease(false)}>Keep them</button></>}
                   </div>)}

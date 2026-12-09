@@ -5,7 +5,8 @@
  *   1 Dates  2 Rooms needed (one or several)  3 Choose rooms (type, then the actual room number)  4 Guests
  *   5 Payment (who pays, discount, deposit)  6 Review and save
  */
-import { Plus, BedDouble, BedSingle, Sparkles } from 'lucide-react'
+import { useState } from 'react'
+import { Plus, BedDouble, BedSingle, Sparkles, Check, X } from 'lucide-react'
 import ViaIcon from './ViaIcon'
 import { ds } from '../../utils/ds'
 import { lab, inp, btnG, nairaShort } from '../inventory/stockUi'
@@ -66,6 +67,11 @@ export function StepDates({ b }) {
 
 // ------------------------------------------------------------------ 2 One room or several
 export function StepWho({ b }) {
+  const lowerTo = (n) => {
+    const lost = n < b.count ? b.slots.slice(n).filter((x) => x.unitId || x.guest_name.trim() || x.contact.trim()) : []
+    if (lost.length) setLower({ n, lost }); else { setLower(null); b.setCount(n) }
+  }
+  const [lower, setLower] = useState(null)          // a lower room count waiting for the front desk to confirm it
   const many = b.mode === 'many'
   return (
     <StepCard label="Rooms needed">
@@ -76,7 +82,16 @@ export function StepWho({ b }) {
           {many && (
             <div style={{ borderTop: `1px solid ${ds.border}`, paddingTop: 14, display: 'grid', gap: 14 }} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
-                <span style={{ ...lab, margin: 0 }}>How many rooms</span><Counter value={b.count} min={2} max={10} label="rooms" onChange={b.setCount} /></div>
+                <span style={{ ...lab, margin: 0 }}>How many rooms</span><Counter value={b.count} min={2} max={10} label="rooms" onChange={lowerTo} /></div>
+              {lower && (
+                <div role="alert" style={note('warn')}>
+                  <strong>Remove {lower.lost.length === 1 ? 'a room you already filled in' : `${lower.lost.length} rooms you already filled in`}?</strong>
+                  <div style={{ margin: '4px 0 8px' }}>Going down to {lower.n} rooms removes {lower.lost.map((x) => { const u = b.unitOf(x); return `${u ? `room ${u.number}` : 'a room'}${x.guest_name.trim() ? ` (${x.guest_name.trim()})` : ''}` }).join(', ')}.</div>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <button type="button" style={quick(false)} onClick={() => { b.setCount(lower.n); setLower(null) }}>Yes, remove {lower.lost.length === 1 ? 'it' : 'them'}</button>
+                    <button type="button" style={quick(true)} onClick={() => setLower(null)}>Keep {b.count} rooms</button>
+                  </div>
+                </div>)}
               <div><label style={lab} htmlFor="gs-c">Company or group name (optional)</label>
                 <input id="gs-c" style={inp} maxLength={120} value={b.guest.company} onChange={(e) => b.setG('company', e.target.value)} /></div>
             </div>)}
@@ -119,6 +134,7 @@ export function StepRooms({ b }) {
     <StepCard label="Choose rooms">
       <Guide n={3} title={b.mode === 'many' ? 'Choose each room' : 'Choose the room'}
         text={`Pick a type, then tap the room number the guest will have. Only rooms that are free for ${niceDay(b.ci)} to ${niceDay(b.co)} are shown.`} />
+      {b.cleared && !b.slots.some((x) => x.unitId) && <div role="status" style={note('warn')}>You changed the dates, so the rooms you picked before were cleared. Rooms free on the new dates may be different. Choose them again.</div>}
       {!av && <p style={{ color: ds.gray }}>Loading the rooms…</p>}
       {av && av.types.length === 0 && <p style={{ color: ds.gray }}>No room types yet. Add some under Hotel &amp; Shortlets › Rooms and prices.</p>}
       {av && (
@@ -274,6 +290,8 @@ function AmountChoice({ on, title, amount, text, tag, onClick }) {
 const HOLDS = [[6, 'In 6 hours'], [24, 'In 24 hours'], [48, 'In 48 hours']]
 
 function GuestsPay({ b }) {
+  const [moveTo, setMoveTo] = useState(null)          // index of the room the front desk wants to move the pay-now to, waiting for a yes
+  const [undone, setUndone] = useState(null)          // room number whose "pay now" was just undone, to say so
   const h = b.hold
   return (
     <div style={{ display: 'grid', gap: 20, marginTop: 4 }}>
@@ -305,11 +323,25 @@ function GuestsPay({ b }) {
                 <div style={{ flex: '1 1 190px' }}><label style={{ ...lab, marginBottom: 4 }} htmlFor={`pc-${x.s.id}`}>Phone or email</label>
                   <input id={`pc-${x.s.id}`} style={{ ...inp, minHeight: 42, ...(need ? bad : {}) }} maxLength={200} placeholder={mine ? 'Not needed' : b.bookerHasContact ? 'Sent to the booker if blank' : 'Needed to send the details'} value={x.s.contact} onChange={(e) => b.setSlot(x.s.id, { contact: e.target.value })} /></div>
                 <div style={{ fontWeight: 700, fontSize: 17, color: ds.dark, minWidth: 90, textAlign: 'right' }}>{money(b.shares[i] || 0)}</div>
-                <button type="button" aria-pressed={mine} style={quick(mine)} onClick={() => b.setPayNow(mine ? null : i)}>{mine ? 'Paying now' : 'Take payment now'}</button>
+                <button type="button" aria-pressed={mine} aria-label={mine ? `Undo: do not take payment now for room ${x.u.number}` : `Pay room ${x.u.number} now`}
+                  style={{ ...quick(mine), ...(mine ? { background: '#E8F7EE', borderColor: '#2E9E5B', color: '#1B6B3A' } : {}) }}
+                  onClick={() => { if (mine) { setUndone(x.u.number); setMoveTo(null); b.setPayNow(null) } else if (b.payNow !== null) { setMoveTo(i) } else { setUndone(null); b.setPayNow(i) } }}>
+                  {mine ? <><Check size={15} aria-hidden="true" />Paying now<span style={{ opacity: 0.55 }}>·</span><span style={{ textDecoration: 'underline' }}>Undo</span><X size={14} aria-hidden="true" /></> : 'Pay this room now'}
+                </button>
               </div>)
           })}
         </div>
-        <div style={{ color: ds.gray, fontSize: 14, marginTop: 8 }}>Each guest pays their own room price. If the booker is paying for one of the rooms now, press “Take payment now” on it.</div>
+        <div style={{ color: ds.gray, fontSize: 14, marginTop: 8 }}>Each guest pays their own room price. If the booker is paying for one of the rooms now, press “Pay this room now” on it. Press the green button again to undo.</div>
+        {moveTo !== null && b.payNow !== null && b.rooms[moveTo] && (
+          <div role="alert" style={note('warn')}>
+            <strong>Move the payment to room {b.rooms[moveTo].u.number}?</strong>
+            <div style={{ margin: '4px 0 8px' }}>You are taking payment now for room {b.rooms[b.payNow].u.number}. Only one room can be paid now, so room {b.rooms[b.payNow].u.number} will wait for its guest to pay.</div>
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button type="button" style={quick(false)} onClick={() => { b.setPayNow(moveTo); setMoveTo(null) }}>Yes, move it to room {b.rooms[moveTo].u.number}</button>
+              <button type="button" style={quick(true)} onClick={() => setMoveTo(null)}>Keep room {b.rooms[b.payNow].u.number}</button>
+            </div>
+          </div>)}
+        {undone && b.payNow === null && <div role="status" style={{ ...note(), display: 'flex', alignItems: 'center', gap: 8 }}><Check size={15} aria-hidden="true" />Payment for room {undone} removed. Every guest pays later and nothing is taken now.</div>}
       </div>
 
       {b.payNow !== null && b.rooms[b.payNow] && (
@@ -357,6 +389,7 @@ export function StepPayment({ b }) {
         </div>)}
       <hr style={{ border: 0, borderTop: `1px solid ${ds.border}`, margin: '22px 0' }} />
 
+      {many && b.payNote && b.payMode !== 'guests' && <div role="status" style={{ ...note(), marginTop: -10, marginBottom: 18 }}>{b.payNote}</div>}
       {b.payMode === 'guests' ? <GuestsPay b={b} /> : (
         <>
           <h3 style={sec}>{b.payMode === 'rest' ? 'How much is the booker paying now?' : 'How much is the guest paying now?'}</h3>
