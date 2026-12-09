@@ -151,6 +151,9 @@ export const removeMinibarItem  = (id, pid) => api.delete(`${P(id)}/minibar/item
 export const getMinibarRooms    = (id) => api.get(`${P(id)}/minibar/rooms`).then(d)
 export const getMinibarUnbilled = (id) => api.get(`${P(id)}/minibar/not-billed`).then(d)
 export const restockMinibar     = (unitId) => api.post(`/api/v1/hospitality/units/${unitId}/minibar/restock`).then(d)
+export const getMinibarCheck    = (rid) => api.get(`/api/v1/hospitality/reservations/${rid}/minibar-check`).then(d)
+export const askMinibarCheck    = (rid) => api.post(`/api/v1/hospitality/reservations/${rid}/minibar-check`).then(d)
+export const getMinibarAsked    = (id) => api.get(`${P(id)}/minibar/asked`).then(d)
 export const checkMinibar       = (unitId, counts) => api.post(`/api/v1/hospitality/units/${unitId}/minibar/check`, { counts }).then(d)
 
 // HOSP-7b: dashboard and reconciliation

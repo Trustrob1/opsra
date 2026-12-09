@@ -14,6 +14,7 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import useAuthStore from '../../store/authStore'
 import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
 import SupplyLines from './SupplyLines'
+import { MinibarAsks } from './MinibarCheck'
 import GuestRequests from './GuestRequests'
 import usePending from './usePending'
 import SetupShell from './SetupShell'
@@ -74,7 +75,8 @@ function RoomCard({ unit, perms, reload, setErr, setup, staff, meId }) {
   const { canFront, canClean, canSign } = perms
   const [mode, setMode] = useState('')   // '' | checklist | report | back
   const [note, setNote] = useState('')
-  const [supplies, setSupplies] = useState(() => (setup?.defaults || []).map((x) => ({ product_id: x.product_id, variant: x.variant || '', quantity: String(x.quantity), label: x.label })))
+  const used = unit.task?.supplies || []   // recorded the first time, if the room was sent back
+  const [supplies, setSupplies] = useState(() => (used.length ? [] : setup?.defaults || []).map((x) => ({ product_id: x.product_id, variant: x.variant || '', quantity: String(x.quantity), label: x.label })))
   const [busy, setBusy] = useState(false)
   const t = unit.task
   const run = async (fn, after) => {
@@ -103,10 +105,10 @@ function RoomCard({ unit, perms, reload, setErr, setup, staff, meId }) {
         {t?.note && <span>{t.note}</span>}
       </div>
 
-      {canSign && t && ['open', 'cleaning'].includes(t.status) && mode === '' && staff.length > 0 && (
+      {canSign && (t ? ['open', 'cleaning'].includes(t.status) : unit.hk_status === 'dirty') && mode === '' && staff.length > 0 && (
         <div style={{ marginTop: 10, maxWidth: 280 }}>
           <label style={lab} htmlFor={`as-${unit.id}`}>Assign to</label>
-          <select id={`as-${unit.id}`} style={{ ...inp, ...tap }} disabled={busy} value={t.assigned_to || ''}
+          <select id={`as-${unit.id}`} style={{ ...inp, ...tap }} disabled={busy} value={t?.assigned_to || ''}
             onChange={(e) => run(() => assignRoom(unit.id, e.target.value || null))}>
             <option value="">Nobody yet</option>{staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
         </div>)}
@@ -131,6 +133,7 @@ function RoomCard({ unit, perms, reload, setErr, setup, staff, meId }) {
               {setup?.location_id && (
                 <div style={{ marginTop: 4 }}>
                   <div style={{ ...lab, marginBottom: 6 }}>Supplies used · from {setup.location_name}</div>
+                  {used.length > 0 && <div style={{ color: ds.gray, fontSize: 13.5, marginBottom: 8 }}>Already recorded: {used.map((l) => `${l.quantity} × ${l.label || 'Item'}`).join(', ')}. Add only what you use now.</div>}
                   <SupplyLines lines={supplies} options={setup.items || []} onChange={setSupplies} disabled={busy} />
                 </div>)}
               <input aria-label="Note (optional)" style={{ ...inp, ...tap }} maxLength={300} placeholder="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
@@ -319,7 +322,7 @@ export default function HousekeepingModule() {
   const [propertyId, setPropertyId] = useState('')
   const [tab, setTab] = useState('rooms')
   const [setup, setSetup] = useState(false)       // UI-REDESIGN-3: the supply list is set up once, so it lives behind Setup
-  const counts = usePending(propertyId, ['hk_requests'])
+  const counts = usePending(propertyId, ['hk_requests', 'minibar_asks'])
   const [filter, setFilter] = useState('all')
   const [board, setBoard] = useState(null)
   const [staff, setStaff] = useState([])
@@ -372,13 +375,15 @@ export default function HousekeepingModule() {
         {[['rooms', 'Rooms'], ['issues', 'Problems'], ...(perms.canClean ? [['minibar', 'Mini-bar']] : [])].map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} style={{ ...pill(tab === id), display: 'inline-flex', alignItems: 'center', gap: 8 }}>
             {label}
-            {id === 'rooms' && <PendingBadge n={counts.hk_requests} />}
+            {id === 'rooms' && <PendingBadge n={(counts.hk_requests || 0) + (counts.minibar_asks || 0)} />}
             {id === 'issues' && openCount > 0 && <span aria-label={`${openCount} open`} style={{ background: '#C53030', color: '#fff', borderRadius: 999, fontSize: 12, fontWeight: 700, minWidth: 20, height: 20, padding: '0 6px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{openCount}</span>}
           </button>))}
         <span style={{ marginLeft: 'auto' }}><SoundToggle /></span>
       </div>
       {err && <div style={errBox} role="alert">{err}</div>}
       {perms.canClean && <div style={{ marginBottom: 16 }}><GuestRequests property={property} scope="housekeeping" setErr={setErr} onChanged={reload} signal={counts.hk_requests} /></div>}
+
+      {perms.canClean && <MinibarAsks key={property.id} property={property} setErr={setErr} signal={counts.minibar_asks} />}
 
       {tab === 'rooms' && (!board ? <div style={{ color: ds.gray }}>Loading…</div> : (
         <>

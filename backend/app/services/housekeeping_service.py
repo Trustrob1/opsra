@@ -82,10 +82,16 @@ def ensure_task(db, org_id: str, unit: dict, source: str = "checkout", reservati
 
 
 def on_check_out(db, org_id: str, unit_id: Any, reservation_id: Any) -> None:
-    """Called by check-out. A failure here must never undo the check-out."""
+    """Called when a guest leaves a room (check-out, or a move to another room). A failure here must never undo that."""
     try:
         unit = _unit(db, org_id, unit_id)
-        ensure_task(db, org_id, unit, "checkout", reservation_id)
+        task = ensure_task(db, org_id, unit, "checkout", reservation_id)
+        # the room may already have a job from while the guest was in it: the room and the job must agree, or nobody can act on it
+        if task["status"] == "cleaning":
+            _set_unit(db, org_id, unit["id"], "cleaning")
+        elif task["status"] == "inspect":          # cleaned, not yet checked, then used again: it starts over
+            _patch_task(db, org_id, task["id"], {"status": "open", "checklist": _checklist(), "started_by": None, "started_at": None,
+                                                 "finished_by": None, "finished_at": None})
     except Exception:
         logger.warning("housekeeping: could not make the cleaning job unit=%s", unit_id, exc_info=True)
 
@@ -123,7 +129,8 @@ def board(db, org_id: str, property_id: Any) -> dict:
             "blocking_issue": any(str(i["unit_id"]) == uid and i.get("blocks_room") for i in issues),
             "task": ({"id": t["id"], "status": t["status"], "source": t["source"], "checklist": t.get("checklist") or [],
                       "started_at": t.get("started_at"), "cleaner": names.get(t.get("started_by")), "note": t.get("note"),
-                      "assigned_to": t.get("assigned_to"), "assigned_name": names.get(t.get("assigned_to"))} if t else None),
+                      "assigned_to": t.get("assigned_to"), "assigned_name": names.get(t.get("assigned_to")),
+                      "supplies": t.get("supplies") or []} if t else None),
         })
     out.sort(key=lambda x: (not x["arrival_today"], STATUS_ORDER.get(x["hk_status"], 9), hosp._unit_sort_key(x) if hasattr(hosp, "_unit_sort_key") else x["number"]))
     return {"property_id": prop["id"], "date": today.isoformat(), "counts": counts, "units": out,
@@ -184,7 +191,8 @@ def finish(db, org_id: str, user_id: Optional[str], unit_id: Any, note: Any = No
     text = hosp._text(note, "note", 300)
     used = use_supplies(db, org_id, user_id, unit, supplies)     # stock first: if it is short, the room stays in progress
     inspect = _needs_inspection(db, org_id, unit["property_id"])
-    patch = {"status": "inspect" if inspect else "done", "finished_by": user_id, "finished_at": rs._now(), "note": text, "supplies": used}
+    patch = {"status": "inspect" if inspect else "done", "finished_by": user_id, "finished_at": rs._now(), "note": text,
+             "supplies": _add_supplies(task.get("supplies"), used)}      # a sent-back room keeps what was used the first time
     _patch_task(db, org_id, task["id"], patch)
     _set_unit(db, org_id, unit["id"], "inspect" if inspect else "clean")
     return {**task, **patch}
@@ -290,6 +298,18 @@ def receive_supply(db, org_id: str, user_id: Optional[str], property_id: Any, bo
     if not any(str(r["id"]) == pid for r in _supply_rows(db, org_id)):
         raise hosp._missing("Supply")
     return hs.receive_item(db, org_id, user_id, property_id, {**body, "unit": "pcs"})
+
+
+def _add_supplies(before: Any, now: list) -> list:
+    """One line per item: what was already recorded on the job plus what was used this time."""
+    out: dict = {}
+    for line in list(before or []) + list(now or []):
+        key = (str(line.get("product_id")), line.get("variant") or "")
+        if key in out:
+            out[key] = {**out[key], "quantity": int(out[key].get("quantity") or 0) + int(line.get("quantity") or 0)}
+        else:
+            out[key] = dict(line)
+    return list(out.values())
 
 
 def use_supplies(db, org_id: str, user_id: Optional[str], unit: dict, supplies: Any) -> list:

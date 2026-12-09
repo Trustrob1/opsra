@@ -349,6 +349,13 @@ def _desk_extras(db, org_id: str, property_id: Any, rows: list, units: list) -> 
             else:
                 extra["room_state"] = "ready" if u.get("hk_status") in READY_STATES else "cleaning"
         out[str(r["id"])] = extra
+    try:
+        from app.services import hospitality_minibar_service as mb   # lazy: it imports this module
+        for rid, state in mb.check_states(db, org_id, property_id, rows).items():
+            if rid in out:
+                out[rid]["minibar"] = state
+    except Exception:
+        logger.warning("today: mini-bar checks could not be read", exc_info=True)
     return out
 
 
@@ -484,8 +491,12 @@ def move_unit(db, org_id: str, user_id: Optional[str], reservation_id: Any, unit
         if _is_overlap_error(exc):
             raise _conflict("That room was just taken. Choose another.")
         raise
-    if r["status"] == "checked_in":   # the guest leaves the old room dirty
-        db.table("units").update({"hk_status": "dirty", "updated_at": _now()}).eq("org_id", org_id).eq("id", r["unit_id"]).execute()
+    if r["status"] == "checked_in":   # the guest leaves the old room dirty, with a cleaning job (a room out of service stays so)
+        old = _rows(db.table("units").select("hk_status").eq("org_id", org_id).eq("id", r["unit_id"]).limit(1).execute())
+        if not old or old[0].get("hk_status") != "out_of_service":
+            db.table("units").update({"hk_status": "dirty", "updated_at": _now()}).eq("org_id", org_id).eq("id", r["unit_id"]).execute()
+            from app.services import housekeeping_service as hk
+            hk.on_check_out(db, org_id, r["unit_id"], r["id"])
     _event(db, org_id, r["id"], "moved", user_id, {"from_unit": r["unit_id"], "to_unit": new["id"]})
     return {**r, "unit_id": new["id"]}
 

@@ -8,12 +8,14 @@ pending(): small counts, cheap to ask every 10 seconds.
   desk_requests   laundry, car wash ... requests waiting
   reception_calls guests asking reception to get in touch
   hk_requests     towels, clean room ... waiting for housekeeping
+  minibar_asks    mini-bars the front desk wants counted before a guest checks out
   discount_approvals  discounts a manager has been asked to approve
 
 history(): every order taken in the last N days (open, fulfilled, cancelled) with who took it, who closed or paid it and who served or delivered it.
 """
 from __future__ import annotations
 
+import logging
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
@@ -22,6 +24,7 @@ from app.services import hospitality_service as hosp
 from app.services import orders_service as orders
 from app.services import reservation_service as rs
 
+logger = logging.getLogger(__name__)
 MAX_HISTORY = 300
 CACHE_SECONDS = 5            # ten screens at one hotel share one calculation
 _CACHE: dict = {}
@@ -51,7 +54,7 @@ def _kitchen_counts(db, org_id: str, pid: str) -> dict:
 
 
 def _compute(db, org_id: str, pid: str, orders_on: bool, kitchen_on: bool, desk_on: bool, hk_on: bool) -> dict:
-    out = {"guest_orders": 0, "table_calls": 0, "kitchen": 0, "bar": 0, "desk_requests": 0, "reception_calls": 0, "hk_requests": 0,
+    out = {"guest_orders": 0, "table_calls": 0, "kitchen": 0, "bar": 0, "desk_requests": 0, "reception_calls": 0, "hk_requests": 0, "minibar_asks": 0,
            "discount_approvals": 0, "group_holds_ended": 0, "late_arrivals": 0}
     calls = None
     if orders_on or desk_on:                                  # one read of the open calls serves both counts
@@ -69,6 +72,12 @@ def _compute(db, org_id: str, pid: str, orders_on: bool, kitchen_on: bool, desk_
             out["desk_requests"] = len([r for r in reqs if r["kind"] == "service"])
         if hk_on:
             out["hk_requests"] = len([r for r in reqs if r["kind"] == "housekeeping"])
+    if hk_on:
+        from app.services import hospitality_minibar_service as mb
+        try:
+            out["minibar_asks"] = len(mb.asked_checks(db, org_id, pid))
+        except Exception:                                      # one count failing must not silence the others
+            logger.warning("pending: mini-bar requests could not be read", exc_info=True)
     from app.services import booking_flow_service as bf       # discounts waiting for a manager (shown to managers only)
     out["discount_approvals"] = bf.pending_count(db, org_id, pid)
     if desk_on:                                                # group holds that ended with rooms still unpaid (front desk and managers)

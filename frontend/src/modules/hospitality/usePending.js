@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from 'react'
 import { getPending } from '../../services/hospitality.service'
 import { playAlert } from '../../utils/sound'
 
-const KIND = { late_arrivals: 'order', group_holds_ended: 'order', discount_approvals: 'order', guest_orders: 'order', desk_requests: 'order', hk_requests: 'order', kitchen: 'kitchen', bar: 'kitchen', table_calls: 'call', reception_calls: 'call' }
+const KIND = { late_arrivals: 'order', group_holds_ended: 'order', discount_approvals: 'order', guest_orders: 'order', desk_requests: 'order', hk_requests: 'order', minibar_asks: 'order', kitchen: 'kitchen', bar: 'kitchen', table_calls: 'call', reception_calls: 'call' }
 const IDLE_MS = 5 * 60 * 1000
 
 let lastActive = Date.now()

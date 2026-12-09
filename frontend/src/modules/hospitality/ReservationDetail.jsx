@@ -13,9 +13,10 @@ import {
   hospError, hospErrorField, errorCode, toNaira, isoToday, addDays, niceDay,
 } from '../../services/hospitality.service'
 import Ic from './BtnIcon'
+import { MinibarAsk } from './MinibarCheck'
 
 const STATUS = { confirmed: 'Booked', held: 'Held', checked_in: 'In house', checked_out: 'Checked out', cancelled: 'Cancelled', no_show: 'No-show', enquiry: 'Enquiry' }
-const EVENT = { created: 'Booked', moved: 'Moved to another room', dates_changed: 'Dates changed', cancelled: 'Cancelled', no_show: 'Marked no-show', checked_in: 'Checked in', checked_out: 'Checked out' }
+const EVENT = { created: 'Booked', moved: 'Moved to another room', dates_changed: 'Dates changed', cancelled: 'Cancelled', no_show: 'Marked no-show', checked_in: 'Checked in', checked_out: 'Checked out', minibar_check_asked: 'Mini-bar check asked' }
 const when = (v) => new Date(v).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
 export default function ReservationDetail({ id, canAct, canManage, onClose, onChanged, initialMode = '', onOpenGroup }) {
@@ -27,6 +28,8 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
   const [form, setForm] = useState({ id_type: '', id_number: '', override_reason: '', check_in: '', check_out: '', reason: '' })
   const [needOverride, setNeedOverride] = useState(false)
   const [rooms, setRooms] = useState([])
+  const [counted, setCounted] = useState(0)   // a mini-bar count came in: the bill is read again
+  const onCounted = useCallback(() => setCounted((n) => n + 1), [])
   const [due, setDue] = useState(null)     // TODAY-DESK-1f: what is still owed, shown while checking in
 
   const load = useCallback(() => {
@@ -78,7 +81,9 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
               {r.group_id && onOpenGroup && <button type="button" style={{ ...btnG, marginTop: 10 }} onClick={() => onOpenGroup(r.group_id, r.property_id)}><Ic n="group" />Part of a group booking · see all rooms</button>}
             </div>
 
-            <ReservationBill key={`${r.check_in}-${r.check_out}-${r.status}-${r.unit_id}`} reservationId={r.id} propertyId={r.property_id} status={r.status} canAct={canAct} canManage={canManage} onChanged={onChanged} />
+            <ReservationBill key={`${r.check_in}-${r.check_out}-${r.status}-${r.unit_id}-${counted}`} reservationId={r.id} propertyId={r.property_id} status={r.status} canAct={canAct} canManage={canManage} onChanged={onChanged} />
+
+            {canAct && r.status === 'checked_in' && !mode && <MinibarAsk key={r.unit_id} reservationId={r.id} onAnswered={onCounted} />}
 
             {canAct && live && !mode && (
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>

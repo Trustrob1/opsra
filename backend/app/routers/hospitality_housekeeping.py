@@ -16,6 +16,9 @@ Plan feature: `hospitality` (whole router).
   POST /hospitality/units/{id}/checklist                   {index, done}
   POST /hospitality/units/{id}/issues                      {kind, title, details?, blocks_room?, back_on?}
   POST /hospitality/issues/{id}/resolve                    {note?}
+  GET  /hospitality/reservations/{id}/minibar-check        where the mini-bar count for this stay stands
+  POST /hospitality/reservations/{id}/minibar-check        front desk asks for a count before check-out
+  GET  /hospitality/properties/{id}/minibar/asked          rooms waiting to be counted
 
 S1/S2: org_id only from get_current_org; every id is checked against the org in the service.
 """
@@ -331,3 +334,20 @@ def minibar_restock(unit_id: UUID, db=Depends(get_supabase), org=Depends(get_cur
 @router.post("/hospitality/units/{unit_id}/minibar/check")
 def minibar_check(unit_id: UUID, body: MinibarCheckIn, db=Depends(get_supabase), org=Depends(get_current_org)):
     return _mb(org, mb.check, db, _org_id(org), _user_id(org), unit_id, body.model_dump(mode="json")["counts"])
+
+
+@router.get("/hospitality/reservations/{reservation_id}/minibar-check")
+def minibar_check_state(reservation_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _mb(org, mb.check_state, db, _org_id(org), reservation_id)
+
+
+@router.post("/hospitality/reservations/{reservation_id}/minibar-check")
+def minibar_check_ask(reservation_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_front_desk(org):
+        return _deny()
+    return _mb(org, mb.ask_check, db, _org_id(org), _user_id(org), reservation_id)
+
+
+@router.get("/hospitality/properties/{property_id}/minibar/asked")
+def minibar_asked(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _mb(org, mb.asked_checks, db, _org_id(org), property_id)

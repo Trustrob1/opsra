@@ -8,6 +8,7 @@ import { ds } from '../../utils/ds'
 import { btnP, btnG, nairaShort } from '../inventory/stockUi'
 import { checkOutGuest, hospError, niceDay, toNaira } from '../../services/hospitality.service'
 import Ic from './BtnIcon'
+import { MinibarAsk } from './MinibarCheck'
 
 const TONE = { ok: ['#136B3A', '#DDF3E6'], warn: ['#8A5A00', '#FFF1D6'], bad: ['#9B1C1C', '#FBE4E4'], info: ['#1B43B8', '#E8EEFD'] }
 const initials = (n) => String(n || '?').split(' ').filter(Boolean).map((w) => w[0]).slice(0, 2).join('').toUpperCase()
@@ -108,6 +109,7 @@ export default function TodayRow({ r, kind, today, canAct, canManage, onOpen, on
 
         {action}
       </div>
+      {kind !== 'arrival' && canAct && r.minibar && <div style={{ marginTop: 8 }}><MinibarAsk reservationId={r.id} initial={r.minibar} onAnswered={onChanged} /></div>}
       {notReady && <div style={{ marginTop: 8, background: '#FFF1D6', color: '#8A5A00', borderRadius: 8, padding: '6px 10px', fontSize: 13.5 }}>{notReady}</div>}
       {err && <div role="alert" style={{ marginTop: 8, color: '#9B2C2C', fontSize: 13.5 }}>{err}</div>}
     </div>

@@ -12,6 +12,7 @@ Items are drinks or snacks counted in pieces. Money is in kobo.
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from app.services import folio_service as folio
@@ -23,6 +24,8 @@ from app.services import reservation_service as rs
 
 logger = logging.getLogger(__name__)
 MAX_ITEMS = 30
+ASKED = "minibar_check_asked"           # reservation_events.kind: the front desk wants the room counted before check-out
+CHECKED_FOR = timedelta(hours=12)       # how long a finished count still shows on the booking
 
 
 def _rows(res) -> list:
@@ -218,3 +221,104 @@ def not_billed(db, org_id: str, property_id: Any, limit: int = 30) -> list:
     numbers = {str(u["id"]): u["number"] for u in _rows(db.table("units").select("id, number").eq("org_id", org_id).eq("property_id", str(prop["id"])).execute())}
     return [{"id": c["id"], "room": numbers.get(str(c["unit_id"])), "checked_at": c.get("checked_at"), "total_kobo": _int(c["total_kobo"]),
              "lines": c.get("lines") or []} for c in rows[:max(1, min(limit, 100))]]
+
+
+# ── asking for a count before check-out ──────────────────────────────────────────────────────────
+# The charge can only go on an open bill, so the count has to happen before the guest checks out. The front desk asks,
+# housekeeping sees it and counts. Nothing blocks the check-out.
+def _at(v: Any) -> Optional[datetime]:
+    """A database timestamp as an aware datetime (fraction digits vary, which older Pythons refuse)."""
+    try:
+        main, _plus, zone = str(v).replace("Z", "+00:00").partition("+")
+        head, _dot, frac = main.partition(".")
+        return datetime.fromisoformat(f"{head}.{(frac + '000000')[:6]}+{zone or '00:00'}")
+    except (TypeError, ValueError):
+        return None
+
+
+def check_states(db, org_id: str, property_id: Any, reservations: Optional[list] = None, only_asked: bool = False) -> dict:
+    """Keyed by booking id, for checked-in guests whose room has a stocked mini-bar:
+    {state: can_ask | asked | checked, unit_id, guest_name, items, asked_at, checked_at, total_kobo, billed, lines}."""
+    # this runs on the 10-second badge check, so it stops at the first sign there is nothing to do
+    raw = _items_raw(db, org_id, property_id)
+    if not raw:
+        return {}
+    if reservations is None:
+        reservations = _rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", str(property_id)).eq("status", "checked_in").execute())
+    stays = [r for r in reservations if r.get("status") == "checked_in" and r.get("unit_id")]
+    if not stays:
+        return {}
+    asked: dict = {}
+    for e in _rows(db.table("reservation_events").select("*").eq("org_id", org_id).eq("kind", ASKED)
+                   .in_("reservation_id", [str(r["id"]) for r in stays]).execute()):
+        if (e.get("detail") or {}).get("unit_id") and _at(e.get("created_at")):
+            key = (str(e["reservation_id"]), str(e["detail"]["unit_id"]))
+            if key not in asked or _at(e["created_at"]) > _at(asked[key]):
+                asked[key] = e["created_at"]
+    if only_asked:
+        stays = [r for r in stays if (str(r["id"]), str(r["unit_id"])) in asked]
+    levels = _levels(db, org_id, [str(r["unit_id"]) for r in stays]) if stays else {}
+    stays = [r for r in stays if levels.get(str(r["unit_id"]))]
+    if not stays:
+        return {}
+    titles = _titles(db, org_id, [str(i["product_id"]) for i in raw])
+    items = sorted([{"product_id": str(i["product_id"]), "label": (titles.get(str(i["product_id"])) or {}).get("title")} for i in raw],
+                   key=lambda x: str(x["label"] or "").lower())
+    counted: dict = {}
+    for c in _rows(db.table("minibar_checks").select("*").eq("org_id", org_id).in_("unit_id", [str(r["unit_id"]) for r in stays]).execute()):
+        t = _at(c.get("checked_at"))
+        if t and (str(c["unit_id"]) not in counted or t > _at(counted[str(c["unit_id"])]["checked_at"])):
+            counted[str(c["unit_id"])] = c
+    out, now = {}, datetime.now(timezone.utc)
+    for r in stays:
+        uid = str(r["unit_id"])
+        ask, c = asked.get((str(r["id"]), uid)), counted.get(uid)
+        at = _at(c["checked_at"]) if c else None
+        arrived = _at(r.get("checked_in_at"))
+        if at and arrived and at < arrived:      # counted before this guest came in: not theirs
+            c, at = None, None
+        if ask and (not at or at < _at(ask)):
+            state = "asked"
+        elif at and (now - at <= CHECKED_FOR or (ask and at >= _at(ask) and now - _at(ask) <= CHECKED_FOR)):
+            state = "checked"
+        else:
+            state = "can_ask"
+        shown = c if state == "checked" else None
+        out[str(r["id"])] = {
+            "state": state, "unit_id": uid, "guest_name": r.get("guest_name"), "asked_at": ask if state == "asked" else None,
+            "items": [{"product_id": i["product_id"], "label": i["label"], "qty": levels[uid][i["product_id"]]} for i in items if i["product_id"] in levels[uid]],
+            "checked_at": shown.get("checked_at") if shown else None, "total_kobo": _int(shown.get("total_kobo")) if shown else 0,
+            "billed": bool(shown and shown.get("billed")), "lines": (shown.get("lines") or []) if shown else []}
+    return out
+
+
+def check_state(db, org_id: str, reservation_id: Any) -> dict:
+    r = rs._reservation(db, org_id, reservation_id)
+    return check_states(db, org_id, r["property_id"], [r]).get(str(r["id"])) or {"state": None}
+
+
+def ask_check(db, org_id: str, user_id: Optional[str], reservation_id: Any) -> dict:
+    """The front desk asks housekeeping to count the room's mini-bar. Asking again while one is waiting changes nothing."""
+    r = rs._reservation(db, org_id, reservation_id)
+    if r["status"] != "checked_in":
+        raise hosp.HospError("INVALID_STATE", "Ask for a mini-bar check while the guest is still checked in.", 409)
+    state = check_state(db, org_id, r["id"])
+    if state["state"] is None:
+        raise hosp.HospError("INVALID_STATE", "This room has no stocked mini-bar to check.", 409)
+    if state["state"] == "asked":
+        return state
+    rs._event(db, org_id, r["id"], ASKED, user_id, {"unit_id": str(r["unit_id"])})
+    return check_state(db, org_id, r["id"])
+
+
+def asked_checks(db, org_id: str, property_id: Any) -> list:
+    """Rooms waiting to be counted, longest waiting first."""
+    prop = hosp._property(db, org_id, property_id)
+    waiting = {rid: s for rid, s in check_states(db, org_id, prop["id"], only_asked=True).items() if s["state"] == "asked"}
+    if not waiting:
+        return []
+    numbers = {str(u["id"]): u["number"] for u in _rows(db.table("units").select("id, number").eq("org_id", org_id).eq("property_id", str(prop["id"])).execute())}
+    out = [{"reservation_id": rid, "unit_id": s["unit_id"], "number": numbers.get(s["unit_id"]), "guest_name": s["guest_name"],
+            "asked_at": s["asked_at"], "items": s["items"]} for rid, s in waiting.items()]
+    out.sort(key=lambda x: str(x["asked_at"]))
+    return out
