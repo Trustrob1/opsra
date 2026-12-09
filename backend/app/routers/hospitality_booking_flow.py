@@ -68,6 +68,7 @@ class PaymentIn(_Strict):
     method: Optional[Method] = None
     reference: Optional[str] = Field(None, max_length=200)
     payment_account_id: Optional[UUID] = None
+    guests_account_id: Optional[UUID] = None                         # kind "guests": the bank account the guests are told to pay into
     hold_hours: Optional[int] = Field(None, ge=1, le=720)            # kind "guests": hold the rooms this long (default 24)
     hold_until: Optional[str] = Field(None, max_length=40)           # or until this exact time (ISO)
     send_via: Optional[Literal["whatsapp", "sms", "email"]] = None
@@ -109,7 +110,21 @@ class HoldIn(_Strict):
 
 
 class ReleaseIn(_Strict):
-    reason: Optional[str] = Field(None, max_length=300)
+    reason: str = Field(..., min_length=3, max_length=300)
+
+
+class GroupDatesIn(_Strict):
+    check_in: str = Field(..., max_length=20)
+    check_out: str = Field(..., max_length=20)
+
+
+class AddRoomIn(_Strict):
+    unit_type_id: UUID
+    unit_id: Optional[UUID] = None
+    guest_name: Optional[str] = Field(None, max_length=120)
+    guest_contact: Optional[str] = Field(None, max_length=200)
+    adults: int = Field(1, ge=1, le=50)
+    children: int = Field(0, ge=0, le=50)
 
 
 class AskIn(_Strict):
@@ -264,5 +279,45 @@ def decide(request_id: UUID, body: DecideIn, db=Depends(get_supabase), org=Depen
         return _deny()
     try:
         return ok(data=bf.decide(db, _org_id(org), _user_id(org), request_id, body.approve, body.note))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.get("/hospitality/properties/{property_id}/booking-groups")
+def list_groups(property_id: UUID, view: str = "open", db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_front_desk(org):
+        return _deny()
+    try:
+        return ok(data=bf.list_groups(db, _org_id(org), property_id, view))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/booking-groups/{group_id}/cancel")
+def cancel_group(group_id: UUID, body: ReleaseIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_front_desk(org):
+        return _deny()
+    try:
+        return ok(data=bf.cancel_group(db, _org_id(org), _user_id(org), group_id, body.reason))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/booking-groups/{group_id}/dates")
+def change_group_dates(group_id: UUID, body: GroupDatesIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_front_desk(org):
+        return _deny()
+    try:
+        return ok(data=bf.change_group_dates(db, _org_id(org), _user_id(org), group_id, body.check_in, body.check_out))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/booking-groups/{group_id}/rooms")
+def add_group_room(group_id: UUID, body: AddRoomIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_front_desk(org):
+        return _deny()
+    try:
+        return ok(data=bf.add_room(db, _org_id(org), _user_id(org), group_id, _uuids(body.model_dump()), is_manager=hosp.can_manage(org)))
     except hosp.HospError as e:
         return _fail(e)

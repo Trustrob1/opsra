@@ -22,19 +22,20 @@ import BookingForm from './BookingForm'
 import BookingSaved from './BookingSaved'     // BOOKING-FLOW-1
 import BookingGroupPanel from './BookingGroupPanel'
 import DiscountApprovals from './DiscountApprovals'
-import TodayRow, { Chip, StayingRow } from './TodayRow'     // TODAY-DESK-1
+import GroupsList from './GroupsList'
+import TodayRow, { Chip, GroupChip, StayingRow } from './TodayRow'     // TODAY-DESK-1
 import ReservationSearch from './ReservationSearch'     // TODAY-DESK-1d
 import { ArrowLeft, Plus } from 'lucide-react'
 import { SectionHead, NoneLine } from './SectionHead'
 import { GuestsTable } from './RoomsBoard'   // HOSP-8a
 
-const TABS = [['today', 'Today'], ['inhouse', 'In house'], ['calendar', 'Calendar'], ['new', 'New booking'], ['all', 'All bookings'], ['blocks', 'Room blocks']]
+const TABS = [['today', 'Today'], ['inhouse', 'In house'], ['calendar', 'Calendar'], ['new', 'New booking'], ['all', 'All bookings'], ['groups', 'Groups'], ['blocks', 'Room blocks']]
 const STATUS = { confirmed: 'Booked', held: 'Held', checked_in: 'In house', checked_out: 'Checked out', cancelled: 'Cancelled', no_show: 'No-show' }
 
-function Row({ r, onOpen }) {
+function Row({ r, onOpen, onOpenGroup }) {
   return (
     <button type="button" onClick={() => onOpen(r.id)} style={{ display: 'flex', width: '100%', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', textAlign: 'left', background: '#fff', border: `1px solid ${ds.border}`, borderRadius: 10, padding: '10px 14px', minHeight: 48, cursor: 'pointer', marginBottom: 8, fontFamily: ds.fontDm }}>
-      <span style={{ color: ds.dark, fontWeight: 600 }}>{r.guest_name} <span style={{ color: ds.gray, fontWeight: 400 }}>· Room {r.unit_number} ({r.type_name})</span></span>
+      <span style={{ color: ds.dark, fontWeight: 600 }}>{r.guest_name} <span style={{ color: ds.gray, fontWeight: 400 }}>· Room {r.unit_number} ({r.type_name})</span>{r.group_id && onOpenGroup && <GroupChip id={r.group_id} onOpenGroup={onOpenGroup} />}</span>
       <span style={{ color: ds.gray, fontSize: 14 }}>{niceDay(r.check_in)} to {niceDay(r.check_out)} · {STATUS[r.status] || r.status}</span>
     </button>
   )
@@ -60,7 +61,7 @@ function MoreMenu({ active, items, onPick }) {
   )
 }
 
-function TodayTab({ property, refreshKey, onOpen, counts, canAct, canManage, onChanged, goTab }) {
+function TodayTab({ property, refreshKey, onOpen, onOpenGroup, onReviewHolds, counts, canAct, canManage, onChanged, goTab }) {
   const [b, setB] = useState(null)
   const [err, setErr] = useState('')
   useEffect(() => { getToday(property.id).then((x) => { setB(x); setErr('') }).catch((e) => setErr(hospError(e))) }, [property.id, refreshKey])
@@ -79,6 +80,12 @@ function TodayTab({ property, refreshKey, onOpen, counts, canAct, canManage, onC
     </button>)
   return (
     <div style={{ display: 'grid', gap: 16 }}>
+      {counts?.group_holds_ended > 0 && (
+        <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', background: '#FFF1D6', border: '1px solid #F0D9A0', borderRadius: 12, padding: '12px 16px', fontFamily: ds.fontDm }}>
+          <Chip tone="warn">Needs action</Chip>
+          <span style={{ fontWeight: 600, fontSize: 15, color: '#5E3C00' }}>{counts.group_holds_ended === 1 ? '1 group hold has ended' : `${counts.group_holds_ended} group holds have ended`} with rooms still unpaid. Rooms stay blocked until you release them.</span>
+          <button type="button" style={{ ...btnP, minHeight: 40, marginLeft: 'auto' }} onClick={onReviewHolds}>Review them</button>
+        </div>)}
       {canManage && <DiscountApprovals property={property} signal={counts?.discount_approvals} onChanged={onChanged} />}
       <GuestCalls property={property} scope="reception" setErr={setErr} signal={counts?.reception_calls} />
       <GuestRequests property={property} scope="desk" setErr={setErr} signal={counts?.desk_requests} />
@@ -89,9 +96,9 @@ function TodayTab({ property, refreshKey, onOpen, counts, canAct, canManage, onC
         {stat('Occupancy', `${b.occupancy_percent}%`, `${b.in_house} of ${b.units} rooms`, 'Open the calendar', () => goTab('calendar'))}
       </div>
       <section id="today-arrivals"><SectionHead kind="arrival" label="Arrivals" count={b.arrivals.length} hint="to check in" />
-        {b.arrivals.length === 0 ? <NoneLine>Nobody is due to arrive today.</NoneLine> : b.arrivals.map((r) => <TodayRow key={r.id} r={r} kind="arrival" today={b.date} canAct={canAct} canManage={canManage} onOpen={onOpen} onChanged={onChanged} />)}</section>
+        {b.arrivals.length === 0 ? <NoneLine>Nobody is due to arrive today.</NoneLine> : b.arrivals.map((r) => <TodayRow key={r.id} r={r} kind="arrival" today={b.date} canAct={canAct} canManage={canManage} onOpen={onOpen} onOpenGroup={onOpenGroup} onChanged={onChanged} />)}</section>
       <section id="today-departures"><SectionHead kind="departure" label="Departures" count={b.departures.length} hint="to check out" />
-        {b.departures.length === 0 ? <NoneLine>Nobody is due to leave today.</NoneLine> : b.departures.map((r) => <TodayRow key={r.id} r={r} kind="departure" today={b.date} canAct={canAct} onOpen={onOpen} onChanged={onChanged} />)}</section>
+        {b.departures.length === 0 ? <NoneLine>Nobody is due to leave today.</NoneLine> : b.departures.map((r) => <TodayRow key={r.id} r={r} kind="departure" today={b.date} canAct={canAct} onOpen={onOpen} onOpenGroup={onOpenGroup} onChanged={onChanged} />)}</section>
       <section id="today-staying"><SectionHead kind="staying" label="Staying tonight" count={b.staying ? b.staying.length : 0} hint="in house, not leaving today" />
         {!b.staying || b.staying.length === 0 ? <NoneLine>Nobody else is staying tonight.</NoneLine> : (
           <div style={{ background: '#fff', border: `1px solid ${ds.border}`, borderRadius: 12, overflow: 'hidden' }}>
@@ -116,7 +123,7 @@ function StatusPill({ status }) {
   return <span style={{ fontSize: 12, fontWeight: 700, padding: '4px 10px', borderRadius: 999, background: bg, color: fg, whiteSpace: 'nowrap' }}>{STATUS[status] || status}</span>
 }
 
-function AllTab({ property, refreshKey, onOpen }) {
+function AllTab({ property, refreshKey, onOpen, onOpenGroup }) {
   const mobile = useIsMobile()
   const [rows, setRows] = useState(null)
   const [q, setQ] = useState('')
@@ -148,7 +155,7 @@ function AllTab({ property, refreshKey, onOpen }) {
         <input aria-label="Search by guest name, phone or room" placeholder="Search guest, phone or room" style={{ ...inp, maxWidth: 280 }} value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       {shown.length === 0 ? <div style={{ ...card, color: ds.gray }}>{rows.length === 0 ? 'No bookings yet (showing the last 30 days and the next 6 months).' : 'No bookings match.'}</div>
-        : mobile ? shown.map((r) => <Row key={r.id} r={r} onOpen={onOpen} />) : (
+        : mobile ? shown.map((r) => <Row key={r.id} r={r} onOpen={onOpen} onOpenGroup={onOpenGroup} />) : (
           <div style={{ ...card, padding: 0, overflowX: 'auto' }}>
             <div style={{ minWidth: 900 }}>
               <div style={{ ...cols, padding: '10px 18px', borderBottom: `1px solid ${ds.border}`, color: ds.gray, fontSize: 12, fontWeight: 700, letterSpacing: '.06em' }}>{heads.map((h) => <span key={h}>{h.toUpperCase()}</span>)}</div>
@@ -157,7 +164,7 @@ function AllTab({ property, refreshKey, onOpen }) {
                   style={{ ...cols, width: '100%', textAlign: 'left', padding: '12px 18px', background: '#fff', border: 0, borderBottom: `1px solid ${ds.border}`, cursor: 'pointer', font: 'inherit', color: ds.dark, minHeight: 56 }}>
                   <span style={{ display: 'flex', gap: 10, alignItems: 'center', minWidth: 0 }}>
                     <span aria-hidden="true" style={{ width: 34, height: 34, borderRadius: '50%', background: (STATUS_LOOK[r.status] || STATUS_LOOK.confirmed)[1], color: (STATUS_LOOK[r.status] || STATUS_LOOK.confirmed)[0], display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 13, flex: '0 0 34px' }}>{initials(r.guest_name)}</span>
-                    <span style={{ minWidth: 0 }}><b>{r.guest_name}</b><br /><span style={{ color: ds.gray, fontSize: 12 }}>{r.guest_phone || 'No phone'}</span></span>
+                    <span style={{ minWidth: 0 }}><b>{r.guest_name}</b>{r.group_id && onOpenGroup && <> <GroupChip id={r.group_id} onOpenGroup={onOpenGroup} /></>}<br /><span style={{ color: ds.gray, fontSize: 12 }}>{r.guest_phone || 'No phone'}</span></span>
                   </span>
                   <span><b>{r.unit_number || '—'}</b><br /><span style={{ color: ds.gray, fontSize: 12 }}>{r.type_name}</span></span>
                   <span>{niceDay(r.check_in)} to {niceDay(r.check_out)}</span>
@@ -223,12 +230,13 @@ export default function ReservationsModule() {
   const [properties, setProperties] = useState([])
   const [propertyId, setPropertyId] = useState('')
   const [tab, setTab] = useState('today')
-  const counts = usePending(propertyId, overview?.can_manage ? ['desk_requests', 'reception_calls', 'discount_approvals'] : ['desk_requests', 'reception_calls'])
+  const counts = usePending(propertyId, overview?.can_manage ? ['desk_requests', 'reception_calls', 'discount_approvals', 'group_holds_ended'] : ['desk_requests', 'reception_calls', 'group_holds_ended'])
   const [openId, setOpenId] = useState(null)
   const [openMode, setOpenMode] = useState('')     // TODAY-DESK-1: 'checkin' opens the booking straight into the check-in form
   const [prefill, setPrefill] = useState(null)
   const [saved, setSaved] = useState(null)         // BOOKING-FLOW-1: the result of the booking just made
   const [groupId, setGroupId] = useState(null)
+  const [groupsView, setGroupsView] = useState('open')
   const [bump, setBump] = useState(0)
   const [err, setErr] = useState('')
 
@@ -247,6 +255,7 @@ export default function ReservationsModule() {
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
   const waiting = [counts.desk_requests > 0 && plural(counts.desk_requests, 'guest request waiting', 'guest requests waiting'),
     counts.reception_calls > 0 && plural(counts.reception_calls, 'guest asking for reception', 'guests asking for reception'),
+    canAct && counts.group_holds_ended > 0 && plural(counts.group_holds_ended, 'group hold ended', 'group holds ended'),
     canManage && counts.discount_approvals > 0 && plural(counts.discount_approvals, 'discount to approve', 'discounts to approve')].filter(Boolean)
   const openBooking = (id, mode = '') => { setOpenMode(typeof mode === 'string' ? mode : ''); setOpenId(id) }
 
@@ -272,7 +281,7 @@ export default function ReservationsModule() {
         </div>)}
       {tab !== 'new' && <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
         {TABS.filter(([id]) => !['new', 'inhouse', 'blocks'].includes(id)).map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => { setTab(id); if (id !== 'new') setPrefill(null) }} style={{ ...pill(tab === id), display: 'inline-flex', alignItems: 'center' }}>{label}{id === 'today' && <Badge n={(counts.desk_requests || 0) + (counts.reception_calls || 0)} />}</button>))}
+          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => { setTab(id); if (id === 'groups') setGroupsView('open'); if (id !== 'new') setPrefill(null) }} style={{ ...pill(tab === id), display: 'inline-flex', alignItems: 'center' }}>{label}{id === 'today' && <Badge n={(counts.desk_requests || 0) + (counts.reception_calls || 0)} />}{id === 'groups' && <Badge n={counts.group_holds_ended || 0} />}</button>))}
         <MoreMenu active={tab === 'blocks'} items={[['blocks', 'Room blocks']]} onPick={(id) => { setTab(id); setPrefill(null) }} />
         <span style={{ marginLeft: 'auto' }}><SoundToggle /></span>
       </div>}
@@ -283,7 +292,7 @@ export default function ReservationsModule() {
           <button type="button" style={{ ...btnG, minHeight: 40, marginLeft: 'auto' }} onClick={() => { setTab('today'); setPrefill(null) }}>Go to Today</button>
         </div>)}
 
-      {tab === 'today' && <TodayTab key={property.id} property={property} refreshKey={bump} onOpen={openBooking} counts={counts} canAct={canAct} canManage={canManage} onChanged={changed} goTab={setTab} />}
+      {tab === 'today' && <TodayTab key={property.id} property={property} refreshKey={bump} onOpen={openBooking} counts={counts} canAct={canAct} canManage={canManage} onChanged={changed} goTab={setTab} onOpenGroup={setGroupId} onReviewHolds={() => { setGroupsView('ended'); setTab('groups') }} />}
       {tab === 'inhouse' && <GuestsTable key={property.id} property={property} onOpen={openBooking} />}
       {tab === 'calendar' && <ReservationCalendar key={property.id} property={property} refreshKey={bump} onOpen={openBooking}
         onBookFrom={(day, unit) => { if (!canAct || day < isoToday()) return; setPrefill({ check_in: day, check_out: addDays(day, 1), unit }); setTab('new') }} />}
@@ -294,7 +303,8 @@ export default function ReservationsModule() {
         onOpenGroup={() => { const g = saved.group; setSaved(null); setTab('today'); setGroupId(g?.id || null) }}
         onPay={() => { const r = saved; setSaved(null); setTab('today'); if (r.group) setGroupId(r.group.id); else openBooking(r.reservations[0].id) }}
         onAnother={() => setSaved(null)} onToday={() => { setSaved(null); setTab('today') }} />}
-      {tab === 'all' && <AllTab key={property.id} property={property} refreshKey={bump} onOpen={openBooking} />}
+      {tab === 'all' && <AllTab key={property.id} property={property} refreshKey={bump} onOpen={openBooking} onOpenGroup={setGroupId} />}
+      {tab === 'groups' && <GroupsList key={`${property.id}-${groupsView}`} property={property} refreshKey={bump} initialView={groupsView} onOpenGroup={setGroupId} />}
       {tab === 'blocks' && <BlocksTab key={property.id} property={property} canManage={canManage} />}
 
       {openId && <ReservationDetail key={`${openId}-${openMode}`} id={openId} initialMode={openMode} canAct={canAct} canManage={canManage} onClose={() => setOpenId(null)} onChanged={changed}

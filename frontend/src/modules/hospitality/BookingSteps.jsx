@@ -12,7 +12,7 @@ import { ds } from '../../utils/ds'
 import { lab, inp, btnG, nairaShort } from '../inventory/stockUi'
 import { toNaira, addDays, niceDay } from '../../services/hospitality.service'
 import { Counter, Seg, Guide, StepCard, NavBar, quick, note, GREEN } from './bookingFlowUi'
-import { VIA } from './payLinks'
+import { VIA, contactProblem } from './payLinks'
 
 export const money = (kobo) => nairaShort(toNaira(kobo))
 export const timeOf = (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
@@ -234,7 +234,8 @@ export function StepGuests({ b }) {
                     <div style={{ flex: '1 1 180px' }}><label style={lab} htmlFor={`rg-${x.s.id}`}>Guest name (optional)</label>
                       <input id={`rg-${x.s.id}`} style={inp} maxLength={120} placeholder="Same as the person booking" value={x.s.guest_name} onChange={(e) => b.setSlot(x.s.id, { guest_name: e.target.value })} /></div>
                     <div style={{ flex: '0 1 200px' }}><label style={lab} htmlFor={`rc-${x.s.id}`}>Phone or email</label>
-                      <input id={`rc-${x.s.id}`} style={inp} maxLength={200} placeholder="Optional" value={x.s.contact} onChange={(e) => b.setSlot(x.s.id, { contact: e.target.value })} /></div>
+                      <input id={`rc-${x.s.id}`} style={inp} maxLength={200} placeholder="Optional" aria-invalid={!!contactProblem(x.s.contact)} value={x.s.contact} onChange={(e) => b.setSlot(x.s.id, { contact: e.target.value })} />
+                      {contactProblem(x.s.contact) && <div role="alert" style={{ color: '#B42318', fontSize: 13, marginTop: 4 }}>{contactProblem(x.s.contact)}</div>}</div>
                     <div><span style={lab}>Adults</span><Counter value={x.s.adults} min={1} max={50} label={`adults in room ${i + 1}`} onChange={(n) => b.setSlot(x.s.id, { adults: n })} /></div>
                     <div><span style={lab}>Children</span><Counter value={x.s.children} min={0} max={50} label={`children in room ${i + 1}`} onChange={(n) => b.setSlot(x.s.id, { children: n })} /></div>
                   </div>
@@ -305,6 +306,10 @@ function GuestsPay({ b }) {
           {h.kind === 'at' && <div style={{ marginTop: 10, maxWidth: 260 }}><label style={lab} htmlFor="hd-at">Pay by</label>
             <input id="hd-at" style={inp} type="datetime-local" value={h.at} onChange={(e) => b.setHold((x) => ({ ...x, at: e.target.value }))} /></div>}
           <div style={{ color: ds.gray, fontSize: 14, marginTop: 8 }}>After this time unpaid rooms are flagged for you to release or extend. Nothing is released automatically.</div></div>
+        {b.bankAccts.length > 1 && <div style={{ maxWidth: 360 }}><label style={lab} htmlFor="gp-acct">Guests pay into</label>
+          <select id="gp-acct" style={inp} value={b.payTo} onChange={(e) => b.setPayTo(e.target.value)}>
+            <option value="">The first bank account</option>{b.bankAccts.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</select>
+          <div style={{ color: ds.gray, fontSize: 14, marginTop: 6 }}>This account is written into each guest’s message.</div></div>}
         <div><span style={lab}>Send details by</span>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{VIA.map(([k, v]) => <button key={k} type="button" style={{ ...quick(b.via === k), display: 'inline-flex', alignItems: 'center', gap: 6 }} onClick={() => b.setVia(k)}><ViaIcon via={k} />{v}</button>)}</div>
           <div style={{ color: ds.gray, fontSize: 14, marginTop: 8 }}>You press send on the next screen after saving. Each guest receives only their own room and amount.</div></div>
@@ -321,7 +326,8 @@ function GuestsPay({ b }) {
                 <div style={{ flex: '1 1 170px' }}><div style={{ fontWeight: 700, color: ds.dark }}>Room {x.u.number} · {x.t.name}</div>
                   <div style={{ color: ds.gray, fontSize: 14 }}>{x.s.guest_name.trim() || `${b.guest.guest_name.trim() || 'Booker'} (booker)`}</div></div>
                 <div style={{ flex: '1 1 190px' }}><label style={{ ...lab, marginBottom: 4 }} htmlFor={`pc-${x.s.id}`}>Phone or email</label>
-                  <input id={`pc-${x.s.id}`} style={{ ...inp, minHeight: 42, ...(need ? bad : {}) }} maxLength={200} placeholder={mine ? 'Not needed' : b.bookerHasContact ? 'Sent to the booker if blank' : 'Needed to send the details'} value={x.s.contact} onChange={(e) => b.setSlot(x.s.id, { contact: e.target.value })} /></div>
+                  <input id={`pc-${x.s.id}`} style={{ ...inp, minHeight: 42, ...(need ? bad : {}) }} maxLength={200} placeholder={mine ? 'Not needed' : b.bookerHasContact ? 'Sent to the booker if blank' : 'Needed to send the details'} value={x.s.contact} onChange={(e) => b.setSlot(x.s.id, { contact: e.target.value })} />
+                  {contactProblem(x.s.contact) && <div role="alert" style={{ color: '#B42318', fontSize: 13, marginTop: 4 }}>{contactProblem(x.s.contact)}</div>}</div>
                 <div style={{ fontWeight: 700, fontSize: 17, color: ds.dark, minWidth: 90, textAlign: 'right' }}>{money(b.shares[i] || 0)}</div>
                 <button type="button" aria-pressed={mine} aria-label={mine ? `Undo: do not take payment now for room ${x.u.number}` : `Pay room ${x.u.number} now`}
                   style={{ ...quick(mine), ...(mine ? { background: '#E8F7EE', borderColor: '#2E9E5B', color: '#1B6B3A' } : {}) }}

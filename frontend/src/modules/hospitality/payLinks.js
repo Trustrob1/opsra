@@ -27,3 +27,12 @@ export function bestVia(preferred, row) {
   const order = [preferred, 'whatsapp', 'sms', 'email'].filter(Boolean)
   return order.find((v) => sendLink(v, row)) || null
 }
+
+/** Words that tell the front desk a typed phone or email cannot work, or '' when it is fine (or empty). */
+export function contactProblem(raw) {
+  const s = String(raw || '').trim()
+  if (!s) return ''
+  if (s.includes('@')) return /^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(s) ? '' : 'That email address does not look right.'
+  const n = s.replace(/\D/g, '').length
+  return n >= 10 && n <= 15 ? '' : 'That phone number does not look right. Check the digits.'
+}

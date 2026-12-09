@@ -16,6 +16,13 @@ export function Chip({ tone = 'info', children }) {
   return <span style={{ display: 'inline-block', fontSize: 12, fontWeight: 700, padding: '3px 10px', borderRadius: 999, background: bg, color: fg, whiteSpace: 'nowrap' }}>{children}</span>
 }
 
+/** BOOKING-FLOW-2b — the "Group" chip opens the whole group (who has paid, reminders, release). It sits inside a tap-to-open row, so it stops that tap. */
+export function GroupChip({ id, onOpenGroup }) {
+  const go = (e) => { e.stopPropagation(); onOpenGroup(id) }
+  return <span role="button" tabIndex={0} aria-label="Open the whole group booking" onClick={go} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(e) } }}
+    style={{ display: 'inline-block', fontSize: 12, fontWeight: 700, padding: '3px 10px', borderRadius: 999, background: '#E8EEFD', color: '#1B43B8', whiteSpace: 'nowrap', cursor: 'pointer', textDecoration: 'underline' }}>Group · open</span>
+}
+
 // TODAY-DESK-1b: why the room can't take the guest yet, in words the front desk can act on (the server still decides at check-in)
 const NOT_READY = {
   cleaning: (m) => (m ? 'Room not ready. You can check in with a reason.' : 'Room not ready. Ask housekeeping or a manager.'),
@@ -27,7 +34,7 @@ const ROOM = { ready: ['ok', 'Room ready'], cleaning: ['warn', 'Being cleaned'],
 // Whole minutes left on an online booking's room hold (0 or less = about to be released).
 const minutesLeft = (iso) => (iso ? Math.ceil((new Date(iso).getTime() - Date.now()) / 60000) : null)
 
-export default function TodayRow({ r, kind, today, canAct, canManage, onOpen, onChanged }) {
+export default function TodayRow({ r, kind, today, canAct, canManage, onOpen, onOpenGroup, onChanged }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [, tick] = useState(0)
@@ -76,7 +83,7 @@ export default function TodayRow({ r, kind, today, canAct, canManage, onOpen, on
             <span style={{ display: 'block', color: ds.dark, fontWeight: 700, fontSize: 16 }}>{r.guest_name}</span>
             <span style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', color: ds.gray, fontSize: 13.5 }}>
               {online && <Chip tone="info">Website</Chip>}
-              {r.group_id && <Chip tone="info">Group</Chip>}
+              {r.group_id && (onOpenGroup ? <GroupChip id={r.group_id} onOpenGroup={onOpenGroup} /> : <Chip tone="info">Group</Chip>)}
               {late && <Chip tone="warn">{kind === 'arrival' ? `Late: was due ${niceDay(r.check_in)}` : `Overdue: was due ${niceDay(r.check_out)}`}</Chip>}
               <span>{r.nights} night{Number(r.nights) === 1 ? '' : 's'}{guests ? ` · ${guests} guest${guests === 1 ? '' : 's'}` : ''}</span>
             </span>

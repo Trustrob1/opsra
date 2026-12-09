@@ -23,6 +23,7 @@ function toForm(s, labels = {}) {
     deposit_value: s.deposit_type === 'fixed' ? String(toNaira(s.deposit_value)) : String(s.deposit_value ?? 0),
     charge_lines: (s.charge_lines || []).map((c) => ({ ...c, percent: String(c.percent) })),
     staff_discount_limit_pct: String(s.staff_discount_limit_pct ?? 0),
+    payment_message_template: s.payment_message_template || '',
   }
 }
 
@@ -69,6 +70,7 @@ export default function HospitalitySettings({ property, canManage }) {
         id_photo_retention_days: Math.round(Number(f.id_photo_retention_days) || 90),
         hk_requires_inspection: f.hk_requires_inspection !== false,
         staff_discount_limit_pct: Math.min(100, Math.max(0, Number(f.staff_discount_limit_pct) || 0)),
+        payment_message_template: (f.payment_message_template || '').trim() || null,
         hk_stock_location_id: f.hk_stock_location_id || null,
         kitchen_stock_location_id: f.kitchen_stock_location_id || null,
         bar_stock_location_id: f.bar_stock_location_id || null,
@@ -144,6 +146,14 @@ export default function HospitalitySettings({ property, canManage }) {
         <p style={note}>The most front desk staff can take off a booking without asking, as a percentage of the room price. Anything bigger goes to a manager to approve. Managers are not limited. Set 0 so every discount needs approval.</p>
         <div style={{ maxWidth: 220 }}><label style={lab} htmlFor="hs-sd">Staff discount limit (%)</label>
           <input id="hs-sd" style={inp} type="number" min="0" max="100" step="0.5" disabled={off} value={f.staff_discount_limit_pct} onChange={(e) => set('staff_discount_limit_pct', e.target.value)} /></div>
+      </section>
+
+      <section style={card} aria-label="Payment message to guests">
+        <h3 style={h}>Message sent to guests who pay for their own room</h3>
+        <p style={note}>Leave this empty to use Opsra's standard message. To write your own, use these words and Opsra fills them in for each guest: {'{first_name}'} {'{hotel}'} {'{room}'} {'{dates}'} {'{amount}'} {'{pay_to}'} {'{deadline}'}. The front desk can still change the message before sending it.</p>
+        <label style={lab} htmlFor="hs-pm">Your message</label>
+        <textarea id="hs-pm" style={{ ...inp, minHeight: 110, height: 'auto', padding: '10px 12px', resize: 'vertical' }} maxLength={1000} disabled={off} value={f.payment_message_template}
+          placeholder="Hello {first_name}, your room at {hotel} ({room}, {dates}) is held. Please pay {amount}. {pay_to} {deadline}" onChange={(e) => set('payment_message_template', e.target.value)} />
       </section>
 
       <section style={card} aria-label="Online bookings">

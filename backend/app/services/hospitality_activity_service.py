@@ -52,7 +52,7 @@ def _kitchen_counts(db, org_id: str, pid: str) -> dict:
 
 def _compute(db, org_id: str, pid: str, orders_on: bool, kitchen_on: bool, desk_on: bool, hk_on: bool) -> dict:
     out = {"guest_orders": 0, "table_calls": 0, "kitchen": 0, "bar": 0, "desk_requests": 0, "reception_calls": 0, "hk_requests": 0,
-           "discount_approvals": 0}
+           "discount_approvals": 0, "group_holds_ended": 0}
     calls = None
     if orders_on or desk_on:                                  # one read of the open calls serves both counts
         calls = rs._rows(db.table("hotel_guest_calls").select("kind").eq("org_id", org_id).eq("property_id", pid).eq("status", "open").execute())
@@ -71,6 +71,8 @@ def _compute(db, org_id: str, pid: str, orders_on: bool, kitchen_on: bool, desk_
             out["hk_requests"] = len([r for r in reqs if r["kind"] == "housekeeping"])
     from app.services import booking_flow_service as bf       # discounts waiting for a manager (shown to managers only)
     out["discount_approvals"] = bf.pending_count(db, org_id, pid)
+    if desk_on:                                                # group holds that ended with rooms still unpaid (front desk and managers)
+        out["group_holds_ended"] = bf.holds_ended_count(db, org_id, pid)
     return out
 
 

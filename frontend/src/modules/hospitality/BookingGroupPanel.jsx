@@ -15,6 +15,8 @@ import {
 } from '../../services/hospitality.service'
 import { sendLink, bestVia, VIA } from './payLinks'
 import ViaIcon from './ViaIcon'
+import { SendDraft, ReasonBox } from './GroupSend'
+import GroupManage from './GroupManage'
 
 const METHODS = [['cash', 'Cash'], ['pos', 'POS'], ['bank_transfer', 'Bank transfer'], ['ussd', 'USSD'], ['other', 'Other']]
 const STATUS = { confirmed: 'Booked', held: 'Held', checked_in: 'In house', checked_out: 'Checked out', cancelled: 'Cancelled', no_show: 'No-show' }
@@ -31,6 +33,9 @@ export default function BookingGroupPanel({ groupId, propertyId, canAct, onClose
   const [accts, setAccts] = useState([])
   const [pr, setPr] = useState(null)                 // BOOKING-FLOW-2: payment details per room (when each guest pays their own)
   const [confirmRelease, setConfirmRelease] = useState(false)
+  const [draft, setDraft] = useState(null)               // { row, via, step }: the message the front desk is about to open in WhatsApp, SMS or email
+  const [queue, setQueue] = useState([])                // rows still to be reminded after this one (the Remind everyone button)
+  const [total, setTotal] = useState(0)
   const [asked, setAsked] = useState(null)               // { row, via }: the message app was opened; waiting for the front desk to say it was sent
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }))
 
@@ -55,17 +60,34 @@ export default function BookingGroupPanel({ groupId, propertyId, canAct, onClose
 
   const leftText = (sec) => (sec == null ? '' : sec >= 7200 ? `${Math.floor(sec / 3600)}h left` : sec >= 60 ? `${Math.floor(sec / 60)} min left` : 'less than a minute left')
   const whenText = (iso) => new Date(iso).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
-  const sendTo = async (row) => {
+  const canSend = (row) => !!bestVia(pr?.send_via, row)
+  const openDraft = (row, rest = [], n = 1) => {
     const via = bestVia(pr.send_via, row)
     if (!via) { setErr('There is no phone or email for this guest. Open their booking to add one.'); return }
-    setErr(''); setOk('')
-    window.open(sendLink(via, row), '_blank', 'noopener')          // the front desk presses send in that app
-    setAsked({ row, via })                                         // marked as sent only when they say so
+    setErr(''); setOk(''); setAsked(null); setQueue(rest); setTotal(n)
+    setDraft({ row, via })
+  }
+  const sendTo = (row) => openDraft(row)
+  const nextInQueue = () => {                                    // after one guest in a "remind everyone" run: the next one, or done
+    setAsked(null); setDraft(null)
+    if (queue.length) { const [row, ...rest] = queue; setQueue(rest); setDraft({ row, via: bestVia(pr.send_via, row) }) } else setTotal(0)
+  }
+  const remindAll = () => {
+    const rows = pr.rooms.filter((r) => (r.state === 'unpaid' || r.state === 'part') && canSend(r))
+    const skipped = pr.rooms.filter((r) => (r.state === 'unpaid' || r.state === 'part') && !canSend(r)).length
+    if (!rows.length) { setErr('None of the guests who still owe have a phone or email.'); return }
+    openDraft(rows[0], rows.slice(1), rows.length)
+    if (skipped) setOk(`${skipped} guest${skipped === 1 ? ' has' : 's have'} no phone or email and will be skipped.`)
+  }
+  const opened = (via, text) => {                                // the front desk presses send in that app
+    const { row } = draft
+    window.open(sendLink(via, { ...row, message: text }), '_blank', 'noopener')
+    setDraft(null); setAsked({ row, via })                       // marked as sent only when they say so
   }
   const confirmSent = async () => {
     const { row, via } = asked
-    setAsked(null)
     try { await markPaymentDetailsSent(row.reservation_id, via); setOk(`Marked as sent to ${row.guest_name}.`); load() } catch (e) { setErr(hospError(e)) }
+    nextInQueue()
   }
 
   const go = async (fn, done) => {
@@ -121,26 +143,28 @@ export default function BookingGroupPanel({ groupId, propertyId, canAct, onClose
                       {canAct && (r.state === 'unpaid' || r.state === 'part') && <button type="button" style={{ ...btnP, minHeight: 38, fontSize: 14 }} onClick={() => onOpenBooking(r.reservation_id)}>Record payment</button>}
                     </div>
                   </div>))}
+                {draft && <SendDraft key={draft.row.reservation_id} row={draft.row} via={draft.via} step={total > 1 ? { i: total - queue.length, n: total } : null} onOpen={opened} onSkip={nextInQueue} />}
                 {asked && (
                   <div role="alert" style={{ padding: '10px 12px', borderRadius: 10, background: '#F2F5FD', border: '1px solid #C9D6F7', display: 'grid', gap: 8 }}>
                     <div><strong>Did you press send to {asked.row.guest_name}?</strong> <span style={{ color: ds.gray }}>We opened {(VIA.find(([k]) => k === asked.via) || [])[1]} with the message ready. Mark it as sent only after you pressed send there.</span></div>
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                       <button type="button" style={btnP} onClick={confirmSent}>Yes, I sent it</button>
-                      <button type="button" style={btnG} onClick={() => setAsked(null)}>Not yet</button>
+                      <button type="button" style={btnG} onClick={nextInQueue}>Not yet</button>
                     </div>
                   </div>)}
                 {canAct && pr.totals.owed_kobo > 0 && (
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', borderTop: `1px solid ${ds.border}`, paddingTop: 10 }}>
                     <button type="button" style={disabled(btnG, busy)} disabled={busy} onClick={() => go(() => extendGroupHold(groupId, 24), 'The hold is extended by 24 hours.')}>Extend the hold by 24 hours</button>
+                    {pr.rooms.some((r) => (r.state === 'unpaid' || r.state === 'part') && canSend(r)) && <button type="button" style={btnG} onClick={remindAll}>Remind everyone who owes</button>}
                     {!confirmRelease && <button type="button" style={btnG} onClick={() => setConfirmRelease(true)}>Release the unpaid rooms</button>}
-                    {confirmRelease && <>
-                      <div style={{ flexBasis: '100%', fontSize: 14, color: ds.dark }}>
-                        {(() => { const rel = pr.rooms.filter((x) => x.state === 'unpaid' && !(x.paid_kobo > 0)); const keep = pr.rooms.filter((x) => !rel.includes(x) && x.state !== 'released'); const nm = (x) => `room ${x.unit_number} (${x.guest_name})`
-                          return <><div><strong>Will be released:</strong> {rel.length ? rel.map(nm).join(', ') : 'none'}.</div><div style={{ color: ds.gray }}><strong>Will be kept:</strong> {keep.length ? keep.map(nm).join(', ') : 'none'}.</div></> })()}
-                      </div>
-                      <button type="button" style={disabled(btnP, busy)} disabled={busy} onClick={() => { setConfirmRelease(false); go(() => releaseUnpaidRooms(groupId), 'The unpaid rooms are released. Rooms with a payment were kept.') }}>Yes, release rooms nobody has paid for</button>
-                      <button type="button" style={btnG} onClick={() => setConfirmRelease(false)}>Keep them</button></>}
                   </div>)}
+                {confirmRelease && (() => {
+                  const rel = pr.rooms.filter((x) => x.state === 'unpaid' && !(x.paid_kobo > 0)); const keep = pr.rooms.filter((x) => !rel.includes(x) && x.state !== 'released'); const nm = (x) => `room ${x.unit_number} (${x.guest_name})`
+                  return (
+                    <ReasonBox title="Release the unpaid rooms?" busy={busy} presets={['Not paid before the hold ended', 'Guests cancelled', 'Booked by mistake']} confirm="Yes, release these rooms"
+                      text={<div style={{ fontSize: 14, color: ds.dark }}><div><strong>Will be released:</strong> {rel.length ? rel.map(nm).join(', ') : 'none'}.</div><div style={{ color: ds.gray }}><strong>Will be kept:</strong> {keep.length ? keep.map(nm).join(', ') : 'none'}. A room with any payment is never released.</div></div>}
+                      onConfirm={(reason) => { setConfirmRelease(false); go(() => releaseUnpaidRooms(groupId, reason), 'The unpaid rooms are released. Rooms with a payment were kept.') }} onCancel={() => setConfirmRelease(false)} />)
+                })()}
               </div>)}
 
             {mode === 'pay' && (
@@ -182,6 +206,7 @@ export default function BookingGroupPanel({ groupId, propertyId, canAct, onClose
                   {r.folio && <span style={{ color: ds.dark, fontSize: 14 }}>Bill {money(r.folio.charges_kobo)}{r.folio.discounts_kobo > 0 ? ` (after ${money(r.folio.discounts_kobo)} discount)` : ''} · {r.folio.balance_kobo > 0 ? `${money(r.folio.balance_kobo)} due` : 'paid'}</span>}
                 </button>))}
             </div>
+            {canAct && !mode && <GroupManage g={g} groupId={groupId} propertyId={propertyId} onError={setErr} onDone={(msg) => { setOk(msg); load(); onChanged() }} />}
           </div>)}
       </div>
     </div>

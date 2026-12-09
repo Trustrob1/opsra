@@ -16,6 +16,7 @@ import {
   getAvailability, createBooking, getBookingOptions, getPaymentAccounts, hospError, hospErrorField, toNaira, toKobo, isoToday, addDays, niceDay,
 } from '../../services/hospitality.service'
 import { Stepper, PhoneProgress } from './bookingFlowUi'
+import { contactProblem } from './payLinks'
 import { StepDates, StepWho, StepRooms, StepGuests, StepPayment, StepReview } from './BookingSteps'
 
 const money = (kobo) => nairaShort(toNaira(kobo))
@@ -132,7 +133,8 @@ export default function BookingForm({ property, prefill, onBooked }) {
   const checkNow = !!(guest.check_in_now && canCheckInNow)
   const named = !!guest.guest_name.trim()
   const bookerHasContact = validContact(guest.guest_phone) || validContact(guest.guest_email)
-  const contactOk = (s) => validContact(s.contact) || bookerHasContact
+  const contactOk = (s) => !contactProblem(s.contact) && (validContact(s.contact) || bookerHasContact)
+  const badContact = slots.findIndex((x) => contactProblem(x.contact))      // a typed phone or email that cannot work
 
   // ---- money
   const total = rooms.reduce((s, x) => s + Number(x.t.total_kobo || 0), 0)
@@ -151,6 +153,9 @@ export default function BookingForm({ property, prefill, onBooked }) {
   const payKobo = guestsPay ? (payNow !== null ? (shares[payNow] || 0) : 0)
     : payKind === 'deposit' ? Math.min(depositDue, effective) : payKind === 'full' ? effective : payKind === 'other' ? toKobo(pay.other) : 0
   const takingMoney = guestsPay ? payNow !== null : payKind !== 'later'
+  const bankAccts = accts.filter((a) => a.kind === 'bank')
+  const [payTo, setPayTo] = useState('')                       // guests pay: the bank account the guests are told to pay into
+  const guestAcct = bankAccts.length === 1 ? bankAccts[0].id : payTo
   const acctKind = pay.method === 'pos' ? 'pos' : pay.method === 'bank_transfer' ? 'bank' : null
   const acctOpts = acctKind ? accts.filter((a) => a.kind === acctKind) : []
   const acctId = acctOpts.length === 1 ? acctOpts[0].id : pay.account
@@ -174,7 +179,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
     !!av && free > 0 && co > ci,
     true,
     rooms.length === slots.length && slots.length > 0,
-    named && !anyTooMany,
+    named && !anyTooMany && badContact < 0,
     !discIssue && !payIssue,
     true,
   ]
@@ -182,7 +187,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
     !av ? 'Checking which rooms are free' : free === 0 ? 'No rooms are free on these dates. Try other dates' : '',
     '',
     incomplete >= 0 ? (slots.length > 1 ? `Room ${incomplete + 1} still needs a room type and number.` : 'Choose a room type and a room number.') : '',
-    !named ? 'Add the booker’s name to continue.' : anyTooMany ? 'A room has more guests than it sleeps.' : '',
+    !named ? 'Add the booker’s name to continue.' : anyTooMany ? 'A room has more guests than it sleeps.' : badContact >= 0 ? `Room ${badContact + 1}: ${contactProblem(slots[badContact].contact)}` : '',
     discIssue || payIssue,
     '',
   ]
@@ -200,7 +205,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
     setBusy(true); setErr(''); setField('')
     try {
       const payment = guestsPay
-        ? { kind: 'guests', ...(hold.kind === 'hours' ? { hold_hours: hold.hours } : { hold_until: holdDate.toISOString() }), send_via: via,
+        ? { kind: 'guests', ...(hold.kind === 'hours' ? { hold_hours: hold.hours } : { hold_until: holdDate.toISOString() }), send_via: via, ...(guestAcct ? { guests_account_id: guestAcct } : {}),
           ...(payNow !== null ? { pay_now_room: payNow, method: pay.method, reference: pay.reference.trim() || null, payment_account_id: acctId || null } : {}) }
         : payKind === 'later' ? { kind: 'later' }
           : { kind: payKind, ...(payKind === 'other' ? { amount_kobo: payKobo } : {}), method: pay.method, reference: pay.reference.trim() || null, payment_account_id: acctId || null }
@@ -232,7 +237,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
     today, ci, co, nights, av, err, step, mobile, totalText, setDates, mode, setMode, count, setCount, guest, setG, field,
     slots, setSlot, rooms, typeOf, unitOf, taken, setType, pickUnit, suggest, openSlot, setOpenSlot, sameNames, tooMany, canCheckInNow, checkNow,
     bookerHasContact, contactOk, opts, limit, allowed, disc, setDisc, discOk, discKobo, needsApproval, appliedNow, total, effective, depositDue,
-    cleared, payNote, payMode: eff, setPayMode, payKind, setPayKind, pay, setPay, payKobo, acctKind, acctOpts, hold, setHold, holdText, via, setVia, payNow, setPayNow, shares,
+    bankAccts, payTo, setPayTo, guestAcct, cleared, payNote, payMode: eff, setPayMode, payKind, setPayKind, pay, setPay, payKobo, acctKind, acctOpts, hold, setHold, holdText, via, setVia, payNow, setPayNow, shares,
     canNext, why, next, back, go, busy, saveLabel, submit,
   }
 

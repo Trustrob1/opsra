@@ -287,6 +287,11 @@ def _clean_settings(body: dict) -> dict:
         if not 0 <= pct <= 100:
             raise _bad("The discount limit must be between 0 and 100.", "staff_discount_limit_pct")
         out["staff_discount_limit_pct"] = pct
+    if "payment_message_template" in body:
+        t = str(body.get("payment_message_template") or "").strip()
+        if len(t) > 1000:
+            raise _bad("Keep the payment message under 1000 characters.", "payment_message_template")
+        out["payment_message_template"] = t or None
     if body.get("id_photo_retention_days") is not None:
         out["id_photo_retention_days"] = _int(body["id_photo_retention_days"], "id_photo_retention_days", 1, 3650)
     return out

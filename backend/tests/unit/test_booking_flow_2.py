@@ -147,7 +147,7 @@ def test_release_cancels_only_rooms_with_nothing_paid(env):
     states = {r["reservation_id"]: r["state"] for r in res["rooms"]}
     assert states[out["reservations"][2]["id"]] == "released" and states[out["reservations"][0]["id"]] == "paid"
     assert states[out["reservations"][1]["id"]] == "part"
-    again = bf.release_unpaid(db, ORG, USER, gid)
+    again = bf.release_unpaid(db, ORG, USER, gid, "Not paid")
     assert again["released"] == []
 
 
@@ -175,9 +175,10 @@ def test_hold_routes_over_http_and_permissions(client):
     assert client.post(f"/api/v1/hospitality/reservations/{rid}/payment-details-sent", json={"via": "email"}).status_code == 200
     assert client.post(f"/api/v1/hospitality/reservations/{rid}/payment-details-sent", json={"via": "fax"}).status_code == 422
     assert client.post(f"/api/v1/hospitality/booking-groups/{gid}/hold", json={"hours": 12}).status_code == 200
-    rel = client.post(f"/api/v1/hospitality/booking-groups/{gid}/release-unpaid", json={})
+    assert client.post(f"/api/v1/hospitality/booking-groups/{gid}/release-unpaid", json={}).status_code == 422      # a reason is always needed
+    rel = client.post(f"/api/v1/hospitality/booking-groups/{gid}/release-unpaid", json={"reason": "Not paid"})
     assert rel.status_code == 200 and len(rel.json()["data"]["released"]) == 2
     client.state["org"] = _payload("viewer")
-    for path in (f"/booking-groups/{gid}/hold", f"/booking-groups/{gid}/release-unpaid"):
-        assert client.post(f"/api/v1/hospitality{path}", json={}).status_code == 403
+    for path, js in ((f"/booking-groups/{gid}/hold", {}), (f"/booking-groups/{gid}/release-unpaid", {"reason": "abc"})):
+        assert client.post(f"/api/v1/hospitality{path}", json=js).status_code == 403
     assert client.get(f"/api/v1/hospitality/booking-groups/{gid}/payment-requests").status_code == 403

@@ -258,4 +258,9 @@ export const decideDiscount      = (qid, approve, note) => api.post(`/api/v1/hos
 export const getPaymentRequests  = (gid) => api.get(`/api/v1/hospitality/booking-groups/${gid}/payment-requests`).then(d)
 export const markPaymentDetailsSent = (rid, via) => api.post(`${R(rid)}/payment-details-sent`, { via }).then(d)
 export const extendGroupHold     = (gid, hours = 24) => api.post(`/api/v1/hospitality/booking-groups/${gid}/hold`, { hours }).then(d)
-export const releaseUnpaidRooms  = (gid, reason) => api.post(`/api/v1/hospitality/booking-groups/${gid}/release-unpaid`, { reason: reason || null }).then(d)
+export const releaseUnpaidRooms  = (gid, reason) => api.post(`/api/v1/hospitality/booking-groups/${gid}/release-unpaid`, { reason }).then(d)
+// BOOKING-FLOW-2b: all the groups, and what to do with a whole group
+export const listBookingGroups  = (pid, view = 'open') => api.get(`${P(pid)}/booking-groups`, { params: { view } }).then(d)
+export const cancelBookingGroup = (gid, reason) => api.post(`/api/v1/hospitality/booking-groups/${gid}/cancel`, { reason }).then(d)
+export const changeGroupDates   = (gid, check_in, check_out) => api.post(`/api/v1/hospitality/booking-groups/${gid}/dates`, { check_in, check_out }).then(d)
+export const addGroupRoom       = (gid, body) => api.post(`/api/v1/hospitality/booking-groups/${gid}/rooms`, body).then(d)
