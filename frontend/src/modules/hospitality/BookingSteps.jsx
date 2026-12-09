@@ -6,6 +6,7 @@
  *   5 Payment (who pays, discount, deposit)  6 Review and save
  */
 import { Plus, BedDouble, BedSingle, Sparkles } from 'lucide-react'
+import ViaIcon from './ViaIcon'
 import { ds } from '../../utils/ds'
 import { lab, inp, btnG, nairaShort } from '../inventory/stockUi'
 import { toNaira, addDays, niceDay } from '../../services/hospitality.service'
@@ -287,7 +288,7 @@ function GuestsPay({ b }) {
             <input id="hd-at" style={inp} type="datetime-local" value={h.at} onChange={(e) => b.setHold((x) => ({ ...x, at: e.target.value }))} /></div>}
           <div style={{ color: ds.gray, fontSize: 14, marginTop: 8 }}>After this time unpaid rooms are flagged for you to release or extend. Nothing is released automatically.</div></div>
         <div><span style={lab}>Send details by</span>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{VIA.map(([k, v]) => <button key={k} type="button" style={quick(b.via === k)} onClick={() => b.setVia(k)}>{v}</button>)}</div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{VIA.map(([k, v]) => <button key={k} type="button" style={{ ...quick(b.via === k), display: 'inline-flex', alignItems: 'center', gap: 6 }} onClick={() => b.setVia(k)}><ViaIcon via={k} />{v}</button>)}</div>
           <div style={{ color: ds.gray, fontSize: 14, marginTop: 8 }}>You press send on the next screen after saving. Each guest receives only their own room and amount.</div></div>
       </div>
 

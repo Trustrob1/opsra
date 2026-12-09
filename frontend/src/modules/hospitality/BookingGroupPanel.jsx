@@ -14,6 +14,7 @@ import {
   hospError, toKobo, toNaira, niceDay,
 } from '../../services/hospitality.service'
 import { sendLink, bestVia, VIA } from './payLinks'
+import ViaIcon from './ViaIcon'
 
 const METHODS = [['cash', 'Cash'], ['pos', 'POS'], ['bank_transfer', 'Bank transfer'], ['ussd', 'USSD'], ['other', 'Other']]
 const STATUS = { confirmed: 'Booked', held: 'Held', checked_in: 'In house', checked_out: 'Checked out', cancelled: 'Cancelled', no_show: 'No-show' }
@@ -110,7 +111,7 @@ export default function BookingGroupPanel({ groupId, propertyId, canAct, onClose
                         background: r.state === 'paid' ? '#DDF3E6' : r.state === 'part' ? '#FFF1D6' : r.state === 'released' ? '#EEF0F4' : '#FFF1D6', color: r.state === 'paid' ? '#136B3A' : r.state === 'released' ? '#3B4254' : '#8A5A00' }}>
                         {{ paid: 'Paid in full', part: 'Part paid', unpaid: r.sent_at ? 'Waiting' : 'Not sent', released: 'Released' }[r.state]}</span>
                       <span style={{ color: ds.gray, fontSize: 13.5, flex: 1 }}>{r.sent_at ? `Sent by ${(VIA.find(([k]) => k === r.sent_via) || [])[1] || ''} ${whenText(r.sent_at)}` : (r.phone || r.email || 'No contact yet')}</span>
-                      {canAct && (r.state === 'unpaid' || r.state === 'part') && <button type="button" style={{ ...btnG, minHeight: 38, fontSize: 14 }} onClick={() => sendTo(r)}>{r.sent_at ? 'Send again' : 'Send details'}</button>}
+                      {canAct && (r.state === 'unpaid' || r.state === 'part') && <button type="button" style={{ ...btnG, minHeight: 38, fontSize: 14, display: 'inline-flex', alignItems: 'center', gap: 6 }} onClick={() => sendTo(r)}><ViaIcon via={bestVia(pr.send_via, r)} />{r.sent_at ? 'Send again' : 'Send details'}</button>}
                       {canAct && (r.state === 'unpaid' || r.state === 'part') && <button type="button" style={{ ...btnP, minHeight: 38, fontSize: 14 }} onClick={() => onOpenBooking(r.reservation_id)}>Record payment</button>}
                     </div>
                   </div>))}
