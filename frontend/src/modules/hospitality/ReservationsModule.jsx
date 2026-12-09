@@ -20,10 +20,21 @@ import ReservationCalendar from './ReservationCalendar'
 import ReservationDetail from './ReservationDetail'
 import BookingForm from './BookingForm'
 import TodayRow from './TodayRow'     // TODAY-DESK-1
+import ReservationSearch from './ReservationSearch'     // TODAY-DESK-1d
+import { Plus } from 'lucide-react'
 import { GuestsTable } from './RoomsBoard'   // HOSP-8a
 
 const TABS = [['today', 'Today'], ['inhouse', 'In house'], ['calendar', 'Calendar'], ['new', 'New booking'], ['all', 'All bookings'], ['blocks', 'Room blocks']]
 const STATUS = { confirmed: 'Booked', held: 'Held', checked_in: 'In house', checked_out: 'Checked out', cancelled: 'Cancelled', no_show: 'No-show' }
+
+function Row({ r, onOpen }) {
+  return (
+    <button type="button" onClick={() => onOpen(r.id)} style={{ display: 'flex', width: '100%', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', textAlign: 'left', background: '#fff', border: `1px solid ${ds.border}`, borderRadius: 10, padding: '10px 14px', minHeight: 48, cursor: 'pointer', marginBottom: 8, fontFamily: ds.fontDm }}>
+      <span style={{ color: ds.dark, fontWeight: 600 }}>{r.guest_name} <span style={{ color: ds.gray, fontWeight: 400 }}>· Room {r.unit_number} ({r.type_name})</span></span>
+      <span style={{ color: ds.gray, fontSize: 14 }}>{niceDay(r.check_in)} to {niceDay(r.check_out)} · {STATUS[r.status] || r.status}</span>
+    </button>
+  )
+}
 
 function TodayTab({ property, refreshKey, onOpen, counts, canAct, canManage, onChanged }) {
   const [b, setB] = useState(null)
@@ -192,13 +203,20 @@ export default function ReservationsModule() {
   return (
     <div style={pad}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-        <h1 style={{ margin: 0, fontSize: 22, color: ds.dark }}>Reservations</h1>
-        {properties.length > 1 && (
-          <select aria-label="Property" value={propertyId} onChange={(e) => setPropertyId(e.target.value)} style={{ minHeight: 42, borderRadius: 10, border: `1.5px solid ${ds.border}`, padding: '0 12px', fontSize: 14 }}>
-            {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
+        <div>
+          <h1 style={{ margin: 0, fontSize: 22, color: ds.dark }}>Reservations</h1>
+          <div style={{ color: ds.gray, fontSize: 14, marginTop: 2 }}>{niceDay(isoToday())} · {property.name}</div>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', flex: '1 1 320px', justifyContent: 'flex-end' }}>
+          {properties.length > 1 && (
+            <select aria-label="Property" value={propertyId} onChange={(e) => setPropertyId(e.target.value)} style={{ minHeight: 44, borderRadius: 10, border: `1.5px solid ${ds.border}`, padding: '0 12px', fontSize: 14 }}>
+              {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
+          <ReservationSearch key={property.id} property={property} canAct={canAct} refreshKey={bump} onOpen={openBooking} />
+          {canAct && <button type="button" style={{ ...btnP, minHeight: 44 }} onClick={() => { setPrefill(null); setTab('new') }}><Plus size={18} aria-hidden="true" />New booking</button>}
+        </div>
       </div>
       <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
-        {TABS.filter(([id]) => id !== 'new' || canAct).map(([id, label]) => (
+        {TABS.filter(([id]) => id !== 'new').map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => { setTab(id); if (id !== 'new') setPrefill(null) }} style={{ ...pill(tab === id), display: 'inline-flex', alignItems: 'center' }}>{label}{id === 'today' && <Badge n={(counts.desk_requests || 0) + (counts.reception_calls || 0)} />}</button>))}
         <span style={{ marginLeft: 'auto' }}><SoundToggle /></span>
       </div>
