@@ -317,6 +317,41 @@ def calendar(db, org_id: str, property_id: Any, start: Any, days: int = 14) -> d
                         "reason": b.get("reason")} for b in blocks]}
 
 
+DESK_ROWS_MAX = 60       # the Today list only works out money and room state for this many bookings
+
+
+def _desk_extras(db, org_id: str, property_id: Any, rows: list, units: list) -> dict:
+    """TODAY-DESK-1: what the front desk needs on each Today row, keyed by reservation id.
+    balance_kobo = money still owed (None if the bill could not be read), net_paid_kobo = money received so far,
+    room_state = ready | cleaning | occupied (the earlier guest has not left) | out_of_service | None (no room yet)."""
+    from app.services import folio_service as folio           # lazy: folio_service imports this module
+    by_unit = {str(u["id"]): u for u in units}
+    try:
+        occupied = set(_in_house(db, org_id, str(property_id)).keys())
+    except Exception:
+        logger.warning("today: could not read who is still in a room", exc_info=True)
+        occupied = set()
+    out = {}
+    for r in rows[:DESK_ROWS_MAX]:
+        extra = {"balance_kobo": None, "net_paid_kobo": None, "room_state": None}
+        try:
+            f = folio._view(db, org_id, r)
+            extra["balance_kobo"] = max(0, int(f["balance_kobo"]))
+            extra["net_paid_kobo"] = int(f["net_paid_kobo"])
+        except Exception:
+            logger.warning("today: bill for a booking could not be read", exc_info=True)
+        u = by_unit.get(str(r.get("unit_id")))
+        if u is not None and r.get("status") in ("confirmed", "held"):
+            if u.get("hk_status") == "out_of_service" or not u.get("is_active", True):
+                extra["room_state"] = "out_of_service"
+            elif str(u["id"]) in occupied:
+                extra["room_state"] = "occupied"
+            else:
+                extra["room_state"] = "ready" if u.get("hk_status") in READY_STATES else "cleaning"
+        out[str(r["id"])] = extra
+    return out
+
+
 def today_board(db, org_id: str, property_id: Any, today: Optional[date] = None, can_view_id: bool = False) -> dict:
     prop = _property(db, org_id, property_id)
     today = today or today_for(prop)
@@ -329,7 +364,8 @@ def today_board(db, org_id: str, property_id: Any, today: Optional[date] = None,
     in_house = [r for r in res if r["status"] == "checked_in"]
     departures = [r for r in in_house if _date(r["check_out"], "x") <= today]
     active_units = [u for u in units if u.get("is_active", True)]
-    dec = lambda rows: _decorate(rows, units, types, can_view_id)
+    extras = _desk_extras(db, org_id, prop["id"], arrivals + departures, units)
+    dec = lambda rows: [{**x, **extras.get(str(x["id"]), {})} for x in _decorate(rows, units, types, can_view_id)]
     return {"date": today.isoformat(), "arrivals": dec(arrivals), "departures": dec(departures), "in_house": len(in_house),
             "units": len(active_units), "occupancy_percent": round(100 * len(in_house) / len(active_units)) if active_units else 0}
 

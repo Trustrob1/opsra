@@ -19,21 +19,13 @@ import {
 import ReservationCalendar from './ReservationCalendar'
 import ReservationDetail from './ReservationDetail'
 import BookingForm from './BookingForm'
+import TodayRow from './TodayRow'     // TODAY-DESK-1
 import { GuestsTable } from './RoomsBoard'   // HOSP-8a
 
 const TABS = [['today', 'Today'], ['inhouse', 'In house'], ['calendar', 'Calendar'], ['new', 'New booking'], ['all', 'All bookings'], ['blocks', 'Room blocks']]
 const STATUS = { confirmed: 'Booked', held: 'Held', checked_in: 'In house', checked_out: 'Checked out', cancelled: 'Cancelled', no_show: 'No-show' }
 
-function Row({ r, onOpen }) {
-  return (
-    <button type="button" onClick={() => onOpen(r.id)} style={{ display: 'flex', width: '100%', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', textAlign: 'left', background: '#fff', border: `1px solid ${ds.border}`, borderRadius: 10, padding: '10px 14px', minHeight: 48, cursor: 'pointer', marginBottom: 8, fontFamily: ds.fontDm }}>
-      <span style={{ color: ds.dark, fontWeight: 600 }}>{r.guest_name} <span style={{ color: ds.gray, fontWeight: 400 }}>· Room {r.unit_number} ({r.type_name})</span></span>
-      <span style={{ color: ds.gray, fontSize: 14 }}>{niceDay(r.check_in)} to {niceDay(r.check_out)} · {STATUS[r.status] || r.status}</span>
-    </button>
-  )
-}
-
-function TodayTab({ property, refreshKey, onOpen, counts }) {
+function TodayTab({ property, refreshKey, onOpen, counts, canAct, onChanged }) {
   const [b, setB] = useState(null)
   const [err, setErr] = useState('')
   useEffect(() => { getToday(property.id).then((x) => { setB(x); setErr('') }).catch((e) => setErr(hospError(e))) }, [property.id, refreshKey])
@@ -47,10 +39,10 @@ function TodayTab({ property, refreshKey, onOpen, counts }) {
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
         {stat('Arriving', b.arrivals.length)}{stat('Leaving', b.departures.length)}{stat('In house', b.in_house)}{stat('Occupancy', `${b.occupancy_percent}%`)}
       </div>
-      <section><h3 style={{ margin: '0 0 8px', fontSize: 16, color: ds.dark }}>Arrivals</h3>
-        {b.arrivals.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>Nobody is due to arrive.</p> : b.arrivals.map((r) => <Row key={r.id} r={r} onOpen={onOpen} />)}</section>
-      <section><h3 style={{ margin: '0 0 8px', fontSize: 16, color: ds.dark }}>Departures</h3>
-        {b.departures.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>Nobody is due to leave.</p> : b.departures.map((r) => <Row key={r.id} r={r} onOpen={onOpen} />)}</section>
+      <section><h3 style={{ margin: '0 0 8px', fontSize: 16, color: ds.dark }}>Arrivals{b.arrivals.length > 0 && <span style={{ marginLeft: 8, fontSize: 13.5, fontWeight: 400, color: ds.gray }}>{b.arrivals.length} to check in</span>}</h3>
+        {b.arrivals.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>Nobody is due to arrive.</p> : b.arrivals.map((r) => <TodayRow key={r.id} r={r} kind="arrival" today={b.date} canAct={canAct} onOpen={onOpen} onChanged={onChanged} />)}</section>
+      <section><h3 style={{ margin: '0 0 8px', fontSize: 16, color: ds.dark }}>Departures{b.departures.length > 0 && <span style={{ marginLeft: 8, fontSize: 13.5, fontWeight: 400, color: ds.gray }}>{b.departures.length} to check out</span>}</h3>
+        {b.departures.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>Nobody is due to leave.</p> : b.departures.map((r) => <TodayRow key={r.id} r={r} kind="departure" today={b.date} canAct={canAct} onOpen={onOpen} onChanged={onChanged} />)}</section>
     </div>
   )
 }
@@ -178,6 +170,7 @@ export default function ReservationsModule() {
   const [tab, setTab] = useState('today')
   const counts = usePending(propertyId, ['desk_requests', 'reception_calls'])
   const [openId, setOpenId] = useState(null)
+  const [openMode, setOpenMode] = useState('')     // TODAY-DESK-1: 'checkin' opens the booking straight into the check-in form
   const [prefill, setPrefill] = useState(null)
   const [bump, setBump] = useState(0)
   const [err, setErr] = useState('')
@@ -194,6 +187,7 @@ export default function ReservationsModule() {
   const canManage = !!overview.can_manage
   const canAct = canManage || useAuthStore.getState().hasPermission('front_desk')
   const changed = () => setBump((n) => n + 1)
+  const openBooking = (id, mode = '') => { setOpenMode(typeof mode === 'string' ? mode : ''); setOpenId(id) }
 
   return (
     <div style={pad}>
@@ -209,16 +203,16 @@ export default function ReservationsModule() {
         <span style={{ marginLeft: 'auto' }}><SoundToggle /></span>
       </div>
 
-      {tab === 'today' && <TodayTab key={property.id} property={property} refreshKey={bump} onOpen={setOpenId} counts={counts} />}
-      {tab === 'inhouse' && <GuestsTable key={property.id} property={property} onOpen={setOpenId} />}
-      {tab === 'calendar' && <ReservationCalendar key={property.id} property={property} refreshKey={bump} onOpen={setOpenId}
+      {tab === 'today' && <TodayTab key={property.id} property={property} refreshKey={bump} onOpen={openBooking} counts={counts} canAct={canAct} onChanged={changed} />}
+      {tab === 'inhouse' && <GuestsTable key={property.id} property={property} onOpen={openBooking} />}
+      {tab === 'calendar' && <ReservationCalendar key={property.id} property={property} refreshKey={bump} onOpen={openBooking}
         onBookFrom={(day, unit) => { if (!canAct || day < isoToday()) return; setPrefill({ check_in: day, check_out: addDays(day, 1), unit }); setTab('new') }} />}
       {tab === 'new' && canAct && <BookingForm key={`${property.id}-${prefill?.check_in || ''}`} property={property} prefill={prefill}
-        onBooked={(r) => { changed(); setPrefill(null); setTab('today'); setOpenId(r.id) }} />}
-      {tab === 'all' && <AllTab key={property.id} property={property} refreshKey={bump} onOpen={setOpenId} />}
+        onBooked={(r) => { changed(); setPrefill(null); setTab('today'); openBooking(r.id) }} />}
+      {tab === 'all' && <AllTab key={property.id} property={property} refreshKey={bump} onOpen={openBooking} />}
       {tab === 'blocks' && <BlocksTab key={property.id} property={property} canManage={canManage} />}
 
-      {openId && <ReservationDetail key={openId} id={openId} canAct={canAct} canManage={canManage} onClose={() => setOpenId(null)} onChanged={changed} />}
+      {openId && <ReservationDetail key={`${openId}-${openMode}`} id={openId} initialMode={openMode} canAct={canAct} canManage={canManage} onClose={() => setOpenId(null)} onChanged={changed} />}
     </div>
   )
 }

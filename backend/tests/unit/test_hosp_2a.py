@@ -477,3 +477,49 @@ def test_a_refused_check_in_now_leaves_no_booking_behind(env):
     assert db.t.get("reservations", []) == [] and db.t.get("reservation_events", []) == []
     ok = book(db, prop, std, d(0), d(1), check_in_now=True, id_type="NIN", id_number="123")      # fixed: it books and checks in
     assert ok["status"] == "checked_in" and len(db.t["reservations"]) == 1
+
+
+# ------------------------------------------------------------------ TODAY-DESK-1: what the front desk sees on each Today row
+def test_today_rows_carry_balance_and_room_state(env):
+    db, prop, std, suite, units = env
+    a = book(db, prop, std, d(0), d(2), "Pays Later")                    # 2 nights x N10,000
+    board = rs.today_board(db, ORG, prop["id"])
+    row = board["arrivals"][0]
+    assert row["balance_kobo"] == 2_000_000 and row["net_paid_kobo"] == 0 and row["room_state"] == "ready"
+    # a part payment lowers the balance
+    db.t.setdefault("receipts", []).append({"id": str(uuid.uuid4()), "org_id": ORG, "reservation_id": a["id"], "amount": 5000, "paid_at": "2030-01-10T09:00:00"})   # N5,000
+    row = rs.today_board(db, ORG, prop["id"])["arrivals"][0]
+    assert row["balance_kobo"] == 1_500_000 and row["net_paid_kobo"] == 500_000
+    # a dirty room shows as cleaning, an out-of-service room as out_of_service
+    unit = next(u for u in db.t["units"] if str(u["id"]) == str(a["unit_id"]))
+    unit["hk_status"] = "dirty"
+    assert rs.today_board(db, ORG, prop["id"])["arrivals"][0]["room_state"] == "cleaning"
+    unit["hk_status"] = "out_of_service"
+    assert rs.today_board(db, ORG, prop["id"])["arrivals"][0]["room_state"] == "out_of_service"
+
+
+def test_today_room_state_is_occupied_while_the_earlier_guest_is_still_in_it(env):
+    db, prop, std, suite, units = env
+    a = book(db, prop, std, d(0), d(1), "Arriving")
+    stay = book(db, prop, std, d(0), d(1), "Still Here", source="walk_in", check_in_now=True)
+    next(r for r in db.t["reservations"] if r["id"] == a["id"])["unit_id"] = stay["unit_id"]     # same room, old guest not out yet
+    board = rs.today_board(db, ORG, prop["id"])
+    assert next(r for r in board["arrivals"] if r["id"] == a["id"])["room_state"] == "occupied"
+
+
+def test_today_departures_carry_the_balance_but_no_room_state(env):
+    db, prop, std, suite, units = env
+    stay = book(db, prop, std, d(0), d(1), "Leaving", source="walk_in", check_in_now=True)
+    next(r for r in db.t["reservations"] if r["id"] == stay["id"])["check_out"] = d(0)
+    board = rs.today_board(db, ORG, prop["id"])
+    row = next(r for r in board["departures"] if r["id"] == stay["id"])
+    assert row["balance_kobo"] is not None and row["room_state"] is None
+
+
+def test_today_still_loads_when_a_bill_cannot_be_read(env, monkeypatch):
+    db, prop, std, suite, units = env
+    book(db, prop, std, d(0), d(1), "Bill Broken")
+    from app.services import folio_service as folio
+    monkeypatch.setattr(folio, "_view", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+    row = rs.today_board(db, ORG, prop["id"])["arrivals"][0]
+    assert row["balance_kobo"] is None and row["net_paid_kobo"] is None and row["room_state"] == "ready"

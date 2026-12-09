@@ -17,12 +17,12 @@ const STATUS = { confirmed: 'Booked', held: 'Held', checked_in: 'In house', chec
 const EVENT = { created: 'Booked', moved: 'Moved to another room', dates_changed: 'Dates changed', cancelled: 'Cancelled', no_show: 'Marked no-show', checked_in: 'Checked in', checked_out: 'Checked out' }
 const when = (v) => new Date(v).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
-export default function ReservationDetail({ id, canAct, canManage, onClose, onChanged }) {
+export default function ReservationDetail({ id, canAct, canManage, onClose, onChanged, initialMode = '' }) {
   const [r, setR] = useState(null)
   const [err, setErr] = useState('')
   const [field, setField] = useState('')
   const [busy, setBusy] = useState(false)
-  const [mode, setMode] = useState('')     // '' | checkin | dates | move | cancel
+  const [mode, setMode] = useState(initialMode)     // '' | checkin | dates | move | cancel (TODAY-DESK-1: the Today list can open it in checkin)
   const [form, setForm] = useState({ id_type: '', id_number: '', override_reason: '', check_in: '', check_out: '', reason: '' })
   const [needOverride, setNeedOverride] = useState(false)
   const [rooms, setRooms] = useState([])
