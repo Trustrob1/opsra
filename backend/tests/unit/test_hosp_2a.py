@@ -523,3 +523,15 @@ def test_today_still_loads_when_a_bill_cannot_be_read(env, monkeypatch):
     monkeypatch.setattr(folio, "_view", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
     row = rs.today_board(db, ORG, prop["id"])["arrivals"][0]
     assert row["balance_kobo"] is None and row["net_paid_kobo"] is None and row["room_state"] == "ready"
+
+
+def test_today_lists_who_is_staying_tonight_with_their_balance(env):
+    db, prop, std, suite, units = env
+    stay = book(db, prop, std, d(0), d(2), "Staying Over", source="walk_in", check_in_now=True)     # leaves in 2 days
+    leave = book(db, prop, std, d(0), d(1), "Leaving Today", source="walk_in", check_in_now=True)
+    next(r for r in db.t["reservations"] if r["id"] == leave["id"])["check_out"] = d(0)
+    board = rs.today_board(db, ORG, prop["id"])
+    assert [r["guest_name"] for r in board["staying"]] == ["Staying Over"]       # the guest leaving today is under departures, not here
+    assert [r["guest_name"] for r in board["departures"]] == ["Leaving Today"]
+    assert board["staying"][0]["balance_kobo"] == 2_000_000 and board["in_house"] == 2
+    assert stay["id"] != leave["id"]

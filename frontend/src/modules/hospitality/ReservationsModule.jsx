@@ -2,7 +2,7 @@
  * frontend/src/modules/hospitality/ReservationsModule.jsx
  * HOSP-2a — Reservations: Today (arrivals, departures), Calendar, New booking, All bookings, Room blocks.
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import GuestRequests from './GuestRequests'
 import GuestCalls from './GuestCalls'
 import usePending from './usePending'
@@ -19,7 +19,7 @@ import {
 import ReservationCalendar from './ReservationCalendar'
 import ReservationDetail from './ReservationDetail'
 import BookingForm from './BookingForm'
-import TodayRow, { Chip } from './TodayRow'     // TODAY-DESK-1
+import TodayRow, { Chip, StayingRow } from './TodayRow'     // TODAY-DESK-1
 import ReservationSearch from './ReservationSearch'     // TODAY-DESK-1d
 import { Plus } from 'lucide-react'
 import { GuestsTable } from './RoomsBoard'   // HOSP-8a
@@ -33,6 +33,26 @@ function Row({ r, onOpen }) {
       <span style={{ color: ds.dark, fontWeight: 600 }}>{r.guest_name} <span style={{ color: ds.gray, fontWeight: 400 }}>· Room {r.unit_number} ({r.type_name})</span></span>
       <span style={{ color: ds.gray, fontSize: 14 }}>{niceDay(r.check_in)} to {niceDay(r.check_out)} · {STATUS[r.status] || r.status}</span>
     </button>
+  )
+}
+
+// TODAY-DESK-1f: the rarely used tabs live behind one "More" button
+function MoreMenu({ active, items, onPick }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef(null)
+  useEffect(() => {
+    const away = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false) }
+    document.addEventListener('mousedown', away)
+    return () => document.removeEventListener('mousedown', away)
+  }, [])
+  return (
+    <span ref={ref} style={{ position: 'relative', display: 'inline-block' }} onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false) }}>
+      <button type="button" aria-haspopup="true" aria-expanded={open} onClick={() => setOpen((o) => !o)} style={{ ...pill(active), display: 'inline-flex', alignItems: 'center' }}>More ▾</button>
+      {open && (
+        <div style={{ position: 'absolute', top: 'calc(100% + 6px)', left: 0, minWidth: 180, background: '#fff', border: `1px solid ${ds.border}`, borderRadius: 12, boxShadow: '0 16px 40px rgba(15,27,45,.16)', padding: 6, zIndex: 30 }}>
+          {items.map(([id, label]) => <button key={id} type="button" onClick={() => { setOpen(false); onPick(id) }} style={{ ...btnG, width: '100%', justifyContent: 'flex-start', border: 0, minHeight: 44 }}>{label}</button>)}
+        </div>)}
+    </span>
   )
 }
 
@@ -60,13 +80,19 @@ function TodayTab({ property, refreshKey, onOpen, counts, canAct, canManage, onC
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
         {stat('Arriving', b.arrivals.length, stillPaying ? `${stillPaying} still paying` : 'to check in', 'Go to arrivals', () => jump('today-arrivals'))}
         {stat('Leaving', b.departures.length, owing ? `${owing} ${owing === 1 ? 'owes' : 'owe'} money` : 'to check out', 'Go to departures', () => jump('today-departures'))}
-        {stat('In house', b.in_house, 'guests staying', 'Open the in house list', () => goTab('inhouse'))}
+        {stat('In house', b.in_house, 'guests staying', 'Go to the staying tonight list', () => jump('today-staying'))}
         {stat('Occupancy', `${b.occupancy_percent}%`, `${b.in_house} of ${b.units} rooms`, 'Open the calendar', () => goTab('calendar'))}
       </div>
       <section id="today-arrivals"><h3 style={{ margin: '0 0 8px', fontSize: 16, color: ds.dark }}>Arrivals{b.arrivals.length > 0 && <span style={{ marginLeft: 8, fontSize: 13.5, fontWeight: 400, color: ds.gray }}>{b.arrivals.length} to check in</span>}</h3>
         {b.arrivals.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>Nobody is due to arrive.</p> : b.arrivals.map((r) => <TodayRow key={r.id} r={r} kind="arrival" today={b.date} canAct={canAct} canManage={canManage} onOpen={onOpen} onChanged={onChanged} />)}</section>
       <section id="today-departures"><h3 style={{ margin: '0 0 8px', fontSize: 16, color: ds.dark }}>Departures{b.departures.length > 0 && <span style={{ marginLeft: 8, fontSize: 13.5, fontWeight: 400, color: ds.gray }}>{b.departures.length} to check out</span>}</h3>
         {b.departures.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>Nobody is due to leave.</p> : b.departures.map((r) => <TodayRow key={r.id} r={r} kind="departure" today={b.date} canAct={canAct} onOpen={onOpen} onChanged={onChanged} />)}</section>
+      <section id="today-staying"><h3 style={{ margin: '0 0 8px', fontSize: 16, color: ds.dark }}>Staying tonight{b.staying && b.staying.length > 0 && <span style={{ marginLeft: 8, fontSize: 13.5, fontWeight: 400, color: ds.gray }}>{b.staying.length} {b.staying.length === 1 ? 'guest' : 'guests'} in house</span>}</h3>
+        {!b.staying || b.staying.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>Nobody else is staying tonight.</p> : (
+          <div style={{ background: '#fff', border: `1px solid ${ds.border}`, borderRadius: 12, overflow: 'hidden' }}>
+            {b.staying.slice(0, 6).map((r) => <StayingRow key={r.id} r={r} canAct={canAct} onOpen={onOpen} />)}
+            <button type="button" onClick={() => goTab('inhouse')} style={{ ...btnG, width: '100%', border: 0, borderRadius: 0, minHeight: 44 }}>{b.staying.length > 6 ? `View all ${b.in_house} guests in house` : 'Open the full in house list'}</button>
+          </div>)}</section>
     </div>
   )
 }
@@ -232,8 +258,9 @@ export default function ReservationsModule() {
         </div>
       </div>
       <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
-        {TABS.filter(([id]) => id !== 'new').map(([id, label]) => (
+        {TABS.filter(([id]) => !['new', 'inhouse', 'blocks'].includes(id)).map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => { setTab(id); if (id !== 'new') setPrefill(null) }} style={{ ...pill(tab === id), display: 'inline-flex', alignItems: 'center' }}>{label}{id === 'today' && <Badge n={(counts.desk_requests || 0) + (counts.reception_calls || 0)} />}</button>))}
+        <MoreMenu active={tab === 'blocks'} items={[['blocks', 'Room blocks']]} onPick={(id) => { setTab(id); setPrefill(null) }} />
         <span style={{ marginLeft: 'auto' }}><SoundToggle /></span>
       </div>
       {tab !== 'today' && waiting.length > 0 && (

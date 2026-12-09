@@ -317,7 +317,7 @@ def calendar(db, org_id: str, property_id: Any, start: Any, days: int = 14) -> d
                         "reason": b.get("reason")} for b in blocks]}
 
 
-DESK_ROWS_MAX = 60       # the Today list only works out money and room state for this many bookings
+DESK_ROWS_MAX = 100      # the Today list only works out money and room state for this many bookings
 
 
 def _desk_extras(db, org_id: str, property_id: Any, rows: list, units: list) -> dict:
@@ -364,9 +364,10 @@ def today_board(db, org_id: str, property_id: Any, today: Optional[date] = None,
     in_house = [r for r in res if r["status"] == "checked_in"]
     departures = [r for r in in_house if _date(r["check_out"], "x") <= today]
     active_units = [u for u in units if u.get("is_active", True)]
-    extras = _desk_extras(db, org_id, prop["id"], arrivals + departures, units)
+    staying = sorted([r for r in in_house if r not in departures], key=lambda r: (str(r.get("check_out")), str(r.get("guest_name") or "").lower()))   # TODAY-DESK-1f: in a room tonight, not leaving today
+    extras = _desk_extras(db, org_id, prop["id"], arrivals + departures + staying, units)
     dec = lambda rows: [{**x, **extras.get(str(x["id"]), {})} for x in _decorate(rows, units, types, can_view_id)]
-    return {"date": today.isoformat(), "arrivals": dec(arrivals), "departures": dec(departures), "in_house": len(in_house),
+    return {"date": today.isoformat(), "arrivals": dec(arrivals), "departures": dec(departures), "staying": dec(staying), "in_house": len(in_house),
             "units": len(active_units), "occupancy_percent": round(100 * len(in_house) / len(active_units)) if active_units else 0}
 
 

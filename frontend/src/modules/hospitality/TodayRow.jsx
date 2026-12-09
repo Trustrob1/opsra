@@ -5,7 +5,7 @@
  */
 import { useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
-import { btnP, nairaShort } from '../inventory/stockUi'
+import { btnP, btnG, nairaShort } from '../inventory/stockUi'
 import { checkOutGuest, hospError, niceDay, toNaira } from '../../services/hospitality.service'
 
 const TONE = { ok: ['#136B3A', '#DDF3E6'], warn: ['#8A5A00', '#FFF1D6'], bad: ['#9B1C1C', '#FBE4E4'], info: ['#1B43B8', '#E8EEFD'] }
@@ -100,6 +100,23 @@ export default function TodayRow({ r, kind, today, canAct, canManage, onOpen, on
       </div>
       {notReady && <div style={{ marginTop: 8, background: '#FFF1D6', color: '#8A5A00', borderRadius: 8, padding: '6px 10px', fontSize: 13.5 }}>{notReady}</div>}
       {err && <div role="alert" style={{ marginTop: 8, color: '#9B2C2C', fontSize: 13.5 }}>{err}</div>}
+    </div>
+  )
+}
+
+// TODAY-DESK-1f: a guest in a room tonight (not leaving today): who, room, when they leave, what they owe, and a way to add a charge or take payment
+export function StayingRow({ r, canAct, onOpen }) {
+  const owed = r.balance_kobo
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', padding: '10px 16px', borderBottom: `1px solid ${ds.border}`, fontFamily: ds.fontDm }}>
+      <button type="button" onClick={() => onOpen(r.id)} aria-label={`Open booking for ${r.guest_name}`}
+        style={{ flex: '1 1 200px', minWidth: 0, minHeight: 44, textAlign: 'left', background: 'none', border: 0, padding: 0, cursor: 'pointer', fontFamily: ds.fontDm, color: ds.dark, fontWeight: 700, fontSize: 15 }}>{r.guest_name}</button>
+      <span style={{ flex: '1 1 170px', fontSize: 14.5, color: ds.dark }}>Room {r.unit_number} · {r.type_name}</span>
+      <span style={{ flex: '0 1 150px', fontSize: 14, color: '#3B4254' }}>Leaves {niceDay(r.check_out)}</span>
+      <span style={{ flex: '0 1 120px', minWidth: 100 }}>
+        {owed === null || owed === undefined ? null : owed > 0 ? <Chip tone="bad">{nairaShort(toNaira(owed))} due</Chip> : <Chip tone="ok">Paid</Chip>}
+      </span>
+      {canAct && <button type="button" style={{ ...btnG, minHeight: 40, minWidth: 120 }} onClick={() => onOpen(r.id)}>{owed > 0 ? 'Take payment' : 'Add charge'}</button>}
     </div>
   )
 }

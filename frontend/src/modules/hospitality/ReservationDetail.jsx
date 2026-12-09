@@ -9,7 +9,7 @@ import ReservationBill from './ReservationBill'
 import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, btnG, btnDanger, disabled, errBox, nairaShort } from '../inventory/stockUi'
 import {
-  getReservation, checkInGuest, checkOutGuest, changeDates, moveReservation, cancelReservation, markNoShow, getAvailability,
+  getReservation, getFolio, checkInGuest, checkOutGuest, changeDates, moveReservation, cancelReservation, markNoShow, getAvailability,
   hospError, hospErrorField, errorCode, toNaira, isoToday, addDays, niceDay,
 } from '../../services/hospitality.service'
 
@@ -26,11 +26,16 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
   const [form, setForm] = useState({ id_type: '', id_number: '', override_reason: '', check_in: '', check_out: '', reason: '' })
   const [needOverride, setNeedOverride] = useState(false)
   const [rooms, setRooms] = useState([])
+  const [due, setDue] = useState(null)     // TODAY-DESK-1f: what is still owed, shown while checking in
 
   const load = useCallback(() => {
     getReservation(id).then((x) => { setR(x); setForm((f) => ({ ...f, check_in: x.check_in, check_out: x.check_out })) }).catch((e) => setErr(hospError(e)))
   }, [id])
   useEffect(() => { load() }, [load])
+  useEffect(() => {
+    if (mode !== 'checkin') return
+    getFolio(id).then((f) => setDue({ owed: Math.max(0, f.balance_kobo), paid: f.net_paid_kobo })).catch(() => setDue(null))
+  }, [mode, id])
 
   const run = async (fn, after) => {
     setBusy(true); setErr(''); setField('')
@@ -85,6 +90,9 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
 
             {mode === 'checkin' && (
               <div style={card}>
+                {due && (due.owed > 0
+                  ? <div role="status" style={{ background: '#FBE4E4', color: '#9B1C1C', borderRadius: 8, padding: '8px 12px', marginBottom: 10, fontSize: 14, fontWeight: 600 }}>{nairaShort(toNaira(due.owed))} still to pay{due.paid > 0 ? ` (${nairaShort(toNaira(due.paid))} already paid)` : ''}. Take it in the Bill above, before or after checking in.</div>
+                  : <div role="status" style={{ background: '#DDF3E6', color: '#136B3A', borderRadius: 8, padding: '8px 12px', marginBottom: 10, fontSize: 14, fontWeight: 600 }}>Paid in full.</div>)}
                 <p style={{ margin: '0 0 10px', color: ds.gray, fontSize: 14 }}>If your settings ask for the guest’s ID, enter it here.</p>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
                   <div><label style={lab} htmlFor="ci-t">ID type</label><input id="ci-t" style={inp} maxLength={40} value={form.id_type} onChange={(e) => set('id_type', e.target.value)} /></div>
