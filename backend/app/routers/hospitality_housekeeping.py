@@ -16,6 +16,7 @@ Plan feature: `hospitality` (whole router).
   POST /hospitality/units/{id}/checklist                   {index, done}
   POST /hospitality/units/{id}/issues                      {kind, title, details?, blocks_room?, back_on?}
   POST /hospitality/issues/{id}/resolve                    {note?}
+  POST /hospitality/housekeeping/assign-many               {items: [{unit_id, user_id?}]}
   GET  /hospitality/reservations/{id}/minibar-check        where the mini-bar count for this stay stands
   POST /hospitality/reservations/{id}/minibar-check        front desk asks for a count before check-out
   GET  /hospitality/properties/{id}/minibar/asked          rooms waiting to be counted
@@ -73,6 +74,15 @@ class SupplyReceiveIn(_Strict):
 
 class AssignIn(_Strict):
     user_id: Optional[UUID] = None
+
+
+class AssignItem(_Strict):
+    unit_id: UUID
+    user_id: Optional[UUID] = None
+
+
+class AssignManyIn(_Strict):
+    items: List[AssignItem] = Field(..., min_length=1, max_length=300)
 
 
 class RejectIn(_Strict):
@@ -252,6 +262,16 @@ def assign(unit_id: UUID, body: AssignIn, db=Depends(get_supabase), org=Depends(
         return _deny()
     try:
         return ok(data=hk.assign(db, _org_id(org), _user_id(org), unit_id, str(body.user_id) if body.user_id else None))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/housekeeping/assign-many")
+def assign_many(body: AssignManyIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_sign_off(org):
+        return _deny()
+    try:
+        return ok(data=hk.assign_many(db, _org_id(org), _user_id(org), body.model_dump(mode="json")["items"]))
     except hosp.HospError as e:
         return _fail(e)
 

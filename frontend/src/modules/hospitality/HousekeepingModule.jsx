@@ -15,6 +15,7 @@ import useAuthStore from '../../store/authStore'
 import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
 import SupplyLines from './SupplyLines'
 import { MinibarAsks } from './MinibarCheck'
+import SupervisorBoard from './SupervisorBoard'
 import GuestRequests from './GuestRequests'
 import usePending from './usePending'
 import SetupShell from './SetupShell'
@@ -336,6 +337,12 @@ export default function HousekeepingModule() {
     getHousekeeping(propertyId).then((b) => { setBoard(b); setErr('') }).catch((e) => setErr(hospError(e)))
   }, [propertyId])
   useEffect(() => { reload() }, [reload])
+  useEffect(() => {                        // others change rooms all day: read the board again quietly
+    if (!propertyId) return undefined
+    let alive = true
+    const t = setInterval(() => { if (document.visibilityState === 'visible') getHousekeeping(propertyId).then((b) => { if (alive) setBoard(b) }).catch(() => {}) }, 20000)
+    return () => { alive = false; clearInterval(t) }
+  }, [propertyId])
   const canAssign = !!overview && (!!overview.can_manage || useAuthStore.getState().hasPermission('hk_supervisor'))
   useEffect(() => { if (canAssign) getHkStaff().then(setStaff).catch(() => setStaff([])) }, [canAssign])
 
@@ -385,7 +392,10 @@ export default function HousekeepingModule() {
 
       {perms.canClean && <MinibarAsks key={property.id} property={property} setErr={setErr} signal={counts.minibar_asks} />}
 
-      {tab === 'rooms' && (!board ? <div style={{ color: ds.gray }}>Loading…</div> : (
+      {tab === 'rooms' && (!board ? <div style={{ color: ds.gray }}>Loading…</div> : perms.canSign ? (
+        <SupervisorBoard key={property.id} board={board} staff={staff} isMobile={isMobile} reload={reload} setErr={setErr} err={err}
+          renderRoom={(u) => <RoomCard key={`${u.id}-${u.hk_status}-${u.task?.status || ''}`} unit={u} perms={perms} reload={reload} setErr={setErr} setup={board.supplies} staff={staff} meId={meId} />} />
+      ) : (
         <>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
             {FILTERS.map(([k, v]) => (

@@ -153,3 +153,32 @@ def test_database_timestamps_with_any_number_of_fraction_digits_are_read():
     assert mb._at("2026-12-09T10:00:00.12345+00:00") == datetime(2026, 12, 9, 10, 0, 0, 123450, tzinfo=timezone.utc)
     assert mb._at("2026-12-09T10:00:00Z") < mb._at("2026-12-09T10:00:00.5+00:00")
     assert mb._at(None) is None
+
+
+# ---------------------------------------------------------------- supervisor view
+def test_bulk_assign_gives_what_it_can_and_reports_the_rest(env, staff_and_stock):
+    db, prop, std, suite, units = env
+    a, b = dirty_room(env, "101"), dirty_room(env, "102")
+    out = hk.assign_many(db, ORG, USER, [{"unit_id": a["id"], "user_id": ANNA}, {"unit_id": b["id"], "user_id": ANNA},
+                                         {"unit_id": units["103"]["id"], "user_id": ANNA}])
+    assert out["assigned"] == 2 and [s["unit_id"] for s in out["skipped"]] == [str(units["103"]["id"])]
+    assert hk.assign_many(db, ORG, USER, [{"unit_id": a["id"], "user_id": None}])["assigned"] == 1
+    assert not live(db, units["101"])[0]["assigned_to"]
+
+
+def test_the_board_counts_each_cleaners_rooms_done_today_and_left(env, staff_and_stock):
+    db, prop, std, suite, units = env
+    a, b = dirty_room(env, "101"), dirty_room(env, "102")
+    hk.assign_many(db, ORG, USER, [{"unit_id": a["id"], "user_id": ANNA}, {"unit_id": b["id"], "user_id": ANNA}])
+    ready_to_finish(db, a, ANNA)
+    hk.finish(db, ORG, ANNA, a["id"])
+    live(db, units["101"])[0]["finished_at"] = f"{d(0)}T10:00:00+00:00"        # the tests live in a fixed year
+    board = hk.board(db, ORG, prop["id"])
+    assert board["cleaners"] == [{"id": ANNA, "done": 1, "left": 1}]
+    assert "floors" in board
+
+
+def test_assign_many_route_is_for_supervisors_only(env):
+    from app.routers.hospitality_housekeeping import can_sign_off
+    assert not can_sign_off({"roles": {"permissions": {"housekeeping": True, "front_desk": True}}})
+    assert can_sign_off({"roles": {"permissions": {"hk_supervisor": True}}})

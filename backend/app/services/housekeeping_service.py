@@ -18,7 +18,7 @@ or manager: approve, send back, mark clean, take a room out of sale, resolve). E
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
+from datetime import datetime, time, timedelta, timezone
 from typing import Any, Optional
 
 from app.services import booking_service as booking
@@ -108,7 +108,7 @@ def board(db, org_id: str, property_id: Any) -> dict:
     units = [u for u in rs._all_units(db, org_id, prop["id"]) if u.get("is_active", True)]
     types = {t["id"]: t["name"] for t in hosp.list_unit_types(db, org_id, prop["id"])}
     tasks = {str(t["unit_id"]): t for t in rs._rows(db.table("hk_tasks").select("*").eq("org_id", org_id)
-                                                     .eq("property_id", str(prop["id"])).execute()) if t.get("status") in LIVE}
+                                                     .eq("property_id", str(prop["id"])).in_("status", list(LIVE)).execute())}
     issues = [i for i in rs._rows(db.table("hk_issues").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"])).execute())
               if i.get("status") == "open"]
     res = [r for r in rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"])).execute())
@@ -116,7 +116,7 @@ def board(db, org_id: str, property_id: Any) -> dict:
     arrivals = {str(r["unit_id"]) for r in res if r["status"] != "checked_in" and str(r["check_in"]) == today.isoformat()}
     occupied = {str(r["unit_id"]) for r in res if r["status"] == "checked_in"}
     due_out = {str(r["unit_id"]) for r in res if r["status"] == "checked_in" and str(r["check_out"]) == today.isoformat()}
-    names = inv.staff_names(db, org_id, [t.get("started_by") for t in tasks.values()] + [t.get("assigned_to") for t in tasks.values()])
+    names = inv.staff_names(db, org_id, [t.get(k) for t in tasks.values() for k in ("started_by", "assigned_to", "finished_by")])
     out, counts = [], {"dirty": 0, "cleaning": 0, "inspect": 0, "clean": 0, "out_of_service": 0}
     for u in units:
         uid, st = str(u["id"]), u.get("hk_status") or "clean"
@@ -130,11 +130,42 @@ def board(db, org_id: str, property_id: Any) -> dict:
             "task": ({"id": t["id"], "status": t["status"], "source": t["source"], "checklist": t.get("checklist") or [],
                       "started_at": t.get("started_at"), "cleaner": names.get(t.get("started_by")), "note": t.get("note"),
                       "assigned_to": t.get("assigned_to"), "assigned_name": names.get(t.get("assigned_to")),
-                      "supplies": t.get("supplies") or []} if t else None),
+                      "supplies": t.get("supplies") or [], "created_at": t.get("created_at"),
+                      "finished_at": t.get("finished_at"), "finished_name": names.get(t.get("finished_by"))} if t else None),
         })
     out.sort(key=lambda x: (not x["arrival_today"], STATUS_ORDER.get(x["hk_status"], 9), hosp._unit_sort_key(x) if hasattr(hosp, "_unit_sort_key") else x["number"]))
     return {"property_id": prop["id"], "date": today.isoformat(), "counts": counts, "units": out,
+            "floors": prop.get("floors") or [], "cleaners": _progress(db, org_id, prop, today, tasks.values()),
             "requires_inspection": _needs_inspection(db, org_id, prop["id"]), "supplies": supplies_setup(db, org_id, prop["id"])}
+
+
+def _progress(db, org_id: str, prop: dict, today, live) -> list:
+    """Per person: rooms finished today (hotel's own day) and rooms still waiting for them."""
+    try:
+        from zoneinfo import ZoneInfo
+        zone = ZoneInfo(prop.get("timezone") or "Africa/Lagos")
+    except Exception:
+        zone = timezone.utc
+    since = datetime.combine(today, time(), tzinfo=zone).astimezone(timezone.utc).isoformat()
+    out: dict = {}
+
+    def person(uid):
+        return out.setdefault(str(uid), {"id": str(uid), "done": 0, "left": 0})
+
+    for t in live:
+        if t.get("assigned_to") and t.get("status") in ("open", "cleaning"):
+            person(t["assigned_to"])["left"] += 1
+    try:
+        finished = rs._rows(db.table("hk_tasks").select("assigned_to, finished_by, finished_at, status").eq("org_id", org_id)
+                            .eq("property_id", str(prop["id"])).in_("status", ["inspect", "done"]).gt("finished_at", since).execute())
+    except Exception:
+        logger.warning("housekeeping: today's finished rooms could not be read", exc_info=True)
+        finished = []
+    for t in finished:
+        who = t.get("assigned_to") or t.get("finished_by")
+        if who and t.get("finished_at"):
+            person(who)["done"] += 1
+    return list(out.values())
 
 
 # ---------------------------------------------------------------- cleaning
@@ -202,16 +233,18 @@ def finish(db, org_id: str, user_id: Optional[str], unit_id: Any, note: Any = No
 def staff(db, org_id: str) -> list:
     """People a room can be given to: active staff of the business."""
     try:
-        rows = (db.table("users").select("id, full_name, email, is_active").eq("org_id", org_id).eq("is_active", True).execute().data or [])
+        rows = (db.table("users").select("id, full_name, email, is_active, roles(permissions)").eq("org_id", org_id).eq("is_active", True).execute().data or [])
     except Exception:
         logger.warning("housekeeping: staff list failed org=%s", org_id, exc_info=True)
         return []
-    out = [{"id": r["id"], "name": r.get("full_name") or r.get("email") or "Staff"} for r in rows if isinstance(r, dict) and r.get("id")]
+    out = [{"id": r["id"], "name": r.get("full_name") or r.get("email") or "Staff",
+            "cleaner": ((r.get("roles") or {}).get("permissions") or {}).get("housekeeping") is True}
+           for r in rows if isinstance(r, dict) and r.get("id")]
     out.sort(key=lambda r: str(r["name"]).lower())
     return out
 
 
-def assign(db, org_id: str, by_user: Optional[str], unit_id: Any, user_id: Any) -> dict:
+def assign(db, org_id: str, by_user: Optional[str], unit_id: Any, user_id: Any, who: Optional[dict] = None) -> dict:
     """Give the room's open or in-progress cleaning job to a person, or take it off them (user_id empty)."""
     unit = _unit(db, org_id, unit_id)
     task = _live_task(db, org_id, unit["id"])
@@ -220,7 +253,8 @@ def assign(db, org_id: str, by_user: Optional[str], unit_id: Any, user_id: Any) 
     if not task or task.get("status") not in ("open", "cleaning"):
         raise hosp.HospError("INVALID_STATE", f"Room {unit['number']} has no cleaning waiting to be done.", 409)
     if user_id:
-        who = {s["id"]: s["name"] for s in staff(db, org_id)}
+        if who is None:
+            who = {s["id"]: s["name"] for s in staff(db, org_id)}
         if str(user_id) not in who:
             raise hosp._bad("Choose one of your staff.", "user_id")
         patch = {"assigned_to": str(user_id), "assigned_by": by_user, "assigned_at": rs._now()}
@@ -229,6 +263,19 @@ def assign(db, org_id: str, by_user: Optional[str], unit_id: Any, user_id: Any) 
         patch, name = {"assigned_to": None, "assigned_by": by_user, "assigned_at": rs._now()}, None
     _patch_task(db, org_id, task["id"], patch)
     return {"unit_id": unit["id"], "assigned_to": patch["assigned_to"], "assigned_name": name}
+
+
+def assign_many(db, org_id: str, by_user: Optional[str], items: list) -> dict:
+    """Several rooms at once. A room that can't be assigned (cleaned meanwhile, say) is reported; the rest still go."""
+    who = {s["id"]: s["name"] for s in staff(db, org_id)}
+    done, skipped = 0, []
+    for it in items:
+        try:
+            assign(db, org_id, by_user, it["unit_id"], it.get("user_id"), who=who)
+            done += 1
+        except hosp.HospError as e:
+            skipped.append({"unit_id": str(it["unit_id"]), "message": e.message})
+    return {"assigned": done, "skipped": skipped}
 
 
 # ---------------------------------------------------------------- supplies used
