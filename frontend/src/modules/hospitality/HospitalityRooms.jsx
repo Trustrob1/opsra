@@ -5,10 +5,11 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
+import { pill } from './tabPill'
 import MediaManager from './MediaManager'
 import { card, lab, inp, btnP, btnG, disabled, errBox, nairaShort } from '../inventory/stockUi'
 import {
-  getMedia, getUnitTypes, createUnitType, updateUnitType, getRates, addRate, deleteRate, getUnits, createUnits,
+  getMedia, getUnitTypes, createUnitType, updateUnitType, getRates, addRate, deleteRate, getUnits, createUnits, updateUnit, updateProperty, getProperties,
   hospError, toKobo, toNaira,
 } from '../../services/hospitality.service'
 
@@ -97,20 +98,18 @@ function TypeCard({ type, units, cover, open, onToggle, canManage, onChanged, on
   )
 }
 
-export default function HospitalityRooms({ property, canManage }) {
+function RoomTypes({ property, canManage }) {
   const [types, setTypes] = useState([])
   const [units, setUnits] = useState([])
   const [err, setErr] = useState('')
   const [newType, setNewType] = useState({ name: '', max_guests: 2, rate_naira: '' })
-  const [add, setAdd] = useState({ unit_type_id: '', mode: 'floor', prefix: '', start: 1, count: 4, floors: 1, per_floor: 4 })
   const [busy, setBusy] = useState(false)
-  const [note, setNote] = useState('')
   const [covers, setCovers] = useState({})
   const [openId, setOpenId] = useState('')
 
   const load = useCallback(() => {
     Promise.all([getUnitTypes(property.id), getUnits(property.id)])
-      .then(([t, u]) => { setTypes(t); setUnits(u); setAdd((a) => ({ ...a, unit_type_id: a.unit_type_id || t[0]?.id || '' })) })
+      .then(([t, u]) => { setTypes(t); setUnits(u) })
       .catch((e) => setErr(hospError(e)))
   }, [property.id])
   useEffect(() => { load() }, [load])
@@ -119,16 +118,15 @@ export default function HospitalityRooms({ property, canManage }) {
   }, [property.id])
 
   const run = async (fn) => {
-    setBusy(true); setErr(''); setNote('')
+    setBusy(true); setErr('')
     try { await fn() } catch (e) { setErr(hospError(e)) } finally { setBusy(false) }
   }
-  const typeName = (id) => types.find((t) => t.id === id)?.name || ''
-
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       {err && <div style={errBox} role="alert">{err}</div>}
       <section style={card} aria-label="Room types and prices">
         <h3 style={h}>Room types and prices</h3>
+        <p style={{ margin: '0 0 12px', color: ds.gray, fontSize: 14 }}>Every room of a type starts with the type’s price and photos.</p>
         {types.length === 0 && <p style={{ color: ds.gray, margin: 0 }}>No room types yet.{canManage ? ' Add your first one below.' : ''}</p>}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 14 }}>
           {types.map((t) => <TypeCard key={t.id} type={t} units={units} cover={covers[t.id]} open={openId === t.id} onToggle={() => setOpenId(openId === t.id ? '' : t.id)} canManage={canManage} onChanged={load} onError={setErr} />)}
@@ -151,55 +149,284 @@ export default function HospitalityRooms({ property, canManage }) {
       </section>
 
       {types.length > 0 && <MediaManager property={property} canManage={canManage} />}
+    </div>
+  )
+}
 
-      <section style={card} aria-label="Rooms">
-        <h3 style={h}>Rooms ({units.length})</h3>
-        {units.length === 0 && <p style={{ color: ds.gray, margin: 0 }}>No rooms yet.</p>}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-          {units.map((u) => (
-            <span key={u.id} title={typeName(u.unit_type_id)} style={{ border: `1px solid ${ds.border}`, borderRadius: 8, padding: '6px 10px', fontSize: 14, color: ds.dark }}>
-              {u.number} <span style={{ color: ds.gray, fontSize: 12.5 }}>{typeName(u.unit_type_id)}</span>
-            </span>
-          ))}
-        </div>
-        {canManage && types.length > 0 && (
-          <div style={{ ...grid, marginTop: 14, paddingTop: 14, borderTop: `1px solid ${ds.border}` }}>
-            <div><label style={lab} htmlFor="ar-t">Room type</label>
-              <select id="ar-t" style={inp} value={add.unit_type_id} onChange={(e) => setAdd({ ...add, unit_type_id: e.target.value })}>
-                {types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></div>
-            <div><label style={lab} htmlFor="ar-m">Numbering</label>
-              <select id="ar-m" style={inp} value={add.mode} onChange={(e) => setAdd({ ...add, mode: e.target.value })}>
-                <option value="floor">By floor</option><option value="run">Running numbers</option></select></div>
-            {add.mode === 'floor' ? (
-              <>
-                <div><label style={lab} htmlFor="ar-f">Floors</label>
-                  <input id="ar-f" style={inp} type="number" min="1" max="99" value={add.floors} onChange={(e) => setAdd({ ...add, floors: e.target.value })} /></div>
-                <div><label style={lab} htmlFor="ar-p">Rooms per floor</label>
-                  <input id="ar-p" style={inp} type="number" min="1" max="99" value={add.per_floor} onChange={(e) => setAdd({ ...add, per_floor: e.target.value })} /></div>
-              </>
-            ) : (
-              <>
-                <div><label style={lab} htmlFor="ar-x">Letters before the number</label>
-                  <input id="ar-x" style={inp} maxLength={10} value={add.prefix} onChange={(e) => setAdd({ ...add, prefix: e.target.value })} /></div>
-                <div><label style={lab} htmlFor="ar-s">Start at</label>
-                  <input id="ar-s" style={inp} type="number" min="0" value={add.start} onChange={(e) => setAdd({ ...add, start: e.target.value })} /></div>
-                <div><label style={lab} htmlFor="ar-c">How many</label>
-                  <input id="ar-c" style={inp} type="number" min="1" max="500" value={add.count} onChange={(e) => setAdd({ ...add, count: e.target.value })} /></div>
-              </>
-            )}
-            <div><button type="button" style={disabled(btnP, busy || !add.unit_type_id)} disabled={busy || !add.unit_type_id}
-              onClick={() => run(async () => {
-                const body = add.mode === 'floor'
-                  ? { unit_type_id: add.unit_type_id, floors: Number(add.floors) || 0, per_floor: Number(add.per_floor) || 0, prefix: add.prefix.trim() }
-                  : { unit_type_id: add.unit_type_id, prefix: add.prefix.trim(), start: Number(add.start) || 0, count: Number(add.count) || 0 }
-                const r = await createUnits(property.id, body)
-                setNote(`Added ${r.created.length} room${r.created.length === 1 ? '' : 's'}${r.skipped.length ? `; ${r.skipped.length} already existed` : ''}.`)
-                load()
-              })}>Add rooms</button></div>
+/* ROOMS-FLOW-1: the rooms of the hotel. A total number of rooms is set once, floors and types are shared attributes, and every room has its own name. */
+const chipStyle = { fontSize: 12.5, fontWeight: 700, padding: '4px 10px', borderRadius: 999, background: '#EEF1F6', color: '#3B4254' }
+const splitNames = (text) => [...new Set(String(text || '').split('\n').map((n) => n.trim().replace(/\s+/g, ' ')).filter(Boolean))]
+
+function CountCard({ created, total, canManage, busy, onSaveTotal }) {
+  const [editing, setEditing] = useState(false)
+  const [val, setVal] = useState(String(total ?? ''))
+  const left = total == null ? null : Math.max(total - created, 0)
+  const over = total != null && created > total
+  const pct = total ? Math.min(100, Math.round((created / total) * 100)) : 0
+  return (
+    <section style={card} aria-label="Rooms created">
+      <div style={{ display: 'flex', gap: 16, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div style={{ flex: '1 1 280px', minWidth: 0 }}>
+          <div style={{ color: ds.gray, fontSize: 13.5, fontWeight: 600 }}>Rooms created</div>
+          <div style={{ fontSize: 30, fontWeight: 800, color: ds.dark, margin: '2px 0 8px' }}>
+            {created}{total != null && <span style={{ fontSize: 18, fontWeight: 600, color: ds.gray }}> of {total}</span>}
           </div>
-        )}
-        {note && <p role="status" style={{ margin: '10px 0 0', color: ds.tealDark, fontSize: 14 }}>{note}</p>}
-      </section>
+          {total != null && (
+            <div role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={Math.min(created, total)} style={{ height: 10, borderRadius: 5, background: ds.border }}>
+              <div style={{ height: 10, borderRadius: 5, background: over ? '#B7791F' : ds.teal, width: `${pct}%` }} />
+            </div>)}
+          <div style={{ color: ds.gray, fontSize: 14, marginTop: 8 }}>
+            {total == null && 'Tell us how many rooms the hotel has, and we will count them for you.'}
+            {total != null && !over && (left === 0 ? 'All your rooms are created. You can still add more.' : <><b style={{ color: ds.dark }}>{left} room{left === 1 ? '' : 's'} left</b> to reach your total. You can always add more.</>)}
+            {over && <>You have {created - total} more than your total of {total}.</>}
+          </div>
+        </div>
+        {canManage && !editing && (
+          <button type="button" style={btnG} onClick={() => { setVal(String(total ?? created)); setEditing(true) }}>{total == null ? 'Set total rooms' : 'Change total'}</button>)}
+        {canManage && editing && (
+          <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
+            <div><label style={lab} htmlFor="rf-total">Total rooms in the hotel</label>
+              <input id="rf-total" style={{ ...inp, width: 140 }} type="number" min="0" max="5000" value={val} onChange={(e) => setVal(e.target.value)} /></div>
+            <button type="button" style={disabled(btnP, busy || val === '')} disabled={busy || val === ''}
+              onClick={async () => { if (await onSaveTotal(Number(val))) setEditing(false) }}>Save</button>
+            <button type="button" style={btnG} onClick={() => setEditing(false)}>Cancel</button>
+          </div>)}
+      </div>
+    </section>
+  )
+}
+
+function FloorsCard({ floors, canManage, busy, onSave }) {
+  const [name, setName] = useState('')
+  const addFloor = async () => { const n = name.trim(); if (n && await onSave([...floors, n])) setName('') }
+  return (
+    <section style={card} aria-label="Floors">
+      <h3 style={h}>Floors</h3>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+        {floors.length === 0 && <span style={{ color: ds.gray, fontSize: 14 }}>No floors yet. Add them so each room can say where it is.</span>}
+        {floors.map((f) => (
+          <span key={f} style={{ ...chipStyle, display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 32, fontSize: 14 }}>{f}
+            {canManage && <button type="button" aria-label={`Remove ${f}`} disabled={busy} onClick={() => onSave(floors.filter((x) => x !== f))}
+              style={{ border: 0, background: 'transparent', cursor: 'pointer', fontSize: 16, color: ds.gray, minWidth: 28, minHeight: 28 }}>×</button>}
+          </span>))}
+      </div>
+      {canManage && (
+        <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+          <div style={{ flex: '1 1 200px', maxWidth: 280 }}><label style={lab} htmlFor="fl-n">Add a floor</label>
+            <input id="fl-n" style={inp} maxLength={20} placeholder="Ground floor, 1st floor…" value={name} onChange={(e) => setName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') addFloor() }} /></div>
+          <button type="button" style={disabled(btnG, busy || !name.trim())} disabled={busy || !name.trim()} onClick={addFloor}>Add floor</button>
+        </div>)}
+    </section>
+  )
+}
+
+function AddRooms({ property, types, floors, created, total, busy, onDone, onClose, run }) {
+  const [f, setF] = useState({ unit_type_id: types[0]?.id || '', floor: '', mode: 'names', names: '', prefix: '', start: 1, count: 4 })
+  const names = f.mode === 'names' ? splitNames(f.names) : []
+  const count = f.mode === 'names' ? names.length : Math.max(0, Number(f.count) || 0)
+  const preview = f.mode === 'names' ? names : Array.from({ length: Math.min(count, 12) }, (_, i) => `${f.prefix.trim()}${(Number(f.start) || 0) + i}`)
+  const after = created + count
+  const raise = total != null && after > total
+  const type = types.find((t) => t.id === f.unit_type_id)
+  const go = () => run(async () => {
+    if (raise) await updateProperty(property.id, { total_rooms: after })
+    const body = f.mode === 'names'
+      ? { unit_type_id: f.unit_type_id, names, floor: f.floor || null }
+      : { unit_type_id: f.unit_type_id, prefix: f.prefix.trim(), start: Number(f.start) || 0, count, floor: f.floor || null }
+    const r = await createUnits(property.id, body)
+    onDone(`Added ${r.created.length} room${r.created.length === 1 ? '' : 's'}${r.skipped.length ? `; ${r.skipped.length} already existed (${r.skipped.slice(0, 3).join(', ')}${r.skipped.length > 3 ? '…' : ''})` : ''}.`)
+  })
+  return (
+    <section style={{ ...card, border: `1.5px solid ${ds.teal}` }} aria-label="Add rooms">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+        <h3 style={h}>Add rooms</h3>
+        {total != null && <span style={{ color: ds.gray, fontSize: 14 }}>You have <b style={{ color: ds.dark }}>{Math.max(total - created, 0)} left</b> of your {total}.</span>}
+      </div>
+      <div style={grid}>
+        <div><label style={lab} htmlFor="ad-t">Room type</label>
+          <select id="ad-t" style={inp} value={f.unit_type_id} onChange={(e) => setF({ ...f, unit_type_id: e.target.value })}>
+            {types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></div>
+        <div><label style={lab} htmlFor="ad-f">Floor</label>
+          <select id="ad-f" style={inp} value={f.floor} onChange={(e) => setF({ ...f, floor: e.target.value })}>
+            <option value="">Not set</option>{floors.map((x) => <option key={x} value={x}>{x}</option>)}</select></div>
+      </div>
+      <div style={{ display: 'flex', gap: 8, margin: '14px 0 10px', flexWrap: 'wrap' }} role="group" aria-label="How to name the rooms">
+        <button type="button" style={pill(f.mode === 'names')} aria-pressed={f.mode === 'names'} onClick={() => setF({ ...f, mode: 'names' })}>Name them myself</button>
+        <button type="button" style={pill(f.mode === 'numbers')} aria-pressed={f.mode === 'numbers'} onClick={() => setF({ ...f, mode: 'numbers' })}>Number them</button>
+      </div>
+      {f.mode === 'names' ? (
+        <div><label style={lab} htmlFor="ad-n">One name per line</label>
+          <textarea id="ad-n" style={{ ...inp, minHeight: 120, resize: 'vertical' }} placeholder={'Garden View\nLagoon Suite\nRoom 101'} value={f.names} onChange={(e) => setF({ ...f, names: e.target.value })} /></div>
+      ) : (
+        <div style={grid}>
+          <div><label style={lab} htmlFor="ad-p">Letters before the number</label>
+            <input id="ad-p" style={inp} maxLength={10} placeholder="Room " value={f.prefix} onChange={(e) => setF({ ...f, prefix: e.target.value })} /></div>
+          <div><label style={lab} htmlFor="ad-s">Start at</label>
+            <input id="ad-s" style={inp} type="number" min="0" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></div>
+          <div><label style={lab} htmlFor="ad-c">How many</label>
+            <input id="ad-c" style={inp} type="number" min="1" max="500" value={f.count} onChange={(e) => setF({ ...f, count: e.target.value })} /></div>
+        </div>)}
+      {preview.length > 0 && (
+        <div style={{ marginTop: 12 }}>
+          <div style={{ ...lab, marginBottom: 6 }}>What you will get</div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>{preview.map((n) => <span key={n} style={chipStyle}>{n}</span>)}{count > preview.length && <span style={{ color: ds.gray, fontSize: 13 }}>and {count - preview.length} more</span>}</div>
+          {type && <div style={{ color: ds.gray, fontSize: 13.5, marginTop: 8 }}>Each starts at the {type.name} price of {nairaShort(toNaira(type.base_rate_kobo))} a night.</div>}
+        </div>)}
+      {raise && <div style={{ background: '#FFF8E6', border: '1px solid #F3DFA2', borderRadius: 10, padding: '10px 14px', fontSize: 14, marginTop: 12 }}>
+        That is more than your total of {total}. Adding them raises your total to {after}.</div>}
+      <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
+        <button type="button" style={disabled(btnP, busy || count < 1 || !f.unit_type_id)} disabled={busy || count < 1 || !f.unit_type_id} onClick={go}>
+          {count > 0 ? `Add ${count} room${count === 1 ? '' : 's'}` : 'Add rooms'}</button>
+        <button type="button" style={btnG} onClick={onClose}>Cancel</button>
+      </div>
+    </section>
+  )
+}
+
+function EditRoom({ unit, types, floors, busy, onSave, onClose }) {
+  const [f, setF] = useState({ number: unit.number, unit_type_id: unit.unit_type_id, floor: unit.floor || '' })
+  const [confirm, setConfirm] = useState(false)
+  const type = types.find((t) => t.id === f.unit_type_id)
+  const floorOptions = f.floor && !floors.includes(f.floor) ? [...floors, f.floor] : floors
+  return (
+    <section style={{ ...card, border: `1.5px solid ${ds.teal}` }} aria-label={`Edit ${unit.number}`}>
+      <h3 style={h}>Edit room</h3>
+      <div style={grid}>
+        <div><label style={lab} htmlFor="er-n">Room name</label>
+          <input id="er-n" style={inp} maxLength={40} value={f.number} onChange={(e) => setF({ ...f, number: e.target.value })} /></div>
+        <div><label style={lab} htmlFor="er-t">Room type</label>
+          <select id="er-t" style={inp} value={f.unit_type_id} onChange={(e) => setF({ ...f, unit_type_id: e.target.value })}>
+            {types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></div>
+        <div><label style={lab} htmlFor="er-f">Floor</label>
+          <select id="er-f" style={inp} value={f.floor} onChange={(e) => setF({ ...f, floor: e.target.value })}>
+            <option value="">Not set</option>{floorOptions.map((x) => <option key={x} value={x}>{x}</option>)}</select></div>
+      </div>
+      {type && <div style={{ color: ds.gray, fontSize: 13.5, marginTop: 10 }}>Price: {nairaShort(toNaira(type.base_rate_kobo))} a night, set on the {type.name} room type. Change it under “Room types and prices”.</div>}
+      <div style={{ display: 'flex', gap: 10, marginTop: 14, flexWrap: 'wrap', alignItems: 'center' }}>
+        <button type="button" style={disabled(btnP, busy || !f.number.trim())} disabled={busy || !f.number.trim()}
+          onClick={() => onSave(unit.id, { number: f.number.trim(), unit_type_id: f.unit_type_id, floor: f.floor || null })}>Save room</button>
+        <button type="button" style={btnG} onClick={onClose}>Cancel</button>
+        <span style={{ marginLeft: 'auto' }}>
+          {!confirm
+            ? <button type="button" style={btnG} onClick={() => setConfirm(true)}>Remove from list</button>
+            : <><span style={{ fontSize: 14, color: ds.gray, marginRight: 8 }}>Past bookings keep this room. It will stop showing here.</span>
+              <button type="button" style={disabled({ ...btnG, color: ds.red, borderColor: '#F5C2C2' }, busy)} disabled={busy} onClick={() => onSave(unit.id, { is_active: false })}>Yes, remove it</button></>}
+        </span>
+      </div>
+    </section>
+  )
+}
+
+const HK = { clean: 'Clean', dirty: 'Needs cleaning', cleaning: 'Being cleaned', inspect: 'To inspect', out_of_service: 'Out of service' }
+
+function RoomsList({ property, canManage, onNeedTypes }) {
+  const [types, setTypes] = useState([])
+  const [units, setUnits] = useState([])
+  const [total, setTotal] = useState(property.total_rooms ?? null)
+  const [floors, setFloors] = useState(Array.isArray(property.floors) ? property.floors : [])
+  const [loaded, setLoaded] = useState(false)
+  const [panel, setPanel] = useState(null)       // 'add' | { edit: unit }
+  const [typeFilter, setTypeFilter] = useState('')
+  const [floorFilter, setFloorFilter] = useState('')
+  const [err, setErr] = useState('')
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const load = useCallback(() => {
+    // The property row is read again here: the parent's copy does not know about a total or floors saved a moment ago.
+    Promise.all([getUnitTypes(property.id), getUnits(property.id), getProperties()])
+      .then(([t, u, ps]) => {
+        const fresh = ps.find((x) => x.id === property.id)
+        setTypes(t.filter((x) => x.is_active !== false)); setUnits(u)
+        if (fresh) { setTotal(fresh.total_rooms ?? null); setFloors(Array.isArray(fresh.floors) ? fresh.floors : []) }
+        setLoaded(true)
+      })
+      .catch((e) => setErr(hospError(e)))
+  }, [property.id])
+  useEffect(() => { load() }, [load])
+
+  const run = async (fn) => {
+    setBusy(true); setErr(''); setNote('')
+    try { await fn(); return true } catch (e) { setErr(hospError(e)); return false } finally { setBusy(false) }
+  }
+  const saveProperty = (patch, apply) => run(async () => { const r = await updateProperty(property.id, patch); apply(r) })
+  const typeById = Object.fromEntries(types.map((t) => [t.id, t]))
+  const shown = units.filter((u) => (!typeFilter || u.unit_type_id === typeFilter) && (!floorFilter || (u.floor || '') === floorFilter))
+  const floorNames = [...new Set([...floors, ...units.map((u) => u.floor).filter(Boolean)])]
+
+  if (!loaded) return <div style={{ color: ds.gray }}>{err ? <div style={errBox} role="alert">{err}</div> : 'Loading…'}</div>
+
+  return (
+    <div style={{ display: 'grid', gap: 16 }}>
+      {err && <div style={errBox} role="alert">{err}</div>}
+      {note && <div role="status" style={{ color: ds.tealDark, fontSize: 14 }}>{note}</div>}
+      <CountCard created={units.length} total={total} canManage={canManage} busy={busy}
+        onSaveTotal={(n) => saveProperty({ total_rooms: n }, (r) => setTotal(r.total_rooms ?? n))} />
+
+      {types.length === 0 ? (
+        <section style={card}><p style={{ margin: 0, color: ds.dark }}>Before adding rooms, set up your room types (like Standard, Deluxe, Premium) and their prices.</p>
+          {canManage && <div style={{ marginTop: 12 }}><button type="button" style={btnP} onClick={onNeedTypes}>Set up room types</button></div>}</section>
+      ) : (
+        <>
+          <FloorsCard floors={floors} canManage={canManage} busy={busy}
+            onSave={(next) => saveProperty({ floors: next }, (r) => setFloors(r.floors || next))} />
+          {panel === 'add' && canManage && (
+            <AddRooms property={property} types={types} floors={floorNames} created={units.length} total={total} busy={busy} run={run}
+              onClose={() => setPanel(null)} onDone={(msg) => { setPanel(null); setNote(msg); load() }} />)}
+          {panel?.edit && canManage && (
+            <EditRoom key={panel.edit.id} unit={panel.edit} types={types} floors={floorNames} busy={busy} onClose={() => setPanel(null)}
+              onSave={(id, patch) => run(async () => { await updateUnit(id, patch); setPanel(null); setNote(patch.is_active === false ? 'Room removed from the list.' : 'Room saved.'); load() })} />)}
+
+          <section style={card} aria-label="Rooms">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+              <h3 style={{ ...h, margin: 0 }}>Rooms ({units.length})</h3>
+              {canManage && panel !== 'add' && <button type="button" style={btnP} onClick={() => { setPanel('add'); setNote('') }}>+ Add rooms</button>}
+            </div>
+            {units.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginBottom: 8 }}>
+                <button type="button" style={pill(!typeFilter)} onClick={() => setTypeFilter('')}>All {units.length}</button>
+                {types.map((t) => <button key={t.id} type="button" style={pill(typeFilter === t.id)} onClick={() => setTypeFilter(typeFilter === t.id ? '' : t.id)}>{t.name} {units.filter((u) => u.unit_type_id === t.id).length}</button>)}
+              </div>)}
+            {units.length > 0 && floorNames.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginBottom: 8 }}>
+                <button type="button" style={pill(!floorFilter)} onClick={() => setFloorFilter('')}>All floors</button>
+                {floorNames.map((f) => <button key={f} type="button" style={pill(floorFilter === f)} onClick={() => setFloorFilter(floorFilter === f ? '' : f)}>{f}</button>)}
+              </div>)}
+            {units.length === 0 && (
+              <div style={{ textAlign: 'center', padding: '20px 8px' }}>
+                <div style={{ fontSize: 17, fontWeight: 700, color: ds.dark }}>Add your first rooms</div>
+                <p style={{ color: ds.gray, margin: '6px 0 14px' }}>Name each room, like “Garden View”, or number them, like “Room 101”.</p>
+                {canManage && <button type="button" style={btnP} onClick={() => setPanel('add')}>+ Add rooms</button>}
+              </div>)}
+            {shown.map((u) => (
+              <div key={u.id} style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', padding: '10px 0', borderTop: `1px solid ${ds.border}` }}>
+                <strong style={{ flex: '1 1 160px', minWidth: 0, color: ds.dark, fontSize: 15.5 }}>{u.number}</strong>
+                <span style={{ flex: '1 1 110px', color: ds.dark, fontSize: 14 }}>{typeById[u.unit_type_id]?.name || ''}</span>
+                <span style={{ flex: '1 1 90px', color: ds.gray, fontSize: 14 }}>{u.floor || 'No floor'}</span>
+                <span style={{ flex: '1 1 110px', color: ds.dark, fontSize: 14, fontWeight: 600 }}>{typeById[u.unit_type_id] ? nairaShort(toNaira(typeById[u.unit_type_id].base_rate_kobo)) : ''}</span>
+                <span style={{ flex: '1 1 110px', color: u.hk_status === 'out_of_service' ? ds.red : ds.gray, fontSize: 13.5 }}>{HK[u.hk_status] || ''}</span>
+                {canManage && <button type="button" style={{ ...btnG, minHeight: 44 }} onClick={() => { setPanel({ edit: u }); setNote('') }}>Edit</button>}
+              </div>))}
+            {units.length > 0 && shown.length === 0 && <p style={{ color: ds.gray, margin: 0 }}>No rooms match these filters.</p>}
+          </section>
+        </>
+      )}
+    </div>
+  )
+
+}
+
+export default function HospitalityRooms({ property, canManage }) {
+  const [view, setView] = useState('rooms')
+  return (
+    <div style={{ display: 'grid', gap: 16 }}>
+      <div role="tablist" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        <button type="button" role="tab" aria-selected={view === 'rooms'} style={pill(view === 'rooms')} onClick={() => setView('rooms')}>Rooms</button>
+        <button type="button" role="tab" aria-selected={view === 'types'} style={pill(view === 'types')} onClick={() => setView('types')}>Room types and prices</button>
+      </div>
+      {view === 'rooms' ? <RoomsList key={property.id} property={property} canManage={canManage} onNeedTypes={() => setView('types')} />
+        : <RoomTypes key={property.id} property={property} canManage={canManage} />}
     </div>
   )
 }

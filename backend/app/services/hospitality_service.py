@@ -23,6 +23,9 @@ logger = logging.getLogger(__name__)
 VERTICALS = ("general", "hospitality")
 KINDS = ("hotel", "shortlet")
 MAX_UNITS_PER_CALL = 500
+MAX_TOTAL_ROOMS = 5000
+MAX_FLOORS = 60
+MAX_ROOM_NAME = 40
 MAX_TYPES = 30
 MAX_PROPERTIES = 50
 
@@ -159,6 +162,22 @@ def _clean_property(body: dict, partial: bool) -> dict:
         out["timezone"] = _text(body["timezone"], "timezone", 60, required=True)
     if "is_active" in body and body["is_active"] is not None:
         out["is_active"] = bool(body["is_active"])
+    if "total_rooms" in body:
+        out["total_rooms"] = None if body["total_rooms"] is None else _int(body["total_rooms"], "total_rooms", 0, MAX_TOTAL_ROOMS)
+    if body.get("floors") is not None:
+        out["floors"] = _clean_floors(body["floors"])
+    return out
+
+
+def _clean_floors(floors: Any) -> list:
+    """The hotel's floor names, in order, e.g. ["Ground floor", "1st floor"]. Duplicates (ignoring case) are dropped."""
+    if not isinstance(floors, list) or len(floors) > MAX_FLOORS:
+        raise _bad(f"Add up to {MAX_FLOORS} floors.", "floors")
+    out: list = []
+    for f in floors:
+        name = _text(f, "floors", 20)
+        if name and name.lower() not in {x.lower() for x in out}:
+            out.append(name)
     return out
 
 
@@ -443,6 +462,26 @@ def number_units(prefix: str = "", start: int = 1, count: int = 1, floors: int =
     return out
 
 
+def clean_room_names(names: Any) -> list:
+    """Room names typed by the owner (one per room), e.g. "Garden View". Blank lines and repeats are ignored."""
+    if not isinstance(names, list):
+        raise _bad("Send the room names as a list.", "names")
+    out: list = []
+    for n in names:
+        name = " ".join(str(n or "").split())
+        if not name:
+            continue
+        if len(name) > MAX_ROOM_NAME:
+            raise _bad(f"A room name can be up to {MAX_ROOM_NAME} characters.", "names")
+        if name.lower() not in {x.lower() for x in out}:
+            out.append(name)
+    if not out:
+        raise _bad("Add at least one room name.", "names")
+    if len(out) > MAX_UNITS_PER_CALL:
+        raise _bad(f"Add up to {MAX_UNITS_PER_CALL} rooms at a time.", "names")
+    return out
+
+
 def list_units(db, org_id: str, property_id: Any) -> list:
     _property(db, org_id, property_id)
     rows = [r for r in _rows(db.table("units").select("*").eq("org_id", org_id).eq("property_id", str(property_id)).execute())
@@ -457,9 +496,12 @@ def create_units(db, org_id: str, property_id: Any, type_id: Any, body: dict) ->
     ut = _unit_type(db, org_id, type_id)
     if str(ut["property_id"]) != str(prop["id"]):
         raise _bad("This room type belongs to another property.", "unit_type_id")
-    numbers = number_units(body.get("prefix") or "", _int(body.get("start", 1), "start", 0, 99999),
-                           _int(body.get("count", 1), "count", 0, MAX_UNITS_PER_CALL) if not body.get("floors") else 1,
-                           _int(body.get("floors") or 0, "floors", 0, 99), _int(body.get("per_floor") or 0, "per_floor", 0, 99))
+    if body.get("names") is not None:
+        numbers = clean_room_names(body["names"])
+    else:
+        numbers = number_units(body.get("prefix") or "", _int(body.get("start", 1), "start", 0, 99999),
+                               _int(body.get("count", 1), "count", 0, MAX_UNITS_PER_CALL) if not body.get("floors") else 1,
+                               _int(body.get("floors") or 0, "floors", 0, 99), _int(body.get("per_floor") or 0, "per_floor", 0, 99))
     taken = {str(u["number"]).lower() for u in _rows(db.table("units").select("number").eq("org_id", org_id)
                                                     .eq("property_id", prop["id"]).execute())}
     new = [n for n in numbers if n.lower() not in taken]
@@ -478,7 +520,7 @@ def update_unit(db, org_id: str, unit_id: Any, body: dict) -> dict:
         raise _missing("Room")
     unit, patch = rows[0], {}
     if body.get("number") is not None:
-        num = _text(body["number"], "number", 20, required=True)
+        num = _text(body["number"], "number", MAX_ROOM_NAME, required=True)
         clash = any(str(u["number"]).lower() == num.lower() and str(u["id"]) != str(unit["id"])
                     for u in _rows(db.table("units").select("id, number").eq("org_id", org_id)
                                    .eq("property_id", unit["property_id"]).execute()))

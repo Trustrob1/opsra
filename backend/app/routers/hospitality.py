@@ -62,6 +62,8 @@ class PropertyIn(_Strict):
     email: Optional[str] = Field(None, max_length=200)
     timezone: Optional[str] = Field(None, max_length=60)
     is_active: Optional[bool] = None
+    total_rooms: Optional[int] = Field(None, ge=0, le=hosp.MAX_TOTAL_ROOMS)   # ROOMS-FLOW-1
+    floors: Optional[List[str]] = Field(None, max_length=hosp.MAX_FLOORS)
 
 
 class SupplyLine(_Strict):
@@ -122,10 +124,11 @@ class UnitsIn(_Strict):
     floors: int = Field(0, ge=0, le=99)
     per_floor: int = Field(0, ge=0, le=99)
     floor: Optional[str] = Field(None, max_length=20)
+    names: Optional[List[str]] = Field(None, max_length=hosp.MAX_UNITS_PER_CALL)   # ROOMS-FLOW-1: typed room names instead of numbering
 
 
 class UnitPatch(_Strict):
-    number: Optional[str] = Field(None, max_length=20)
+    number: Optional[str] = Field(None, max_length=hosp.MAX_ROOM_NAME)
     unit_type_id: Optional[UUID] = None
     floor: Optional[str] = Field(None, max_length=20)
     is_active: Optional[bool] = None

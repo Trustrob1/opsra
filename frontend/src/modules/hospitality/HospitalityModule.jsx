@@ -19,13 +19,21 @@ import HotelReport from './HotelReport'   // HOSP-7c
 import OnlineBooking from './OnlineBooking'
 import useAuthStore from '../../store/authStore'
 
-const TABS = [['overview', 'Overview'], ['guests', 'Rooms and guests'], ['rooms', 'Rooms and prices'], ['settings', 'Settings'], ['online', 'Online booking'], ['accounts', 'Payment accounts'], ['report', 'Reports']]
+// UI-REDESIGN-3: daily work stays as tabs; everything that is set up once lives behind one Setup button.
+const TABS = [['overview', 'Overview'], ['guests', 'Rooms and guests'], ['report', 'Reports']]
+const SETUP_GROUPS = [
+  ['Property', [['rooms', 'Rooms and prices']]],
+  ['Booking', [['online', 'Online booking'], ['accounts', 'Payment accounts']]],
+  ['Operations', [['settings', 'Hotel settings']]],
+]
 
 export default function HospitalityModule() {
   const [overview, setOverview] = useState(null)
   const [properties, setProperties] = useState([])
   const [propertyId, setPropertyId] = useState('')
   const [tab, setTab] = useState('overview')
+  const [setup, setSetup] = useState(false)       // true = the Setup page is showing
+  const [setupTab, setSetupTab] = useState('rooms')
   const [wizard, setWizard] = useState(false)
   const [boardFilter, setBoardFilter] = useState('all')
   const [boardUnit, setBoardUnit] = useState('')
@@ -65,34 +73,61 @@ export default function HospitalityModule() {
             <select aria-label="Property" value={propertyId} onChange={(e) => setPropertyId(e.target.value)}
               style={{ minHeight: 42, borderRadius: 10, border: `1.5px solid ${ds.border}`, padding: '0 12px', fontSize: 14 }}>
               {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
+          {canManage && !setup && <button type="button" style={btnG} onClick={() => setSetup(true)}>Setup</button>}
           {canManage && <button type="button" style={btnG} onClick={() => setWizard(true)}>Add a property</button>}
         </div>
       </div>
 
-      <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
-        {TABS.map(([id, label]) => (
-          (id !== 'report' || canManage) && <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => { setTab(id); if (id === 'guests') { setBoardFilter('all'); setBoardUnit('') } }}
-            style={{ ...pill(tab === id) }}>{label}</button>))}
-      </div>
-
-      {!property && <div style={card}>No property yet. {canManage ? 'Use “Add a property” to start.' : ''}</div>}
-
-      {property && tab === 'overview' && (
-        <div style={{ display: 'grid', gap: 16 }}>
-          <div style={card}>
-            <div style={{ color: ds.gray, fontSize: 13.5 }}>{property.kind === 'hotel' ? 'Hotel' : 'Shortlet'}{property.city ? ` · ${property.city}` : ''}</div>
-            <div style={{ color: ds.dark, marginTop: 4 }}>{property.address || 'No address added yet.'}</div>
+      {setup && canManage ? (
+        <div>
+          <div style={{ marginBottom: 14 }}>
+            <button type="button" onClick={() => setSetup(false)} style={{ ...btnG, minHeight: 40 }}>&larr; Back to {property ? property.name : 'hotel'}</button>
           </div>
-          <HospitalityDashboard key={property.id} property={property} onGo={(f, unit) => { setBoardFilter(f); setBoardUnit(unit || ''); setTab('guests') }} />
+          <h2 style={{ margin: '0 0 12px', fontSize: 20, color: ds.dark }}>Setup</h2>
+          <div style={{ display: 'flex', gap: 20, alignItems: 'flex-start', flexDirection: isMobile ? 'column' : 'row' }}>
+            <nav aria-label="Setup sections" style={{ ...(isMobile ? { width: '100%' } : { flex: '0 0 230px' }), ...card, padding: 8, boxSizing: 'border-box' }}>
+              {SETUP_GROUPS.map(([group, items]) => (
+                <div key={group}>
+                  <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0.7, textTransform: 'uppercase', color: ds.gray, padding: '12px 12px 4px' }}>{group}</div>
+                  {items.map(([id, label]) => (
+                    <button key={id} type="button" aria-current={setupTab === id ? 'page' : undefined} onClick={() => setSetupTab(id)}
+                      style={{ display: 'block', width: '100%', textAlign: 'left', minHeight: 44, padding: '0 12px', border: 0, borderRadius: 10, cursor: 'pointer', fontFamily: ds.fontDm,
+                        background: setupTab === id ? ds.mint : 'transparent', fontSize: 15, fontWeight: setupTab === id ? 700 : 500, color: ds.dark }}>{label}</button>))}
+                </div>))}
+            </nav>
+            <div style={{ flex: 1, minWidth: 0, width: isMobile ? '100%' : undefined }}>
+              {!property && <div style={card}>No property yet. Use “Add a property” to start.</div>}
+              {property && setupTab === 'rooms' && <HospitalityRooms key={property.id} property={property} canManage={canManage} />}
+              {property && setupTab === 'settings' && <HospitalitySettings key={property.id} property={property} canManage={canManage} />}
+              {property && setupTab === 'online' && <OnlineBooking key={property.id} property={property} canManage={canManage} />}
+              {property && setupTab === 'accounts' && <HospitalityAccounts key={property.id} property={property} canManage={canManage} />}
+            </div>
+          </div>
         </div>
+      ) : (
+        <>
+          <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
+            {TABS.map(([id, label]) => (
+              (id !== 'report' || canManage) && <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => { setTab(id); if (id === 'guests') { setBoardFilter('all'); setBoardUnit('') } }}
+                style={{ ...pill(tab === id) }}>{label}</button>))}
+          </div>
+
+          {!property && <div style={card}>No property yet. {canManage ? 'Use “Add a property” to start.' : ''}</div>}
+
+          {property && tab === 'overview' && (
+            <div style={{ display: 'grid', gap: 16 }}>
+              <div style={card}>
+                <div style={{ color: ds.gray, fontSize: 13.5 }}>{property.kind === 'hotel' ? 'Hotel' : 'Shortlet'}{property.city ? ` · ${property.city}` : ''}</div>
+                <div style={{ color: ds.dark, marginTop: 4 }}>{property.address || 'No address added yet.'}</div>
+              </div>
+              <HospitalityDashboard key={property.id} property={property} onGo={(f, unit) => { setBoardFilter(f); setBoardUnit(unit || ''); setTab('guests') }} />
+            </div>
+          )}
+          {property && tab === 'guests' && <RoomsBoard key={`${property.id}-${boardFilter}-${boardUnit}`} property={property} initialFilter={boardFilter} initialUnit={boardUnit}
+            canManage={canManage} canAct={canManage || useAuthStore.getState().hasPermission('front_desk')} />}
+          {property && tab === 'report' && canManage && <HotelReport key={property.id} property={property} />}
+        </>
       )}
-      {property && tab === 'guests' && <RoomsBoard key={`${property.id}-${boardFilter}-${boardUnit}`} property={property} initialFilter={boardFilter} initialUnit={boardUnit}
-        canManage={canManage} canAct={canManage || useAuthStore.getState().hasPermission('front_desk')} />}
-      {property && tab === 'rooms' && <HospitalityRooms key={property.id} property={property} canManage={canManage} />}
-      {property && tab === 'settings' && <HospitalitySettings key={property.id} property={property} canManage={canManage} />}
-      {property && tab === 'report' && canManage && <HotelReport key={property.id} property={property} />}
-      {property && tab === 'online' && <OnlineBooking key={property.id} property={property} canManage={canManage} />}
-      {property && tab === 'accounts' && <HospitalityAccounts key={property.id} property={property} canManage={canManage} />}
     </div>
   )
 }
