@@ -2,7 +2,7 @@
  * frontend/src/modules/hospitality/HousekeepingModule.jsx
  * HOSP-4a — Housekeeping: the room board (dirty, being cleaned, to inspect, clean, out of service), the phone-friendly
  * cleaning checklist, supervisor approval, and damaged / missing / needs-repair reports.
- * Cleaners start, tick and finish a room; front desk marks rooms dirty; supervisors and managers approve, send back,
+ * Cleaners start, tick and finish a room (on a phone: CleanerPhone.jsx); front desk marks rooms dirty; supervisors and managers approve, send back,
  * mark clean, take a room out of sale and resolve reports. The server decides; the buttons just follow it.
  */
 import { useCallback, useEffect, useState } from 'react'
@@ -14,6 +14,7 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import useAuthStore from '../../store/authStore'
 import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
 import SupplyLines from './SupplyLines'
+import { CleanerRooms, CleanerJob } from './CleanerPhone'
 import { MinibarAsks } from './MinibarCheck'
 import SupervisorBoard from './SupervisorBoard'
 import GuestRequests from './GuestRequests'
@@ -32,6 +33,15 @@ const STATUS = {
 const FILTERS = [['all', 'All'], ['mine', 'My rooms'], ['dirty', 'Needs cleaning'], ['cleaning', 'Being cleaned'], ['inspect', 'To inspect'], ['clean', 'Clean'], ['out_of_service', 'Out of service']]
 const KINDS = { damaged: 'Damaged', missing: 'Missing', maintenance: 'Needs repair' }
 const tap = { minHeight: 46 }
+
+// HK-CLEAN-1: one person's rooms - arriving guests first, rooms already finished and waiting for a check last
+const RANK = { cleaning: 0, dirty: 1, inspect: 2 }
+const mineOf = (units, meId) => (units || [])
+  .filter((u) => u.task && u.task.assigned_to === meId && ['dirty', 'cleaning', 'inspect'].includes(u.hk_status))
+  .sort((a, b) => (Number(a.hk_status === 'inspect') - Number(b.hk_status === 'inspect'))
+    || (Number(b.arrival_today) - Number(a.arrival_today))
+    || ((RANK[a.hk_status] ?? 9) - (RANK[b.hk_status] ?? 9))
+    || String(a.number).localeCompare(String(b.number), undefined, { numeric: true }))
 
 function Badge({ s }) {
   const [label, fg, bg] = STATUS[s] || [s, ds.dark, '#eee']
@@ -329,6 +339,9 @@ export default function HousekeepingModule() {
   const [staff, setStaff] = useState([])
   const [err, setErr] = useState('')
   const [slot, setSlot] = useState(null)         // HK-VIEW-2: the supervisor's search and List/Map sit in the header row
+  const [view, setView] = useState('')           // HK-CLEAN-1 (phone): '' = this person's usual screen, 'mine', 'all'
+  const [jobId, setJobId] = useState('')         // HK-CLEAN-1 (phone): the one room being worked on
+  const [flash, setFlash] = useState('')
 
   useEffect(() => {
     Promise.all([getOverview(), getProperties()]).then(([o, p]) => { setOverview(o); setProperties(p); setPropertyId(p[0]?.id || '') }).catch((e) => setErr(hospError(e)))
@@ -359,6 +372,35 @@ export default function HousekeepingModule() {
   const meId = useAuthStore.getState().user?.id || null
   const units = (board?.units || []).filter((u) => filter === 'all' || (filter === 'mine' ? u.task?.assigned_to === meId : u.hk_status === filter))
 
+  // HK-CLEAN-1: someone who only cleans works from a phone. Supervisors and front desk keep their screens, with
+  // "My rooms" on their phone when a room is theirs.
+  const cleanerOnly = perms.canClean && !perms.canSign && !perms.canFront
+  const mine = mineOf(board?.units, meId)
+  const showMine = isMobile && (view === 'mine' || (view === '' && cleanerOnly))
+  const doneToday = (board?.cleaners || []).find((c) => c.id === meId)?.done || 0
+  const toDo = mine.filter((u) => u.hk_status !== 'inspect').length
+
+  if (cleanerOnly && !isMobile) {
+    return (
+      <div style={pad}>
+        <h1 style={{ margin: '0 0 12px', fontSize: 22, color: ds.dark }}>Housekeeping</h1>
+        <div style={{ ...card, padding: 20, maxWidth: 520 }}>
+          <strong style={{ color: ds.dark }}>Open Opsra on your phone to clean rooms</strong>
+          <p style={{ margin: '8px 0 0', color: ds.gray }}>Your rooms, their checklists and Finish room are on the phone screen. Sign in there with the same account.</p>
+        </div>
+      </div>
+    )
+  }
+  const job = isMobile && jobId ? (board?.units || []).find((u) => u.id === jobId && u.task?.assigned_to === meId) : null
+  if (job) {
+    return (
+      <div style={pad}>
+        <CleanerJob key={job.id} unit={job} setup={board.supplies} property={property} canSign={perms.canSign} reload={reload}
+          onBack={() => setJobId('')} onDone={(n) => { setJobId(''); setFlash(`Room ${n} finished.`) }} />
+      </div>
+    )
+  }
+
   return (
     <div style={pad}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
@@ -372,7 +414,7 @@ export default function HousekeepingModule() {
                 {id === 'issues' && openCount > 0 && <span aria-label={`${openCount} open`} style={{ background: '#C53030', color: '#fff', borderRadius: 999, fontSize: 12, fontWeight: 700, minWidth: 20, height: 20, padding: '0 6px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{openCount}</span>}
               </button>))}
           </div>)}
-        <div ref={setSlot} style={{ flex: isMobile ? '1 1 100%' : '1 1 260px', order: isMobile ? 2 : 0, minWidth: 0, display: 'flex', gap: 10, alignItems: 'center' }} />
+        <div ref={setSlot} style={{ display: showMine && tab === 'rooms' ? 'none' : 'flex', flex: isMobile ? '1 1 100%' : '1 1 260px', order: isMobile ? 2 : 0, minWidth: 0, gap: 10, alignItems: 'center' }} />
         {properties.length > 1 && (
           <select aria-label="Property" value={propertyId} onChange={(e) => { setPropertyId(e.target.value); setBoard(null) }} style={{ minHeight: 42, borderRadius: 10, border: `1.5px solid ${ds.border}`, padding: '0 12px', fontSize: 14 }}>
             {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
@@ -394,7 +436,20 @@ export default function HousekeepingModule() {
 
       {perms.canClean && <MinibarAsks key={property.id} property={property} setErr={setErr} signal={counts.minibar_asks} />}
 
-      {tab === 'rooms' && (!board ? <div style={{ color: ds.gray }}>Loading…</div> : perms.canSign ? (
+      {tab === 'rooms' && board && isMobile && (cleanerOnly || mine.length > 0 || view === 'mine') && (
+        <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
+          {[['mine', `My rooms (${mine.length})`], ['all', 'All rooms']].map(([k, v]) => (
+            <button key={k} type="button" aria-pressed={showMine === (k === 'mine')} style={{ ...pill(showMine === (k === 'mine')), flex: 1, minHeight: 44 }}
+              onClick={() => { setView(k); setFlash('') }}>{v}</button>))}
+        </div>)}
+
+      {tab === 'rooms' && (!board ? <div style={{ color: ds.gray }}>Loading…</div> : showMine ? (
+        <>
+          {flash && <div role="status" style={{ background: '#E3F5E9', color: '#1F6F43', borderRadius: 12, padding: '10px 14px', fontSize: 14, marginBottom: 12 }}>{flash}</div>}
+          {(doneToday > 0 || toDo > 0) && <div style={{ color: ds.gray, fontSize: 14, marginBottom: 10 }}>{doneToday} of {doneToday + toDo} done today</div>}
+          <CleanerRooms units={mine} onOpen={(id) => { setJobId(id); setFlash('') }} reload={reload} setErr={setErr} />
+        </>
+      ) : perms.canSign ? (
         <SupervisorBoard key={property.id} board={board} staff={staff} isMobile={isMobile} slot={slot} reload={reload} setErr={setErr} err={err}
           renderRoom={(u) => <RoomCard key={`${u.id}-${u.hk_status}-${u.task?.status || ''}`} unit={u} perms={perms} reload={reload} setErr={setErr} setup={board.supplies} staff={staff} meId={meId} />} />
       ) : (

@@ -18,6 +18,7 @@ or manager: approve, send back, mark clean, take a room out of sale, resolve). E
 from __future__ import annotations
 
 import logging
+import uuid
 from datetime import datetime, time, timedelta, timezone
 from typing import Any, Optional
 
@@ -230,51 +231,91 @@ def finish(db, org_id: str, user_id: Optional[str], unit_id: Any, note: Any = No
 
 
 # ---------------------------------------------------------------- assigning cleaners
+def _can_open(role: dict) -> bool:
+    """Whether this role can open the cleaning screens at all (the same rule as the router's can_clean)."""
+    perms = role.get("permissions") or {}
+    return hosp.can_manage({"roles": role}) or any(perms.get(k) is True for k in ("front_desk", "housekeeping", "hk_supervisor"))
+
+
 def staff(db, org_id: str) -> list:
-    """People a room can be given to: active staff of the business."""
+    """People a room can be given to: active staff of the business who can open Housekeeping."""
     try:
-        rows = (db.table("users").select("id, full_name, email, is_active, roles(permissions)").eq("org_id", org_id).eq("is_active", True).execute().data or [])
+        rows = (db.table("users").select("id, full_name, email, is_active, roles(template, permissions)").eq("org_id", org_id).eq("is_active", True).execute().data or [])
     except Exception:
         logger.warning("housekeeping: staff list failed org=%s", org_id, exc_info=True)
         return []
     out = [{"id": r["id"], "name": r.get("full_name") or r.get("email") or "Staff",
             "cleaner": ((r.get("roles") or {}).get("permissions") or {}).get("housekeeping") is True}
-           for r in rows if isinstance(r, dict) and r.get("id")]
+           for r in rows if isinstance(r, dict) and r.get("id") and _can_open(r.get("roles") or {})]
     out.sort(key=lambda r: str(r["name"]).lower())
     return out
 
 
-def assign(db, org_id: str, by_user: Optional[str], unit_id: Any, user_id: Any, who: Optional[dict] = None) -> dict:
-    """Give the room's open or in-progress cleaning job to a person, or take it off them (user_id empty)."""
+def _notify_cleaner(db, org_id: str, user_id: str, rooms: list, property_id: Any) -> None:
+    """One message for everything just given to one person. Never raises: the rooms are already assigned."""
+    try:
+        numbers = sorted((str(n) for n in rooms), key=lambda n: (len(n), n))
+        title = f"Room {numbers[0]} is yours to clean" if len(numbers) == 1 else f"{len(numbers)} rooms to clean"
+        listed = ("Room " if len(numbers) == 1 else "Rooms ") + ", ".join(numbers[:12]) + (" and more" if len(numbers) > 12 else "")
+        body = f"{listed}. Open Housekeeping on your phone."
+        db.table("notifications").insert({
+            "id": str(uuid.uuid4()), "org_id": org_id, "user_id": user_id, "type": "hk_rooms_assigned", "title": title,
+            "body": body, "resource_type": "housekeeping", "resource_id": str(property_id), "is_read": False, "created_at": rs._now(),
+        }).execute()
+        try:
+            from app.routers.push_notifications import send_push_notification
+            send_push_notification(db=db, user_id=user_id, title=title, body=body)
+        except Exception:
+            logger.warning("housekeeping: push to cleaner failed", exc_info=True)
+    except Exception:
+        logger.warning("housekeeping: could not tell a cleaner about their rooms org=%s", org_id, exc_info=True)
+
+
+def _assign(db, org_id: str, by_user: Optional[str], unit_id: Any, user_id: Any, who: Optional[dict] = None) -> tuple:
+    """The assignment itself. Returns (answer, room, whether someone new now needs telling)."""
     unit = _unit(db, org_id, unit_id)
     task = _live_task(db, org_id, unit["id"])
     if not task and unit.get("hk_status") == "dirty":
         task = ensure_task(db, org_id, unit, "manual")
     if not task or task.get("status") not in ("open", "cleaning"):
         raise hosp.HospError("INVALID_STATE", f"Room {unit['number']} has no cleaning waiting to be done.", 409)
+    before = task.get("assigned_to")
     if user_id:
         if who is None:
             who = {s["id"]: s["name"] for s in staff(db, org_id)}
         if str(user_id) not in who:
-            raise hosp._bad("Choose one of your staff.", "user_id")
+            raise hosp._bad("Choose one of your staff who can open Housekeeping.", "user_id")
         patch = {"assigned_to": str(user_id), "assigned_by": by_user, "assigned_at": rs._now()}
         name = who[str(user_id)]
     else:
         patch, name = {"assigned_to": None, "assigned_by": by_user, "assigned_at": rs._now()}, None
     _patch_task(db, org_id, task["id"], patch)
-    return {"unit_id": unit["id"], "assigned_to": patch["assigned_to"], "assigned_name": name}
+    new = bool(user_id) and str(user_id) != str(before) and str(user_id) != str(by_user)     # not for what you gave yourself
+    return {"unit_id": unit["id"], "assigned_to": patch["assigned_to"], "assigned_name": name}, unit, new
+
+
+def assign(db, org_id: str, by_user: Optional[str], unit_id: Any, user_id: Any) -> dict:
+    """Give the room's open or in-progress cleaning job to a person, or take it off them (user_id empty)."""
+    out, unit, new = _assign(db, org_id, by_user, unit_id, user_id)
+    if new:
+        _notify_cleaner(db, org_id, out["assigned_to"], [unit["number"]], unit["property_id"])
+    return out
 
 
 def assign_many(db, org_id: str, by_user: Optional[str], items: list) -> dict:
     """Several rooms at once. A room that can't be assigned (cleaned meanwhile, say) is reported; the rest still go."""
     who = {s["id"]: s["name"] for s in staff(db, org_id)}
-    done, skipped = 0, []
+    done, skipped, tell = 0, [], {}
     for it in items:
         try:
-            assign(db, org_id, by_user, it["unit_id"], it.get("user_id"), who=who)
+            out, unit, new = _assign(db, org_id, by_user, it["unit_id"], it.get("user_id"), who=who)
             done += 1
+            if new:
+                tell.setdefault((out["assigned_to"], str(unit["property_id"])), []).append(unit["number"])
         except hosp.HospError as e:
             skipped.append({"unit_id": str(it["unit_id"]), "message": e.message})
+    for (user_id, property_id), rooms in tell.items():
+        _notify_cleaner(db, org_id, user_id, rooms, property_id)
     return {"assigned": done, "skipped": skipped}
 
 

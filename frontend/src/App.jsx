@@ -880,8 +880,14 @@ function AppShell() {
   }, [_userTemplate, view])
   // HOSP-1: a hospitality business opens on its own home screen instead of the Lead Center.
   useEffect(() => {
-    if (isHospitality && view === 'leads') { setView('hospitality'); setActiveNav('hospitality') }
-  }, [isHospitality, view])
+    if (!isHospitality || view !== 'leads') return
+    // HK-CLEAN-1: someone who only cleans opens straight on their rooms when signing in on a phone
+    const p = user?.roles?.permissions || {}
+    const cleanerOnly = p.housekeeping === true && !['owner', 'ops_manager'].includes(_userTemplate)
+      && !['is_admin', 'manage_property_settings', 'front_desk', 'hk_supervisor'].some((k) => p[k] === true)
+    const home = cleanerOnly && window.innerWidth < 768 ? 'hosp-hk' : 'hospitality'
+    setView(home); setActiveNav(home)
+  }, [isHospitality, view, user, _userTemplate])
   // WA-AUTO-1: keep wa_automation orgs on screens they own (WEB-ONLY-1b: and web_chat orgs).
   useEffect(() => {
     if (!isNoCrm) return
