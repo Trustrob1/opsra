@@ -6,6 +6,7 @@
  * orders; kitchen staff see tickets. Managers change the menu and tables; managers and the storekeeper add stock.
  */
 import { useCallback, useEffect, useState } from 'react'
+import { Settings, UtensilsCrossed, LayoutGrid, Table2 } from 'lucide-react'
 import { pill } from './tabPill'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -444,7 +445,7 @@ export default function RestaurantModule() {
   const canKitchen = canOrder || has('kitchen')
   // UI-REDESIGN-3: for owners and managers the menu, sections and tables are one-off setup, so they sit behind a Setup button.
   // Everyone else keeps seeing them as tabs, exactly as before.
-  const setupGroups = [['Menu and seating', [['menu', 'Menu'], ['sections', 'Sections'], ['tables', 'Tables']]]]
+  const setupGroups = [['Menu and seating', [['menu', 'Menu', UtensilsCrossed], ['sections', 'Sections', LayoutGrid], ['tables', 'Tables', Table2]]]]
   const tabs = [...(canOrder ? [['orders', 'Orders'], ['history', 'Order history']] : []), ...(canKitchen ? [['kitchen', 'Kitchen']] : []),
     ...(canManage ? [] : [['menu', 'Menu']]), ['stock', 'Stock'], ...(canStock ? [['reports', 'Stock reports']] : []), ...(canManage ? [] : [['tables', 'Tables'], ['sections', 'Sections']])]
   const active = tab || tabs[0][0]
@@ -457,7 +458,7 @@ export default function RestaurantModule() {
           {properties.length > 1 && (
             <select aria-label="Property" value={propertyId} onChange={(e) => setPropertyId(e.target.value)} style={{ minHeight: 42, borderRadius: 10, border: `1.5px solid ${ds.border}`, padding: '0 12px', fontSize: 14 }}>
               {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
-          {canManage && !setup && <button type="button" style={btnG} onClick={() => { setSetup(true); setErr('') }}>Setup</button>}
+          {canManage && !setup && <button type="button" style={btnG} onClick={() => { setSetup(true); setErr('') }}><Settings size={16} aria-hidden="true" />Setup</button>}
         </div>
       </div>
       {setup && canManage ? (

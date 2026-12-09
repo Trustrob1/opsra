@@ -6,6 +6,7 @@
  * mark clean, take a room out of sale and resolve reports. The server decides; the buttons just follow it.
  */
 import { useCallback, useEffect, useState } from 'react'
+import { Settings, Boxes } from 'lucide-react'
 import { pill } from './tabPill'
 import { MinibarTab } from './MinibarTab'
 import { ds } from '../../utils/ds'
@@ -355,13 +356,13 @@ export default function HousekeepingModule() {
           {properties.length > 1 && (
             <select aria-label="Property" value={propertyId} onChange={(e) => { setPropertyId(e.target.value); setBoard(null) }} style={{ minHeight: 42, borderRadius: 10, border: `1.5px solid ${ds.border}`, padding: '0 12px', fontSize: 14 }}>
               {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
-          {perms.canSign && !setup && <button type="button" style={btnG} onClick={() => { setSetup(true); setErr('') }}>Setup</button>}
+          {perms.canSign && !setup && <button type="button" style={btnG} onClick={() => { setSetup(true); setErr('') }}><Settings size={16} aria-hidden="true" />Setup</button>}
         </div>
       </div>
       {setup && perms.canSign ? (
         <>
           {err && <div style={errBox} role="alert">{err}</div>}
-          <SetupShell backLabel="Housekeeping" groups={[['Operations', [['supplies', 'Cleaning supplies']]]]} active="supplies" onPick={() => {}} onBack={() => setSetup(false)}>
+          <SetupShell backLabel="Housekeeping" groups={[['Operations', [['supplies', 'Cleaning supplies', Boxes]]]]} active="supplies" onPick={() => {}} onBack={() => setSetup(false)}>
             <SuppliesTab key={property.id} property={property} setErr={setErr} onChanged={reload} />
           </SetupShell>
         </>

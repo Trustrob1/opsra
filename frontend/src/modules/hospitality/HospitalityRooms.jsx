@@ -3,7 +3,8 @@
  * HOSP-1 — room types with their nightly price, special-date prices, and the rooms themselves.
  * Managers change things; everyone else sees them.
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Plus, Pencil, X, Settings } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { pill } from './tabPill'
 import MediaManager from './MediaManager'
@@ -78,7 +79,7 @@ function TypeRow({ type, canManage, onChanged, onError }) {
 function TypeCard({ type, units, cover, open, onToggle, canManage, onChanged, onError }) {
   const mine = units.filter((u) => u.unit_type_id === type.id)
   return (
-    <div style={{ border: `1.5px solid ${open ? ds.teal : ds.border}`, borderRadius: 14, overflow: 'hidden', background: '#fff', display: 'flex', flexDirection: 'column' }}>
+    <div id={`type-card-${type.id}`} style={{ border: `1.5px solid ${open ? ds.teal : ds.border}`, borderRadius: 14, overflow: 'hidden', background: '#fff', display: 'flex', flexDirection: 'column' }}>
       {cover
         ? <img src={cover} alt={`${type.name}`} loading="lazy" style={{ width: '100%', height: 170, objectFit: 'cover', display: 'block' }} />
         : <div style={{ height: 170, background: '#EEF1F6', color: ds.gray, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14 }}>No photo yet</div>}
@@ -98,7 +99,7 @@ function TypeCard({ type, units, cover, open, onToggle, canManage, onChanged, on
   )
 }
 
-function RoomTypes({ property, canManage }) {
+function RoomTypes({ property, canManage, focus }) {
   const [types, setTypes] = useState([])
   const [units, setUnits] = useState([])
   const [err, setErr] = useState('')
@@ -121,12 +122,20 @@ function RoomTypes({ property, canManage }) {
     setBusy(true); setErr('')
     try { await fn() } catch (e) { setErr(hospError(e)) } finally { setBusy(false) }
   }
+  const focused = useRef(null)
+  useEffect(() => {
+    if (!focus || focused.current === focus.n || !types.some((t) => t.id === focus.id)) return
+    focused.current = focus.n
+    setOpenId(focus.id)
+    setTimeout(() => document.getElementById(`type-card-${focus.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 150)
+  }, [focus, types])
   const countOf = (t) => units.filter((u) => u.unit_type_id === t.id).length
   const single = types.filter((t) => countOf(t) === 1)
   const shared = types.filter((t) => countOf(t) !== 1)
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       {err && <div style={errBox} role="alert">{err}</div>}
+      {focus?.notice && <div role="status" style={{ background: '#E8F7EF', border: '1px solid #BFE5CF', color: '#1F6F43', borderRadius: 10, padding: '10px 14px', fontSize: 14 }}>{focus.notice}</div>}
       <section style={card} aria-label="Room types and prices">
         <h3 style={h}>Room types and prices</h3>
         <p style={{ margin: '0 0 12px', color: ds.gray, fontSize: 14 }}>Every room of a type starts with the type’s price and photos.</p>
@@ -163,6 +172,34 @@ function RoomTypes({ property, canManage }) {
 /* ROOMS-FLOW-1: the rooms of the hotel. A total number of rooms is set once, floors and types are shared attributes, and every room has its own name. */
 const chipStyle = { fontSize: 12.5, fontWeight: 700, padding: '4px 10px', borderRadius: 999, background: '#EEF1F6', color: '#3B4254' }
 const splitNames = (text) => [...new Set(String(text || '').split('\n').map((n) => n.trim().replace(/\s+/g, ' ')).filter(Boolean))]
+
+/* A dialog in the middle of the screen, so what you opened is in focus wherever you clicked. Esc, the X and the backdrop close it. */
+function Dialog({ title, onClose, children }) {
+  const box = useRef(null)
+  const closeRef = useRef(onClose)
+  useEffect(() => { closeRef.current = onClose })
+  useEffect(() => {
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    const onKey = (e) => { if (e.key === 'Escape') closeRef.current() }
+    document.addEventListener('keydown', onKey)
+    box.current?.querySelector('input, select, textarea')?.focus()
+    return () => { document.body.style.overflow = prev; document.removeEventListener('keydown', onKey) }
+  }, [])
+  return (
+    <div onMouseDown={(e) => { if (e.target === e.currentTarget) closeRef.current() }}
+      style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'rgba(20,33,61,0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+      <div ref={box} role="dialog" aria-modal="true" aria-label={title}
+        style={{ background: '#fff', borderRadius: 14, width: 'min(720px, 100%)', maxHeight: '92vh', overflowY: 'auto', padding: 22, boxSizing: 'border-box', boxShadow: '0 20px 60px rgba(20,33,61,0.3)' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+          <h3 style={{ margin: 0, fontSize: 20, color: ds.dark }}>{title}</h3>
+          <button type="button" aria-label="Close" onClick={onClose} style={{ ...btnG, minWidth: 44, padding: 0 }}><X size={18} aria-hidden="true" /></button>
+        </div>
+        {children}
+      </div>
+    </div>
+  )
+}
 
 function CountCard({ created, total, canManage, busy, onSaveTotal }) {
   const [editing, setEditing] = useState(false)
@@ -245,11 +282,8 @@ function AddRooms({ property, types, floors, created, total, busy, onDone, onClo
     onDone(`Added ${r.created.length} room${r.created.length === 1 ? '' : 's'}${r.skipped.length ? `; ${r.skipped.length} already existed (${r.skipped.slice(0, 3).join(', ')}${r.skipped.length > 3 ? '…' : ''})` : ''}.`)
   })
   return (
-    <section style={{ ...card, border: `1.5px solid ${ds.teal}` }} aria-label="Add rooms">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
-        <h3 style={h}>Add rooms</h3>
-        {total != null && <span style={{ color: ds.gray, fontSize: 14 }}>You have <b style={{ color: ds.dark }}>{Math.max(total - created, 0)} left</b> of your {total}.</span>}
-      </div>
+    <Dialog title="Add rooms" onClose={onClose}>
+      {total != null && <div style={{ color: ds.gray, fontSize: 14, marginBottom: 12 }}>You have <b style={{ color: ds.dark }}>{Math.max(total - created, 0)} left</b> of your {total}.</div>}
       <div style={grid}>
         <div><label style={lab} htmlFor="ad-t">Room type</label>
           <select id="ad-t" style={inp} value={f.unit_type_id} onChange={(e) => setF({ ...f, unit_type_id: e.target.value })}>
@@ -287,7 +321,7 @@ function AddRooms({ property, types, floors, created, total, busy, onDone, onClo
           {count > 0 ? `Add ${count} room${count === 1 ? '' : 's'}` : 'Add rooms'}</button>
         <button type="button" style={btnG} onClick={onClose}>Cancel</button>
       </div>
-    </section>
+    </Dialog>
   )
 }
 
@@ -297,8 +331,7 @@ function EditRoom({ unit, types, floors, busy, shared, onSave, onOwn, onClose })
   const type = types.find((t) => t.id === f.unit_type_id)
   const floorOptions = f.floor && !floors.includes(f.floor) ? [...floors, f.floor] : floors
   return (
-    <section style={{ ...card, border: `1.5px solid ${ds.teal}` }} aria-label={`Edit ${unit.number}`}>
-      <h3 style={h}>Edit room</h3>
+    <Dialog title={`Edit ${unit.number}`} onClose={onClose}>
       <div style={grid}>
         <div><label style={lab} htmlFor="er-n">Room name</label>
           <input id="er-n" style={inp} maxLength={40} value={f.number} onChange={(e) => setF({ ...f, number: e.target.value })} /></div>
@@ -326,13 +359,13 @@ function EditRoom({ unit, types, floors, busy, shared, onSave, onOwn, onClose })
               <button type="button" style={disabled({ ...btnG, color: ds.red, borderColor: '#F5C2C2' }, busy)} disabled={busy} onClick={() => onSave(unit.id, { is_active: false })}>Yes, remove it</button></>}
         </span>
       </div>
-    </section>
+    </Dialog>
   )
 }
 
 const HK = { clean: 'Clean', dirty: 'Needs cleaning', cleaning: 'Being cleaned', inspect: 'To inspect', out_of_service: 'Out of service' }
 
-function RoomsList({ property, canManage, onNeedTypes, onOpenTypes }) {
+function RoomsList({ property, canManage, onNeedTypes, onOwnType }) {
   const [types, setTypes] = useState([])
   const [units, setUnits] = useState([])
   const [total, setTotal] = useState(property.total_rooms ?? null)
@@ -369,7 +402,8 @@ function RoomsList({ property, canManage, onNeedTypes, onOpenTypes }) {
     const from = typeById[unit.unit_type_id]
     const t = await createUnitType(property.id, { name: unit.number, max_guests: from?.max_guests || 2, base_rate_kobo: Number(from?.base_rate_kobo || 0), description: from?.description || null })
     await updateUnit(unit.id, { unit_type_id: t.id })
-    setPanel(null); setNote(`${unit.number} now has its own price and photos. Open “Room types and prices” to set them.`); load()
+    setPanel(null)
+    onOwnType(t.id, `${unit.number} is now a room type of its own. Set its price, special prices and photos below.`)
   })
   const shown = units.filter((u) => (!typeFilter || u.unit_type_id === typeFilter) && (!floorFilter || (u.floor || '') === floorFilter))
   const floorNames = [...new Set([...floors, ...units.map((u) => u.floor).filter(Boolean)])]
@@ -379,13 +413,13 @@ function RoomsList({ property, canManage, onNeedTypes, onOpenTypes }) {
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       {err && <div style={errBox} role="alert">{err}</div>}
-      {note && <div role="status" style={{ color: ds.tealDark, fontSize: 14 }}>{note}{note.includes('own price') && <> <button type="button" style={{ ...btnG, minHeight: 36, marginLeft: 8 }} onClick={onOpenTypes}>Open room types</button></>}</div>}
+      {note && <div role="status" style={{ color: ds.tealDark, fontSize: 14 }}>{note}</div>}
       <CountCard created={units.length} total={total} canManage={canManage} busy={busy}
         onSaveTotal={(n) => saveProperty({ total_rooms: n }, (r) => setTotal(r.total_rooms ?? n))} />
 
       {types.length === 0 ? (
         <section style={card}><p style={{ margin: 0, color: ds.dark }}>Before adding rooms, set up your room types (like Standard, Deluxe, Premium) and their prices.</p>
-          {canManage && <div style={{ marginTop: 12 }}><button type="button" style={btnP} onClick={onNeedTypes}>Set up room types</button></div>}</section>
+          {canManage && <div style={{ marginTop: 12 }}><button type="button" style={btnP} onClick={onNeedTypes}><Settings size={16} aria-hidden="true" />Set up room types</button></div>}</section>
       ) : (
         <>
           <FloorsCard floors={floors} canManage={canManage} busy={busy}
@@ -401,7 +435,7 @@ function RoomsList({ property, canManage, onNeedTypes, onOpenTypes }) {
           <section style={card} aria-label="Rooms">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
               <h3 style={{ ...h, margin: 0 }}>Rooms ({units.length})</h3>
-              {canManage && panel !== 'add' && <button type="button" style={btnP} onClick={() => { setPanel('add'); setNote('') }}>+ Add rooms</button>}
+              {canManage && panel !== 'add' && <button type="button" style={btnP} onClick={() => { setPanel('add'); setNote('') }}><Plus size={16} aria-hidden="true" />Add rooms</button>}
             </div>
             {units.length > 0 && (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginBottom: 8 }}>
@@ -417,7 +451,7 @@ function RoomsList({ property, canManage, onNeedTypes, onOpenTypes }) {
               <div style={{ textAlign: 'center', padding: '20px 8px' }}>
                 <div style={{ fontSize: 17, fontWeight: 700, color: ds.dark }}>Add your first rooms</div>
                 <p style={{ color: ds.gray, margin: '6px 0 14px' }}>Name each room, like “Garden View”, or number them, like “Room 101”.</p>
-                {canManage && <button type="button" style={btnP} onClick={() => setPanel('add')}>+ Add rooms</button>}
+                {canManage && <button type="button" style={btnP} onClick={() => setPanel('add')}><Plus size={16} aria-hidden="true" />Add rooms</button>}
               </div>)}
             {shown.map((u) => (
               <div key={u.id} style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', padding: '10px 0', borderTop: `1px solid ${ds.border}` }}>
@@ -426,7 +460,7 @@ function RoomsList({ property, canManage, onNeedTypes, onOpenTypes }) {
                 <span style={{ flex: '1 1 90px', color: ds.gray, fontSize: 14 }}>{u.floor || 'No floor'}</span>
                 <span style={{ flex: '1 1 110px', color: ds.dark, fontSize: 14, fontWeight: 600 }}>{typeById[u.unit_type_id] ? nairaShort(toNaira(typeById[u.unit_type_id].base_rate_kobo)) : ''}</span>
                 <span style={{ flex: '1 1 110px', color: u.hk_status === 'out_of_service' ? ds.red : ds.gray, fontSize: 13.5 }}>{HK[u.hk_status] || ''}</span>
-                {canManage && <button type="button" style={{ ...btnG, minHeight: 44 }} onClick={() => { setPanel({ edit: u }); setNote('') }}>Edit</button>}
+                {canManage && <button type="button" style={{ ...btnG, minHeight: 44 }} onClick={() => { setPanel({ edit: u }); setNote('') }}><Pencil size={15} aria-hidden="true" />Edit</button>}
               </div>))}
             {units.length > 0 && shown.length === 0 && <p style={{ color: ds.gray, margin: 0 }}>No rooms match these filters.</p>}
           </section>
@@ -439,14 +473,16 @@ function RoomsList({ property, canManage, onNeedTypes, onOpenTypes }) {
 
 export default function HospitalityRooms({ property, canManage }) {
   const [view, setView] = useState('rooms')
+  const [focus, setFocus] = useState(null)      // a room type to open and scroll to on the Room types tab
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       <div role="tablist" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         <button type="button" role="tab" aria-selected={view === 'rooms'} style={pill(view === 'rooms')} onClick={() => setView('rooms')}>Rooms</button>
         <button type="button" role="tab" aria-selected={view === 'types'} style={pill(view === 'types')} onClick={() => setView('types')}>Room types and prices</button>
       </div>
-      {view === 'rooms' ? <RoomsList key={property.id} property={property} canManage={canManage} onNeedTypes={() => setView('types')} onOpenTypes={() => setView('types')} />
-        : <RoomTypes key={property.id} property={property} canManage={canManage} />}
+      {view === 'rooms' ? <RoomsList key={property.id} property={property} canManage={canManage} onNeedTypes={() => setView('types')}
+          onOwnType={(id, notice) => { setFocus({ id, notice, n: Date.now() }); setView('types') }} />
+        : <RoomTypes key={property.id} property={property} canManage={canManage} focus={focus} />}
     </div>
   )
 }
