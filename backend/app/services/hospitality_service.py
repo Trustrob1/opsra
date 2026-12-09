@@ -26,7 +26,7 @@ MAX_UNITS_PER_CALL = 500
 MAX_TOTAL_ROOMS = 5000
 MAX_FLOORS = 60
 MAX_ROOM_NAME = 40
-MAX_TYPES = 30
+MAX_TYPES = 200   # ROOMS-FLOW-1: a room with its own price is a type of one room, so a hotel can need many
 MAX_PROPERTIES = 50
 
 SETTING_DEFAULTS: dict = {

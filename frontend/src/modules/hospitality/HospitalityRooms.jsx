@@ -121,6 +121,9 @@ function RoomTypes({ property, canManage }) {
     setBusy(true); setErr('')
     try { await fn() } catch (e) { setErr(hospError(e)) } finally { setBusy(false) }
   }
+  const countOf = (t) => units.filter((u) => u.unit_type_id === t.id).length
+  const single = types.filter((t) => countOf(t) === 1)
+  const shared = types.filter((t) => countOf(t) !== 1)
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       {err && <div style={errBox} role="alert">{err}</div>}
@@ -128,9 +131,13 @@ function RoomTypes({ property, canManage }) {
         <h3 style={h}>Room types and prices</h3>
         <p style={{ margin: '0 0 12px', color: ds.gray, fontSize: 14 }}>Every room of a type starts with the type’s price and photos.</p>
         {types.length === 0 && <p style={{ color: ds.gray, margin: 0 }}>No room types yet.{canManage ? ' Add your first one below.' : ''}</p>}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 14 }}>
-          {types.map((t) => <TypeCard key={t.id} type={t} units={units} cover={covers[t.id]} open={openId === t.id} onToggle={() => setOpenId(openId === t.id ? '' : t.id)} canManage={canManage} onChanged={load} onError={setErr} />)}
-        </div>
+        {[['Shared by several rooms', shared], ['Individual rooms, each with its own price and photos', single]].map(([title, list]) => list.length > 0 && (
+          <div key={title} style={{ marginTop: 6 }}>
+            {single.length > 0 && <div style={{ ...lab, margin: '10px 0 8px' }}>{title}</div>}
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 14 }}>
+              {list.map((t) => <TypeCard key={t.id} type={t} units={units} cover={covers[t.id]} open={openId === t.id} onToggle={() => setOpenId(openId === t.id ? '' : t.id)} canManage={canManage} onChanged={load} onError={setErr} />)}
+            </div>
+          </div>))}
         {canManage && (
           <div style={{ ...grid, marginTop: 14, paddingTop: 14, borderTop: `1px solid ${ds.border}` }}>
             <div><label style={lab} htmlFor="nt-n">New room type</label>
@@ -284,7 +291,7 @@ function AddRooms({ property, types, floors, created, total, busy, onDone, onClo
   )
 }
 
-function EditRoom({ unit, types, floors, busy, onSave, onClose }) {
+function EditRoom({ unit, types, floors, busy, shared, onSave, onOwn, onClose }) {
   const [f, setF] = useState({ number: unit.number, unit_type_id: unit.unit_type_id, floor: unit.floor || '' })
   const [confirm, setConfirm] = useState(false)
   const type = types.find((t) => t.id === f.unit_type_id)
@@ -303,6 +310,11 @@ function EditRoom({ unit, types, floors, busy, onSave, onClose }) {
             <option value="">Not set</option>{floorOptions.map((x) => <option key={x} value={x}>{x}</option>)}</select></div>
       </div>
       {type && <div style={{ color: ds.gray, fontSize: 13.5, marginTop: 10 }}>Price: {nairaShort(toNaira(type.base_rate_kobo))} a night, set on the {type.name} room type. Change it under “Room types and prices”.</div>}
+      {shared && (
+        <div style={{ marginTop: 12, padding: '12px 14px', background: '#F5F8FF', border: `1px solid ${ds.border}`, borderRadius: 10 }}>
+          <div style={{ fontSize: 14, color: ds.dark, marginBottom: 8 }}>Need a different price, photos or special prices for just this room? Make it a room type of its own. It keeps its name and floor, and starts with the same price.</div>
+          <button type="button" style={disabled(btnG, busy)} disabled={busy} onClick={() => onOwn(unit)}>Give this room its own price and photos</button>
+        </div>)}
       <div style={{ display: 'flex', gap: 10, marginTop: 14, flexWrap: 'wrap', alignItems: 'center' }}>
         <button type="button" style={disabled(btnP, busy || !f.number.trim())} disabled={busy || !f.number.trim()}
           onClick={() => onSave(unit.id, { number: f.number.trim(), unit_type_id: f.unit_type_id, floor: f.floor || null })}>Save room</button>
@@ -320,7 +332,7 @@ function EditRoom({ unit, types, floors, busy, onSave, onClose }) {
 
 const HK = { clean: 'Clean', dirty: 'Needs cleaning', cleaning: 'Being cleaned', inspect: 'To inspect', out_of_service: 'Out of service' }
 
-function RoomsList({ property, canManage, onNeedTypes }) {
+function RoomsList({ property, canManage, onNeedTypes, onOpenTypes }) {
   const [types, setTypes] = useState([])
   const [units, setUnits] = useState([])
   const [total, setTotal] = useState(property.total_rooms ?? null)
@@ -352,6 +364,13 @@ function RoomsList({ property, canManage, onNeedTypes }) {
   }
   const saveProperty = (patch, apply) => run(async () => { const r = await updateProperty(property.id, patch); apply(r) })
   const typeById = Object.fromEntries(types.map((t) => [t.id, t]))
+  // A room that needs its own price or photos becomes a room type of one room: bookings already price and count per type.
+  const giveOwnType = (unit) => run(async () => {
+    const from = typeById[unit.unit_type_id]
+    const t = await createUnitType(property.id, { name: unit.number, max_guests: from?.max_guests || 2, base_rate_kobo: Number(from?.base_rate_kobo || 0), description: from?.description || null })
+    await updateUnit(unit.id, { unit_type_id: t.id })
+    setPanel(null); setNote(`${unit.number} now has its own price and photos. Open “Room types and prices” to set them.`); load()
+  })
   const shown = units.filter((u) => (!typeFilter || u.unit_type_id === typeFilter) && (!floorFilter || (u.floor || '') === floorFilter))
   const floorNames = [...new Set([...floors, ...units.map((u) => u.floor).filter(Boolean)])]
 
@@ -360,7 +379,7 @@ function RoomsList({ property, canManage, onNeedTypes }) {
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       {err && <div style={errBox} role="alert">{err}</div>}
-      {note && <div role="status" style={{ color: ds.tealDark, fontSize: 14 }}>{note}</div>}
+      {note && <div role="status" style={{ color: ds.tealDark, fontSize: 14 }}>{note}{note.includes('own price') && <> <button type="button" style={{ ...btnG, minHeight: 36, marginLeft: 8 }} onClick={onOpenTypes}>Open room types</button></>}</div>}
       <CountCard created={units.length} total={total} canManage={canManage} busy={busy}
         onSaveTotal={(n) => saveProperty({ total_rooms: n }, (r) => setTotal(r.total_rooms ?? n))} />
 
@@ -376,6 +395,7 @@ function RoomsList({ property, canManage, onNeedTypes }) {
               onClose={() => setPanel(null)} onDone={(msg) => { setPanel(null); setNote(msg); load() }} />)}
           {panel?.edit && canManage && (
             <EditRoom key={panel.edit.id} unit={panel.edit} types={types} floors={floorNames} busy={busy} onClose={() => setPanel(null)}
+              shared={units.filter((u) => u.unit_type_id === panel.edit.unit_type_id).length > 1} onOwn={giveOwnType}
               onSave={(id, patch) => run(async () => { await updateUnit(id, patch); setPanel(null); setNote(patch.is_active === false ? 'Room removed from the list.' : 'Room saved.'); load() })} />)}
 
           <section style={card} aria-label="Rooms">
@@ -425,7 +445,7 @@ export default function HospitalityRooms({ property, canManage }) {
         <button type="button" role="tab" aria-selected={view === 'rooms'} style={pill(view === 'rooms')} onClick={() => setView('rooms')}>Rooms</button>
         <button type="button" role="tab" aria-selected={view === 'types'} style={pill(view === 'types')} onClick={() => setView('types')}>Room types and prices</button>
       </div>
-      {view === 'rooms' ? <RoomsList key={property.id} property={property} canManage={canManage} onNeedTypes={() => setView('types')} />
+      {view === 'rooms' ? <RoomsList key={property.id} property={property} canManage={canManage} onNeedTypes={() => setView('types')} onOpenTypes={() => setView('types')} />
         : <RoomTypes key={property.id} property={property} canManage={canManage} />}
     </div>
   )
