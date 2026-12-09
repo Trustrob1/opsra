@@ -4,6 +4,7 @@
  * Another type first shows what happens to the bill: charge the new rate (default) or keep the current price.
  */
 import { useState } from 'react'
+import { X } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { btnP, btnG, disabled, nairaShort } from '../inventory/stockUi'
 import { toNaira } from '../../services/hospitality.service'
@@ -41,9 +42,13 @@ export default function RoomOptions({ data, busy, withDates, paidKobo, onMove })
             </div>
           </div>)
       })}
+      {/* BOOKING-MOVE-1b: a sheet fixed to the bottom of the booking panel, so the choice shows without scrolling past the room list */}
       {pick && (
-        <div style={{ border: `1.5px solid ${ds.teal}`, borderRadius: 10, padding: 12, display: 'grid', gap: 8 }}>
-          <b style={{ color: ds.dark }}>Room {pick.number} · {pick.type_name}</b>
+        <div role="group" aria-label={`Price for room ${pick.number}`} style={{ position: 'fixed', right: 0, bottom: 0, width: 'min(480px, 100%)', boxSizing: 'border-box', zIndex: 5, background: '#fff', borderTop: `3px solid ${ds.teal}`, borderRadius: '16px 16px 0 0', padding: '12px 20px 16px', display: 'grid', gap: 8, maxHeight: '75vh', overflowY: 'auto', boxShadow: '0 -8px 28px rgba(15,27,45,.22)' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+            <b style={{ color: ds.dark }}>Room {pick.number} · {pick.type_name}</b>
+            <button type="button" aria-label="Close price choice" onClick={() => setPick(null)} style={{ ...btnG, minWidth: 36, minHeight: 36, padding: 0, justifyContent: 'center' }}><X size={16} /></button>
+          </div>
           {[[false, 'Charge the new rate', pick.new_total_kobo, 'Nights already slept keep their price.'],
             [true, withDates ? 'Keep the old room’s rate' : 'Keep the current price', pick.keep_total_kobo, 'For a free upgrade, or when the move is the hotel’s fault.']].map(([value, label, amount, hint]) => (
             <label key={label} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
@@ -57,6 +62,7 @@ export default function RoomOptions({ data, busy, withDates, paidKobo, onMove })
           </div>
           <div><button type="button" style={disabled(btnP, busy)} disabled={busy} onClick={() => onMove(pick.unit_id, keep)}><Ic n="move" />Move to room {pick.number}{withDates ? ' and save dates' : ''}</button></div>
         </div>)}
+      {pick && <div aria-hidden="true" style={{ height: 300 }} />}{/* lets the last rooms scroll clear of the sheet */}
       {!pick && data.rooms.some((u) => u.same_type) && <div style={{ fontSize: 13, color: ds.gray }}>Tap a room of the same type to move{withDates ? ' and save the dates' : ''} straight away.</div>}
     </div>
   )
