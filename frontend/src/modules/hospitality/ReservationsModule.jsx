@@ -31,7 +31,7 @@ import { ArrowLeft, Plus } from 'lucide-react'
 import { SectionHead, NoneLine } from './SectionHead'
 import { GuestsTable } from './RoomsBoard'   // HOSP-8a
 
-const TABS = [['today', 'Today'], ['inhouse', 'In house'], ['calendar', 'Calendar'], ['reserved', 'Reserved rooms'], ['new', 'New booking'], ['all', 'All bookings'], ['groups', 'Groups'], ['blocks', 'Room blocks']]
+const TABS = [['today', 'Today'], ['inhouse', 'In house'], ['calendar', 'Calendar'], ['reserved', 'Reserved rooms'], ['new', 'New booking'], ['all', 'All bookings'], ['groups', 'Groups'], ['blocks', 'Block room']]
 const STATUS = { confirmed: 'Booked', held: 'Held', checked_in: 'In house', checked_out: 'Checked out', cancelled: 'Cancelled', no_show: 'No-show' }
 
 function Row({ r, onOpen, onOpenGroup }) {
@@ -295,7 +295,7 @@ export default function ReservationsModule() {
       {tab !== 'new' && <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
         {TABS.filter(([id]) => !['new', 'inhouse', 'blocks'].includes(id)).map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => { setTab(id); if (id === 'groups') setGroupsView('open'); if (id !== 'new') setPrefill(null) }} style={{ ...pill(tab === id), display: 'inline-flex', alignItems: 'center' }}>{label}{id === 'today' && <Badge n={(counts.desk_requests || 0) + (counts.reception_calls || 0) + (counts.late_arrivals || 0)} />}{id === 'groups' && <Badge n={counts.group_holds_ended || 0} />}</button>))}
-        <MoreMenu active={tab === 'blocks'} items={[['blocks', 'Room blocks']]} onPick={(id) => { setTab(id); setPrefill(null) }} />
+        <MoreMenu active={tab === 'blocks'} items={[['blocks', 'Block room']]} onPick={(id) => { setTab(id); setPrefill(null) }} />
         <span style={{ marginLeft: 'auto' }}><SoundToggle /></span>
       </div>}
       {tab !== 'today' && tab !== 'groups' && waiting.length > 0 && (
