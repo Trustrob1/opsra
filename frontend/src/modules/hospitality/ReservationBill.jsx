@@ -12,6 +12,7 @@ import {
   askDiscount, getBookingDiscountRequests, errorCode,
   hospError, hospErrorField, toKobo, toNaira,
 } from '../../services/hospitality.service'
+import Ic from './BtnIcon'
 
 const METHODS = [['cash', 'Cash'], ['pos', 'POS'], ['bank_transfer', 'Bank transfer'], ['ussd', 'USSD'], ['other', 'Other']]
 const money = (k) => nairaShort(toNaira(k))
@@ -101,7 +102,7 @@ export default function ReservationBill({ reservationId, propertyId, status, can
       {live.filter((e) => e.kind !== 'refund').map((e) => (
         <div key={e.id} style={row}>
           <span>{e.kind === 'discount' ? 'Discount: ' : ''}{e.description}
-            {canManage && <button type="button" style={{ ...btnG, minHeight: 28, marginLeft: 8, padding: '0 8px', fontSize: 12 }} onClick={() => { setMode('void'); setTarget({ type: 'entry', id: e.id, label: e.description }) }}>Void</button>}</span>
+            {canManage && <button type="button" style={{ ...btnG, minHeight: 28, marginLeft: 8, padding: '0 8px', fontSize: 12 }} onClick={() => { setMode('void'); setTarget({ type: 'entry', id: e.id, label: e.description }) }}><Ic n="void" />Void</button>}</span>
           <span>{e.kind === 'discount' ? '−' : ''}{money(e.amount_kobo)}</span>
         </div>))}
       <div style={{ ...row, fontWeight: 700, borderTop: `1px solid ${ds.border}`, marginTop: 6, paddingTop: 8 }}><span>Total</span><span>{money(f.charges_kobo)}</span></div>
@@ -109,8 +110,8 @@ export default function ReservationBill({ reservationId, propertyId, status, can
         <div key={p.id}>
         <div style={row}>
           <span>Paid {String(p.method).replace('_', ' ')}{p.payment_account_label ? ` (${p.payment_account_label})` : ''} · {p.number}
-            <button type="button" style={{ ...btnG, minHeight: 28, marginLeft: 8, padding: '0 8px', fontSize: 12 }} onClick={() => setOpenRcpt(openRcpt === p.id ? '' : p.id)}>{openRcpt === p.id ? 'Hide receipt' : 'Receipt'}</button>
-            {canManage && <button type="button" style={{ ...btnG, minHeight: 28, marginLeft: 8, padding: '0 8px', fontSize: 12 }} onClick={() => { setMode('void'); setTarget({ type: 'payment', id: p.id, label: p.number }) }}>Void</button>}</span>
+            <button type="button" style={{ ...btnG, minHeight: 28, marginLeft: 8, padding: '0 8px', fontSize: 12 }} onClick={() => setOpenRcpt(openRcpt === p.id ? '' : p.id)}><Ic n={openRcpt === p.id ? 'hide' : 'receipt'} />{openRcpt === p.id ? 'Hide receipt' : 'Receipt'}</button>
+            {canManage && <button type="button" style={{ ...btnG, minHeight: 28, marginLeft: 8, padding: '0 8px', fontSize: 12 }} onClick={() => { setMode('void'); setTarget({ type: 'payment', id: p.id, label: p.number }) }}><Ic n="void" />Void</button>}</span>
           <span>−{money(Math.round(Number(p.amount) * 100))}</span>
         </div>
         {openRcpt === p.id && <div style={{ padding: '4px 0 8px' }}><ReceiptActions receipt={p} isAdmin={false} onChanged={load} /></div>}
@@ -137,17 +138,17 @@ export default function ReservationBill({ reservationId, propertyId, status, can
         <div role="status" style={{ marginTop: 12, background: '#F0FAF4', border: '1px solid #BFE3CD', borderRadius: 10, padding: 12 }}>
           <div style={{ fontWeight: 600, color: ds.dark, marginBottom: 8 }}>Payment saved · receipt {justPaid.number}</div>
           <ReceiptActions receipt={justPaid} isAdmin={false} onChanged={load} />
-          <div style={{ marginTop: 8 }}><button type="button" style={{ ...btnG, minHeight: 32, fontSize: 13 }} onClick={() => setJustPaid(null)}>Done</button></div>
+          <div style={{ marginTop: 8 }}><button type="button" style={{ ...btnG, minHeight: 32, fontSize: 13 }} onClick={() => setJustPaid(null)}><Ic n="ok" />Done</button></div>
         </div>)}
 
       {canAct && open && !mode && (
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
-          {f.balance_kobo > 0 && <button type="button" style={btnP} onClick={openPay}>Take payment</button>}
-          <button type="button" style={btnG} onClick={() => { setMode('charge'); setErr('') }}>Add extra or discount</button>
-          <button type="button" style={btnG} onClick={showMessage}>Booking message</button>
+          {f.balance_kobo > 0 && <button type="button" style={btnP} onClick={openPay}><Ic n="pay" />Take payment</button>}
+          <button type="button" style={btnG} onClick={() => { setMode('charge'); setErr('') }}><Ic n="add" />Add extra or discount</button>
+          <button type="button" style={btnG} onClick={showMessage}><Ic n="message" />Booking message</button>
         </div>)}
       {canManage && !mode && f.net_paid_kobo > 0 && (
-        <div style={{ marginTop: 8 }}><button type="button" style={btnG} onClick={() => { setMode('refund'); setErr(''); set('amount', '') }}>Refund guest</button></div>)}
+        <div style={{ marginTop: 8 }}><button type="button" style={btnG} onClick={() => { setMode('refund'); setErr(''); set('amount', '') }}><Ic n="refund" />Refund guest</button></div>)}
 
       {mode === 'pay' && (
         <div style={{ marginTop: 12, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, alignItems: 'end' }}>
@@ -156,8 +157,8 @@ export default function ReservationBill({ reservationId, propertyId, status, can
           {acctPicker}
           <div><label style={lab} htmlFor="pay-r">Reference (optional)</label><input id="pay-r" style={inp} maxLength={200} value={form.reference} onChange={(e) => set('reference', e.target.value)} /></div>
           <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" style={disabled(btnP, busy || amountKobo < 1 || (needAcct && !acctId))} disabled={busy || amountKobo < 1 || (needAcct && !acctId)} onClick={() => run(async () => { const out = await takePayment(reservationId, { amount_kobo: amountKobo, method: form.method, reference: form.reference.trim() || null, payment_account_id: acctId || null }); setJustPaid(out.receipt); setOpenRcpt(''); return out })}>Save payment</button>
-            <button type="button" style={btnG} onClick={close}>Back</button>
+            <button type="button" style={disabled(btnP, busy || amountKobo < 1 || (needAcct && !acctId))} disabled={busy || amountKobo < 1 || (needAcct && !acctId)} onClick={() => run(async () => { const out = await takePayment(reservationId, { amount_kobo: amountKobo, method: form.method, reference: form.reference.trim() || null, payment_account_id: acctId || null }); setJustPaid(out.receipt); setOpenRcpt(''); return out })}><Ic n="save" />Save payment</button>
+            <button type="button" style={btnG} onClick={close}><Ic n="back" />Back</button>
           </div>
           {payWhy && <p role="status" style={hintStyle}>{payWhy}</p>}
         </div>)}
@@ -168,13 +169,13 @@ export default function ReservationBill({ reservationId, propertyId, status, can
           <div><label style={lab} htmlFor="ch-d">What for</label><input id="ch-d" style={{ ...inp, ...(field === 'description' ? { borderColor: '#C53030' } : {}) }} maxLength={200} placeholder="Laundry, minibar, airport pickup…" value={form.description} onChange={(e) => set('description', e.target.value)} /></div>
           <div><label style={lab} htmlFor="ch-a">Amount (₦)</label><input id="ch-a" style={{ ...inp, ...(field === 'amount' ? { borderColor: '#C53030' } : {}) }} inputMode="decimal" value={fmtAmt(form.amount)} onChange={(e) => set('amount', cleanAmt(e.target.value))} /></div>
           <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" style={disabled(btnP, busy || amountKobo < 1 || !form.description.trim())} disabled={busy || amountKobo < 1 || !form.description.trim()} onClick={() => run(() => addCharge(reservationId, { kind: form.kind, description: form.description.trim(), amount_kobo: amountKobo }))}>Add to bill</button>
-            <button type="button" style={btnG} onClick={close}>Back</button>
+            <button type="button" style={disabled(btnP, busy || amountKobo < 1 || !form.description.trim())} disabled={busy || amountKobo < 1 || !form.description.trim()} onClick={() => run(() => addCharge(reservationId, { kind: form.kind, description: form.description.trim(), amount_kobo: amountKobo }))}><Ic n="add" />Add to bill</button>
+            <button type="button" style={btnG} onClick={close}><Ic n="back" />Back</button>
           </div>
           {chargeWhy && <p role="status" style={hintStyle}>{chargeWhy}</p>}
           {needApproval && !chargeWhy && (
             <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-              <button type="button" style={disabled(btnP, busy)} disabled={busy} onClick={ask}>Ask a manager to approve</button>
+              <button type="button" style={disabled(btnP, busy)} disabled={busy} onClick={ask}><Ic n="approve" />Ask a manager to approve</button>
               <span style={{ fontSize: 13.5, color: ds.gray }}>The manager gets it on their phone or laptop. It goes on the bill once they approve.</span>
             </div>)}
         </div>)}
@@ -186,8 +187,8 @@ export default function ReservationBill({ reservationId, propertyId, status, can
           {acctPicker}
           <div><label style={lab} htmlFor="rf-r">Reason</label><input id="rf-r" style={{ ...inp, ...(field === 'reason' ? { borderColor: '#C53030' } : {}) }} maxLength={200} value={form.reason} onChange={(e) => set('reason', e.target.value)} /></div>
           <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" style={disabled(btnP, busy || amountKobo < 1 || form.reason.trim().length < 3 || (needAcct && !acctId))} disabled={busy || amountKobo < 1 || form.reason.trim().length < 3 || (needAcct && !acctId)} onClick={() => run(() => refundGuest(reservationId, { amount_kobo: amountKobo, method: form.method, reason: form.reason.trim(), payment_account_id: acctId || null }))}>Record refund</button>
-            <button type="button" style={btnG} onClick={close}>Back</button>
+            <button type="button" style={disabled(btnP, busy || amountKobo < 1 || form.reason.trim().length < 3 || (needAcct && !acctId))} disabled={busy || amountKobo < 1 || form.reason.trim().length < 3 || (needAcct && !acctId)} onClick={() => run(() => refundGuest(reservationId, { amount_kobo: amountKobo, method: form.method, reason: form.reason.trim(), payment_account_id: acctId || null }))}><Ic n="refund" />Record refund</button>
+            <button type="button" style={btnG} onClick={close}><Ic n="back" />Back</button>
           </div>
           {refundWhy && <p role="status" style={hintStyle}>{refundWhy}</p>}
           <p style={{ gridColumn: '1 / -1', margin: 0, fontSize: 13, color: ds.gray }}>This records money you have already handed back. It does not move any money by itself.</p>
@@ -199,8 +200,8 @@ export default function ReservationBill({ reservationId, propertyId, status, can
           <input id="vd-r" style={{ ...inp, ...(field === 'reason' ? { borderColor: '#C53030' } : {}) }} maxLength={300} value={form.reason} onChange={(e) => set('reason', e.target.value)} />
           <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
             <button type="button" style={disabled(btnP, busy || form.reason.trim().length < 3)} disabled={busy || form.reason.trim().length < 3}
-              onClick={() => run(() => (target.type === 'entry' ? voidEntry(target.id, form.reason.trim()) : voidPayment(target.id, form.reason.trim())))}>Void it</button>
-            <button type="button" style={btnG} onClick={close}>Keep it</button>
+              onClick={() => run(() => (target.type === 'entry' ? voidEntry(target.id, form.reason.trim()) : voidPayment(target.id, form.reason.trim())))}><Ic n="void" />Void it</button>
+            <button type="button" style={btnG} onClick={close}><Ic n="back" />Keep it</button>
           </div>
           {voidWhy && <p role="status" style={{ margin: '8px 0 0', fontSize: 13.5, color: ds.gray }}>{voidWhy}</p>}
         </div>)}
@@ -209,11 +210,11 @@ export default function ReservationBill({ reservationId, propertyId, status, can
         <div style={{ marginTop: 12, background: '#F7F8FA', border: `1px solid ${ds.border}`, borderRadius: 10, padding: 12 }}>
           <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontFamily: ds.fontDm, fontSize: 14, color: ds.dark }}>{msg.text}</pre>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
-            <button type="button" style={btnG} onClick={copy}>{copied ? 'Copied' : 'Copy message'}</button>
+            <button type="button" style={btnG} onClick={copy}><Ic n={copied ? 'ok' : 'copy'} />{copied ? 'Copied' : 'Copy message'}</button>
             {msg.wa_link
               ? <a href={`${msg.wa_link}?text=${encodeURIComponent(msg.text)}`} target="_blank" rel="noopener noreferrer" style={{ ...btnP, textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}>Open in WhatsApp</a>
               : <span style={{ color: ds.gray, fontSize: 13.5, alignSelf: 'center' }}>Add the guest’s phone number to send by WhatsApp.</span>}
-            <button type="button" style={btnG} onClick={() => setMsg(null)}>Close</button>
+            <button type="button" style={btnG} onClick={() => setMsg(null)}><Ic n="close" />Close</button>
           </div>
         </div>)}
     </div>

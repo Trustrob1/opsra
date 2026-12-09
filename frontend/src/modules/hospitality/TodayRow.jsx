@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { btnP, btnG, nairaShort } from '../inventory/stockUi'
 import { checkOutGuest, hospError, niceDay, toNaira } from '../../services/hospitality.service'
+import Ic from './BtnIcon'
 
 const TONE = { ok: ['#136B3A', '#DDF3E6'], warn: ['#8A5A00', '#FFF1D6'], bad: ['#9B1C1C', '#FBE4E4'], info: ['#1B43B8', '#E8EEFD'] }
 const initials = (n) => String(n || '?').split(' ').filter(Boolean).map((w) => w[0]).slice(0, 2).join('').toUpperCase()
@@ -62,14 +63,14 @@ export default function TodayRow({ r, kind, today, canAct, canManage, onOpen, on
   if (canAct) {
     if (kind === 'arrival') {
       action = held
-        ? <button type="button" disabled style={{ ...btnP, background: '#E5E8EE', color: ds.gray, cursor: 'not-allowed', minWidth: 130, minHeight: 44 }}>Check in</button>
-        : <button type="button" style={{ ...btnP, minWidth: 130, minHeight: 44 }} onClick={() => onOpen(r.id, 'checkin')}>Check in</button>
+        ? <button type="button" disabled style={{ ...btnP, background: '#E5E8EE', color: ds.gray, cursor: 'not-allowed', minWidth: 130, minHeight: 44 }}><Ic n="checkin" />Check in</button>
+        : <button type="button" style={{ ...btnP, minWidth: 130, minHeight: 44 }} onClick={() => onOpen(r.id, 'checkin')}><Ic n="checkin" />Check in</button>
     } else if (owed === null || owed === undefined) {
-      action = <button type="button" style={{ ...btnP, minWidth: 130, minHeight: 44 }} onClick={() => onOpen(r.id)}>Open</button>
+      action = <button type="button" style={{ ...btnP, minWidth: 130, minHeight: 44 }} onClick={() => onOpen(r.id)}><Ic n="open" />Open</button>
     } else if (owed > 0) {
-      action = <button type="button" style={{ ...btnP, minWidth: 130, minHeight: 44 }} onClick={() => onOpen(r.id)}>Take payment</button>
+      action = <button type="button" style={{ ...btnP, minWidth: 130, minHeight: 44 }} onClick={() => onOpen(r.id)}><Ic n="pay" />Take payment</button>
     } else {
-      action = <button type="button" style={{ ...btnP, minWidth: 130, minHeight: 44, opacity: busy ? 0.55 : 1 }} disabled={busy} onClick={checkOut}>{busy ? 'Checking out…' : 'Check out'}</button>
+      action = <button type="button" style={{ ...btnP, minWidth: 130, minHeight: 44, opacity: busy ? 0.55 : 1 }} disabled={busy} onClick={checkOut}><Ic n="checkout" />{busy ? 'Checking out…' : 'Check out'}</button>
     }
   }
 
@@ -125,7 +126,7 @@ export function StayingRow({ r, canAct, onOpen }) {
       <span style={{ flex: '0 1 120px', minWidth: 100 }}>
         {owed === null || owed === undefined ? null : owed > 0 ? <Chip tone="bad">{nairaShort(toNaira(owed))} due</Chip> : <Chip tone="ok">Paid</Chip>}
       </span>
-      {canAct && <button type="button" style={{ ...btnG, minHeight: 40, minWidth: 120 }} onClick={() => onOpen(r.id)}>{owed > 0 ? 'Take payment' : 'Add charge'}</button>}
+      {canAct && <button type="button" style={{ ...btnG, minHeight: 40, minWidth: 120 }} onClick={() => onOpen(r.id)}><Ic n={owed > 0 ? 'pay' : 'add'} />{owed > 0 ? 'Take payment' : 'Add charge'}</button>}
     </div>
   )
 }

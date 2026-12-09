@@ -12,6 +12,7 @@ import {
   getReservation, getFolio, checkInGuest, checkOutGuest, changeDates, moveReservation, cancelReservation, markNoShow, getAvailability,
   hospError, hospErrorField, errorCode, toNaira, isoToday, addDays, niceDay,
 } from '../../services/hospitality.service'
+import Ic from './BtnIcon'
 
 const STATUS = { confirmed: 'Booked', held: 'Held', checked_in: 'In house', checked_out: 'Checked out', cancelled: 'Cancelled', no_show: 'No-show', enquiry: 'Enquiry' }
 const EVENT = { created: 'Booked', moved: 'Moved to another room', dates_changed: 'Dates changed', cancelled: 'Cancelled', no_show: 'Marked no-show', checked_in: 'Checked in', checked_out: 'Checked out' }
@@ -74,19 +75,19 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
               <div style={{ marginTop: 8, color: ds.dark }}>Total {nairaShort(toNaira(r.total_kobo))}{r.deposit_due_kobo > 0 ? ` · deposit due ${nairaShort(toNaira(r.deposit_due_kobo))}` : ''}</div>
               {r.guest_id_type && <div style={{ color: ds.gray, fontSize: 14, marginTop: 4 }}>ID: {r.guest_id_type} {r.guest_id_number}</div>}
               {r.notes && <div style={{ color: ds.gray, fontSize: 14, marginTop: 6 }}>{r.notes}</div>}
-              {r.group_id && onOpenGroup && <button type="button" style={{ ...btnG, marginTop: 10 }} onClick={() => onOpenGroup(r.group_id, r.property_id)}>Part of a group booking · see all rooms</button>}
+              {r.group_id && onOpenGroup && <button type="button" style={{ ...btnG, marginTop: 10 }} onClick={() => onOpenGroup(r.group_id, r.property_id)}><Ic n="group" />Part of a group booking · see all rooms</button>}
             </div>
 
             <ReservationBill key={`${r.check_in}-${r.check_out}-${r.status}-${r.unit_id}`} reservationId={r.id} propertyId={r.property_id} status={r.status} canAct={canAct} canManage={canManage} onChanged={onChanged} />
 
             {canAct && live && !mode && (
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                {r.status !== 'checked_in' && <button type="button" style={btnP} onClick={() => setMode('checkin')}>Check in</button>}
-                {r.status === 'checked_in' && <button type="button" style={btnP} disabled={busy} onClick={() => run(() => checkOutGuest(r.id))}>Check out</button>}
-                <button type="button" style={btnG} onClick={() => setMode('dates')}>{r.status === 'checked_in' ? 'Change departure' : 'Change dates'}</button>
-                <button type="button" style={btnG} onClick={openMove}>Move room</button>
-                {r.status !== 'checked_in' && <button type="button" style={btnG} onClick={() => setMode('cancel')}>Cancel booking</button>}
-                {r.status !== 'checked_in' && r.check_in <= isoToday() && <button type="button" style={btnG} disabled={busy} onClick={() => setMode('noshow')}>No-show</button>}
+                {r.status !== 'checked_in' && <button type="button" style={btnP} onClick={() => setMode('checkin')}><Ic n="checkin" />Check in</button>}
+                {r.status === 'checked_in' && <button type="button" style={btnP} disabled={busy} onClick={() => run(() => checkOutGuest(r.id))}><Ic n="checkout" />Check out</button>}
+                <button type="button" style={btnG} onClick={() => setMode('dates')}><Ic n="dates" />{r.status === 'checked_in' ? 'Change departure' : 'Change dates'}</button>
+                <button type="button" style={btnG} onClick={openMove}><Ic n="move" />Move room</button>
+                {r.status !== 'checked_in' && <button type="button" style={btnG} onClick={() => setMode('cancel')}><Ic n="cancel" />Cancel booking</button>}
+                {r.status !== 'checked_in' && r.check_in <= isoToday() && <button type="button" style={btnG} disabled={busy} onClick={() => setMode('noshow')}><Ic n="noshow" />No-show</button>}
               </div>)}
 
             {mode === 'checkin' && (
@@ -106,8 +107,8 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
                   </div>)}
                 <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
                   <button type="button" style={disabled(btnP, busy)} disabled={busy}
-                    onClick={() => run(() => checkInGuest(r.id, { id_type: form.id_type.trim() || null, id_number: form.id_number.trim() || null, override_reason: form.override_reason.trim() || null }))}>Check in</button>
-                  <button type="button" style={btnG} onClick={() => { setMode(''); setNeedOverride(false) }}>Back</button>
+                    onClick={() => run(() => checkInGuest(r.id, { id_type: form.id_type.trim() || null, id_number: form.id_number.trim() || null, override_reason: form.override_reason.trim() || null }))}><Ic n="checkin" />Check in</button>
+                  <button type="button" style={btnG} onClick={() => { setMode(''); setNeedOverride(false) }}><Ic n="back" />Back</button>
                 </div>
               </div>)}
 
@@ -120,8 +121,8 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
                 <p style={{ margin: '10px 0 0', color: ds.gray, fontSize: 13.5 }}>Nights already priced keep their price; new nights use today’s rates.</p>
                 <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
                   <button type="button" style={disabled(btnP, busy)} disabled={busy}
-                    onClick={() => run(() => changeDates(r.id, { ...(r.status !== 'checked_in' ? { check_in: form.check_in } : {}), check_out: form.check_out }))}>Save dates</button>
-                  <button type="button" style={btnG} onClick={() => setMode('')}>Back</button>
+                    onClick={() => run(() => changeDates(r.id, { ...(r.status !== 'checked_in' ? { check_in: form.check_in } : {}), check_out: form.check_out }))}><Ic n="save" />Save dates</button>
+                  <button type="button" style={btnG} onClick={() => setMode('')}><Ic n="back" />Back</button>
                 </div>
               </div>)}
 
@@ -132,7 +133,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   {rooms.map((u) => <button key={u.id} type="button" style={btnG} disabled={busy} onClick={() => run(() => moveReservation(r.id, u.id))}>{u.number} · {u.type}</button>)}
                 </div>
-                <div style={{ marginTop: 12 }}><button type="button" style={btnG} onClick={() => setMode('')}>Back</button></div>
+                <div style={{ marginTop: 12 }}><button type="button" style={btnG} onClick={() => setMode('')}><Ic n="back" />Back</button></div>
               </div>)}
 
             {mode === 'cancel' && (
@@ -141,8 +142,8 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
                 <input id="cn-r" style={inp} maxLength={500} value={form.reason} onChange={(e) => set('reason', e.target.value)} />
                 <p style={{ margin: '10px 0 0', color: ds.gray, fontSize: 13.5 }}>The room becomes free straight away. Any money already paid stays on the bill; a manager can record a refund there.</p>
                 <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-                  <button type="button" style={disabled(btnDanger, busy || form.reason.trim().length < 3)} disabled={busy || form.reason.trim().length < 3} onClick={() => run(() => cancelReservation(r.id, form.reason.trim()))}>Cancel this booking</button>
-                  <button type="button" style={btnG} onClick={() => setMode('')}>Keep it</button>
+                  <button type="button" style={disabled(btnDanger, busy || form.reason.trim().length < 3)} disabled={busy || form.reason.trim().length < 3} onClick={() => run(() => cancelReservation(r.id, form.reason.trim()))}><Ic n="cancel" />Cancel this booking</button>
+                  <button type="button" style={btnG} onClick={() => setMode('')}><Ic n="back" />Keep it</button>
                 </div>
               </div>)}
 
@@ -152,8 +153,8 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
                 <input id="ns-r" style={inp} maxLength={500} value={form.reason} onChange={(e) => set('reason', e.target.value)} placeholder="For example: phone off, did not arrive" />
                 <p style={{ margin: '10px 0 0', color: ds.gray, fontSize: 13.5 }}>The room becomes free straight away. Any money already paid stays on the bill.</p>
                 <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-                  <button type="button" style={disabled(btnDanger, busy || form.reason.trim().length < 3)} disabled={busy || form.reason.trim().length < 3} onClick={() => run(() => markNoShow(r.id, form.reason.trim()))}>Mark as no-show</button>
-                  <button type="button" style={btnG} onClick={() => setMode('')}>Keep it</button>
+                  <button type="button" style={disabled(btnDanger, busy || form.reason.trim().length < 3)} disabled={busy || form.reason.trim().length < 3} onClick={() => run(() => markNoShow(r.id, form.reason.trim()))}><Ic n="noshow" />Mark as no-show</button>
+                  <button type="button" style={btnG} onClick={() => setMode('')}><Ic n="back" />Keep it</button>
                 </div>
               </div>)}
 

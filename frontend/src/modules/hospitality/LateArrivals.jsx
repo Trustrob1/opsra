@@ -11,6 +11,7 @@ import { card, btnG, btnP, errBox, nairaShort } from '../inventory/stockUi'
 import { getLateArrivals, releaseLateArrivals, hospError, niceDay, toNaira } from '../../services/hospitality.service'
 import { ReasonBox } from './GroupSend'
 import { Chip } from './TodayRow'
+import Ic from './BtnIcon'
 
 const PRESETS = ['Guest did not arrive', 'Guest cancelled by phone', 'Could not reach the guest', 'Booked by mistake']
 const timeOf = (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
@@ -76,14 +77,14 @@ export default function LateArrivals({ property, canAct, refreshKey, onOpen, onC
           </button>
           {canAct && (
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button type="button" style={btnG} onClick={() => { setKept((k) => [...k, r.id]); setPicked((p) => p.filter((x) => x !== r.id)) }}>Guest is coming</button>
-              <button type="button" style={btnP} onClick={() => setAsking([r.id])}>Release the room</button>
+              <button type="button" style={btnG} onClick={() => { setKept((k) => [...k, r.id]); setPicked((p) => p.filter((x) => x !== r.id)) }}><Ic n="ok" />Guest is coming</button>
+              <button type="button" style={btnP} onClick={() => setAsking([r.id])}><Ic n="release" />Release the room</button>
             </div>)}
         </div>))}
       {canAct && rows.length > 1 && (
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button type="button" style={btnG} onClick={() => setPicked(picked.length === rows.length ? [] : rows.map((r) => r.id))}>{picked.length === rows.length ? 'Clear selection' : 'Select all'}</button>
-          <button type="button" style={{ ...btnP, opacity: picked.length ? 1 : 0.5 }} disabled={!picked.length} onClick={() => setAsking(picked)}>Release selected{picked.length ? ` (${picked.length})` : ''}</button>
+          <button type="button" style={btnG} onClick={() => setPicked(picked.length === rows.length ? [] : rows.map((r) => r.id))}><Ic n="selectall" />{picked.length === rows.length ? 'Clear selection' : 'Select all'}</button>
+          <button type="button" style={{ ...btnP, opacity: picked.length ? 1 : 0.5 }} disabled={!picked.length} onClick={() => setAsking(picked)}><Ic n="release" />Release selected{picked.length ? ` (${picked.length})` : ''}</button>
         </div>)}
     </section>)
 }

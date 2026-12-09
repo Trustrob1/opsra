@@ -13,6 +13,7 @@ import { lab, inp, btnG, nairaShort } from '../inventory/stockUi'
 import { toNaira, addDays, niceDay } from '../../services/hospitality.service'
 import { Counter, Seg, Guide, StepCard, NavBar, quick, note, GREEN } from './bookingFlowUi'
 import { VIA, contactProblem } from './payLinks'
+import Ic from './BtnIcon'
 
 export const money = (kobo) => nairaShort(toNaira(kobo))
 export const timeOf = (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
@@ -46,8 +47,8 @@ export function StepDates({ b }) {
         <div><label style={lab} htmlFor="bk-ci">Check-in</label>
           <input id="bk-ci" style={inp} type="date" min={b.today} value={b.ci} onChange={(e) => { if (e.target.value) b.setDates(e.target.value, addDays(e.target.value, b.nights)) }} />
           <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
-            <button type="button" style={quick(b.ci === b.today)} onClick={() => b.setDates(b.today, addDays(b.today, b.nights))}>Today</button>
-            <button type="button" style={quick(b.ci === addDays(b.today, 1))} onClick={() => b.setDates(addDays(b.today, 1), addDays(b.today, 1 + b.nights))}>Tomorrow</button>
+            <button type="button" style={quick(b.ci === b.today)} onClick={() => b.setDates(b.today, addDays(b.today, b.nights))}><Ic n="dates" />Today</button>
+            <button type="button" style={quick(b.ci === addDays(b.today, 1))} onClick={() => b.setDates(addDays(b.today, 1), addDays(b.today, 1 + b.nights))}><Ic n="dates" />Tomorrow</button>
           </div></div>
         <div><span style={lab}>Nights</span><Counter value={b.nights} min={1} max={90} label="nights" onChange={(n) => b.setDates(b.ci, addDays(b.ci, n))} />
           <div style={{ color: ds.gray, fontSize: 14, marginTop: 10 }}>Most guests stay 1 to 3 nights</div></div>
@@ -222,7 +223,7 @@ export function StepGuests({ b }) {
           <hr style={{ border: 0, borderTop: `1px solid ${ds.border}`, margin: '24px 0' }} />
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12, flexWrap: 'wrap' }}>
             <h3 style={{ ...sec, margin: 0, flex: 1 }}>Who is staying in each room</h3>
-            <button type="button" style={quick(false)} onClick={b.sameNames}>Use the booker’s name for every room</button>
+            <button type="button" style={quick(false)} onClick={b.sameNames}><Ic n="group" />Use the booker’s name for every room</button>
           </div>
           <div style={{ display: 'grid', gap: 10 }}>
             {b.rooms.map((x, i) => {
@@ -301,7 +302,7 @@ function GuestsPay({ b }) {
           <div style={{ fontWeight: 700, fontSize: 16, color: ds.dark, marginBottom: 10 }}>{b.holdText}</div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             {HOLDS.map(([hrs, label]) => <button key={hrs} type="button" style={quick(h.kind === 'hours' && h.hours === hrs)} onClick={() => b.setHold({ kind: 'hours', hours: hrs, at: '' })}>{label}</button>)}
-            <button type="button" style={quick(h.kind === 'at')} onClick={() => b.setHold((x) => ({ ...x, kind: 'at' }))}>Pick a time</button>
+            <button type="button" style={quick(h.kind === 'at')} onClick={() => b.setHold((x) => ({ ...x, kind: 'at' }))}><Ic n="hold" />Pick a time</button>
           </div>
           {h.kind === 'at' && <div style={{ marginTop: 10, maxWidth: 260 }}><label style={lab} htmlFor="hd-at">Pay by</label>
             <input id="hd-at" style={inp} type="datetime-local" value={h.at} onChange={(e) => b.setHold((x) => ({ ...x, at: e.target.value }))} /></div>}
@@ -381,7 +382,7 @@ export function StepPayment({ b }) {
         <div style={{ border: `1.5px solid ${ds.border}`, borderRadius: 12, padding: '12px 14px' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
             <strong style={{ color: ds.dark }}>Discount{many ? ' (shared across all the rooms)' : ''}</strong>
-            <button type="button" style={quick(false)} onClick={() => b.setDisc({ on: false, kind: 'percent', value: '', reason: '' })}>Remove</button>
+            <button type="button" style={quick(false)} onClick={() => b.setDisc({ on: false, kind: 'percent', value: '', reason: '' })}><Ic n="close" />Remove</button>
           </div>
           <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'flex-end' }}>
             <div><span style={lab}>Give it as</span><Seg value={d.kind} options={[['percent', 'Percent'], ['amount', 'Amount (₦)']]} label="Discount type" onChange={(k) => b.setDisc((x) => ({ ...x, kind: k, value: '' }))} /></div>

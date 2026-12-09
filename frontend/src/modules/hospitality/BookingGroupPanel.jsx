@@ -17,6 +17,7 @@ import { sendLink, bestVia, VIA } from './payLinks'
 import ViaIcon from './ViaIcon'
 import { SendDraft, ReasonBox } from './GroupSend'
 import GroupManage from './GroupManage'
+import Ic from './BtnIcon'
 
 const METHODS = [['cash', 'Cash'], ['pos', 'POS'], ['bank_transfer', 'Bank transfer'], ['ussd', 'USSD'], ['other', 'Other']]
 const STATUS = { confirmed: 'Booked', held: 'Held', checked_in: 'In house', checked_out: 'Checked out', cancelled: 'Cancelled', no_show: 'No-show' }
@@ -114,8 +115,8 @@ export default function BookingGroupPanel({ groupId, propertyId, canAct, onClose
               <div style={{ display: 'flex', justifyContent: 'space-between', color: ds.dark, fontSize: 17 }}><span>Still to pay</span><strong>{money(g.totals.balance_kobo)}</strong></div>
               {canAct && !mode && (
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
-                  {owed > 0 && <button type="button" style={btnP} onClick={() => { setMode('pay'); set('amount', String(toNaira(g.totals.deposit_outstanding_kobo || owed))); setErr(''); setOk('') }}>Take payment for all rooms</button>}
-                  <button type="button" style={btnG} onClick={() => { setMode('discount'); setErr(''); setOk('') }}>Ask for a group discount</button>
+                  {owed > 0 && <button type="button" style={btnP} onClick={() => { setMode('pay'); set('amount', String(toNaira(g.totals.deposit_outstanding_kobo || owed))); setErr(''); setOk('') }}><Ic n="pay" />Take payment for all rooms</button>}
+                  <button type="button" style={btnG} onClick={() => { setMode('discount'); setErr(''); setOk('') }}><Ic n="discount" />Ask for a group discount</button>
                 </div>)}
             </div>
 
@@ -140,7 +141,7 @@ export default function BookingGroupPanel({ groupId, propertyId, canAct, onClose
                         {{ paid: 'Paid in full', part: 'Part paid', unpaid: r.sent_at ? 'Waiting' : 'Not sent', released: 'Released' }[r.state]}</span>
                       <span style={{ color: ds.gray, fontSize: 13.5, flex: 1 }}>{r.sent_at ? `Sent by ${(VIA.find(([k]) => k === r.sent_via) || [])[1] || ''} ${whenText(r.sent_at)}` : (r.phone || r.email || 'No contact yet')}</span>
                       {canAct && (r.state === 'unpaid' || r.state === 'part') && <button type="button" style={{ ...btnG, minHeight: 38, fontSize: 14, display: 'inline-flex', alignItems: 'center', gap: 6 }} onClick={() => sendTo(r)}><ViaIcon via={bestVia(pr.send_via, r)} />{r.sent_at ? 'Send again' : 'Send details'}</button>}
-                      {canAct && (r.state === 'unpaid' || r.state === 'part') && <button type="button" style={{ ...btnP, minHeight: 38, fontSize: 14 }} onClick={() => onOpenBooking(r.reservation_id)}>Record payment</button>}
+                      {canAct && (r.state === 'unpaid' || r.state === 'part') && <button type="button" style={{ ...btnP, minHeight: 38, fontSize: 14 }} onClick={() => onOpenBooking(r.reservation_id)}><Ic n="pay" />Record payment</button>}
                     </div>
                   </div>))}
                 {draft && <SendDraft key={draft.row.reservation_id} row={draft.row} via={draft.via} step={total > 1 ? { i: total - queue.length, n: total } : null} onOpen={opened} onSkip={nextInQueue} />}
@@ -148,15 +149,15 @@ export default function BookingGroupPanel({ groupId, propertyId, canAct, onClose
                   <div role="alert" style={{ padding: '10px 12px', borderRadius: 10, background: '#F2F5FD', border: '1px solid #C9D6F7', display: 'grid', gap: 8 }}>
                     <div><strong>Did you press send to {asked.row.guest_name}?</strong> <span style={{ color: ds.gray }}>We opened {(VIA.find(([k]) => k === asked.via) || [])[1]} with the message ready. Mark it as sent only after you pressed send there.</span></div>
                     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                      <button type="button" style={btnP} onClick={confirmSent}>Yes, I sent it</button>
-                      <button type="button" style={btnG} onClick={nextInQueue}>Not yet</button>
+                      <button type="button" style={btnP} onClick={confirmSent}><Ic n="ok" />Yes, I sent it</button>
+                      <button type="button" style={btnG} onClick={nextInQueue}><Ic n="back" />Not yet</button>
                     </div>
                   </div>)}
                 {canAct && pr.totals.owed_kobo > 0 && (
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', borderTop: `1px solid ${ds.border}`, paddingTop: 10 }}>
-                    <button type="button" style={disabled(btnG, busy)} disabled={busy} onClick={() => go(() => extendGroupHold(groupId, 24), 'The hold is extended by 24 hours.')}>Extend the hold by 24 hours</button>
-                    {pr.rooms.some((r) => (r.state === 'unpaid' || r.state === 'part') && canSend(r)) && <button type="button" style={btnG} onClick={remindAll}>Remind everyone who owes</button>}
-                    {!confirmRelease && <button type="button" style={btnG} onClick={() => setConfirmRelease(true)}>Release the unpaid rooms</button>}
+                    <button type="button" style={disabled(btnG, busy)} disabled={busy} onClick={() => go(() => extendGroupHold(groupId, 24), 'The hold is extended by 24 hours.')}><Ic n="hold" />Extend the hold by 24 hours</button>
+                    {pr.rooms.some((r) => (r.state === 'unpaid' || r.state === 'part') && canSend(r)) && <button type="button" style={btnG} onClick={remindAll}><Ic n="remind" />Remind everyone who owes</button>}
+                    {!confirmRelease && <button type="button" style={btnG} onClick={() => setConfirmRelease(true)}><Ic n="release" />Release the unpaid rooms</button>}
                   </div>)}
                 {confirmRelease && (() => {
                   const rel = pr.rooms.filter((x) => x.state === 'unpaid' && !(x.paid_kobo > 0)); const keep = pr.rooms.filter((x) => !rel.includes(x) && x.state !== 'released'); const nm = (x) => `room ${x.unit_number} (${x.guest_name})`
@@ -178,7 +179,7 @@ export default function BookingGroupPanel({ groupId, propertyId, canAct, onClose
                 <div style={{ display: 'flex', gap: 8 }}>
                   <button type="button" style={disabled(btnP, busy || !!payWhy)} disabled={busy || !!payWhy}
                     onClick={() => go(() => payBookingGroup(groupId, { amount_kobo: amountKobo, method: f.method, reference: f.reference.trim() || null, payment_account_id: acctId || null }), `Payment of ${money(amountKobo)} taken for all rooms.`)}>Take {amountKobo > 0 ? money(amountKobo) : 'payment'}</button>
-                  <button type="button" style={btnG} onClick={() => setMode('')}>Back</button>
+                  <button type="button" style={btnG} onClick={() => setMode('')}><Ic n="back" />Back</button>
                 </div>
                 {payWhy && <p role="status" style={{ margin: 0, fontSize: 13.5, color: ds.gray }}>{payWhy}</p>}
               </div>)}
@@ -190,8 +191,8 @@ export default function BookingGroupPanel({ groupId, propertyId, canAct, onClose
                 {pct > 0 && pct <= 100 && <p style={{ margin: 0, color: ds.gray, fontSize: 13.5 }}>That is about {money(Math.round(roomTotal * pct / 100))} off, shared across the rooms. A manager approves it first.</p>}
                 <div style={{ display: 'flex', gap: 8 }}>
                   <button type="button" style={disabled(btnP, busy || !!discWhy)} disabled={busy || !!discWhy}
-                    onClick={() => go(() => askGroupDiscount(groupId, { percent: pct, reason: f.reason.trim() }), 'Sent to a manager. It goes on the bills once they approve.')}>Ask a manager</button>
-                  <button type="button" style={btnG} onClick={() => setMode('')}>Back</button>
+                    onClick={() => go(() => askGroupDiscount(groupId, { percent: pct, reason: f.reason.trim() }), 'Sent to a manager. It goes on the bills once they approve.')}><Ic n="approve" />Ask a manager</button>
+                  <button type="button" style={btnG} onClick={() => setMode('')}><Ic n="back" />Back</button>
                 </div>
                 {discWhy && <p role="status" style={{ margin: 0, fontSize: 13.5, color: ds.gray }}>{discWhy}</p>}
               </div>)}

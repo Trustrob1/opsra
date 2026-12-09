@@ -10,6 +10,7 @@ import { card, lab, inp, btnP, btnG, disabled, nairaShort } from '../inventory/s
 import { changeGroupDates, addGroupRoom, cancelBookingGroup, getAvailability, hospError, toNaira, niceDay } from '../../services/hospitality.service'
 import { ReasonBox } from './GroupSend'
 import { contactProblem } from './payLinks'
+import Ic from './BtnIcon'
 
 const LIVE = ['confirmed', 'held', 'checked_in']
 const money = (k) => nairaShort(toNaira(k))
@@ -68,8 +69,8 @@ export default function GroupManage({ g, groupId, propertyId, onDone, onError })
             <div style={{ color: ds.gray, fontSize: 14 }}>All {live.length} rooms move together. If one room is not free on the new dates, nothing changes and you are told which room.</div>
           </>)}
         <div style={{ display: 'flex', gap: 8 }}>
-          {!arrived && <button type="button" style={disabled(btnP, busy || !!datesWhy)} disabled={busy || !!datesWhy} onClick={() => run(() => changeGroupDates(groupId, dates.ci, dates.co), `All rooms moved to ${niceDay(dates.ci)} to ${niceDay(dates.co)}.`)}>Move all rooms</button>}
-          <button type="button" style={btnG} onClick={() => setMode('')}>Back</button>
+          {!arrived && <button type="button" style={disabled(btnP, busy || !!datesWhy)} disabled={busy || !!datesWhy} onClick={() => run(() => changeGroupDates(groupId, dates.ci, dates.co), `All rooms moved to ${niceDay(dates.ci)} to ${niceDay(dates.co)}.`)}><Ic n="dates" />Move all rooms</button>}
+          <button type="button" style={btnG} onClick={() => setMode('')}><Ic n="back" />Back</button>
         </div>
         {!arrived && datesWhy && <div role="status" style={{ color: ds.gray, fontSize: 13.5 }}>{datesWhy}</div>}
       </div>)
@@ -98,8 +99,8 @@ export default function GroupManage({ g, groupId, propertyId, onDone, onError })
           </>)}
         <div style={{ display: 'flex', gap: 8 }}>
           <button type="button" style={disabled(btnP, busy || !!roomWhy)} disabled={busy || !!roomWhy}
-            onClick={() => run(() => addGroupRoom(groupId, { unit_type_id: room.typeId, unit_id: room.unitId, guest_name: room.name.trim() || null, guest_contact: room.contact.trim() || null }), 'Room added to the group.')}>Add this room</button>
-          <button type="button" style={btnG} onClick={() => setMode('')}>Back</button>
+            onClick={() => run(() => addGroupRoom(groupId, { unit_type_id: room.typeId, unit_id: room.unitId, guest_name: room.name.trim() || null, guest_contact: room.contact.trim() || null }), 'Room added to the group.')}><Ic n="add" />Add this room</button>
+          <button type="button" style={btnG} onClick={() => setMode('')}><Ic n="back" />Back</button>
         </div>
         {av && roomWhy && !contactProblem(room.contact) && <div role="status" style={{ color: ds.gray, fontSize: 13.5 }}>{roomWhy}</div>}
       </div>)

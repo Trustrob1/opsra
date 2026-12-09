@@ -92,7 +92,7 @@ export function StepCard({ label, children }) {
 export function NavBar({ onBack, backLabel, onNext, nextLabel, canNext, why, busy, last, sticky, totalText }) {
   const nextBtn = (
     <button type="button" style={{ ...disabled(btnP, !canNext || busy), minHeight: last ? 52 : 46, fontSize: last ? 16 : 15, minWidth: sticky ? 150 : undefined }} disabled={!canNext || busy} onClick={onNext}>
-      {nextLabel}{!last && <ArrowRight size={16} aria-hidden="true" />}</button>)
+      {last && <Check size={18} aria-hidden="true" />}{nextLabel}{!last && <ArrowRight size={16} aria-hidden="true" />}</button>)
   const whyLine = !canNext && why && <div role="status" style={{ textAlign: sticky ? 'center' : 'right', color: '#8A5A00', fontWeight: 600, fontSize: 14, marginBottom: 8 }}>{why}</div>
   if (sticky) {
     return (

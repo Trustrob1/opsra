@@ -8,6 +8,7 @@ import { CheckCircle2, AlertTriangle, Clock } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { card, btnP, btnG, nairaShort } from '../inventory/stockUi'
 import { toNaira, niceDay } from '../../services/hospitality.service'
+import Ic from './BtnIcon'
 
 const money = (k) => nairaShort(toNaira(k))
 const Line = ({ tone, Icon, children }) => {
@@ -63,11 +64,11 @@ export default function BookingSaved({ result, onOpen, onOpenGroup, onPay, onAno
       {(notIn || []).map((h) => <Line key={h.reservation_id} tone="warn" Icon={AlertTriangle}>{h.message} That room stays booked; check the guest in from Today.</Line>)}
 
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-        {held && <button type="button" style={btnP} onClick={onOpenGroup}>Send payment details</button>}
-        {!held && owed > 0 && <button type="button" style={btnP} onClick={onPay}>Take payment</button>}
-        <button type="button" style={btnG} onClick={many ? onOpenGroup : () => onOpen(first.id)}>{many ? 'See all the rooms' : 'Open the booking'}</button>
-        <button type="button" style={btnG} onClick={onAnother}>New booking</button>
-        <button type="button" style={btnG} onClick={onToday}>Back to Today</button>
+        {held && <button type="button" style={btnP} onClick={onOpenGroup}><Ic n="send" />Send payment details</button>}
+        {!held && owed > 0 && <button type="button" style={btnP} onClick={onPay}><Ic n="pay" />Take payment</button>}
+        <button type="button" style={btnG} onClick={many ? onOpenGroup : () => onOpen(first.id)}><Ic n={many ? 'group' : 'open'} />{many ? 'See all the rooms' : 'Open the booking'}</button>
+        <button type="button" style={btnG} onClick={onAnother}><Ic n="add" />New booking</button>
+        <button type="button" style={btnG} onClick={onToday}><Ic n="back" />Back to Today</button>
       </div>
     </div>
   )

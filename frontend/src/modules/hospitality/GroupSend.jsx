@@ -10,6 +10,7 @@ import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, btnG, disabled } from '../inventory/stockUi'
 import { sendLink, VIA } from './payLinks'
 import ViaIcon from './ViaIcon'
+import Ic from './BtnIcon'
 
 const chip = (on) => ({ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 38, padding: '0 14px', borderRadius: 999, cursor: 'pointer', fontFamily: ds.fontDm, fontSize: 14, fontWeight: 600,
   border: `1.5px solid ${on ? ds.teal : ds.border}`, background: on ? ds.mint : '#fff', color: on ? ds.tealDark : ds.dark })
@@ -32,11 +33,11 @@ export function SendDraft({ row, via, step, onOpen, onSkip }) {
       </div>
       <div><label style={lab} htmlFor="sd-text">The message. You can change it.</label>
         <textarea id="sd-text" style={{ ...inp, minHeight: 120, height: 'auto', padding: '10px 12px', resize: 'vertical', lineHeight: 1.45 }} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} /></div>
-      {text !== (row.message || '') && <div><button type="button" style={{ background: 'none', border: 0, padding: 0, color: ds.tealDark, textDecoration: 'underline', cursor: 'pointer', fontFamily: ds.fontDm, fontSize: 14 }} onClick={() => setText(row.message || '')}>Use the standard message again</button></div>}
+      {text !== (row.message || '') && <div><button type="button" style={{ background: 'none', border: 0, padding: 0, color: ds.tealDark, textDecoration: 'underline', cursor: 'pointer', fontFamily: ds.fontDm, fontSize: 14 }} onClick={() => setText(row.message || '')}><Ic n="again" />Use the standard message again</button></div>}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <button type="button" style={{ ...disabled(btnP, !link || !text.trim()), display: 'inline-flex', alignItems: 'center', gap: 8 }} disabled={!link || !text.trim()} onClick={() => onOpen(v, text)}>
           <ViaIcon via={v} color="#fff" />Open {label}</button>
-        <button type="button" style={btnG} onClick={onSkip}>{step && !last ? 'Skip this guest' : 'Cancel'}</button>
+        <button type="button" style={btnG} onClick={onSkip}>{step && !last ? <Ic n="skip" /> : null}{step && !last ? 'Skip this guest' : 'Cancel'}</button>
       </div>
       <div style={{ color: ds.gray, fontSize: 13.5 }}>{label} opens with this message ready. You press send there. Opsra does not send it for you.</div>
     </div>)
