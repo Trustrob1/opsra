@@ -1,11 +1,12 @@
 /**
  * frontend/src/modules/hospitality/SupervisorBoard.jsx
  * HK-VIEW-1 - the supervisor's and manager's Rooms screen, built for hotels with many rooms.
- * List (default): one queue at a time, grouped by floor. Map: every room as a small tile.
+ * List (default): one queue at a time, grouped by floor. Map: every room as a tile; a tap opens it, "Select rooms" picks several.
  * Both share the same selection, bulk assign and "share evenly". Opening a room shows its full card (all the old actions).
  */
 import { useEffect, useMemo, useState } from 'react'
-import { List, Map as MapIcon, Search, X } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import { ChevronLeft, ChevronRight, List, Map as MapIcon, Search, Wrench, X } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { card, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
 import { approveRoom, assignRooms, hospError } from '../../services/hospitality.service'
@@ -40,25 +41,35 @@ function Chip({ tone, children }) {
   return <span style={{ background: bg, color: fg, fontWeight: 700, fontSize: 12, padding: '3px 9px', borderRadius: 999, whiteSpace: 'nowrap' }}>{children}</span>
 }
 
-function Tile({ u, selected, dim, onClick }) {
-  const [label, fg, bg, line] = u.hk_status === 'out_of_service' ? ['OUT', '#9B1C1C', '#FBE4E4', '#E7B4B4']
-    : u.hk_status === 'inspect' ? ['CHECK', '#55329E', '#EDE4FF', '#BCA8EA']
-      : u.hk_status === 'cleaning' ? ['CLEANING', '#1B43B8', '#E0EAFF', '#9DB6F0']
-        : u.hk_status === 'dirty' ? ['DIRTY', '#6B4200', '#FFF1D1', '#D9A441']
-          : u.due_out_today ? ['DUE OUT', '#1B43B8', '#fff', '#2467E3']
-            : u.occupied ? ['STAY', '#3F4656', '#EEF0F4', '#C9CFDA']
-              : u.arrival_today ? ['ARRIVAL', '#fff', '#1B43B8', '#1B43B8'] : ['READY', '#136B3A', '#fff', '#B9DCC7']
+const initials = (name) => String(name || '').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase()
+// the colour of each filter, as on the tiles: the filter row is also the key
+const SWATCH = { arrivals: ['#1B43B8', '#1B43B8'], toclean: ['#FFF1D1', '#D9A441'], inspect: ['#EDE4FF', '#BCA8EA'], leaving: ['#fff', '#2467E3'], stay: ['#EEF0F4', '#C9CFDA'], ready: ['#fff', '#B9DCC7'], oos: ['#FBE4E4', '#E7B4B4'] }
+const OFF = { color: '#8A93A3', background: '#F0F2F6' }
+
+function Tile({ u, selected, selecting, dim, onClick }) {
+  const [label, fg, bg, line] = u.hk_status === 'out_of_service' ? ['Out', '#9B1C1C', '#FBE4E4', '#E7B4B4']
+    : u.hk_status === 'inspect' ? ['Check', '#55329E', '#EDE4FF', '#BCA8EA']
+      : u.hk_status === 'cleaning' ? ['Cleaning', '#1B43B8', '#E0EAFF', '#9DB6F0']
+        : u.hk_status === 'dirty' ? ['Dirty', '#6B4200', '#FFF1D1', '#D9A441']
+          : u.due_out_today ? ['Due out', '#1B43B8', '#fff', '#2467E3']
+            : u.occupied ? ['Stay', '#3F4656', '#EEF0F4', '#C9CFDA']
+              : u.arrival_today ? ['Arrival', '#fff', '#1B43B8', '#1B43B8'] : ['Ready', '#136B3A', '#fff', '#B9DCC7']
+  const who = assignable(u) ? u.task?.assigned_name : null
+  const waiting = u.arrival_today && u.hk_status !== 'clean'
+  const said = [`Room ${u.number}`, label, u.type_name, note(u), who].filter(Boolean).join(' · ')
   return (
-    <button type="button" onClick={onClick} aria-pressed={selected} title={[`Room ${u.number}`, u.type_name, note(u), u.task?.assigned_name].filter(Boolean).join(' · ')}
-      style={{ position: 'relative', height: 48, borderRadius: 9, background: bg, color: fg, border: selected ? '3px solid #0F1B2D' : `1.5px solid ${line}`, cursor: 'pointer', opacity: dim ? 0.25 : 1, fontFamily: ds.fontDm, padding: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', lineHeight: 1.15, overflow: 'hidden' }}>
-      <b style={{ fontSize: 14 }}>{u.number}</b>
-      <span style={{ fontSize: 9.5, fontWeight: 700 }}>{label}</span>
-      {u.arrival_today && label !== 'ARRIVAL' && <span aria-label="arrival today" style={{ position: 'absolute', top: 3, right: 4, width: 8, height: 8, borderRadius: '50%', background: '#C53030' }} />}
+    <button type="button" onClick={onClick} aria-pressed={selecting ? selected : undefined} aria-label={said} title={said}
+      style={{ position: 'relative', height: 62, minWidth: 80, padding: '0 10px', borderRadius: 10, background: bg, color: fg, border: selected ? '3px solid #0F1B2D' : `1.5px solid ${line}`, cursor: 'pointer', opacity: dim ? 0.3 : 1, fontFamily: ds.fontDm, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', lineHeight: 1.25, whiteSpace: 'nowrap' }}>
+      <b style={{ fontSize: 16 }}>{u.number}</b>
+      <span style={{ fontSize: 12, fontWeight: 700 }}>{label}</span>
+      {who && <span aria-hidden="true" style={{ position: 'absolute', top: -8, right: -7, minWidth: 24, height: 24, borderRadius: '50%', background: '#0F1B2D', color: '#fff', fontSize: 10.5, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '2px solid #fff' }}>{initials(who)}</span>}
+      {u.open_issues > 0 && <Wrench size={13} aria-hidden="true" style={{ position: 'absolute', top: 5, left: 6, color: '#C53030' }} />}
+      {waiting && <span aria-hidden="true" style={{ position: 'absolute', bottom: 5, right: 6, width: 9, height: 9, borderRadius: '50%', background: '#C53030' }} />}
     </button>
   )
 }
 
-export default function SupervisorBoard({ board, staff, isMobile, reload, setErr, err, renderRoom }) {
+export default function SupervisorBoard({ board, staff, isMobile, slot, reload, setErr, err, renderRoom }) {
   const units = board.units
   const [view, setView] = useState(() => recall('opsra.hk.view', 'list'))
   const [bucket, setBucket] = useState(() => (units.some((u) => u.hk_status === 'inspect') ? 'inspect' : 'toclean'))
@@ -74,6 +85,8 @@ export default function SupervisorBoard({ board, staff, isMobile, reload, setErr
   const [openId, setOpenId] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
+  const [selecting, setSelecting] = useState(false)     // map: a tap picks rooms instead of opening them
+  const [panel, setPanel] = useState(() => recall('opsra.hk.panel', 'open'))
 
   useEffect(() => {
     if (!openId) return undefined
@@ -101,14 +114,16 @@ export default function SupervisorBoard({ board, staff, isMobile, reload, setErr
 
   const flip = (ids, on) => setPicked((s) => { const n = new Set(s); ids.forEach((id) => (on ? n.add(id) : n.delete(id))); return n })
   const choose = (key) => { setBucket(key); setPerson(''); setQ(''); setOnlyFree(false) }
-  const show = (v) => { setView(v); remember('opsra.hk.view', v) }
+  const show = (v) => { setView(v); remember('opsra.hk.view', v); setSelecting(v === 'map' && picked.size > 0) }
+  const stopSelecting = () => { setSelecting(false); setPicked(new Set()) }
+  const togglePanel = () => setPanel((v) => { const next = v === 'open' ? 'closed' : 'open'; remember('opsra.hk.panel', next); return next })
 
   const send = async (items, said) => {
     if (!items.length) return
     setBusy(true); setErr(''); setMsg('')
     try {
       const r = await assignRooms(items)
-      setPicked(new Set())
+      stopSelecting()
       setMsg(r.skipped.length ? `${r.assigned} assigned. ${r.skipped.length} could not be: ${r.skipped[0].message}` : said)
       reload()
     } catch (e) { setErr(hospError(e)) } finally { setBusy(false) }
@@ -130,7 +145,7 @@ export default function SupervisorBoard({ board, staff, isMobile, reload, setErr
   const bar = selected.length > 0 && (
     <div style={{ position: 'sticky', bottom: 8, zIndex: 5, background: '#0F1B2D', color: '#fff', borderRadius: 12, padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
       <b>{selected.length} selected</b>
-      <button type="button" onClick={() => setPicked(new Set())} style={{ background: 'none', border: 0, color: '#C9D4EA', textDecoration: 'underline', cursor: 'pointer', fontFamily: ds.fontDm }}>Clear</button>
+      <button type="button" onClick={stopSelecting} style={{ background: 'none', border: 0, color: '#C9D4EA', textDecoration: 'underline', cursor: 'pointer', fontFamily: ds.fontDm }}>Clear</button>
       <span style={{ marginLeft: 'auto', fontSize: 14 }}>Assign to</span>
       {quick.map((p) => <button key={p.id} type="button" style={disabled(small, busy)} disabled={busy} onClick={() => giveTo(p.id)}>{p.name}</button>)}
       <select aria-label="Assign selected rooms to someone else" disabled={busy} value="" onChange={(e) => { if (e.target.value) giveTo(e.target.value === 'none' ? null : e.target.value) }}
@@ -140,17 +155,22 @@ export default function SupervisorBoard({ board, staff, isMobile, reload, setErr
     </div>
   )
 
-  const people = (
-    <div style={{ ...card, padding: 12, display: 'grid', gap: 6, alignContent: 'start' }}>
-      <b style={{ color: ds.dark }}>Cleaners today</b>
-      <div style={{ color: ds.gray, fontSize: 12.5 }}>Ticked people get rooms when you share evenly. Tap a name to see their rooms.</div>
-      {team.length === 0 && <div style={{ color: ds.gray, fontSize: 13.5 }}>Nobody has the Housekeeping permission yet. Add someone below.</div>}
+  const people = panel !== 'open' ? (
+    <button type="button" aria-expanded="false" onClick={togglePanel} style={{ ...small, minHeight: 40, justifySelf: 'start' }}><ChevronLeft size={16} aria-hidden="true" />Cleaners</button>
+  ) : (
+    <div style={{ ...card, padding: 12, display: 'grid', gap: 8, alignContent: 'start' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <b style={{ color: ds.dark }} title="Ticked people get rooms when you share evenly. Tap a name to see their rooms.">Cleaners today</b>
+        <button type="button" aria-expanded="true" aria-label="Hide cleaners" onClick={togglePanel} style={{ background: 'none', border: 0, cursor: 'pointer', color: ds.gray, minWidth: 32, minHeight: 32, padding: 0 }}><ChevronRight size={18} aria-hidden="true" /></button>
+      </div>
+      {team.length === 0 && <div style={{ color: ds.gray, fontSize: 13.5 }}>No cleaners yet. Add someone below.</div>}
       {team.map((p) => (
-        <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 8, borderRadius: 10, background: person === p.id ? ds.mint : 'transparent', padding: '2px 4px' }}>
-          <input type="checkbox" aria-label={`${p.name} takes part in sharing`} checked={p.on} onChange={(e) => setDuty((d) => ({ ...d, [p.id]: e.target.checked }))} style={{ width: 18, height: 18 }} />
+        <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 8, borderRadius: 10, background: person === p.id ? ds.mint : 'transparent', padding: '2px 0' }}>
+          {(team.length > 1 || !p.on) && <input type="checkbox" aria-label={`${p.name} takes part in sharing`} checked={p.on} onChange={(e) => setDuty((d) => ({ ...d, [p.id]: e.target.checked }))} style={{ width: 18, height: 18, flex: 'none' }} />}
+          <span aria-hidden="true" style={{ width: 28, height: 28, flex: 'none', borderRadius: '50%', background: '#0F1B2D', color: '#fff', fontSize: 11, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{initials(p.name)}</span>
           <button type="button" aria-pressed={person === p.id} onClick={() => { setPerson(person === p.id ? '' : p.id); setQ(''); show('list') }}
-            style={{ flex: 1, minWidth: 0, background: 'none', border: 0, padding: '6px 0', cursor: 'pointer', textAlign: 'left', fontFamily: ds.fontDm, color: ds.dark }}>
-            <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 14 }}><b style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</b><span style={{ color: ds.gray, whiteSpace: 'nowrap' }}>{p.done}/{p.done + p.left} done</span></span>
+            style={{ flex: 1, minWidth: 0, background: 'none', border: 0, padding: '4px 0', cursor: 'pointer', textAlign: 'left', fontFamily: ds.fontDm, color: ds.dark }}>
+            <span style={{ display: 'flex', justifyContent: 'space-between', gap: 6, fontSize: 14 }}><b style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.name}</b><span style={{ color: ds.gray, whiteSpace: 'nowrap' }}>{p.done}/{p.done + p.left}</span></span>
             <span style={{ display: 'block', height: 6, borderRadius: 9, background: '#E8EBF1', marginTop: 4 }}><span style={{ display: 'block', height: 6, borderRadius: 9, width: `${p.done + p.left ? Math.round((p.done * 100) / (p.done + p.left)) : 0}%`, background: ds.teal }} /></span>
           </button>
         </div>))}
@@ -158,7 +178,7 @@ export default function SupervisorBoard({ board, staff, isMobile, reload, setErr
         <option value="">Add someone…</option>{staff.filter((s) => !team.some((p) => p.id === s.id)).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
       {free.length > 0 && (
         <button type="button" style={disabled({ ...btnG, minHeight: 40 }, busy || !onDuty.length)} disabled={busy || !onDuty.length} onClick={() => share(free)}>
-          Share {free.length} unassigned evenly</button>)}
+          Share {free.length} unassigned</button>)}
     </div>
   )
 
@@ -204,21 +224,33 @@ export default function SupervisorBoard({ board, staff, isMobile, reload, setErr
   )
 
   const mapView = (
-    <div style={{ ...card, padding: 14, display: 'grid', gap: 12, alignContent: 'start' }}>
-      {byFloor(units, floors).map(({ floor, rooms }) => (
-        <div key={floor} style={{ display: 'flex', gap: 10, flexDirection: isMobile ? 'column' : 'row' }}>
-          <button type="button" onClick={() => flip(rooms.filter(unassigned).map((u) => u.id), true)} title="Select the rooms on this floor with no cleaner"
-            style={{ width: isMobile ? 'auto' : 80, flex: 'none', background: 'none', border: 0, padding: '4px 0', textAlign: 'left', cursor: 'pointer', fontFamily: ds.fontDm, color: ds.dark }}>
-            <b style={{ display: 'block', fontSize: 14 }}>{floor}</b><span style={{ color: ds.gray, fontSize: 12 }}>{rooms.filter((u) => u.hk_status !== 'clean').length} to do</span>
-          </button>
-          <div style={{ flex: 1, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(60px, 1fr))', gap: 5 }}>
-            {rooms.map((u) => (
-              <Tile key={u.id} u={u} selected={picked.has(u.id)}
-                dim={!!((mapBucket && !inBucket(mapBucket, u)) || (onlyWork && u.hk_status === 'clean') || (term && !matches(u)))}
-                onClick={() => (assignable(u) ? flip([u.id], !picked.has(u.id)) : setOpenId(u.id))} />))}
-          </div>
-        </div>))}
-      <div style={{ color: ds.gray, fontSize: 13 }}>Tap a room that needs cleaning to select it, or any other room to open it. Tap a floor name to select its rooms with no cleaner. A red dot means a guest arrives today.</div>
+    <div style={{ ...card, padding: '4px 16px 12px' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', columnGap: 36 }}>
+        {byFloor(units, floors).map(({ floor, rooms }) => {
+          const dirty = rooms.filter((u) => u.hk_status === 'dirty' || u.hk_status === 'cleaning').length
+          const check = rooms.filter((u) => u.hk_status === 'inspect').length
+          const head = (
+            <>
+              <b style={{ display: 'block', fontSize: 14 }}>{floor}</b>
+              {(dirty > 0 || check > 0) && <span style={{ display: 'block', color: '#855200', fontSize: 12, fontWeight: 700 }}>{dirty > 0 ? `${dirty} to clean` : `${check} to check`}</span>}
+            </>)
+          const headStyle = { width: isMobile ? '100%' : 72, flex: 'none', textAlign: 'left', fontFamily: ds.fontDm, color: ds.dark }
+          return (
+            // a floor with few rooms shares its line with the next one
+            <div key={floor} style={{ flex: !isMobile && rooms.length <= 4 ? '0 1 auto' : '1 1 100%', display: 'flex', flexDirection: isMobile ? 'column' : 'row', alignItems: isMobile ? 'stretch' : 'center', gap: 10, padding: '14px 0 10px', borderBottom: '1px solid #EEF0F4' }}>
+              {selecting
+                ? <button type="button" onClick={() => flip(rooms.filter(unassigned).map((u) => u.id), true)} title="Select the rooms on this floor with no cleaner" style={{ ...headStyle, background: 'none', border: 0, padding: 0, cursor: 'pointer', textDecoration: 'underline' }}>{head}</button>
+                : <div style={headStyle}>{head}</div>}
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, minWidth: 0 }}>
+                {rooms.map((u) => (
+                  <Tile key={u.id} u={u} selecting={selecting} selected={picked.has(u.id)}
+                    dim={!!((mapBucket && !inBucket(mapBucket, u)) || (onlyWork && u.hk_status === 'clean') || (term && !matches(u)) || (selecting && !assignable(u)))}
+                    onClick={() => { if (!selecting) setOpenId(u.id); else if (assignable(u)) flip([u.id], !picked.has(u.id)) }} />))}
+              </div>
+            </div>)
+        })}
+      </div>
+      <div style={{ color: ds.gray, fontSize: 13, marginTop: 10 }}>{selecting ? 'Tap rooms to select them, or a floor name for its rooms with no cleaner.' : 'Tap any room to open it. To assign several, use Select rooms.'}</div>
     </div>
   )
 
@@ -230,20 +262,24 @@ export default function SupervisorBoard({ board, staff, isMobile, reload, setErr
   }
   const cards = BUCKETS.filter(([k]) => k !== 'oos' || count('oos') > 0)
 
+  const controls = (
+    <>
+      <label style={{ position: 'relative', flex: 1, minWidth: 120 }}>
+        <Search size={16} aria-hidden="true" style={{ position: 'absolute', left: 12, top: 13, color: ds.gray }} />
+        <input aria-label="Find a room or cleaner" placeholder="Find a room or cleaner" value={q} onChange={(e) => setQ(e.target.value)} style={{ ...inp, minHeight: 42, paddingLeft: 36, width: '100%', boxSizing: 'border-box' }} />
+      </label>
+      <div role="group" aria-label="View" style={{ flex: 'none', display: 'flex', gap: 2, padding: 2, border: `1.5px solid ${ds.border}`, borderRadius: 12, background: '#fff' }}>
+        {[['list', 'List', <List key="i" size={16} aria-hidden="true" />], ['map', 'Map', <MapIcon key="i" size={16} aria-hidden="true" />]].map(([k, label, icon]) => (
+          <button key={k} type="button" aria-pressed={view === k} onClick={() => show(k)}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 34, padding: '0 12px', borderRadius: 9, border: 0, cursor: 'pointer', fontFamily: ds.fontDm, fontWeight: 700, fontSize: 14, background: view === k ? ds.teal : 'transparent', color: view === k ? '#fff' : ds.gray }}>
+            {icon}{label}</button>))}
+      </div>
+    </>
+  )
+
   return (
     <div style={{ display: 'grid', gap: 12 }}>
-      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-        <label style={{ position: 'relative', flex: '0 1 300px', minWidth: 180 }}>
-          <Search size={16} aria-hidden="true" style={{ position: 'absolute', left: 12, top: 13, color: ds.gray }} />
-          <input aria-label="Find a room or cleaner" placeholder="Find a room or cleaner" value={q} onChange={(e) => setQ(e.target.value)} style={{ ...inp, minHeight: 42, paddingLeft: 36, width: '100%', boxSizing: 'border-box' }} />
-        </label>
-        <div role="group" aria-label="View" style={{ marginLeft: 'auto', display: 'flex', gap: 2, padding: 2, border: `1.5px solid ${ds.border}`, borderRadius: 12, background: '#fff' }}>
-          {[['list', 'List', <List key="i" size={16} aria-hidden="true" />], ['map', 'Map', <MapIcon key="i" size={16} aria-hidden="true" />]].map(([k, label, icon]) => (
-            <button key={k} type="button" aria-pressed={view === k} onClick={() => show(k)}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 38, padding: '0 16px', borderRadius: 9, border: 0, cursor: 'pointer', fontFamily: ds.fontDm, fontWeight: 700, fontSize: 14, background: view === k ? ds.teal : 'transparent', color: view === k ? '#fff' : ds.gray }}>
-              {icon}{label}</button>))}
-        </div>
-      </div>
+      {slot ? createPortal(controls, slot) : <div style={{ display: 'flex', gap: 10 }}>{controls}</div>}
 
       {view === 'list' ? (
         <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8 }}>
@@ -251,7 +287,7 @@ export default function SupervisorBoard({ board, staff, isMobile, reload, setErr
             const on = bucket === k && !person && !term
             return (
               <button key={k} type="button" aria-pressed={on} onClick={() => choose(k)}
-                style={{ ...card, padding: '10px 12px', textAlign: 'left', cursor: 'pointer', fontFamily: ds.fontDm, color: ds.dark, minWidth: 0, ...(on ? { border: `2px solid ${ds.teal}`, background: '#F3F7FF' } : {}) }}>
+                style={{ ...card, padding: '10px 12px', textAlign: 'left', cursor: 'pointer', fontFamily: ds.fontDm, color: ds.dark, minWidth: 0, ...(count(k) === 0 ? OFF : {}), ...(on ? { border: `2px solid ${ds.teal}`, background: '#F3F7FF' } : {}) }}>
                 <div style={{ fontSize: 24, fontWeight: 800, lineHeight: 1.1 }}>{count(k)}</div>
                 <div style={{ fontSize: 13.5, fontWeight: 700 }}>{label}</div>
                 <div style={{ fontSize: 12, color: ds.gray }}>{sub[k]}</div>
@@ -261,15 +297,18 @@ export default function SupervisorBoard({ board, staff, isMobile, reload, setErr
       ) : (
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
           {cards.map(([k, label]) => (
-            <button key={k} type="button" aria-pressed={mapBucket === k} onClick={() => setMapBucket(mapBucket === k ? '' : k)}
-              style={{ minHeight: 38, padding: '0 14px', borderRadius: 999, border: `1.5px solid ${mapBucket === k ? ds.teal : ds.border}`, background: mapBucket === k ? ds.mint : '#fff', fontWeight: 700, fontSize: 13.5, cursor: 'pointer', fontFamily: ds.fontDm, color: ds.dark }}>{label} {count(k)}</button>))}
-          <button type="button" aria-pressed={onlyWork} style={{ ...small, marginLeft: 'auto', ...(onlyWork ? { background: ds.mint, borderColor: ds.teal } : {}) }} onClick={() => setOnlyWork((v) => !v)}>Show only work to do</button>
+            <button key={k} type="button" aria-pressed={mapBucket === k} disabled={count(k) === 0 && mapBucket !== k} onClick={() => setMapBucket(mapBucket === k ? '' : k)}
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minHeight: 38, padding: '0 13px', borderRadius: 999, border: `1.5px solid ${mapBucket === k ? ds.teal : ds.border}`, background: mapBucket === k ? ds.mint : '#fff', fontWeight: 700, fontSize: 13.5, cursor: count(k) ? 'pointer' : 'default', fontFamily: ds.fontDm, color: ds.dark, ...(count(k) === 0 ? OFF : {}) }}>
+              {count(k) > 0 && <span aria-hidden="true" style={{ width: 13, height: 13, borderRadius: 4, background: SWATCH[k][0], border: `1.5px solid ${SWATCH[k][1]}`, boxSizing: 'border-box' }} />}{label} {count(k)}</button>))}
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: ds.gray }}><span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: '50%', background: '#C53030' }} />Arriving, not ready</span>
+          <button type="button" aria-pressed={onlyWork} style={{ ...small, marginLeft: 'auto', ...(onlyWork ? { background: ds.mint, borderColor: ds.teal } : {}) }} onClick={() => setOnlyWork((v) => !v)}>Work to do only</button>
+          <button type="button" aria-pressed={selecting} style={{ ...btnP, minHeight: 36, padding: '0 14px', fontSize: 13.5 }} onClick={() => (selecting ? stopSelecting() : setSelecting(true))}>{selecting ? 'Done selecting' : 'Select rooms'}</button>
         </div>
       )}
 
       {msg && <div role="status" style={{ color: ds.tealDark, fontSize: 14 }}>{msg}</div>}
 
-      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : 'minmax(0, 1fr) 250px', gap: 12, alignItems: 'start' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : panel === 'open' ? 'minmax(0, 1fr) 220px' : 'minmax(0, 1fr) auto', gap: 12, alignItems: 'start' }}>
         <div style={{ minWidth: 0 }}>{view === 'list' ? listView : mapView}{bar}</div>
         {people}
       </div>

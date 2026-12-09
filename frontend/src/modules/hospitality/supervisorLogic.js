@@ -16,18 +16,35 @@ export const unassigned = (u) => assignable(u) && !u.task?.assigned_to
 
 const natural = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true, sensitivity: 'base' })
 
-/** The room's floor: the one set on the room, else read from a number like 304, else "Other rooms". */
-export function floorOf(u) {
-  if (u.floor) return String(u.floor)
-  const m = String(u.number).match(/^\D*(\d{1,2})\d\d$/)
-  return m ? `Floor ${m[1]}` : 'Other rooms'
+/** One name per floor, however it was typed: "1", "1st Floor" and "floor 1" are all "Floor 1". */
+export function floorName(raw) {
+  const v = String(raw).trim().replace(/\s+/g, ' ')
+  if (/^(0|g|gf|ground|ground floor)$/i.test(v)) return 'Ground'
+  const m = v.match(/^(?:floor|level)?\s*0*(\d{1,2})(?:st|nd|rd|th)?\s*(?:floor|level)?$/i)
+  return m && Number(m[1]) > 0 ? `Floor ${Number(m[1])}` : v
 }
 
-/** [{floor, rooms}] in the hotel's own floor order, then by name. */
+/** The room's floor: the one set on the room, else read from a number like 304, else "Other rooms". */
+export function floorOf(u) {
+  if (u.floor) return floorName(u.floor)
+  const m = String(u.number).match(/^\D*(\d{1,2})\d\d$/)
+  return m ? floorName(m[1]) : 'Other rooms'
+}
+
+/** [{floor, rooms}]: basement, ground, numbered floors, then named floors in the hotel's own order, then the rest. */
 export function byFloor(units, order = []) {
   const map = new Map()
   units.forEach((u) => { const f = floorOf(u); if (!map.has(f)) map.set(f, []); map.get(f).push(u) })
-  const pos = (f) => { const i = order.findIndex((x) => String(x).toLowerCase() === f.toLowerCase()); return i < 0 ? (f === 'Other rooms' ? 9999 : 999) : i }
+  const named = order.map((x) => floorName(x).toLowerCase())
+  const pos = (f) => {
+    if (/^basement/i.test(f)) return -1
+    if (f === 'Ground') return 0
+    const m = f.match(/^Floor (\d+)$/)
+    if (m) return Number(m[1])
+    if (f === 'Other rooms') return 9999
+    const i = named.indexOf(f.toLowerCase())
+    return i < 0 ? 999 : 100 + i
+  }
   return [...map.entries()].sort(([a], [b]) => pos(a) - pos(b) || natural(a, b))
     .map(([floor, rooms]) => ({ floor, rooms: [...rooms].sort((x, y) => natural(x.number, y.number)) }))
 }

@@ -328,6 +328,7 @@ export default function HousekeepingModule() {
   const [board, setBoard] = useState(null)
   const [staff, setStaff] = useState([])
   const [err, setErr] = useState('')
+  const [slot, setSlot] = useState(null)         // HK-VIEW-2: the supervisor's search and List/Map sit in the header row
 
   useEffect(() => {
     Promise.all([getOverview(), getProperties()]).then(([o, p]) => { setOverview(o); setProperties(p); setPropertyId(p[0]?.id || '') }).catch((e) => setErr(hospError(e)))
@@ -360,14 +361,24 @@ export default function HousekeepingModule() {
 
   return (
     <div style={pad}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-        <h1 style={{ margin: 0, fontSize: 22, color: ds.dark }}>Housekeeping</h1>
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-          {properties.length > 1 && (
-            <select aria-label="Property" value={propertyId} onChange={(e) => { setPropertyId(e.target.value); setBoard(null) }} style={{ minHeight: 42, borderRadius: 10, border: `1.5px solid ${ds.border}`, padding: '0 12px', fontSize: 14 }}>
-              {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
-          {perms.canSign && !setup && <button type="button" style={btnG} onClick={() => { setSetup(true); setErr('') }}><Settings size={16} aria-hidden="true" />Setup</button>}
-        </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
+        <h1 style={{ margin: '0 6px 0 0', fontSize: 22, color: ds.dark, flex: isMobile ? 1 : 'none' }}>Housekeeping</h1>
+        {!setup && (
+          <div role="tablist" style={{ display: 'flex', gap: 6, ...(isMobile ? { order: 1, flexBasis: '100%' } : {}) }}>
+            {[['rooms', 'Rooms'], ['issues', 'Problems'], ...(perms.canClean ? [['minibar', 'Mini-bar']] : [])].map(([id, label]) => (
+              <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} style={{ ...pill(tab === id), display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                {label}
+                {id === 'rooms' && <PendingBadge n={(counts.hk_requests || 0) + (counts.minibar_asks || 0)} />}
+                {id === 'issues' && openCount > 0 && <span aria-label={`${openCount} open`} style={{ background: '#C53030', color: '#fff', borderRadius: 999, fontSize: 12, fontWeight: 700, minWidth: 20, height: 20, padding: '0 6px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{openCount}</span>}
+              </button>))}
+          </div>)}
+        <div ref={setSlot} style={{ flex: isMobile ? '1 1 100%' : '1 1 260px', order: isMobile ? 2 : 0, minWidth: 0, display: 'flex', gap: 10, alignItems: 'center' }} />
+        {properties.length > 1 && (
+          <select aria-label="Property" value={propertyId} onChange={(e) => { setPropertyId(e.target.value); setBoard(null) }} style={{ minHeight: 42, borderRadius: 10, border: `1.5px solid ${ds.border}`, padding: '0 12px', fontSize: 14 }}>
+            {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
+        {!setup && <SoundToggle icon />}
+        {perms.canSign && !setup && (
+          <button type="button" aria-label="Setup" title="Setup" style={{ ...btnG, width: 42, height: 42, padding: 0, justifyContent: 'center' }} onClick={() => { setSetup(true); setErr('') }}><Settings size={18} aria-hidden="true" /></button>)}
       </div>
       {setup && perms.canSign ? (
         <>
@@ -378,22 +389,13 @@ export default function HousekeepingModule() {
         </>
       ) : (
       <>
-      <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16 }}>
-        {[['rooms', 'Rooms'], ['issues', 'Problems'], ...(perms.canClean ? [['minibar', 'Mini-bar']] : [])].map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} style={{ ...pill(tab === id), display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-            {label}
-            {id === 'rooms' && <PendingBadge n={(counts.hk_requests || 0) + (counts.minibar_asks || 0)} />}
-            {id === 'issues' && openCount > 0 && <span aria-label={`${openCount} open`} style={{ background: '#C53030', color: '#fff', borderRadius: 999, fontSize: 12, fontWeight: 700, minWidth: 20, height: 20, padding: '0 6px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{openCount}</span>}
-          </button>))}
-        <span style={{ marginLeft: 'auto' }}><SoundToggle /></span>
-      </div>
       {err && <div style={errBox} role="alert">{err}</div>}
       {perms.canClean && <div style={{ marginBottom: 16 }}><GuestRequests property={property} scope="housekeeping" setErr={setErr} onChanged={reload} signal={counts.hk_requests} /></div>}
 
       {perms.canClean && <MinibarAsks key={property.id} property={property} setErr={setErr} signal={counts.minibar_asks} />}
 
       {tab === 'rooms' && (!board ? <div style={{ color: ds.gray }}>Loading…</div> : perms.canSign ? (
-        <SupervisorBoard key={property.id} board={board} staff={staff} isMobile={isMobile} reload={reload} setErr={setErr} err={err}
+        <SupervisorBoard key={property.id} board={board} staff={staff} isMobile={isMobile} slot={slot} reload={reload} setErr={setErr} err={err}
           renderRoom={(u) => <RoomCard key={`${u.id}-${u.hk_status}-${u.task?.status || ''}`} unit={u} perms={perms} reload={reload} setErr={setErr} setup={board.supplies} staff={staff} meId={meId} />} />
       ) : (
         <>
