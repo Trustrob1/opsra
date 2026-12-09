@@ -22,6 +22,7 @@ import BookingForm from './BookingForm'
 import TodayRow, { Chip, StayingRow } from './TodayRow'     // TODAY-DESK-1
 import ReservationSearch from './ReservationSearch'     // TODAY-DESK-1d
 import { Plus } from 'lucide-react'
+import { SectionHead, NoneLine } from './SectionHead'
 import { GuestsTable } from './RoomsBoard'   // HOSP-8a
 
 const TABS = [['today', 'Today'], ['inhouse', 'In house'], ['calendar', 'Calendar'], ['new', 'New booking'], ['all', 'All bookings'], ['blocks', 'Room blocks']]
@@ -83,12 +84,12 @@ function TodayTab({ property, refreshKey, onOpen, counts, canAct, canManage, onC
         {stat('In house', b.in_house, 'guests staying', 'Go to the staying tonight list', () => jump('today-staying'))}
         {stat('Occupancy', `${b.occupancy_percent}%`, `${b.in_house} of ${b.units} rooms`, 'Open the calendar', () => goTab('calendar'))}
       </div>
-      <section id="today-arrivals"><h3 style={{ margin: '0 0 8px', fontSize: 16, color: ds.dark }}>Arrivals{b.arrivals.length > 0 && <span style={{ marginLeft: 8, fontSize: 13.5, fontWeight: 400, color: ds.gray }}>{b.arrivals.length} to check in</span>}</h3>
-        {b.arrivals.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>Nobody is due to arrive.</p> : b.arrivals.map((r) => <TodayRow key={r.id} r={r} kind="arrival" today={b.date} canAct={canAct} canManage={canManage} onOpen={onOpen} onChanged={onChanged} />)}</section>
-      <section id="today-departures"><h3 style={{ margin: '0 0 8px', fontSize: 16, color: ds.dark }}>Departures{b.departures.length > 0 && <span style={{ marginLeft: 8, fontSize: 13.5, fontWeight: 400, color: ds.gray }}>{b.departures.length} to check out</span>}</h3>
-        {b.departures.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>Nobody is due to leave.</p> : b.departures.map((r) => <TodayRow key={r.id} r={r} kind="departure" today={b.date} canAct={canAct} onOpen={onOpen} onChanged={onChanged} />)}</section>
-      <section id="today-staying"><h3 style={{ margin: '0 0 8px', fontSize: 16, color: ds.dark }}>Staying tonight{b.staying && b.staying.length > 0 && <span style={{ marginLeft: 8, fontSize: 13.5, fontWeight: 400, color: ds.gray }}>{b.staying.length} {b.staying.length === 1 ? 'guest' : 'guests'} in house</span>}</h3>
-        {!b.staying || b.staying.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>Nobody else is staying tonight.</p> : (
+      <section id="today-arrivals"><SectionHead kind="arrival" label="Arrivals" count={b.arrivals.length} hint="to check in" />
+        {b.arrivals.length === 0 ? <NoneLine>Nobody is due to arrive today.</NoneLine> : b.arrivals.map((r) => <TodayRow key={r.id} r={r} kind="arrival" today={b.date} canAct={canAct} canManage={canManage} onOpen={onOpen} onChanged={onChanged} />)}</section>
+      <section id="today-departures"><SectionHead kind="departure" label="Departures" count={b.departures.length} hint="to check out" />
+        {b.departures.length === 0 ? <NoneLine>Nobody is due to leave today.</NoneLine> : b.departures.map((r) => <TodayRow key={r.id} r={r} kind="departure" today={b.date} canAct={canAct} onOpen={onOpen} onChanged={onChanged} />)}</section>
+      <section id="today-staying"><SectionHead kind="staying" label="Staying tonight" count={b.staying ? b.staying.length : 0} hint="in house, not leaving today" />
+        {!b.staying || b.staying.length === 0 ? <NoneLine>Nobody else is staying tonight.</NoneLine> : (
           <div style={{ background: '#fff', border: `1px solid ${ds.border}`, borderRadius: 12, overflow: 'hidden' }}>
             {b.staying.slice(0, 6).map((r) => <StayingRow key={r.id} r={r} canAct={canAct} onOpen={onOpen} />)}
             <button type="button" onClick={() => goTab('inhouse')} style={{ ...btnG, width: '100%', border: 0, borderRadius: 0, minHeight: 44 }}>{b.staying.length > 6 ? `View all ${b.in_house} guests in house` : 'Open the full in house list'}</button>
