@@ -52,6 +52,18 @@ export default function DayClose() {
   const byRep = closed ? (closed.summary.by_rep || []) : data.by_rep
   const waiting = closed ? (closed.summary.waiting || data.waiting) : data.waiting
   const paidOut = (closed ? closed.summary.paid_out : data.paid_out) || []   // ACCOUNTS-1
+  const moved = (closed ? closed.summary.moved : data.moved) || []            // ACCOUNTS-2: to the bank or petty cash, not spent
+  const hasMoved = view.some((l) => l.moved > 0)
+  const moneyList = (title, rows) => (
+    <div style={{ border: `1.5px solid ${ds.border}`, borderRadius: 12, padding: '10px 16px', flex: '1 1 300px', maxWidth: 620, minWidth: 0 }}>
+      <div style={{ ...lab }}>{title}</div>
+      {rows.map((p) => (
+        <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 14, padding: '7px 0', borderTop: '1px solid #EEF0F4', fontSize: 14 }}>
+          <span style={{ color: ds.gray, minWidth: 0 }}>{p.what}{p.who ? ` · ${p.who}` : ''}{p.waiting ? ' · waiting for approval' : ''}</span><b style={{ whiteSpace: 'nowrap' }}>{money(p.amount)}</b>
+        </div>
+      ))}
+    </div>
+  )
 
   const run = (fn) => { setBusy(true); setErr(''); fn().then(() => load()).catch((e) => setErr(apiError(e))).finally(() => setBusy(false)) }
   const close = () => run(() => closeDay({ day, region, counts: Object.fromEntries(view.map((l) => [l.method, { counted: l.counted, reason: reasons[l.method] || undefined }])) }))
@@ -94,6 +106,7 @@ export default function DayClose() {
               {pair('Received', money(l.received))}
               {l.refunded > 0 && pair('Refunded', money(l.refunded))}
               {l.paid_out > 0 && pair('Paid out', <b style={{ background: '#FFF8EC', borderRadius: 6, padding: '2px 6px' }}>{money(l.paid_out)}</b>)}
+              {l.moved > 0 && pair('Moved', <b style={{ background: '#FFF8EC', borderRadius: 6, padding: '2px 6px' }}>{money(l.moved)}</b>)}
               {pair('Expected', <b>{signed(l.expected)}</b>)}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, fontSize: 14 }}><span style={{ color: ds.gray }}>Counted</span>{closed ? <span>{signed(l.counted)}</span> : countedBox(l, 150)}</div>
               {pair('Difference', l.diff == null ? <span style={{ color: ds.gray }}>—</span> : diffText(l.diff))}
@@ -101,7 +114,7 @@ export default function DayClose() {
             </div>
           )) : (
             <div style={{ overflowX: 'auto', border: `1.5px solid ${ds.border}`, borderRadius: 12 }}>
-              <div style={head}><div style={{ width: 110 }}>How paid</div><div style={col}>Received</div><div style={col}>Refunded</div><div style={col}>Paid out</div>
+              <div style={head}><div style={{ width: 110 }}>How paid</div><div style={col}>Received</div><div style={col}>Refunded</div><div style={col}>Paid out</div>{hasMoved && <div style={col}>Moved</div>}
                 <div style={col}>Expected</div><div style={{ width: 120, textAlign: 'right' }}>Counted</div><div style={{ width: 100, textAlign: 'right' }}>Difference</div></div>
               {view.map((l) => (
                 <div key={l.method}>
@@ -110,6 +123,7 @@ export default function DayClose() {
                     <div style={col}>{money(l.received)}</div>
                     <div style={col}>{money(l.refunded)}</div>
                     <div style={col}>{l.paid_out > 0 ? <b style={{ background: '#FFF8EC', borderRadius: 6, padding: '3px 6px' }}>{money(l.paid_out)}</b> : money(0)}</div>
+                    {hasMoved && <div style={col}>{l.moved > 0 ? <b style={{ background: '#FFF8EC', borderRadius: 6, padding: '3px 6px' }}>{money(l.moved)}</b> : money(0)}</div>}
                     <div style={col}><b>{signed(l.expected)}</b></div>
                     <div style={{ width: 120, textAlign: 'right' }}>
                       {closed ? signed(l.counted) : countedBox(l, 116)}
@@ -121,14 +135,10 @@ export default function DayClose() {
               ))}
             </div>
           )}
-          {paidOut.length > 0 && (
-            <div style={{ border: `1.5px solid ${ds.border}`, borderRadius: 12, padding: '10px 16px', maxWidth: 620 }}>
-              <div style={{ ...lab }}>Paid out of the till</div>
-              {paidOut.map((p) => (
-                <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 14, padding: '7px 0', borderTop: '1px solid #EEF0F4', fontSize: 14 }}>
-                  <span style={{ color: ds.gray, minWidth: 0 }}>{p.what}{p.who ? ` · ${p.who}` : ''}{p.waiting ? ' · waiting for approval' : ''}</span><b style={{ whiteSpace: 'nowrap' }}>{money(p.amount)}</b>
-                </div>
-              ))}
+          {(paidOut.length > 0 || moved.length > 0) && (
+            <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+              {paidOut.length > 0 && moneyList('Paid out of the till (spent)', paidOut)}
+              {moved.length > 0 && moneyList('Moved out of the till (not spent)', moved)}
             </div>
           )}
         </div>

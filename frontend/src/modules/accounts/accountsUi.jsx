@@ -1,13 +1,16 @@
 /** ACCOUNTS-1 — pieces shared by the Accounts screens: status pill, side panel, field, message boxes. */
-import { useEffect } from 'react'
-import { X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Camera, ChevronLeft, ChevronRight, X } from 'lucide-react'
 import { ds } from '../../utils/ds'
-import { lab } from '../invoices/invoiceUi'
+import { card, lab, btnG, disabled } from '../invoices/invoiceUi'
+import { uploadReceipt, expError } from '../../services/expenses.service'
+import { pageText } from './accountsMoney'
 
 export const OWED = '#C0392B'
 const PILL = {
   waiting: ['Waiting', '#FFF3E0', '#9A4D00'], to_pay: ['To pay', '#E4EDFD', '#1B4FB8'], paid: ['Paid', '#E8F8EE', '#136C33'],
   rejected: ['Rejected', '#FDECEC', '#B42318'], cancelled: ['Cancelled', '#EEF0F4', '#5B6270'],
+  unpaid: ['Unpaid', '#E4EDFD', '#1B4FB8'], part_paid: ['Part paid', '#FFF3E0', '#9A4D00'], overdue: ['Overdue', '#FDECEC', '#B42318'],
 }
 export function Pill({ state }) {
   const [text, bg, color] = PILL[state] || PILL.cancelled
@@ -65,5 +68,72 @@ export function Choices({ label, options, value, onChange }) {
         })}
       </div>
     </div>
+  )
+}
+
+export function Stat({ label, value, sub, color, small }) {
+  return (
+    <div style={{ ...card, padding: '12px 16px', minWidth: 0 }}>
+      <div style={{ fontSize: 13, color: ds.gray, fontWeight: 600 }}>{label}</div>
+      <div style={{ fontSize: small ? 19 : 22, fontWeight: 800, color: color || ds.dark, marginTop: 2 }}>{value}</div>
+      {sub && <div style={{ fontSize: 12.5, color: ds.gray }}>{sub}</div>}
+    </div>
+  )
+}
+
+export function Pager({ offset, size, total, onPage }) {
+  if (!total) return null
+  const step = (to, off, label, icon) => <button type="button" aria-label={label} disabled={off} onClick={() => onPage(to)} style={disabled({ ...btnG, minHeight: 34 }, off)}>{icon}</button>
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '8px 14px', fontSize: 13, color: ds.gray }}>
+      <span>{pageText(offset, size, total)}</span>
+      <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        {step(Math.max(0, offset - size), offset === 0, 'Previous page', <ChevronLeft size={16} />)}
+        Page {Math.floor(offset / size) + 1} of {Math.max(1, Math.ceil(total / size))}
+        {step(offset + size, offset + size >= total, 'Next page', <ChevronRight size={16} />)}
+      </span>
+    </div>
+  )
+}
+
+export function Chips({ label, options, value, onPick, counts, full }) {
+  return (
+    <div role="group" aria-label={label} style={{ display: 'flex', gap: 2, flex: full ? '1 1 100%' : 1, minWidth: 0, overflowX: 'auto' }}>
+      {options.map(([id, text]) => (
+        <button key={id || 'all'} type="button" aria-pressed={value === id} onClick={() => onPick(id)}
+          style={{ minHeight: 34, padding: '0 10px', border: 0, borderRadius: 8, background: value === id ? ds.mint : 'transparent', color: value === id ? ds.tealDark : ds.gray, fontFamily: ds.fontDm, fontSize: 13.5, fontWeight: 700, whiteSpace: 'nowrap', cursor: 'pointer' }}>
+          {text} <span style={{ fontWeight: 600 }}>{counts?.[id] ?? ''}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** Take or choose a photo; `onChange` gets the stored path ('' when removed). */
+export function PhotoPick({ label, onChange, onBusy, onError }) {
+  const [preview, setPreview] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview) }, [preview])
+  const pick = (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setBusy(true); onBusy?.(true); onError('')
+    uploadReceipt(file).then((r) => { onChange(r.path); setPreview(URL.createObjectURL(file)) })
+      .catch((x) => onError(expError(x, 'Could not save the photo. Please try again.'))).finally(() => { setBusy(false); onBusy?.(false) })
+  }
+  if (preview) {
+    return (
+      <div style={{ position: 'relative', flex: 'none' }}>
+        <img src={preview} alt="" style={{ width: '100%', maxHeight: 180, objectFit: 'contain', borderRadius: 10, border: `1px solid ${ds.border}`, background: ds.light }} />
+        <button type="button" aria-label="Remove photo" onClick={() => { setPreview(''); onChange('') }} style={{ ...btnG, position: 'absolute', top: 8, right: 8, minHeight: 36, padding: '0 8px' }}><X size={16} /></button>
+      </div>
+    )
+  }
+  return (
+    <label style={{ minHeight: 56, flex: 'none', border: '1.5px dashed #B9C2D0', borderRadius: 10, background: '#FAFBFC', fontSize: 14, fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, cursor: 'pointer' }}>
+      <Camera size={18} color={ds.teal} />{busy ? 'Saving the photo…' : label}
+      <input type="file" accept="image/jpeg,image/png,image/webp" onChange={pick} disabled={busy} style={{ position: 'absolute', width: 1, height: 1, opacity: 0 }} />
+    </label>
   )
 }

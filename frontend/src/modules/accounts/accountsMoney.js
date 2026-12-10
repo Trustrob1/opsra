@@ -27,4 +27,11 @@ export const shortDay = (v) => {
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 }
 
+// 'YYYY-MM-DD' some days after another one (no time zones involved).
+export const addDays = (ymd, n) => {
+  const d = new Date(`${ymd}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + n)
+  return d.toISOString().slice(0, 10)
+}
+
 export const pageText = (offset, size, total) => (total ? `${offset + 1} to ${Math.min(offset + size, total)} of ${total}` : '0')

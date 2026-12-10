@@ -1,6 +1,5 @@
-"""PO-2: supplier bills (record only, compare-and-set) and reorder suggestions."""
+"""PO-2: reorder suggestions. (Supplier bills are tested in test_accounts_2.py.)"""
 import pytest
-from app.services import supplier_bill_service as bills
 from app.services import purchase_order_service as po
 
 
@@ -35,46 +34,6 @@ class _Q:
 class _DB:
     def __init__(self, **tables): self.tables = {k: [dict(r) for r in v] for k, v in tables.items()}
     def table(self, name): return _Q(self, name)
-
-
-def _db():
-    return _DB(suppliers=[{"id": "s1", "name": "John King"}],
-               purchase_orders=[{"id": "p1", "number": "PO-0001", "supplier_id": "s1", "location_id": "l1", "status": "ordered"}])
-
-
-def test_bill_follows_the_order_supplier_and_validates():
-    db = _db()
-    b = bills.create(db, "o1", "u1", {"po_id": "p1", "amount": "10200000", "bill_date": "2026-12-01", "due_date": "2026-12-15"})
-    assert b["supplier_name"] == "John King" and b["po_number"] == "PO-0001" and b["amount"] == 10200000.0 and b["status"] == "open"
-    with pytest.raises(bills.StockError):
-        bills.create(db, "o1", "u1", {"supplier_id": "s1", "amount": "0"})
-    with pytest.raises(bills.StockError):
-        bills.create(db, "o1", "u1", {"supplier_id": "s1", "amount": "5", "bill_date": "2026-12-10", "due_date": "2026-12-01"})
-    with pytest.raises(bills.StockError):
-        bills.create(db, "o1", "u1", {"amount": "5"})                       # no supplier and no order
-
-
-def test_pay_once_only():
-    db = _db()
-    b = bills.create(db, "o1", "u1", {"supplier_id": "s1", "amount": "5000"})
-    paid = bills.pay(db, "o1", b["id"], {"paid_at": "2026-12-02", "note": "Bank transfer"})
-    assert paid["status"] == "paid" and paid["paid_note"] == "Bank transfer"
-    with pytest.raises(bills.StockError) as e:
-        bills.pay(db, "o1", b["id"], {})
-    assert e.value.status == 409
-    with pytest.raises(bills.StockError):
-        bills.void(db, "o1", b["id"])
-
-
-def test_list_totals_and_overdue_first():
-    db = _db()
-    a = bills.create(db, "o1", "u1", {"supplier_id": "s1", "amount": "100", "bill_date": "2020-01-01", "due_date": "2020-02-01"})
-    bills.create(db, "o1", "u1", {"supplier_id": "s1", "amount": "50", "bill_date": "2099-01-01", "due_date": "2099-02-01"})
-    c = bills.create(db, "o1", "u1", {"supplier_id": "s1", "amount": "25"})
-    bills.pay(db, "o1", c["id"], {})
-    out = bills.list_bills(db, "o1")
-    assert out["open_count"] == 2 and out["open_total"] == 150.0 and out["overdue_count"] == 1
-    assert out["items"][0]["id"] == a["id"] and out["items"][-1]["status"] == "paid"
 
 
 def _stock_db():

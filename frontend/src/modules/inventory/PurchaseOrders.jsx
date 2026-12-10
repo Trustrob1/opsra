@@ -10,11 +10,13 @@ import { ds } from '../../utils/ds'
 import {
   getSuppliers, createSupplier, updateSupplier, getPurchaseOrders, getPurchaseOrder, createPurchaseOrder, updatePurchaseOrder,
   orderPurchaseOrder, receivePurchaseOrder, closePurchaseOrder, cancelPurchaseOrder, stockError,
-  getReorderSuggestions, getBills,
+  getReorderSuggestions,
 } from '../../services/inventory.service'
 import { card, lab, inp, btnP, btnG, btnDanger, disabled, errBox, naira, sizeText, units } from './stockUi'
 import { ProductSearch } from './StockForms'
-import SupplierBills from './SupplierBills'   // PO-2
+import BillForm from '../accounts/BillForm'   // ACCOUNTS-2: supplier bills live in Accounts; the same form opens here
+import { getExpenseSetup } from '../../services/expenses.service'
+import { useIsMobile } from '../../hooks/useIsMobile'
 import { printOrder, whatsappLink, mailLink } from './printOrder'
 import { getInvoiceSettings } from '../../services/invoices.service'
 
@@ -36,16 +38,18 @@ export default function PurchaseOrders({ locations, onChanged }) {
   const [suppliers, setSuppliers] = useState([])
   const [sel, setSel] = useState('')
   const [detail, setDetail] = useState(null)
-  const [mode, setMode] = useState('view')   // view | new | edit | suppliers | bills
+  const [mode, setMode] = useState('view')   // view | new | edit | suppliers
   const [business, setBusiness] = useState('')
-  const [bill, setBill] = useState({ ok: false, open: 0, prefill: null })   // PO-2: bills are for managers; the Inventory Manager just does not see them
+  const [canBill, setCanBill] = useState(false)      // only those who may record bills see the button
+  const [billFor, setBillFor] = useState(null)       // { po_id, supplier_id, amount }
+  const isMobile = useIsMobile()
   const [err, setErr] = useState('')
   const [msg, setMsg] = useState('')
 
   const loadList = useCallback(() => getPurchaseOrders().then((r) => setList(r?.items || [])).catch((e) => { setList([]); setErr(stockError(e)) }), [])
   const loadSuppliers = useCallback(() => getSuppliers().then((r) => setSuppliers(r?.items || [])).catch(() => setSuppliers([])), [])
-  const loadBillCount = useCallback(() => getBills('open').then((r) => setBill((b) => ({ ...b, ok: true, open: r?.open_count || 0 }))).catch(() => setBill((b) => ({ ...b, ok: false }))), [])
-  useEffect(() => { loadList(); loadSuppliers(); loadBillCount(); getInvoiceSettings().then((x) => setBusiness(x?.business_name || '')).catch(() => {}) }, [loadList, loadSuppliers, loadBillCount])
+  useEffect(() => { getExpenseSetup().then((s) => setCanBill(!!s.me.bills_record)).catch(() => setCanBill(false)) }, [])
+  useEffect(() => { loadList(); loadSuppliers(); getInvoiceSettings().then((x) => setBusiness(x?.business_name || '')).catch(() => {}) }, [loadList, loadSuppliers])
   useEffect(() => {
     if (!sel) return undefined
     let live = true
@@ -63,7 +67,6 @@ export default function PurchaseOrders({ locations, onChanged }) {
         <div style={head}>Purchase orders</div>
         <button type="button" style={btnP} onClick={() => { setMode('new'); setSel(''); setDetail(null); setErr(''); setMsg('') }}><Plus size={16} />New purchase order</button>
         <button type="button" style={btnG} onClick={() => { setMode('suppliers'); setErr('') }}>Suppliers ({activeSuppliers.length})</button>
-        {bill.ok && <button type="button" style={btnG} onClick={() => { setBill((b) => ({ ...b, prefill: null })); setMode('bills'); setErr('') }}>Supplier bills{bill.open ? ` (${bill.open} unpaid)` : ''}</button>}
         {list === null && <small style={{ color: ds.gray }}>Loading…</small>}
         {list && list.length === 0 && <small style={{ color: ds.gray }}>No orders yet. Make one when you order from a supplier, then receive it when the goods arrive.</small>}
         {(list || []).map((o) => (
@@ -79,13 +82,14 @@ export default function PurchaseOrders({ locations, onChanged }) {
         {err && <div role="alert" style={errBox}>{err}</div>}
         {msg && <div role="status" style={{ ...errBox, background: '#EAF7EE', borderColor: '#BFE3CB', color: '#1A7A40' }}>{msg}</div>}
         {mode === 'suppliers' ? <Suppliers suppliers={suppliers} onChanged={loadSuppliers} onClose={() => setMode('view')} />
-          : mode === 'bills' ? <SupplierBills key={bill.prefill?.po_id || 'list'} suppliers={suppliers} orders={list || []} prefill={bill.prefill} onChanged={loadBillCount} onClose={() => setMode('view')} />
           : mode === 'new' || mode === 'edit' ? <OrderForm key={mode + (detail?.id || '')} locations={locations} suppliers={activeSuppliers} initial={mode === 'edit' ? detail : null}
             onSaved={(o) => changed(o, mode === 'edit' ? 'Order saved.' : `${o.number} ${o.status === 'draft' ? 'saved as a draft' : 'placed'}.`)} onCancel={() => setMode('view')} onSuppliers={() => setMode('suppliers')} />
-            : detail ? <OrderView key={detail.id + detail.status + detail.units_received} order={detail} onChanged={changed} onEdit={() => setMode('edit')} onError={setErr} business={business} canBill={bill.ok}
-                onBill={(o) => { setBill((b) => ({ ...b, prefill: o })); setMode('bills'); setErr('') }} />
+            : detail ? <OrderView key={detail.id + detail.status + detail.units_received} order={detail} onChanged={changed} onEdit={() => setMode('edit')} onError={setErr} business={business} canBill={canBill}
+                onBill={(o) => { setBillFor(o); setErr(''); setMsg('') }} />
               : <div style={{ ...card, color: ds.gray }}>{sel ? 'Loading…' : 'Pick an order, or make a new one.'}</div>}
       </div>
+      {billFor && <BillForm prefill={billFor} isMobile={isMobile} onClose={() => setBillFor(null)}
+        onSaved={(x) => { setBillFor(null); setMsg(x.state === 'waiting' ? 'Bill sent for approval. See it in Accounts, under Bills.' : 'Bill saved. See it in Accounts, under Bills.') }} />}
     </div>
   )
 }

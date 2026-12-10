@@ -57,7 +57,6 @@ from app.services import stock_request_service as move_requests   # STOCK-4
 from app.services import stock_count_service as counts   # COUNT-1
 from app.services import purchase_order_service as po   # PO-1
 from app.services import barcode_service as barcodes   # BARCODE-1
-from app.services import supplier_bill_service as bills   # PO-2
 from app.services import product_category_service as pcats   # INV-CAT-1
 from app.services import discount_service as discounts   # DISCOUNT-1
 from app.services import plan_gate_service as plan_gate
@@ -786,52 +785,7 @@ async def get_reorder_suggestions(location_id: UUID, org: dict = Depends(_handle
         return _fail(e)
 
 
-class BillIn(_Strict):
-    supplier_id: Optional[UUID] = None
-    po_id: Optional[UUID] = None
-    bill_number: Optional[str] = Field(None, max_length=60)
-    amount: str = Field(..., max_length=20)
-    bill_date: Optional[str] = Field(None, max_length=10)
-    due_date: Optional[str] = Field(None, max_length=10)
-    note: Optional[str] = Field(None, max_length=500)
-
-
-class BillPayIn(_Strict):
-    paid_at: Optional[str] = Field(None, max_length=10)
-    note: Optional[str] = Field(None, max_length=300)
-
-
-@router.get("/inventory/bills")
-async def get_bills(status_: Optional[Literal["open", "paid", "void"]] = Query(None, alias="status"), po_id: Optional[UUID] = None,
-                    org: dict = Depends(_manager), db=Depends(get_supabase)):
-    return ok(data=bills.list_bills(db, _org_id(org), status_, str(po_id) if po_id else None))
-
-
-@router.post("/inventory/bills", status_code=201)
-async def post_bill(body: BillIn, org: dict = Depends(_manager), db=Depends(get_supabase)):
-    try:
-        data = body.model_dump()
-        for k in ("supplier_id", "po_id"):
-            data[k] = str(data[k]) if data.get(k) else None
-        return ok(data=bills.create(db, _org_id(org), _uid(org), data))
-    except stock.StockError as e:
-        return _fail(e)
-
-
-@router.post("/inventory/bills/{bill_id}/pay")
-async def post_bill_pay(bill_id: UUID, body: BillPayIn, org: dict = Depends(_manager), db=Depends(get_supabase)):
-    try:
-        return ok(data=bills.pay(db, _org_id(org), str(bill_id), body.model_dump()))
-    except stock.StockError as e:
-        return _fail(e)
-
-
-@router.post("/inventory/bills/{bill_id}/void")
-async def post_bill_void(bill_id: UUID, org: dict = Depends(_manager), db=Depends(get_supabase)):
-    try:
-        return ok(data=bills.void(db, _org_id(org), str(bill_id)))
-    except stock.StockError as e:
-        return _fail(e)
+# ACCOUNTS-2: supplier bills moved to /api/v1/accounts/bills (routers/accounts.py), with approval and part payments.
 
 
 @router.get("/inventory/purchase-orders/{po_id}")

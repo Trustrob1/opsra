@@ -45,6 +45,9 @@ const ACCOUNT_KEYS = [
   { key: 'expenses_view_all', label: 'See all expenses',        sub: '' },
   { key: 'expenses_approve',  label: 'Approve expenses',        sub: 'Never their own' },
   { key: 'expenses_settings', label: 'Change account settings', sub: '' },
+  { key: 'cash_handle',       label: 'Handle petty cash and bank deposits', sub: 'Top up, count, record deposits' },
+  { key: 'bills_record',      label: 'Record supplier bills',   sub: '' },
+  { key: 'bills_pay',         label: 'Pay supplier bills',      sub: 'Record that a bill was paid' },
 ]
 const isHotel = () => { try { return window.localStorage.getItem('opsra_vertical') === 'hospitality' } catch { return false } }
 

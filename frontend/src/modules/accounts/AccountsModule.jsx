@@ -1,14 +1,18 @@
 /**
  * frontend/src/modules/accounts/AccountsModule.jsx
- * ACCOUNTS-1 — Accounts: expenses (record, approve, mark paid) and their settings. The server decides who may do what.
+ * ACCOUNTS-1/2 — Accounts: expenses, supplier bills, cash (petty cash and bank deposits) and settings.
+ * The server decides who may do what; the tabs shown follow the same permissions.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { ChevronLeft, ChevronRight, Plus, ReceiptText, Search, Settings } from 'lucide-react'
+import { ChevronLeft, ChevronRight, FileText, Plus, ReceiptText, Search, Settings, Wallet } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { card, inp, btnP, btnG, disabled } from '../invoices/invoiceUi'
 import { getExpenseSetup, listExpenses, expError } from '../../services/expenses.service'
-import { ErrorBox, Pill, OWED } from './accountsUi'
+import { listBills } from '../../services/accounts.service'
+import { ErrorBox, Pill, Stat, OWED } from './accountsUi'
+import BillsView from './BillsView'
+import CashView from './CashView'
 import ExpenseForm from './ExpenseForm'
 import ExpenseDetail from './ExpenseDetail'
 import AccountSettings from './AccountSettings'
@@ -20,22 +24,14 @@ const VIEWS = [['all', 'All'], ['waiting', 'Waiting approval'], ['to_pay', 'To p
 const COLS = '62px minmax(0,1.7fr) minmax(0,1.1fr) minmax(0,.9fr) minmax(0,.8fr) minmax(0,.9fr) 100px 90px 22px'
 const cut = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }
 
-function Stat({ label, value, sub, color, small }) {
-  return (
-    <div style={{ ...card, padding: '12px 16px', minWidth: 0 }}>
-      <div style={{ fontSize: 13, color: ds.gray, fontWeight: 600 }}>{label}</div>
-      <div style={{ fontSize: small ? 19 : 22, fontWeight: 800, color: color || ds.dark, marginTop: 2 }}>{value}</div>
-      {sub && <div style={{ fontSize: 12.5, color: ds.gray }}>{sub}</div>}
-    </div>
-  )
-}
 const many = (n) => `${n} expense${n === 1 ? '' : 's'}`
 
 export default function AccountsModule() {
   const isMobile = useIsMobile()
   const [setup, setSetup] = useState(null)
   const [fatal, setFatal] = useState('')
-  const [tab, setTab] = useState('expenses')
+  const [picked, setTab] = useState('')
+  const [billStats, setBillStats] = useState(null)
   const [view, setView] = useState('all')
   const [q, setQ] = useState('')
   const [dq, setDq] = useState('')
@@ -49,14 +45,19 @@ export default function AccountsModule() {
   const [note, setNote] = useState('')
 
   useEffect(() => { getExpenseSetup().then(setSetup).catch((e) => setFatal(expError(e, 'Could not load Accounts. Please refresh.'))) }, [])
+  const can = setup?.me
+  const seesExpenses = !!can && (can.record || can.view_all)
+  const seesBills = !!can && (can.bills_view || can.approve)
+  useEffect(() => { if (seesBills) listBills({ limit: 1 }).then((r) => setBillStats(r.stats)).catch(() => {}) }, [seesBills])
   useEffect(() => { const t = setTimeout(() => { setDq(q.trim()); setOffset(0) }, 300); return () => clearTimeout(t) }, [q])
   useEffect(() => {
+    if (!seesExpenses) return undefined
     let live = true
     listExpenses({ view, q: dq, ...filters, limit: PAGE, offset })
       .then((r) => { if (live) { setData(r); setErr('') } })
       .catch((e) => { if (live) setErr(expError(e, 'Could not load expenses. Please refresh.')) })
     return () => { live = false }
-  }, [view, dq, filters, offset, tick])
+  }, [seesExpenses, view, dq, filters, offset, tick])
   const reload = useCallback(() => setTick((t) => t + 1), [])
   const close = useCallback(() => { setAdding(false); setOpenId(null) }, [])
   const pickView = (v) => { setView(v); setOffset(0) }
@@ -71,18 +72,20 @@ export default function AccountsModule() {
   const items = data?.items || []
   const total = data?.total || 0
   const today = new Date(`${setup.today}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
-  const tabs = [['expenses', 'Expenses', ReceiptText], ...(me.settings ? [['settings', 'Settings', Settings]] : [])]
+  const tabs = [...(seesExpenses ? [['expenses', 'Expenses', ReceiptText]] : []), ...(seesBills ? [['bills', 'Bills', FileText]] : []),
+    ...(me.cash_view ? [['cash', 'Cash', Wallet]] : []), ...(me.settings ? [['settings', 'Settings', Settings]] : [])]
+  const tab = tabs.some(([id]) => id === picked) ? picked : tabs[0]?.[0]
 
   const segment = tabs.length > 1 && (
-    <div role="tablist" style={{ display: 'flex', gap: 2, padding: 3, background: '#EEF0F4', borderRadius: 10, flex: 'none' }}>
+    <div role="tablist" style={{ display: 'flex', gap: 2, padding: 3, background: '#EEF0F4', borderRadius: 10, flex: isMobile ? '1 1 100%' : 'none', minWidth: 0 }}>
       {tabs.map(([id, label, icon]) => {
         const Icon = icon
         const on = tab === id
-        const badge = id === 'expenses' && me.approve ? stats?.waiting.count : 0
+        const badge = id === 'expenses' ? (me.approve ? stats?.waiting.count : 0) : id === 'bills' ? (billStats?.overdue.count || 0) + (me.approve ? billStats?.waiting || 0 : 0) : 0
         return (
           <button key={id} type="button" role="tab" aria-selected={on} onClick={() => setTab(id)}
-            style={{ flex: isMobile ? 1 : 'none', minHeight: 36, padding: '0 14px', border: 0, borderRadius: 7, background: on ? '#fff' : 'transparent', boxShadow: on ? '0 1px 2px rgba(16,24,40,.12)' : 'none', fontFamily: ds.fontDm, fontSize: 14, fontWeight: 700, color: on ? ds.dark : ds.gray, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7 }}>
-            <Icon size={15} />{label}
+            style={{ flex: isMobile ? 1 : 'none', minHeight: 36, padding: isMobile ? '0 6px' : '0 14px', border: 0, borderRadius: 7, background: on ? '#fff' : 'transparent', boxShadow: on ? '0 1px 2px rgba(16,24,40,.12)' : 'none', fontFamily: ds.fontDm, fontSize: 14, fontWeight: 700, color: on ? ds.dark : ds.gray, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7 }}>
+            {!isMobile && <Icon size={15} />}{label}
             {badge > 0 && <span style={{ background: '#B54708', color: '#fff', borderRadius: 999, minWidth: 18, height: 18, padding: '0 4px', fontSize: 11.5, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{badge}</span>}
           </button>
         )
@@ -162,6 +165,10 @@ export default function AccountsModule() {
           <div style={{ display: 'flex' }}>{segment}</div>
           <AccountSettings setup={setup} isMobile={isMobile} onSaved={(s) => { setSetup(s); reload() }} onCategories={(categories) => { setSetup((s) => ({ ...s, categories, departments: [...new Set([...s.departments, ...categories.map((c) => c.department)])] })); reload() }} />
         </>
+      ) : tab === 'bills' ? (
+        <BillsView setup={setup} isMobile={isMobile} segment={segment} onStats={setBillStats} />
+      ) : tab === 'cash' ? (
+        <CashView setup={setup} isMobile={isMobile} segment={segment} />
       ) : (
         <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, padding: '12px 14px', borderBottom: `1px solid ${ds.border}` }}>

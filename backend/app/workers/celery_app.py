@@ -190,6 +190,7 @@ celery_app = Celery(
         "app.workers.demo_reminder_worker",   # ← M01-7
         "app.workers.booking_payment_worker", # ← BOOKING-3A
         "app.workers.hotel_online_worker",    # ← HOSP-3
+        "app.workers.bill_reminder_worker",   # ← ACCOUNTS-2
         "app.workers.lead_graduation_worker", # ← M01-10a
         "app.workers.lead_nurture_worker",    # ← M01-10a
         "app.workers.daily_briefing_worker",  # ← M01-10b
@@ -434,6 +435,12 @@ celery_app.conf.beat_schedule = {
     "booking_payment_sweep": {
         "task": "app.workers.booking_payment_worker.run_booking_payment_sweep",
         "schedule": crontab(minute="*/2"),
+    },
+
+    # ACCOUNTS-2: supplier bills coming due - daily 07:15 UTC = 08:15 WAT
+    "bill_reminders": {
+        "task": "app.workers.bill_reminder_worker.run_bill_reminders",
+        "schedule": crontab(minute=15, hour=7),
     },
 
     # HOSP-3: online hotel payments + hold expiry + waitlist - every 2 minutes

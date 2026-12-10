@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import io
 import logging
+import re
 import secrets
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
@@ -30,9 +31,11 @@ PAID_FROM = ("till_cash", "petty_cash", "bank_transfer", "card")
 PAID_FROM_LABEL = {"till_cash": "Till cash", "petty_cash": "Petty cash", "bank_transfer": "Bank transfer", "card": "Card"}
 OUT_OF_TILL = ("waiting", "approved")          # the cash has left the drawer unless rejected or cancelled
 VIEWS = ("all", "waiting", "to_pay", "paid", "rejected", "cancelled")
-PERMS = ("expenses_record", "expenses_view_all", "expenses_approve", "expenses_settings")
+PERMS = ("expenses_record", "expenses_view_all", "expenses_approve", "expenses_settings", "cash_handle", "bills_record", "bills_pay")
 DEFAULT_SETTINGS = {"approval_on": True, "approval_above": 50000, "approver": "owner_manager", "till_cash_on": True,
-                    "petty_cash_on": False, "receipt_required_on": True, "receipt_above": 5000}
+                    "petty_cash_on": False, "receipt_required_on": True, "receipt_above": 5000,
+                    "petty_float": 0, "petty_warn_below": 0, "petty_keeper_id": None, "bank_accounts": [],
+                    "bill_approval_on": True, "bill_remind_days": 3, "bill_remind_to": "owner_manager"}
 HOTEL_DEPARTMENTS = ["Food and drinks", "Rooms", "Shared", "Owner costs"]
 GENERAL_DEPARTMENTS = ["Operations", "Shared", "Owner costs"]
 HOTEL_CATEGORIES = [("Food ingredients", "Food and drinks", "5100"), ("Drinks bought", "Food and drinks", "5110"),
@@ -109,20 +112,27 @@ def caps(org_ctx: dict, settings: Optional[dict] = None) -> dict:
     template = role.get("template") or ""
     p = role.get("permissions") or {}
     if template == "affiliate_partner":
-        return {"record": False, "view_all": False, "approve": False, "settings": False, "pay": False}
+        return {k: False for k in ("record", "view_all", "approve", "settings", "pay", "cash", "cash_view", "bills_record",
+                                   "bills_pay", "bills_view")}
     boss = template == "owner" or p.get("is_admin") is True
     manager = template == "ops_manager"
     approver = (settings or DEFAULT_SETTINGS).get("approver")
     approve = boss or p.get("expenses_approve") is True or (manager and approver == "owner_manager")
     view_all = boss or manager or approve or p.get("expenses_view_all") is True
-    return {"record": boss or manager or p.get("expenses_record") is True,
+    # ACCOUNTS-2: petty cash, deposits and supplier bills
+    cash = boss or manager or p.get("cash_handle") is True
+    bills_record = boss or manager or p.get("bills_record") is True
+    bills_pay = boss or manager or p.get("bills_pay") is True
+    return {"cash": cash, "cash_view": cash or view_all, "bills_record": bills_record, "bills_pay": bills_pay,
+            "bills_view": bills_record or bills_pay or view_all,
+            "record": boss or manager or p.get("expenses_record") is True,
             "view_all": view_all, "approve": approve,
             "settings": boss or p.get("expenses_settings") is True,
             "pay": boss or manager or approve}
 
 
 def _require_access(c: dict) -> None:
-    if not (c["record"] or c["view_all"] or c["settings"]):
+    if not (c["record"] or c["view_all"] or c["settings"] or c["cash"] or c["bills_view"]):
         raise _forbidden("You don't have access to Accounts.")
 
 
@@ -132,8 +142,9 @@ def get_settings(db, org_id: str) -> dict:
     rows = _rows(db.table("expense_settings").select("*").eq("org_id", org_id).limit(1).execute())
     row = rows[0] if rows else {}
     out = {k: (row.get(k) if row.get(k) is not None else v) for k, v in DEFAULT_SETTINGS.items()}
-    out["approval_above"] = float(out["approval_above"])
-    out["receipt_above"] = float(out["receipt_above"])
+    for k in ("approval_above", "receipt_above", "petty_float", "petty_warn_below"):
+        out[k] = float(out[k])
+    out["bank_accounts"] = [str(x) for x in (out.get("bank_accounts") or [])]
     return out
 
 
@@ -189,7 +200,11 @@ def setup(db, org_ctx: dict) -> dict:
     categories = list_categories(db, org_id, hotel)
     methods = [m for m in PAID_FROM if not (m == "till_cash" and not settings["till_cash_on"])
                and not (m == "petty_cash" and not settings["petty_cash_on"])]
-    out = {"me": {**c, "id": org_ctx.get("id")}, "settings": settings, "categories": categories,
+    staff = []
+    if c["cash"] or c["settings"]:   # who looks after the box, and who took cash to the bank
+        staff = [{"id": u["id"], "name": u.get("full_name") or u.get("email") or "Staff"}
+                 for u in _rows(db.table("users").select("id, full_name, email").eq("org_id", org_id).order("full_name").execute())]
+    out = {"me": {**c, "id": org_ctx.get("id")}, "staff": staff, "settings": settings, "categories": categories,
            "departments": _departments(hotel, categories),
            "paid_from": [{"key": m, "label": PAID_FROM_LABEL[m]} for m in methods],
            "today": inv.today().isoformat(), "business": _business_name(db, org_id), "roles": []}
@@ -211,7 +226,25 @@ def save_settings(db, org_ctx: dict, data: dict) -> dict:
     if not caps(org_ctx, settings)["settings"]:
         raise _forbidden("You can't change account settings.")
     row = {k: data[k] for k in DEFAULT_SETTINGS if data.get(k) is not None}
-    for k in ("approval_above", "receipt_above"):
+    if "petty_keeper_id" in data and not data.get("petty_keeper_id"):
+        row["petty_keeper_id"] = None
+    elif row.get("petty_keeper_id") and not _rows(db.table("users").select("id").eq("org_id", org_id)
+                                                  .eq("id", row["petty_keeper_id"]).limit(1).execute()):
+        raise _err("Choose someone on your team.", "petty_keeper_id")
+    if "bank_accounts" in row:
+        names: list = []
+        for x in row["bank_accounts"]:
+            n = _text(x, 60, "bank_accounts")
+            if n and n.lower() not in [y.lower() for y in names]:
+                if re.search(r"\d{7,}", n.replace(" ", "")):   # a name only: account numbers are never kept
+                    raise _err("Give the account a name, without the account number.", "bank_accounts")
+                names.append(n)
+        row["bank_accounts"] = names[:20]
+    if row.get("bill_remind_days") is not None and not 0 <= int(row["bill_remind_days"]) <= 30:
+        raise _err("Remind between 0 and 30 days before.", "bill_remind_days")
+    if row.get("bill_remind_to") not in (None, "owner", "owner_manager"):
+        raise _err("Choose who is reminded.", "bill_remind_to")
+    for k in ("approval_above", "receipt_above", "petty_float", "petty_warn_below"):
         if k in row:
             row[k] = float(_amount(row[k], k, allow_zero=True))
     if row.get("approver") not in (None, "owner", "owner_manager"):
@@ -288,7 +321,7 @@ def _clean_photo(data: bytes) -> bytes:
 def upload_receipt(db, org_ctx: dict, data: bytes) -> dict:
     org_id = org_ctx["org_id"]
     c = caps(org_ctx, get_settings(db, org_id))
-    if not (c["record"] or c["pay"]):
+    if not (c["record"] or c["pay"] or c["cash"] or c["bills_record"]):
         raise _forbidden("You can't add receipts.")
     body = _clean_photo(data)
     path = f"{org_id}/{org_ctx.get('id')}/{secrets.token_hex(12)}.jpg"

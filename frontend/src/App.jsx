@@ -850,7 +850,7 @@ function AppShell() {
   const _departmentId = user?.roles?.department_id ?? null
   // ACCOUNTS-1: who sees Accounts
   const canAccounts = _userTemplate !== 'affiliate_partner' && (['owner', 'ops_manager'].includes(_userTemplate)
-    || ['is_admin', 'expenses_record', 'expenses_view_all', 'expenses_approve', 'expenses_settings'].some((k) => user?.roles?.permissions?.[k] === true))
+    || ['is_admin', 'expenses_record', 'expenses_view_all', 'expenses_approve', 'expenses_settings', 'cash_handle', 'bills_record', 'bills_pay'].some((k) => user?.roles?.permissions?.[k] === true))
   const visibleNav = NAV.filter(item => {
     // HOSP-1: the hotel menu belongs to hospitality businesses; they see it instead of the sales-and-marketing items
     if (item.id === 'hospitality' && !hotelManager) return false   // DASH-2: Home is the owner's and manager's dashboard

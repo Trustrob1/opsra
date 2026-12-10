@@ -50,6 +50,13 @@ class SettingsIn(_Strict):
     receipt_required_on: Optional[bool] = None
     receipt_above: Optional[Decimal] = Field(None, ge=0)
     record_role_ids: Optional[List[UUID]] = Field(None, max_length=200)
+    petty_float: Optional[Decimal] = Field(None, ge=0)
+    petty_warn_below: Optional[Decimal] = Field(None, ge=0)
+    petty_keeper_id: Optional[UUID] = None
+    bank_accounts: Optional[List[str]] = Field(None, max_length=20)
+    bill_approval_on: Optional[bool] = None
+    bill_remind_days: Optional[int] = Field(None, ge=0, le=30)
+    bill_remind_to: Optional[Literal["owner", "owner_manager"]] = None
 
 
 class CategoryIn(_Strict):
