@@ -30,6 +30,40 @@ const PERMISSION_KEYS = [
   { key: 'manage_tasks',           label: 'Manage All Tasks (Team)',     group: 'Tasks' },
 ]
 
+// ACCOUNTS-1: what someone does in the hotel, and in Accounts. Ticked per role (not per person).
+const HOTEL_KEYS = [
+  { key: 'front_desk',     label: 'Front desk',             sub: 'Bookings, check-in and guest bills' },
+  { key: 'pos_cashier',    label: 'Cashier',                sub: 'Takes payment at a sales point' },
+  { key: 'order_taker',    label: 'Order taker',            sub: 'Takes orders, no money' },
+  { key: 'kitchen',        label: 'Kitchen',                sub: 'Sees and cooks tickets' },
+  { key: 'housekeeping',   label: 'Housekeeping',           sub: 'Rooms and cleaning' },
+  { key: 'hk_supervisor',  label: 'Housekeeping supervisor', sub: 'Checks rooms and marks them clean' },
+  { key: 'storekeeper',    label: 'Storekeeper',            sub: 'Stock and supplies' },
+]
+const ACCOUNT_KEYS = [
+  { key: 'expenses_record',   label: 'Record expenses',         sub: 'Sees only their own' },
+  { key: 'expenses_view_all', label: 'See all expenses',        sub: '' },
+  { key: 'expenses_approve',  label: 'Approve expenses',        sub: 'Never their own' },
+  { key: 'expenses_settings', label: 'Change account settings', sub: '' },
+]
+const isHotel = () => { try { return window.localStorage.getItem('opsra_vertical') === 'hospitality' } catch { return false } }
+
+function TickGroup({ title, keys, perms, onToggle }) {
+  return (
+    <div style={{ marginTop: 16 }}>
+      <div style={{ fontSize: 11, fontWeight: 600, color: '#5B6270', textTransform: 'uppercase', letterSpacing: '0.7px', marginBottom: 10 }}>{title}</div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: 10 }}>
+        {keys.map(k => (
+          <label key={k.key} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, fontSize: 13.5, fontWeight: 600, color: '#1B1F28', cursor: 'pointer' }}>
+            <input type="checkbox" checked={!!perms[k.key]} onChange={() => onToggle(k.key)} style={{ marginTop: 2 }} />
+            <span>{k.label}{k.sub && <span style={{ display: 'block', fontSize: 12, fontWeight: 400, color: '#5B6270' }}>{k.sub}</span>}</span>
+          </label>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 const VALID_TEMPLATES = [
   'owner', 'ops_manager', 'sales_agent',
   'customer_success', 'support_agent', 'finance', 'read_only',
@@ -374,6 +408,10 @@ function RoleModal({ mode, role, onSave, onClose }) {
             </select>
           </>
         )}
+
+        {/* ACCOUNTS-1: hotel work and Accounts */}
+        {!isOwner && isHotel() && <TickGroup title="Hotel" keys={HOTEL_KEYS} perms={perms} onToggle={togglePerm} />}
+        {!isOwner && <TickGroup title="Accounts" keys={ACCOUNT_KEYS} perms={perms} onToggle={togglePerm} />}
 
         {/* Permissions */}
         {!isOwner ? (

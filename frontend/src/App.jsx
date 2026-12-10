@@ -82,6 +82,7 @@ import HousekeepingModule from './modules/hospitality/HousekeepingModule'   // H
 import RestaurantModule from './modules/hospitality/RestaurantModule'   // HOSP-6a
 import DeliveriesModule from './modules/deliveries/DeliveriesModule'    // DELIVERY-1
 import SalesModule from './modules/sales/SalesModule'                   // SALE-1
+import AccountsModule from './modules/accounts/AccountsModule'   // ACCOUNTS-1
 import { getWebchatSettings } from './services/webchat.service'          // WEBCHAT-RESULTS-1: is the chat switched on (the Web chat menu item)
 import BillingModule from './modules/billing/BillingModule'             // ACCOUNT-PLANS AP-3
 import BillingBanner from './modules/billing/BillingBanner'             // ACCOUNT-PLANS AP-3
@@ -91,7 +92,7 @@ import {
   Target, MessageSquare, MessageCircle, Ticket, RefreshCw, BarChart2,
   CheckSquare, Briefcase, ClipboardList, Settings, Bell, Circle,
   Menu, X, Eye, EyeOff, Lock, Mail, Lightbulb, Zap, AlertTriangle,
-  ChevronRight, ChevronLeft, FolderKanban, Layers, CalendarClock, Globe, CreditCard, BookOpen, MessagesSquare, Receipt, Boxes, ShoppingCart, Truck,
+  ChevronRight, ChevronLeft, FolderKanban, Layers, CalendarClock, Globe, CreditCard, BookOpen, MessagesSquare, Receipt, Boxes, ShoppingCart, Wallet, Truck,
   Hotel, CalendarDays, Sparkles, UtensilsCrossed,   // HOSP-1
 } from 'lucide-react'
 import OwnerDashboardPage from './pages/OwnerDashboardPage'
@@ -136,6 +137,7 @@ const NAV = [
   { id: 'renewal',  label: 'Client Subscription',     icon: 'renewal', module: '05', active: true, group: 'operations' },
   { id: 'ops',      label: 'Operations Hub',     icon: 'ops', module: '06', active: true, group: 'operations' },
   { id: 'sales', label: 'Sales', icon: 'sales', module: '19', active: true, group: 'operations' },   // SALE-1
+  { id: 'accounts', label: 'Accounts', icon: 'accounts', module: '21', active: true, group: 'operations' },   // ACCOUNTS-1
   { id: 'invoices', label: 'Invoices', icon: 'invoices', module: '17', active: true, group: 'operations' },   // INV-2
   { id: 'inventory', label: 'Inventory', icon: 'inventory', module: '18', active: true, group: 'operations' },   // STOCK-1
   { id: 'deliveries', label: 'Deliveries', icon: 'deliveries', module: '18', active: true, group: 'operations' },   // DELIVERY-1
@@ -178,6 +180,7 @@ const NAV_ICONS = {
   hospitality: Hotel, 'hosp-res': CalendarDays, 'hosp-hk': Sparkles, 'hosp-rb': UtensilsCrossed,   // HOSP-1
   deliveries: Truck,   // DELIVERY-1
   sales: ShoppingCart,   // SALE-1
+  accounts: Wallet,   // ACCOUNTS-1
 }
 
 // ─── Root ─────────────────────────────────────────────────────────────────────
@@ -845,11 +848,14 @@ function AppShell() {
   // mirrors ReportsModule.jsx's own RBAC gate exactly, so nav visibility
   // and actual page access never disagree.
   const _departmentId = user?.roles?.department_id ?? null
+  // ACCOUNTS-1: who sees Accounts
+  const canAccounts = _userTemplate !== 'affiliate_partner' && (['owner', 'ops_manager'].includes(_userTemplate)
+    || ['is_admin', 'expenses_record', 'expenses_view_all', 'expenses_approve', 'expenses_settings'].some((k) => user?.roles?.permissions?.[k] === true))
   const visibleNav = NAV.filter(item => {
     // HOSP-1: the hotel menu belongs to hospitality businesses; they see it instead of the sales-and-marketing items
     if (item.id === 'hospitality' && !hotelManager) return false   // DASH-2: Home is the owner's and manager's dashboard
     if (item.group === 'hospitality') return isHospitality && _userTemplate !== 'affiliate_partner' && _userTemplate !== 'inventory_manager'
-    if (isHospitality && !['conversations', 'sales', 'invoices', 'inventory', 'tasks', 'reports'].includes(item.id)) return false   // everything else is for other kinds of business
+    if (isHospitality && !['conversations', 'sales', 'accounts', 'invoices', 'inventory', 'tasks', 'reports'].includes(item.id)) return false   // everything else is for other kinds of business
     // STOCK-4: the Inventory Manager sees Inventory and nothing else (the server answers 403 everywhere else)
     if (_userTemplate === 'inventory_manager') return item.id === 'inventory' || item.id === 'deliveries'
     // SCOPE-1: everyone but affiliates; reps see only their own sales there
@@ -862,6 +868,8 @@ function AppShell() {
     if (item.id === 'inventory') return _userTemplate !== 'affiliate_partner'
     // SALE-1: Make a sale goes with Inventory (the page explains when stock is off)
     if (item.id === 'sales') return _userTemplate !== 'affiliate_partner'
+    // ACCOUNTS-1: owners, managers, and roles ticked for Accounts (the server decides again)
+    if (item.id === 'accounts') return canAccounts
     if (isNoCrm) return item.id === 'conversations' || item.id === 'knowledge'
     if (item.id === 'knowledge') return false
     if (item.id === 'ops'     && ['sales_agent', 'affiliate_partner'].includes(_userTemplate)) return false
@@ -899,7 +907,7 @@ function AppShell() {
   // WA-AUTO-1: keep wa_automation orgs on screens they own (WEB-ONLY-1b: and web_chat orgs).
   useEffect(() => {
     if (!isNoCrm) return
-    if (!['conversations', 'knowledge', 'billing', 'admin', 'webchat', 'invoices', 'inventory', 'deliveries', 'sales'].includes(view)) { setView('conversations'); setActiveNav('conversations') }
+    if (!['conversations', 'knowledge', 'billing', 'admin', 'webchat', 'invoices', 'inventory', 'deliveries', 'sales', 'accounts'].includes(view)) { setView('conversations'); setActiveNav('conversations') }
   }, [isNoCrm, view])
   const [selectedLeadId, setSelectedLeadId] = useState(null)
   const [showNotif, setShowNotif]           = useState(false)
@@ -1320,6 +1328,9 @@ function AppShell() {
         {view === 'sales' && _userTemplate !== 'affiliate_partner' && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><SalesModule /></div>
         )}
+        {view === 'accounts' && canAccounts && (
+          <div style={{ animation: 'fadeIn 0.25s ease' }}><AccountsModule /></div>
+        )}
         {view === 'tasks' && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><TaskBoard user={user} onOpenLead={(leadId) =>openLeadProfile(leadId)} /></div>
         )}
@@ -1355,7 +1366,7 @@ function AppShell() {
         {(view === 'superadmin' || view === 'superadmin_health' || view === 'superadmin_create_org') && isPlatformOrg && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><SuperadminShell initial={view === 'superadmin_create_org' ? 'create' : 'health'} /></div>
         )}
-        {!['leads', 'lead-profile', 'demo-queue', 'whatsapp', 'support', 'renewal', 'ops', 'tasks', 'admin', 'conversations', 'commissions', 'superadmin', 'superadmin_create_org', 'superadmin_health', 'reports', 'performance', 'project-planner', 'business-activities', 'event-funnels', 'sites', 'billing', 'knowledge', 'webchat', 'invoices', 'inventory', 'deliveries', 'sales', 'hospitality', 'hosp-res', 'hosp-hk', 'hosp-rb'].includes(view) && (
+        {!['leads', 'lead-profile', 'demo-queue', 'whatsapp', 'support', 'renewal', 'ops', 'tasks', 'admin', 'conversations', 'commissions', 'superadmin', 'superadmin_create_org', 'superadmin_health', 'reports', 'performance', 'project-planner', 'business-activities', 'event-funnels', 'sites', 'billing', 'knowledge', 'webchat', 'invoices', 'inventory', 'deliveries', 'sales', 'accounts', 'hospitality', 'hosp-res', 'hosp-hk', 'hosp-rb'].includes(view) && (
           <ComingSoon navId={view} />
         )}
       </main>

@@ -3,7 +3,8 @@ DAY-CLOSE-1 - end-of-day closing.
 
 For one Lagos day (and optionally one region) the money that should be there, per way of paying:
   expected = receipts paid that day (not voided) - refunds approved that day (RETURNS-1)
-             - refunds recorded on hotel bills that day (LEDGER-1), per method.
+             - refunds recorded on hotel bills that day (LEDGER-1), per method
+             - for cash only, expenses paid out of the till that day (ACCOUNTS-1).
 The person counts what is really there; any difference needs a reason; then the day is closed. Only an owner reopens it.
 Money waiting for an admin's OK is shown, not counted: it counts on the day it is confirmed.
 Store-credit refunds are shown but move no cash, so they stay out of "expected".
@@ -15,6 +16,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Optional
 
+from app.services import expense_service as expenses
 from app.services import invoice_service as inv
 from app.services import inventory_service as stock
 
@@ -101,13 +103,17 @@ def compute(db, org_id: str, d: date, region: str = "") -> dict:
             credit += inv._money(r.get("amount"))
     for h in hotel:
         by_m[h.get("method") if h.get("method") in by_m else "other"]["refunded"] += h["amount"]
+    paid_out = expenses.till_paid_out(db, org_id, d.isoformat(), region)   # ACCOUNTS-1: cash taken from the till
+    out_total = sum((inv._money(e["amount"]) for e in paid_out), Decimal("0"))
+
     lines = []
     for m in METHODS:
         b = by_m[m]
-        if not (b["received"] or b["refunded"]):
+        out = out_total if m == "cash" else Decimal("0")
+        if not (b["received"] or b["refunded"] or out):
             continue
         lines.append({"method": m, "sales": len(b["_inv"]), "received": inv._f(b["received"]), "refunded": inv._f(b["refunded"]),
-                      "expected": inv._f(b["received"] - b["refunded"])})
+                      "paid_out": inv._f(out), "expected": inv._f(b["received"] - b["refunded"] - out)})
 
     names = inv.staff_names(db, org_id, [r.get("recorded_by") for r in receipts])
     reps: dict = {}
@@ -130,7 +136,7 @@ def compute(db, org_id: str, d: date, region: str = "") -> dict:
 
     received = sum((inv._money(r.get("amount")) for r in receipts), Decimal("0"))
     refunded = sum((inv._money(r.get("amount")) for r in refunds), Decimal("0")) + sum((h["amount"] for h in hotel), Decimal("0"))
-    return {"day": d.isoformat(), "region": region, "lines": lines, "by_rep": by_rep,
+    return {"day": d.isoformat(), "region": region, "lines": lines, "by_rep": by_rep, "paid_out": paid_out,
             "summary": {"sales": len({r.get("invoice_id") or r["id"] for r in receipts}), "total_sold": inv._f(received),
                         "refunds": inv._f(refunded), "store_credit": inv._f(credit), "unpaid": inv._f(unpaid)},
             "waiting": {"count": len(waiting), "amount": inv._f(sum((inv._money(w.get("amount")) for w in waiting), Decimal("0")))}}
@@ -173,7 +179,7 @@ def close_day(db, org_ctx: dict, day, region: str, counts: dict) -> dict:
         if raw in (None, ""):
             raise _bad(f"Enter what was counted for {l['method'].replace('_', ' ')}.", "counts")
         counted = inv._money(raw)
-        if counted < 0:
+        if counted < 0 and inv._money(l["expected"]) >= 0:   # below zero only when more left the till than came in
             raise _bad("A counted amount can't be negative.", "counts")
         diff = counted - inv._money(l["expected"])
         reason = str(c.get("reason") or "").strip()[:300]
@@ -181,7 +187,7 @@ def close_day(db, org_ctx: dict, day, region: str, counts: dict) -> dict:
             raise _bad(f"Say why {l['method'].replace('_', ' ')} is {'short' if diff < 0 else 'over'} by ₦{abs(float(diff)):,.2f}.", "counts")
         lines.append({**l, "counted": inv._f(counted), "difference": inv._f(diff), "reason": reason or None})
     row = {"org_id": org_id, "day": d.isoformat(), "region": region, "status": "closed", "lines": lines,
-           "summary": {**live["summary"], "by_rep": live["by_rep"], "waiting": live["waiting"]},
+           "summary": {**live["summary"], "by_rep": live["by_rep"], "waiting": live["waiting"], "paid_out": live["paid_out"]},
            "closed_by": org_ctx.get("id"), "closed_at": inv._now_iso(), "reopened_by": None, "reopened_at": None}
     if rec:
         db.table("day_closings").update(row).eq("org_id", org_id).eq("id", rec["id"]).eq("status", "open").execute()

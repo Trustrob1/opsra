@@ -782,7 +782,7 @@ async def cancel_return(return_id: UUID, org: dict = Depends(get_current_org), d
 
 class DayCountIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    counted: Decimal = Field(..., ge=0, le=Decimal("999999999999"))
+    counted: Decimal = Field(..., ge=Decimal("-999999999999"), le=Decimal("999999999999"))   # ACCOUNTS-1: the service allows below zero only for cash paid out
     reason: Optional[str] = Field(None, max_length=300)
 
 

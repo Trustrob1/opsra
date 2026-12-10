@@ -1,6 +1,7 @@
 /**
  * frontend/src/modules/sales/DayClose.jsx
- * DAY-CLOSE-1 — Sales > End of day: what should be there per way of paying (receipts minus refunds), what was counted,
+ * DAY-CLOSE-1 — Sales > End of day: what should be there per way of paying (receipts minus refunds, and for cash minus
+ * expenses paid from the till, ACCOUNTS-1), what was counted,
  * the difference and why, then Close the day. Owners and operations managers; only an owner reopens a closed day.
  */
 import { useCallback, useEffect, useState } from 'react'
@@ -8,14 +9,20 @@ import { ds } from '../../utils/ds'
 import { getDayClose, getDayHistory, closeDay, reopenDay, apiError } from '../../services/invoices.service'
 import { naira, niceDate, todayYmd, METHOD_LABEL, card, lab, inp, btnP, btnG, disabled } from '../invoices/invoiceUi'
 import { useRegions } from '../invoices/useRegions'
+import { money } from '../accounts/accountsMoney'
+import { useIsMobile } from '../../hooks/useIsMobile'
 
-const row = { display: 'flex', gap: 12, alignItems: 'center', padding: '12px 16px', borderBottom: `1px solid ${ds.border}`, minWidth: 640, fontSize: 14.5 }
+const row = { display: 'flex', gap: 10, alignItems: 'center', padding: '12px 14px', borderBottom: `1px solid ${ds.border}`, minWidth: 740, fontSize: 14 }
 const head = { ...row, background: ds.light, color: ds.gray, fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.5px' }
 const diffText = (d) => (Math.abs(d) < 0.005 ? <b style={{ color: ds.green }}>Matches</b> : <b style={{ color: d < 0 ? ds.red : '#C05A00' }}>{d < 0 ? '−' : '+'}{naira(Math.abs(d))}</b>)
-const n = (v) => (v === '' || v == null ? null : Number(v))
+const n = (v) => (v === '' || v === '-' || v == null ? null : Number(v))
+const signed = money   // cash can go below zero when more left the till than came in
+const typed = (v, below) => `${below && v.trim().startsWith('-') ? '-' : ''}${v.replace(/[^\d.]/g, '')}`
+const col = { flex: '1 1 0', minWidth: 84, textAlign: 'right', whiteSpace: 'nowrap' }
 
 export default function DayClose() {
   const regions = useRegions()
+  const isMobile = useIsMobile()
   const [day, setDay] = useState(todayYmd())
   const [region, setRegion] = useState('')
   const [data, setData] = useState(null)
@@ -44,13 +51,25 @@ export default function DayClose() {
   const s = closed ? closed.summary : data.summary
   const byRep = closed ? (closed.summary.by_rep || []) : data.by_rep
   const waiting = closed ? (closed.summary.waiting || data.waiting) : data.waiting
+  const paidOut = (closed ? closed.summary.paid_out : data.paid_out) || []   // ACCOUNTS-1
 
   const run = (fn) => { setBusy(true); setErr(''); fn().then(() => load()).catch((e) => setErr(apiError(e))).finally(() => setBusy(false)) }
   const close = () => run(() => closeDay({ day, region, counts: Object.fromEntries(view.map((l) => [l.method, { counted: l.counted, reason: reasons[l.method] || undefined }])) }))
   const label = (m) => METHOD_LABEL[m] || m
 
+  const countedBox = (l, width) => (
+    <input aria-label={`${label(l.method)} counted`} inputMode="decimal" style={{ ...inp, width, textAlign: 'right' }}
+      value={counts[l.method] ?? ''} onChange={(e) => setCounts({ ...counts, [l.method]: typed(e.target.value, l.expected < 0) })} />
+  )
+  const reasonRow = (l) => l.diff != null && Math.abs(l.diff) >= 0.005 && (closed ? <div style={{ color: ds.gray, fontSize: 13.5 }}>Reason: {l.reason}</div> : (
+    <input aria-label={`Why is ${label(l.method)} ${l.diff < 0 ? 'short' : 'over'}?`} style={inp} maxLength={300}
+      placeholder={`Why is ${label(l.method).toLowerCase()} ${l.diff < 0 ? 'short' : 'over'} by ${naira(Math.abs(l.diff))}?`}
+      value={reasons[l.method] || ''} onChange={(e) => setReasons({ ...reasons, [l.method]: e.target.value })} />
+  ))
+  const pair = (k, v) => <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 14 }}><span style={{ color: ds.gray }}>{k}</span><span>{v}</span></div>
+
   return (
-    <div style={{ display: 'grid', gap: 16 }}>
+    <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'minmax(0,1fr)' }}>
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'end' }}>
         <label><span style={lab}>Day</span><input type="date" style={{ ...inp, width: 'auto' }} max={todayYmd()} value={day} onChange={(e) => e.target.value && setDay(e.target.value)} /></label>
         <label><span style={lab}>Region</span>
@@ -67,40 +86,54 @@ export default function DayClose() {
       )}
 
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start' }}>
-        <div style={{ ...card, flex: '999 1 620px', minWidth: 0, display: 'grid', gap: 12 }}>
+        <div style={{ ...card, flex: '999 1 800px', minWidth: 0, display: 'grid', gap: 12 }}>
           <div style={{ ...lab, marginBottom: 0 }}>{niceDate(day)} by how customers paid</div>
-          {view.length === 0 ? <div style={{ color: ds.gray }}>No money was recorded on this day.</div> : (
+          {view.length === 0 ? <div style={{ color: ds.gray }}>No money was recorded on this day.</div> : isMobile ? view.map((l) => (
+            <div key={l.method} style={{ border: `1.5px solid ${ds.border}`, borderRadius: 12, padding: '10px 14px', display: 'grid', gap: 6 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}><b>{label(l.method)}</b><span style={{ color: ds.gray, fontSize: 13 }}>{l.sales} sale{l.sales === 1 ? '' : 's'}</span></div>
+              {pair('Received', money(l.received))}
+              {l.refunded > 0 && pair('Refunded', money(l.refunded))}
+              {l.paid_out > 0 && pair('Paid out', <b style={{ background: '#FFF8EC', borderRadius: 6, padding: '2px 6px' }}>{money(l.paid_out)}</b>)}
+              {pair('Expected', <b>{signed(l.expected)}</b>)}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, fontSize: 14 }}><span style={{ color: ds.gray }}>Counted</span>{closed ? <span>{signed(l.counted)}</span> : countedBox(l, 150)}</div>
+              {pair('Difference', l.diff == null ? <span style={{ color: ds.gray }}>—</span> : diffText(l.diff))}
+              {reasonRow(l)}
+            </div>
+          )) : (
             <div style={{ overflowX: 'auto', border: `1.5px solid ${ds.border}`, borderRadius: 12 }}>
-              <div style={head}><div style={{ width: 130 }}>Method</div><div style={{ width: 70 }}>Sales</div><div style={{ width: 130, textAlign: 'right' }}>Expected</div>
-                <div style={{ width: 150, textAlign: 'right' }}>Counted</div><div style={{ flex: 1 }}>Difference</div></div>
+              <div style={head}><div style={{ width: 110 }}>How paid</div><div style={col}>Received</div><div style={col}>Refunded</div><div style={col}>Paid out</div>
+                <div style={col}>Expected</div><div style={{ width: 120, textAlign: 'right' }}>Counted</div><div style={{ width: 100, textAlign: 'right' }}>Difference</div></div>
               {view.map((l) => (
                 <div key={l.method}>
                   <div style={row}>
-                    <div style={{ width: 130 }}><b>{label(l.method)}</b></div>
-                    <div style={{ width: 70 }}>{l.sales}</div>
-                    <div style={{ width: 130, textAlign: 'right' }}>{naira(l.expected)}{l.refunded > 0 && <div style={{ color: ds.gray, fontSize: 12 }}>after {naira(l.refunded)} refunded</div>}</div>
-                    <div style={{ width: 150, textAlign: 'right' }}>
-                      {closed ? naira(l.counted) : <input aria-label={`${label(l.method)} counted`} inputMode="decimal" style={{ ...inp, width: 130, textAlign: 'right' }}
-                        value={counts[l.method] ?? ''} onChange={(e) => setCounts({ ...counts, [l.method]: e.target.value.replace(/[^\d.]/g, '') })} />}
+                    <div style={{ width: 110 }}><b>{label(l.method)}</b><div style={{ color: ds.gray, fontSize: 12 }}>{l.sales} sale{l.sales === 1 ? '' : 's'}</div></div>
+                    <div style={col}>{money(l.received)}</div>
+                    <div style={col}>{money(l.refunded)}</div>
+                    <div style={col}>{l.paid_out > 0 ? <b style={{ background: '#FFF8EC', borderRadius: 6, padding: '3px 6px' }}>{money(l.paid_out)}</b> : money(0)}</div>
+                    <div style={col}><b>{signed(l.expected)}</b></div>
+                    <div style={{ width: 120, textAlign: 'right' }}>
+                      {closed ? signed(l.counted) : countedBox(l, 116)}
                     </div>
-                    <div style={{ flex: 1 }}>{l.diff == null ? <span style={{ color: ds.gray }}>—</span> : diffText(l.diff)}</div>
+                    <div style={{ width: 100, textAlign: 'right' }}>{l.diff == null ? <span style={{ color: ds.gray }}>—</span> : diffText(l.diff)}</div>
                   </div>
-                  {l.diff != null && Math.abs(l.diff) >= 0.005 && (
-                    <div style={{ padding: '0 16px 12px', minWidth: 640 }}>
-                      {closed ? <div style={{ color: ds.gray, fontSize: 13.5 }}>Reason: {l.reason}</div> : (
-                        <input aria-label={`Why is ${label(l.method)} ${l.diff < 0 ? 'short' : 'over'}?`} style={inp} maxLength={300}
-                          placeholder={`Why is ${label(l.method).toLowerCase()} ${l.diff < 0 ? 'short' : 'over'} by ${naira(Math.abs(l.diff))}?`}
-                          value={reasons[l.method] || ''} onChange={(e) => setReasons({ ...reasons, [l.method]: e.target.value })} />
-                      )}
-                    </div>
-                  )}
+                  {l.diff != null && Math.abs(l.diff) >= 0.005 && <div style={{ padding: '0 16px 12px', minWidth: 740 }}>{reasonRow(l)}</div>}
+                </div>
+              ))}
+            </div>
+          )}
+          {paidOut.length > 0 && (
+            <div style={{ border: `1.5px solid ${ds.border}`, borderRadius: 12, padding: '10px 16px', maxWidth: 620 }}>
+              <div style={{ ...lab }}>Paid out of the till</div>
+              {paidOut.map((p) => (
+                <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 14, padding: '7px 0', borderTop: '1px solid #EEF0F4', fontSize: 14 }}>
+                  <span style={{ color: ds.gray, minWidth: 0 }}>{p.what}{p.who ? ` · ${p.who}` : ''}{p.waiting ? ' · waiting for approval' : ''}</span><b style={{ whiteSpace: 'nowrap' }}>{money(p.amount)}</b>
                 </div>
               ))}
             </div>
           )}
         </div>
 
-        <div style={{ ...card, flex: '1 1 340px', maxWidth: 440, display: 'grid', gap: 10 }}>
+        <div style={{ ...card, flex: '1 1 340px', maxWidth: 620, display: 'grid', gap: 10 }}>
           <div style={{ ...lab, marginBottom: 0 }}>Day summary</div>
           {[['Sales made', s.sales], ['Total sold', naira(s.total_sold)], ['Refunds', naira(s.refunds)],
             ...(s.store_credit ? [['Refunded as store credit', naira(s.store_credit)]] : []),
