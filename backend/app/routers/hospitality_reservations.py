@@ -23,7 +23,7 @@ import logging
 from typing import Literal, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -31,6 +31,7 @@ from app.database import get_supabase
 from app.dependencies import get_current_org
 from app.models.common import ok
 from app.routers.hospitality import _deny, _fail
+from app.services import hosp_statement_service as statements
 from app.services import hospitality_service as hosp
 from app.services import plan_gate_service as plan_gate
 from app.services import reservation_service as rs
@@ -249,12 +250,16 @@ def check_in(reservation_id: UUID, body: CheckInIn, db=Depends(get_supabase), or
 
 
 @router.post("/hospitality/reservations/{reservation_id}/check-out")
-def check_out(reservation_id: UUID, body: Optional[CheckOutIn] = None, db=Depends(get_supabase), org=Depends(get_current_org)):
+def check_out(reservation_id: UUID, background: BackgroundTasks, body: Optional[CheckOutIn] = None, db=Depends(get_supabase), org=Depends(get_current_org)):
     if not can_front_desk(org):
         return _deny()
     try:
-        return ok(data=rs.check_out(db, _org_id(org), _user_id(org), reservation_id, is_manager=hosp.can_manage(org),
-                                    override_reason=body.override_reason if body else None))
+        done = rs.check_out(db, _org_id(org), _user_id(org), reservation_id, is_manager=hosp.can_manage(org),
+                            override_reason=body.override_reason if body else None)
+        # LEDGER-2: the final statement goes to the guest's email after the reply, and never blocks the check-out
+        if done.get("guest_email"):
+            background.add_task(statements.check_out_copy, _org_id(org), _user_id(org), reservation_id)
+        return ok(data=done)
     except hosp.HospError as e:
         return _fail(e)
 

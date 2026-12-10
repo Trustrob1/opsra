@@ -120,7 +120,7 @@ let _lastUnreadCount = null
 // POLL-401-1: staff notifications are not for the public pages (catalog, chat, pay links ...), and a token the server has refused
 // is not sent again until it changes (a stale token left in the browser made every visit end in a 401 error).
 let _badToken = null
-const _PUBLIC_PATH = /^\/(catalog|shop|c|p|g|pay|b|w|f|log|owner-dashboard)\//
+const _PUBLIC_PATH = /^\/(catalog|shop|c|p|g|pay|b|w|f|log|st|owner-dashboard)\//
 
 async function _pollUnread() {
   try {

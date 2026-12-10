@@ -11,6 +11,9 @@ Voiding an entry or a payment, and refunds: managers only.
   POST /hospitality/reservations/{id}/refunds        {amount_kobo, method, reason}          (manager)
   POST /hospitality/reservations/{id}/keep-money     {reason}   cancelled/no-show only      (manager)
   GET  /hospitality/reservations/{id}/confirmation   message text and a wa.me link
+  GET  /hospitality/reservations/{id}/statement.pdf  the guest's statement, for printing
+  GET  /hospitality/reservations/{id}/statement-share  contacts, private link and WhatsApp message
+  POST /hospitality/reservations/{id}/statement-email  {email?}   email is used only if the booking has none
   POST /hospitality/folio-entries/{id}/void          {reason}                              (manager)
   GET  /hospitality/properties/{id}/payment-accounts            bank accounts and POS terminals (?active=true for the cashier)
   POST /hospitality/properties/{id}/payment-accounts            (manager)
@@ -24,7 +27,7 @@ from __future__ import annotations
 from typing import Literal, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.database import get_supabase
@@ -33,6 +36,7 @@ from app.models.common import ok
 from app.routers.hospitality import _deny, _fail
 from app.routers.hospitality_reservations import _org_id, _user_id, can_front_desk
 from app.services import folio_service as folio
+from app.services import hosp_statement_service as statements
 from app.services import hospitality_service as hosp
 from app.services import plan_gate_service as plan_gate
 
@@ -58,6 +62,10 @@ class PaymentIn(_Strict):
     note: Optional[str] = Field(None, max_length=200)
     payment_account_id: Optional[UUID] = None
     advance: bool = False                       # LEDGER-1: money paid ahead; may be more than the balance
+
+
+class StatementEmailIn(_Strict):
+    email: Optional[str] = Field(None, max_length=200)
 
 
 class KeepIn(_Strict):
@@ -134,6 +142,38 @@ def keep_money(reservation_id: UUID, body: KeepIn, db=Depends(get_supabase), org
         return _deny()
     try:
         return ok(data=folio.keep_money(db, _org_id(org), _user_id(org), reservation_id, body.reason))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.get("/hospitality/reservations/{reservation_id}/statement.pdf")
+def statement_pdf(reservation_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_front_desk(org):
+        return _deny()
+    try:
+        data, name = statements.render_pdf(statements.build(db, _org_id(org), reservation_id))
+    except hosp.HospError as e:
+        return _fail(e)
+    return Response(content=data, media_type="application/pdf",
+                    headers={"Content-Disposition": f'inline; filename="{name}"', "Cache-Control": "private, no-store"})
+
+
+@router.get("/hospitality/reservations/{reservation_id}/statement-share")
+def statement_share(reservation_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_front_desk(org):
+        return _deny()
+    try:
+        return ok(data=statements.share(db, _org_id(org), reservation_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/reservations/{reservation_id}/statement-email")
+def statement_email(reservation_id: UUID, body: StatementEmailIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_front_desk(org):
+        return _deny()
+    try:
+        return ok(data=statements.send_email(db, _org_id(org), _user_id(org), reservation_id, body.email))
     except hosp.HospError as e:
         return _fail(e)
 

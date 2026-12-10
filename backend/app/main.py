@@ -213,6 +213,7 @@ from app.routers import hospitality_guest_services as hospitality_guest_services
 from app.routers import hospitality_guest_calls as hospitality_guest_calls_router  # HOSP-9c
 from app.routers import hospitality_activity as hospitality_activity_router  # HOSP-9d
 from app.routers import public_invoices as public_invoices_router  # INV-3 - the customer's /i/{token} page
+from app.routers import public_statement as public_statement_router  # LEDGER-2 - the guest's /st/{token} statement
 from app.routers import webchat as webchat_router  # WEBCHAT-1
 from app.routers import credits as credits_router  # CREDITS-2
 from app.routers import account_plan as account_plan_router  # ACCOUNT-PLANS AP-2
@@ -338,6 +339,7 @@ app.include_router(public_hotel_router.router,              prefix="/api/v1",   
 app.include_router(public_hotel_router.staff,               prefix="/api/v1",    tags=["hospitality"])  # HOSP-3 - Online booking settings + waitlist; plan feature hospitality
 app.include_router(hospitality_router.router,                  prefix="/api/v1",    tags=["hospitality"])  # HOSP-1 - properties, rooms, rates, settings, onboarding; plan feature hospitality
 app.include_router(public_invoices_router.router,            prefix="/api/v1",    tags=["public_invoices"])  # INV-3 - no login; token is the key
+app.include_router(public_statement_router.router, prefix="/api/v1",         tags=["public_statement"])  # LEDGER-2
 
 
 # ---------------------------------------------------------------------------

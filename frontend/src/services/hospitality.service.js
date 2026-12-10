@@ -70,6 +70,10 @@ export const takePayment       = (rid, body) => api.post(`${R(rid)}/payments`, b
 export const refundGuest       = (rid, body) => api.post(`${R(rid)}/refunds`, body).then(d)
 export const keepMoney         = (rid, reason) => api.post(`${R(rid)}/keep-money`, { reason }).then(d)
 export const getConfirmation   = (rid) => api.get(`${R(rid)}/confirmation`).then(d)
+// LEDGER-2: the guest's statement
+export const getStatementPdf   = (rid) => api.get(`${R(rid)}/statement.pdf`, { responseType: 'blob' }).then((r) => r.data)
+export const getStatementShare = (rid) => api.get(`${R(rid)}/statement-share`).then(d)
+export const emailStatement    = (rid, email) => api.post(`${R(rid)}/statement-email`, { email: email || null }).then(d)
 export const voidEntry         = (eid, reason) => api.post(`/api/v1/hospitality/folio-entries/${eid}/void`, { reason }).then(d)
 export const voidPayment       = (receiptId, reason) => api.post(`/api/v1/hospitality/payments/${receiptId}/void`, { reason }).then(d)
 

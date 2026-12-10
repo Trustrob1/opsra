@@ -15,6 +15,7 @@ import {
   hospError, hospErrorField, toKobo, toNaira,
 } from '../../services/hospitality.service'
 import Ic from './BtnIcon'
+import StatementSend from './StatementSend'
 
 const METHODS = [['cash', 'Cash'], ['pos', 'POS'], ['bank_transfer', 'Bank transfer'], ['ussd', 'USSD'], ['other', 'Other']]
 const money = (k) => nairaShort(toNaira(k))
@@ -300,7 +301,10 @@ export default function ReservationBill({ reservation, version, request, wide, c
   const end = s.ahead.length ? s.ahead[s.ahead.length - 1].left : s.rows.length ? s.rows[s.rows.length - 1].left : 0
   const table = (
     <div style={{ ...card, padding: 0 }} role={wide ? 'table' : undefined} aria-label="Statement">
-      <div style={{ padding: '12px 16px', fontWeight: 700, fontSize: 15, color: ds.dark }}>Statement</div>
+      <div style={{ padding: '10px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <span style={{ fontWeight: 700, fontSize: 15, color: ds.dark }}>Statement</span>
+        {canAct && <StatementSend key={reservationId} reservationId={reservationId} onSent={onChanged} />}
+      </div>
       {wide && <div role="row" style={{ ...cols, padding: '0 16px 6px', fontSize: 11.5, fontWeight: 700, color: ds.gray }}><span role="columnheader">DATE</span><span role="columnheader">ITEM</span><span role="columnheader" style={num}>CHARGE</span><span role="columnheader" style={num}>PAID IN</span><span role="columnheader" style={num}>LEFT</span></div>}
       {s.rows.map((x) => line(x, false))}
       {s.ahead.map((x) => line(x, true))}

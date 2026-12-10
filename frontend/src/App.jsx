@@ -246,6 +246,11 @@ export default function App() {
     const InvoicePublicPage = require('./pages/InvoicePublicPage').default
     return <InvoicePublicPage token={_invMatch[1]} />
   }
+  const _stMatch = window.location.pathname.match(/^\/st\/([A-Za-z0-9_-]{48})$/)   // LEDGER-2: the guest's statement
+  if (_stMatch) {
+    const StatementPublicPage = require('./pages/StatementPublicPage').default
+    return <StatementPublicPage token={_stMatch[1]} />
+  }
   const _payMatch = window.location.pathname.match(/^\/pay\/([A-Za-z0-9_-]{20,80})$/)
   if (_payMatch) {
     const PayLinkPage = require('./pages/PayLinkPage').default
