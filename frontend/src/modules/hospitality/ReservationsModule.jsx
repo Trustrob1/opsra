@@ -14,7 +14,7 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import useAuthStore from '../../store/authStore'
 import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
 import {
-  getOverview, getProperties, getToday, getBlocks, createBlock, deleteBlock, getUnits, hospError,
+  getOverview, getProperties, getToday, getLateArrivals, getBlocks, createBlock, deleteBlock, getUnits, hospError,
   isoToday, addDays, niceDay,
 } from '../../services/hospitality.service'
 import ReservationCalendar from './ReservationCalendar'
@@ -24,10 +24,11 @@ import BookingSaved from './BookingSaved'     // BOOKING-FLOW-1
 import BookingGroupPanel from './BookingGroupPanel'
 import DiscountApprovals from './DiscountApprovals'
 import LateArrivals from './LateArrivals'     // BOOKING-FLOW-2c
-import TodayRow, { Chip, GroupChip, StayingRow } from './TodayRow'     // TODAY-DESK-1
+import { Chip, GroupChip } from './TodayRow'
+import TodayBoard from './TodayBoard'     // TODAY-3
+import { Dialog } from './BookingScreenParts'
 import ReservationSearch from './ReservationSearch'     // TODAY-DESK-1d
 import { ArrowLeft, Plus } from 'lucide-react'
-import { SectionHead, NoneLine } from './SectionHead'
 import RoomsBoard from './RoomsBoard'   // HOSP-8a
 import BookingsTab from './BookingsTab'   // DASH-2
 import { peekNav, clearNav } from './hospNav'
@@ -47,24 +48,15 @@ function Row({ r, onOpen, onOpenGroup }) {
 function TodayTab({ property, refreshKey, onOpen, onOpenGroup, onReviewHolds, counts, canAct, canManage, onChanged, goTab }) {
   const [b, setB] = useState(null)
   const [err, setErr] = useState('')
-  const [lateIds, setLateIds] = useState([])
+  const [lateIds, setLateIds] = useState([])      // guests on the late list are counted there, not under Arriving
+  const [showLate, setShowLate] = useState(false)
+  const phone = useIsMobile()
   useEffect(() => { getToday(property.id).then((x) => { setB(x); setErr('') }).catch((e) => setErr(hospError(e))) }, [property.id, refreshKey])
+  useEffect(() => { getLateArrivals(property.id).then((x) => setLateIds((x.rows || []).map((r) => r.id))).catch(() => setLateIds([])) }, [property.id, refreshKey])
   if (err) return <div style={errBox} role="alert">{err}</div>
   if (!b) return <div style={{ color: ds.gray }}>Loading…</div>
-  // TODAY-DESK-1e: each card is a shortcut to the thing it counts
-  const stillPaying = b.arrivals.filter((r) => r.status === 'held').length
-  const late = b.arrivals.filter((r) => r.check_in < b.date).length
-  const owing = b.departures.filter((r) => r.balance_kobo > 0).length
-  const jump = (id) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ block: 'start' }) }
-  const stat = (label, value, hint, what, go, debt) => (
-    <button type="button" onClick={go} aria-label={`${label} ${value}. ${what}`} style={{ ...card, textAlign: 'left', cursor: 'pointer', font: 'inherit', width: '100%' }}>
-      <span style={lab}>{label}</span>
-      <span style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 22, fontWeight: 700, color: ds.dark }}>{value}</span><span style={{ fontSize: 13.5, color: debt ? '#9B1C1C' : ds.gray, fontWeight: debt ? 700 : 400 }}>{hint}</span>
-      </span>
-    </button>)
   return (
-    <div style={{ display: 'grid', gap: 16 }}>
+    <div style={{ display: 'grid', gap: 12 }}>
       {counts?.group_holds_ended > 0 && (
         <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', background: '#FBE4E4', border: '1px solid #F2B8B8', borderRadius: 12, padding: '12px 16px', fontFamily: ds.fontDm }}>
           <Chip tone="bad">Needs action</Chip>
@@ -74,22 +66,12 @@ function TodayTab({ property, refreshKey, onOpen, onOpenGroup, onReviewHolds, co
       {canManage && <DiscountApprovals property={property} signal={counts?.discount_approvals} onChanged={onChanged} />}
       <GuestCalls property={property} scope="reception" setErr={setErr} signal={counts?.reception_calls} />
       <GuestRequests property={property} scope="desk" setErr={setErr} signal={counts?.desk_requests} />
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
-        {stat('Arriving', b.arrivals.length - late, [stillPaying ? `${stillPaying} still paying` : 'to check in', late ? `${late} late` : ''].filter(Boolean).join(' · '), 'Go to arrivals', () => jump('today-arrivals'))}
-        {stat('Leaving', b.departures.length, owing ? `${owing} ${owing === 1 ? 'owes' : 'owe'} money` : 'to check out', 'Go to departures', () => jump('today-departures'), owing > 0)}
-        {stat('In house', b.in_house, 'guests staying', 'Go to the staying tonight list', () => jump('today-staying'))}
-        {stat('Occupancy', `${b.occupancy_percent}%`, `${b.in_house} of ${b.units} rooms`, 'Open the calendar', () => goTab('calendar'))}
-      </div>
-      <LateArrivals property={property} canAct={canAct} refreshKey={refreshKey} onOpen={onOpen} onChanged={onChanged} onLoaded={setLateIds} />
-      <section id="today-arrivals"><SectionHead kind="arrival" label="Arrivals" count={b.arrivals.length} hint="to check in" />
-        {b.arrivals.filter((r) => !lateIds.includes(r.id)).length === 0 ? <NoneLine>Nobody is due to arrive today.</NoneLine> : b.arrivals.filter((r) => !lateIds.includes(r.id)).map((r) => <TodayRow key={r.id} r={r} kind="arrival" today={b.date} canAct={canAct} canManage={canManage} onOpen={onOpen} onOpenGroup={onOpenGroup} onChanged={onChanged} />)}</section>
-      <section id="today-departures"><SectionHead kind="departure" label="Departures" count={b.departures.length} hint="to check out" />
-        {b.departures.length === 0 ? <NoneLine>Nobody is due to leave today.</NoneLine> : b.departures.map((r) => <TodayRow key={r.id} r={r} kind="departure" today={b.date} canAct={canAct} onOpen={onOpen} onOpenGroup={onOpenGroup} onChanged={onChanged} />)}</section>
-      <section id="today-staying"><SectionHead kind="staying" label="Staying tonight" count={b.staying ? b.staying.length : 0} hint="in house, not leaving today" />
-        {!b.staying || b.staying.length === 0 ? <NoneLine>Nobody else is staying tonight.</NoneLine> : (
-          <div style={{ background: '#fff', border: `1px solid ${ds.border}`, borderRadius: 12, overflow: 'hidden' }}>
-            {b.staying.map((r) => <StayingRow key={r.id} r={r} canAct={canAct} onOpen={onOpen} />)}
-          </div>)}</section>
+      <TodayBoard board={b} canAct={canAct} canManage={canManage} lateIds={lateIds} onOpen={onOpen} onOpenGroup={onOpenGroup} onChanged={onChanged}
+        onShowLate={() => setShowLate(true)} onCalendar={() => goTab('calendar')} />
+      {showLate && (
+        <Dialog title="Late arrivals" phone={phone} width={760} onClose={() => setShowLate(false)}>
+          <LateArrivals property={property} canAct={canAct} refreshKey={refreshKey} onOpen={(id) => { setShowLate(false); onOpen(id) }} onChanged={onChanged} />
+        </Dialog>)}
     </div>
   )
 }

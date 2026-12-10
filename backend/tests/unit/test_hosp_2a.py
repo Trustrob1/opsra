@@ -520,7 +520,7 @@ def test_today_still_loads_when_a_bill_cannot_be_read(env, monkeypatch):
     db, prop, std, suite, units = env
     book(db, prop, std, d(0), d(1), "Bill Broken")
     from app.services import folio_service as folio
-    monkeypatch.setattr(folio, "_view", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
+    monkeypatch.setattr(folio, "_figures", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
     row = rs.today_board(db, ORG, prop["id"])["arrivals"][0]
     assert row["balance_kobo"] is None and row["net_paid_kobo"] is None and row["room_state"] == "ready"
 

@@ -987,8 +987,9 @@ def late_arrivals(db, org_id: str, property_id: Any) -> dict:
     rows = [f[0] for f in found]
     dec = {str(x["id"]): x for x in rs._decorate(rows, rs._all_units(db, org_id, prop["id"]), hosp.list_unit_types(db, org_id, prop["id"]), False)}
     out = []
+    bills = folio.views(db, org_id, rows)
     for r, why, days, ab in found:
-        v = folio._view(db, org_id, r)
+        v = bills.get(str(r["id"])) or folio._view(db, org_id, r)
         d = dec[str(r["id"])]
         out.append({"id": r["id"], "guest_name": d.get("guest_name"), "guest_phone": d.get("guest_phone"), "unit_number": d.get("unit_number"), "type_name": d.get("type_name"),
                     "check_in": r["check_in"], "check_out": r["check_out"], "status": r["status"], "group_id": r.get("group_id"), "source": r.get("source"),

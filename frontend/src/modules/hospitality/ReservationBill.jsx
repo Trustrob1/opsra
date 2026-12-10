@@ -134,7 +134,7 @@ export default function ReservationBill({ reservation, version, request, phone, 
   useEffect(() => {
     if (!request || !f || request.n === asked.current) return
     asked.current = request.n
-    if (request.mode === 'pay') openPay(); else if (request.mode === 'refund') openRefund()
+    if (request.mode === 'pay') openPay(); else if (request.mode === 'charge') open_('charge'); else if (request.mode === 'refund') openRefund()
     else if (request.mode === 'refund-out') {      // before check-out: what the hotel would still hold once the guest leaves
       const today = isoToday()
       openRefund(today > reservation.check_in && today < reservation.check_out ? f.left_kobo : f.free_kobo)    // leaving early drops the unused nights

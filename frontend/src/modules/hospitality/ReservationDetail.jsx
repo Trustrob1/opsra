@@ -5,7 +5,7 @@
  * LEDGER-4: it fills the whole screen. A fixed header carries the main actions and a More menu; the money is across the top, the
  * statement beside the guest, stay and history cards. Phones: the main buttons sit at the bottom. Forms open in a box on top.
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowLeft, ChevronDown, MoreHorizontal } from 'lucide-react'
 import ReservationBill from './ReservationBill'
@@ -28,7 +28,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
   const [err, setErr] = useState('')
   const [field, setField] = useState('')
   const [busy, setBusy] = useState(false)
-  const [mode, setModeRaw] = useState(initialMode)  // '' | checkin | checkout | holding | dates | move | cancel | noshow (TODAY-DESK-1: the Today list can open it in checkin)
+  const [mode, setModeRaw] = useState(['pay', 'charge', 'move'].includes(initialMode) ? '' : initialMode)  // '' | checkin | checkout | holding | dates | move | cancel | noshow (TODAY-DESK-1: the Today list can open it in checkin)
   const [request, setRequest] = useState(null)      // asks the money part to open or close a form
   const [tab, setTab] = useState('bill')            // phones
   const [more, setMore] = useState(false)
@@ -89,6 +89,16 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
       }
     } finally { setBusy(false) }
   }
+
+  // TODAY-3: the Today screen can open the booking straight on a payment, an extra or a room move
+  const started = useRef(false)
+  useEffect(() => {
+    if (!r || started.current) return
+    started.current = true
+    if (initialMode === 'move') openMove()
+    else if (initialMode === 'pay' || initialMode === 'charge') ask(initialMode)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, when the booking has loaded
+  }, [r])
 
   const closeForm = () => { setMode(''); setNeedOverride(false); setErr('') }
   // the page behind stays put while the booking is open

@@ -119,6 +119,48 @@ def _view(db, org_id: str, r: dict) -> dict:
     return f
 
 
+BATCH = 50           # bookings read together
+PAGE_CAP = 1000      # the most rows the database hands back in one read
+
+
+def _rows_by_stay(db, org_id: str, table: str, cols: str, ids: list) -> dict:
+    """{reservation id: its rows} for a batch of bookings. If the batch fills a whole page some rows may be missing,
+    so each booking in it is then read on its own."""
+    def read(wanted):
+        return rs._rows(db.table(table).select(cols).eq("org_id", org_id).in_("reservation_id", wanted).execute())
+    rows = read(ids)
+    if len(rows) >= PAGE_CAP and len(ids) > 1:
+        rows = [row for one in ids for row in read([one])]
+    out: dict = {}
+    for row in rows:
+        out.setdefault(str(row.get("reservation_id")), []).append(row)
+    return out
+
+
+def views(db, org_id: str, reservations: list) -> dict:
+    """TODAY-3: the bill figures of many bookings, keyed by reservation id, read in batches (not two reads per booking).
+    A booking whose bill cannot be read is left out. Same numbers as get_folio."""
+    out: dict = {}
+    for i in range(0, len(reservations), BATCH):
+        part = reservations[i:i + BATCH]
+        ids = [str(r["id"]) for r in part]
+        try:
+            entries = _rows_by_stay(db, org_id, "folio_entries", ENTRY_COLS + ", reservation_id", ids)
+            receipts = _rows_by_stay(db, org_id, "receipts", pay.RECEIPT_LIST_COLS + ", public_token, payment_account_label, reservation_id", ids)
+        except Exception:
+            logger.warning("bills for a batch of bookings could not be read", exc_info=True)
+            continue
+        for r in part:
+            rid = str(r["id"])
+            try:
+                es = sorted(entries.get(rid, []), key=lambda e: str(e.get("created_at")))
+                rc = sorted(receipts.get(rid, []), key=lambda x: str(x.get("paid_at")))
+                out[rid] = _figures(r, es, rc)
+            except Exception:
+                logger.warning("a booking's bill could not be worked out", exc_info=True)
+    return out
+
+
 def get_folio(db, org_id: str, reservation_id: Any) -> dict:
     r = rs._reservation(db, org_id, reservation_id)
     return _view(db, org_id, r)

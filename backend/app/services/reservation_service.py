@@ -341,7 +341,6 @@ def calendar(db, org_id: str, property_id: Any, start: Any, days: int = 14) -> d
                         "reason": b.get("reason")} for b in blocks]}
 
 
-DESK_ROWS_MAX = 100      # the Today list only works out money and room state for this many bookings
 
 
 def _desk_extras(db, org_id: str, property_id: Any, rows: list, units: list) -> dict:
@@ -356,15 +355,15 @@ def _desk_extras(db, org_id: str, property_id: Any, rows: list, units: list) -> 
         logger.warning("today: could not read who is still in a room", exc_info=True)
         occupied = set()
     out = {}
-    for r in rows[:DESK_ROWS_MAX]:
+    bills = folio.views(db, org_id, rows)                   # TODAY-3: every booking, read in batches
+    for r in rows:
         extra = {"balance_kobo": None, "net_paid_kobo": None, "room_state": None}
-        try:
-            f = folio._view(db, org_id, r)
+        f = bills.get(str(r["id"]))
+        if f is not None:
             extra["balance_kobo"] = max(0, int(f["balance_kobo"]))
             extra["net_paid_kobo"] = int(f["net_paid_kobo"])
-        except Exception:
-            logger.warning("today: bill for a booking could not be read", exc_info=True)
         u = by_unit.get(str(r.get("unit_id")))
+        extra["floor"] = (u or {}).get("floor")
         if u is not None and r.get("status") in ("confirmed", "held"):
             if u.get("hk_status") == "out_of_service" or not u.get("is_active", True):
                 extra["room_state"] = "out_of_service"
@@ -383,6 +382,18 @@ def _desk_extras(db, org_id: str, property_id: Any, rows: list, units: list) -> 
     return out
 
 
+def _group_names(db, org_id: str, rows: list) -> dict:
+    ids = sorted({str(r["group_id"]) for r in rows if r.get("group_id")})
+    if not ids:
+        return {}
+    try:
+        found = _rows(db.table("booking_groups").select("id, name").eq("org_id", org_id).in_("id", ids).execute())
+        return {str(g["id"]): g.get("name") for g in found if g.get("name")}
+    except Exception:
+        logger.warning("today: group names could not be read", exc_info=True)
+        return {}
+
+
 def today_board(db, org_id: str, property_id: Any, today: Optional[date] = None, can_view_id: bool = False) -> dict:
     prop = _property(db, org_id, property_id)
     today = today or today_for(prop)
@@ -397,7 +408,9 @@ def today_board(db, org_id: str, property_id: Any, today: Optional[date] = None,
     active_units = [u for u in units if u.get("is_active", True)]
     staying = sorted([r for r in in_house if r not in departures], key=lambda r: (str(r.get("check_out")), str(r.get("guest_name") or "").lower()))   # TODAY-DESK-1f: in a room tonight, not leaving today
     extras = _desk_extras(db, org_id, prop["id"], arrivals + departures + staying, units)
-    dec = lambda rows: [{**x, **extras.get(str(x["id"]), {})} for x in _decorate(rows, units, types, can_view_id)]
+    groups = _group_names(db, org_id, arrivals)
+    dec = lambda rows: [{**x, **extras.get(str(x["id"]), {}), **({"group_name": groups[str(x["group_id"])]} if x.get("group_id") and str(x["group_id"]) in groups else {})}
+                        for x in _decorate(rows, units, types, can_view_id)]
     return {"date": today.isoformat(), "arrivals": dec(arrivals), "departures": dec(departures), "staying": dec(staying), "in_house": len(in_house),
             "units": len(active_units), "occupancy_percent": round(100 * len(in_house) / len(active_units)) if active_units else 0}
 
