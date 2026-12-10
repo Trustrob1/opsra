@@ -63,7 +63,7 @@ def no_recipe_sales(db, org_id: str, property_id: Any, day: date) -> list:
             continue
         x = by.setdefault(str(r["menu_item_id"]), {"menu_item_id": str(r["menu_item_id"]), "name": r.get("name"), "outlet": r.get("outlet"), "quantity": 0, "revenue_kobo": 0})
         x["quantity"] += int(r.get("quantity") or 0)
-        x["revenue_kobo"] += int(r.get("quantity") or 0) * int(r.get("price_kobo") or 0)
+        x["revenue_kobo"] += 0 if r.get("comp") else int(r.get("quantity") or 0) * int(r.get("price_kobo") or 0)
     return sorted(by.values(), key=lambda x: (-x["quantity"], str(x["name"]).lower()))
 
 

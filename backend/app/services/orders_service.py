@@ -106,7 +106,7 @@ def totals(lines: list, charge_lines: list) -> dict:
     """{subtotal_kobo, charges: [{name, percent, amount_kobo, inclusive}], total_kobo}. Void lines are ignored. A charge line set to
     'room' never applies to food and drink. Inclusive lines show the tax already inside the prices and add nothing."""
     live = [ln for ln in lines if ln.get("status") != "void"]
-    amount = lambda ln: int(ln.get("price_kobo") or 0) * int(ln.get("quantity") or 0)    # noqa: E731
+    amount = lambda ln: 0 if ln.get("comp") else int(ln.get("price_kobo") or 0) * int(ln.get("quantity") or 0)    # noqa: E731
     sub = sum(amount(ln) for ln in live)
     food = sum(amount(ln) for ln in live if ln.get("outlet") != "bar")
     drinks = sum(amount(ln) for ln in live if ln.get("outlet") == "bar")
@@ -130,7 +130,8 @@ def totals(lines: list, charge_lines: list) -> dict:
 def _line_view(ln: dict) -> dict:
     return {"id": ln["id"], "menu_item_id": ln.get("menu_item_id"), "name": ln.get("name"), "outlet": ln.get("outlet"),
             "price_kobo": int(ln.get("price_kobo") or 0), "quantity": int(ln.get("quantity") or 0),
-            "amount_kobo": int(ln.get("price_kobo") or 0) * int(ln.get("quantity") or 0), "note": ln.get("note"),
+            "amount_kobo": 0 if ln.get("comp") else int(ln.get("price_kobo") or 0) * int(ln.get("quantity") or 0), "note": ln.get("note"),
+            "comp": bool(ln.get("comp")),
             "status": ln.get("status"), "wasted": bool(ln.get("wasted")), "void_reason": ln.get("void_reason"),
             "sent_at": ln.get("sent_at"), "ready_at": ln.get("ready_at"), "served_at": ln.get("served_at")}
 
@@ -352,7 +353,8 @@ def add_line(db, org_id: str, user_id: Optional[str], order_id: Any, body: dict)
         raise _state(f"{item['name']} isn't sold in {order.get('section_name') or 'this section'}.")
     lines = _lines(db, org_id, order["id"])
     live = [ln for ln in lines if ln["status"] != "void"]
-    same = next((ln for ln in live if ln["status"] == "new" and str(ln.get("menu_item_id")) == str(item["id"]) and (ln.get("note") or None) == note), None)
+    same = next((ln for ln in live if ln["status"] == "new" and not ln.get("comp") and str(ln.get("menu_item_id")) == str(item["id"])
+                 and (ln.get("note") or None) == note), None)
     unsent_same = sum(int(ln["quantity"]) for ln in live if ln["status"] == "new" and str(ln.get("menu_item_id")) == str(item["id"]))
     if not same and len(live) >= MAX_LINES:
         raise _bad(f"An order can have up to {MAX_LINES} lines. Start a second order.", "menu_item_id")
@@ -386,6 +388,8 @@ def set_quantity(db, org_id: str, user_id: Optional[str], line_id: Any, quantity
     _need_open(order)
     if ln["status"] != "new":
         raise _state("This item has already been sent. Void it and add it again to change it.")
+    if ln.get("comp"):
+        raise _state("This item is complimentary. Add another one to order more.")
     qty = hosp._int(quantity, "quantity", 1, 99)
     if ln.get("menu_item_id"):
         others = sum(int(x["quantity"]) for x in _lines(db, org_id, order["id"]) if x["id"] != ln["id"] and x["status"] == "new" and str(x.get("menu_item_id")) == str(ln["menu_item_id"]))
@@ -506,6 +510,15 @@ def in_house(db, org_id: str, property_id: Any) -> list:
     return out
 
 
+def _close_free(db, org_id: str, user_id: Optional[str], order: dict, s: dict) -> dict:
+    """A fully complimentary order is closed with no money: it still goes to the kitchen or bar and its stock still leaves."""
+    _send_new(db, org_id, user_id, order)
+    due = [ln for ln in _lines(db, org_id, order["id"]) if ln["status"] != "void" and _deduct_mode(s, ln["outlet"]) == "paid"]
+    _take(db, org_id, user_id, order["property_id"], due, "other", f"Restaurant order #{order['number']} (complimentary)")
+    _patch_order(db, org_id, order["id"], {"status": "paid", "total_kobo": 0, "charges": [], "settled_by": user_id, "settled_at": _now()})
+    return get_order(db, org_id, order["id"])
+
+
 def settle(db, org_id: str, user_id: Optional[str], order_id: Any, body: dict) -> dict:
     order = _order(db, org_id, order_id)
     _need_open(order)
@@ -518,6 +531,8 @@ def settle(db, org_id: str, user_id: Optional[str], order_id: Any, body: dict) -
     s = hosp.get_settings(db, org_id, order["property_id"])
     t = totals(lines, s.get("charge_lines") or [])
     if t["total_kobo"] <= 0:
+        if all(ln.get("comp") for ln in lines if ln["status"] != "void"):       # REPORTS-4a: everything is complimentary
+            return _close_free(db, org_id, user_id, order, s)
         raise _bad("There is nothing to pay on this order.", "lines")
     acct, res = None, None
     if mode == "pay":                                                           # every check before anything is saved

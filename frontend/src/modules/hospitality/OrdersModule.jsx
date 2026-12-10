@@ -7,7 +7,7 @@
  * Managers, front desk and cashiers take and settle orders; kitchen staff only see tickets and move them on.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { MapPin, Martini, CookingPot, Search, Plus, Send, Banknote, BedDouble, Printer, Check, ChevronDown, ChevronLeft, Ban, X, Trash2 } from 'lucide-react'
+import { MapPin, Martini, CookingPot, Search, Plus, Send, Banknote, Gift, BedDouble, Printer, Check, ChevronDown, ChevronLeft, Ban, X, Trash2 } from 'lucide-react'
 import { pill } from './tabPill'
 import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, btnG, btnDanger, disabled, errBox, naira } from '../inventory/stockUi'
@@ -21,10 +21,11 @@ import { NOTE_CHIPS, hasChip, toggleChip, sendLabel, rememberedPoint, rememberPo
 import { clip } from './listStyles'
 import {
   getOpenOrders, getOrder, addOrderLine, setOrderLineQty, voidOrderLine, sendOrder, settleOrder, deliverOrder, voidOrder, deleteOrder,
-  setOrderLineNote, getKitchen, setLineStatus, getInHouse, getMenu, getSalesPoints, getPaymentAccounts, hospError, toNaira,
+  getOrderComp, setOrderLineNote, getKitchen, setLineStatus, getInHouse, getMenu, getSalesPoints, getPaymentAccounts, hospError, toNaira,
 } from '../../services/hospitality.service'
 import { printBill, printSlip } from './printBill'
 import GuestOrders from './GuestOrders'
+import { OrderComp, CompApprovals } from './Complimentary'
 import { Badge } from './PendingBadge'
 
 const tap = { minHeight: 44 }
@@ -51,7 +52,7 @@ function NewOrder({ property, info, point, phone, onClose, onOpen }) {
     </Dialog>)
 }
 
-export function OrdersTab({ property, setErr, counts = {} }) {
+export function OrdersTab({ property, setErr, counts = {}, canManage }) {
   const phone = useIsMobile()
   const [data, setData] = useState(null)
   const [info, setInfo] = useState(null)                 // the sales points this person may use
@@ -117,6 +118,7 @@ export function OrdersTab({ property, setErr, counts = {} }) {
   return (
     <div style={{ display: 'grid', gap: 10 }}>
       {!full && <GuestOrders property={property} setErr={setErr} onChanged={load} signal={counts.guest_orders} />}
+      {!full && canManage && <CompApprovals property={property} signal={data} kind="order" onChanged={load} />}
       {!full && (
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           {pills && (
@@ -172,10 +174,14 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
   const [noteId, setNoteId] = useState('')              // the unsent dish whose note is being written
   const [note, setNote] = useState('')
   const [side, setSide] = useState('menu')              // on a phone, while adding: the menu or the order
+  const [comp, setComp] = useState({ waiting: [], manager: false })
+  const [freeing, setFreeing] = useState(false)         // the "Make complimentary" window
   const reload = useCallback(() => getOrder(orderId).then(setOrder).catch((e) => setFail(hospError(e))), [orderId])
   const sectionId = order ? order.section_id || '' : null
   useEffect(() => { if (sectionId !== null && adding) getMenu(property.id, false, sectionId || null).then(setMenu).catch(() => {}) }, [property.id, sectionId, adding])
   useEffect(() => { reload() }, [reload, tick])
+  const isOpen = order?.status === 'open'
+  useEffect(() => { if (isOpen) getOrderComp(orderId).then(setComp).catch(() => {}) }, [orderId, isOpen, tick, order?.total_kobo])
   useEffect(() => { getPaymentAccounts(property.id, true).then(setAccounts).catch(() => setAccounts([])) }, [property.id])
   const isAdding = adding && (!order || order.status === 'open')
   useEffect(() => { onMode?.(isAdding) }, [isAdding, onMode])
@@ -198,6 +204,9 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
   const serveAll = () => act(async () => { for (const l of readyLines) await setLineStatus(l.id, 'served') })
   // one blue button: the next thing to do with this order
   const next = !open ? null : order.unsent > 0 ? 'send' : canDeliver ? 'deliver' : readyLines.length > 0 ? 'serve' : live.length > 0 && !taker ? 'pay' : 'add'
+  const allFree = live.length > 0 && live.every((l) => l.comp)
+  const canFree = open && live.some((l) => !l.comp && Number(l.price_kobo) > 0)
+  const closeFree = () => act(() => settleOrder(order.id, { mode: 'pay', method: 'cash' }))
   const saveNote = (lid, text) => act(() => setOrderLineNote(lid, text))
   const voidable = live.some((l) => ['sent', 'preparing', 'ready', 'served'].includes(l.status))
   const togglePay = () => setPanel(panel === 'pay' ? '' : 'pay')
@@ -210,7 +219,8 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
   const more = [
     ...(live.length > 0 ? [{ key: 'bill', label: 'Print bill', icon: <Printer size={15} />, run: () => printBill(order) }] : []),
     ...(order.in_kitchen > 0 ? [{ key: 'slip', label: 'Print slip', icon: <Printer size={15} />, run: () => printSlip(order) }] : []),
-    ...(!taker && open && order.outlet !== 'room_service' && live.length > 0 ? [{ key: 'room', label: 'Charge to room', icon: <BedDouble size={15} />, run: openRoom }] : []),
+    ...(canFree ? [{ key: 'free', label: 'Make complimentary', icon: <Gift size={15} />, run: () => setFreeing(true) }] : []),
+    ...(!taker && open && order.outlet !== 'room_service' && live.length > 0 && !allFree ? [{ key: 'room', label: 'Charge to room', icon: <BedDouble size={15} />, run: openRoom }] : []),
     ...(!taker && open && voidable ? [{ key: 'void', label: voiding ? 'Stop voiding items' : 'Void an item', icon: <Ban size={15} />, run: () => { setVoiding((v) => !v); setVoidId('') } }] : []),
     ...(!taker && open && !empty ? [{ key: 'cancel', label: 'Cancel order', icon: <X size={15} />, danger: true, run: () => setPanel('cancel') }] : []),
   ]
@@ -228,6 +238,8 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
             <span style={{ minWidth: 0 }}><strong>{l.name}</strong>
               {l.note && noteId !== l.id && <span style={{ display: 'block', color: '#7A5300', fontSize: 13, fontWeight: 700 }}>{l.note}</span>}
               {open && l.status === 'new' && <span style={{ display: 'block', color: ds.gray, fontSize: 12.5 }}>to {l.made_at}</span>}
+              {l.comp && <span style={{ display: 'block', color: '#136B3A', fontSize: 12.5, fontWeight: 700 }}>Complimentary · worth {money(l.price_kobo * l.quantity)}</span>}
+              {open && !l.comp && comp.waiting.includes(l.id) && <span style={{ display: 'block', color: '#7A5300', fontSize: 12.5, fontWeight: 700 }}>Complimentary: waiting for a manager</span>}
               {narrow && <span style={{ display: 'block' }}><Dot k={l.status} /></span>}</span>
             {!narrow && <><span style={{ color: ds.gray, fontSize: 13 }}>{l.outlet === 'bar' ? 'Bar' : 'Kitchen'}</span><span><Dot k={l.status} /></span></>}
             <span style={{ textAlign: 'right' }}>{money(l.amount_kobo)}</span>
@@ -321,9 +333,10 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
       {next === 'send' && <button type="button" style={primary} disabled={busy} onClick={() => act(() => sendOrder(order.id))}><Send size={16} aria-hidden="true" />{sendLabel(live)}</button>}
       {next === 'deliver' && <button type="button" style={primary} disabled={busy} onClick={() => act(() => deliverOrder(order.id))}><Check size={16} aria-hidden="true" />Delivered to room {order.room_number}: charge the bill</button>}
       {next === 'serve' && <button type="button" style={primary} disabled={busy} onClick={serveAll}><Check size={16} aria-hidden="true" />Mark served</button>}
-      {next === 'pay' && <button type="button" style={primary} disabled={busy} onClick={togglePay}><Banknote size={16} aria-hidden="true" />Take payment</button>}
+      {next === 'pay' && !allFree && <button type="button" style={primary} disabled={busy} onClick={togglePay}><Banknote size={16} aria-hidden="true" />Take payment</button>}
+      {next === 'pay' && allFree && <button type="button" style={primary} disabled={busy} onClick={closeFree}><Check size={16} aria-hidden="true" />Close order (complimentary)</button>}
       {open && !isAdding && <button type="button" style={next === 'add' ? primary : outlineBtn} onClick={() => setAdding(true)}><Plus size={16} aria-hidden="true" />Add items</button>}
-      {!taker && open && live.length > 0 && next !== 'pay' && <button type="button" style={outlineBtn} onClick={togglePay}><Banknote size={16} aria-hidden="true" />Take payment</button>}
+      {!taker && open && live.length > 0 && next !== 'pay' && !allFree && <button type="button" style={outlineBtn} onClick={togglePay}><Banknote size={16} aria-hidden="true" />Take payment</button>}
       {!open && live.length > 0 && <button type="button" style={outlineBtn} onClick={() => printBill(order)}><Printer size={16} aria-hidden="true" />Print bill</button>}
       {taker && open && live.length > 0 && order.unsent === 0 && !canDeliver && <span style={{ color: ds.gray, fontSize: 13 }}>A cashier takes the payment.</span>}
       <span style={{ flex: 1 }} />
@@ -346,6 +359,8 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
         {live.length > 0 && totals}
         {notes}
         {forms}
+        {freeing && <OrderComp order={order} waiting={comp.waiting} manager={comp.manager} phone={phone} onClose={() => setFreeing(false)}
+          onDone={(r) => { setFreeing(false); if (r?.order) setOrder((o) => ({ ...o, ...r.order })); getOrderComp(order.id).then(setComp).catch(() => {}); onChanged?.() }} />}
       </div>
       {actions}
     </ListFrame>)

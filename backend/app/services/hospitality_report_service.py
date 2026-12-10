@@ -98,14 +98,14 @@ def _sales(db, org_id: str, pid: str, start: date, end: date) -> dict:
               if (recon._lagos_day(o.get("settled_at")) or date.min) >= start and (recon._lagos_day(o.get("settled_at")) or date.max) <= end]
     lines = []
     if orders:
-        lines = [ln for ln in rs._rows(db.table("pos_order_lines").select("order_id, menu_item_id, name, outlet, price_kobo, quantity, status").eq("org_id", org_id)
+        lines = [ln for ln in rs._rows(db.table("pos_order_lines").select("order_id, menu_item_id, name, outlet, price_kobo, quantity, status, comp").eq("org_id", org_id)
                                        .in_("order_id", [str(o["id"]) for o in orders]).execute()) if ln.get("status") != "void"]
     cats = {str(m["id"]): m.get("category") for m in rs._rows(db.table("menu_items").select("id, category").eq("org_id", org_id).eq("property_id", pid).execute())}
     by_outlet = {k: 0 for k in OUTLET}
     sections: dict = {}
     dishes: dict = {}
     for ln in lines:
-        amt = _int(ln.get("price_kobo")) * _int(ln.get("quantity"))
+        amt = 0 if ln.get("comp") else _int(ln.get("price_kobo")) * _int(ln.get("quantity"))
         out = ln.get("outlet") if ln.get("outlet") in by_outlet else "restaurant"
         by_outlet[out] += amt
         sec = cats.get(str(ln.get("menu_item_id"))) or "No section"

@@ -24,6 +24,7 @@ import BookingForm from './BookingForm'
 import BookingSaved from './BookingSaved'     // BOOKING-FLOW-1
 import BookingGroupPanel from './BookingGroupPanel'
 import DiscountApprovals from './DiscountApprovals'
+import { CompApprovals } from './Complimentary'
 import LateArrivals from './LateArrivals'     // BOOKING-FLOW-2c
 import { Chip, GroupChip } from './TodayRow'
 import TodayBoard from './TodayBoard'     // TODAY-3
@@ -67,6 +68,7 @@ function TodayTab({ property, refreshKey, onOpen, onOpenGroup, onReviewHolds, co
           <button type="button" style={{ ...btnP, minHeight: 40, marginLeft: 'auto' }} onClick={onReviewHolds}>Review them</button>
         </div>)}
       {canManage && <DiscountApprovals property={property} signal={counts?.discount_approvals} onChanged={onChanged} />}
+      {canManage && <CompApprovals property={property} signal={counts} onChanged={onChanged} />}
       <GuestCalls property={property} scope="reception" setErr={setErr} signal={counts?.reception_calls} />
       <GuestRequests property={property} scope="desk" setErr={setErr} signal={counts?.desk_requests} />
       </div>

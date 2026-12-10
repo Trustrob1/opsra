@@ -103,10 +103,10 @@ def _revenue(db, org_id: str, pid: str, day: date, tonight: list) -> dict:
               if recon._lagos_day(o.get("settled_at")) == day]
     by = {k: 0 for k in OUTLET}
     if orders:
-        for ln in rs._rows(db.table("pos_order_lines").select("order_id, outlet, price_kobo, quantity, status").eq("org_id", org_id)
+        for ln in rs._rows(db.table("pos_order_lines").select("order_id, outlet, price_kobo, quantity, status, comp").eq("org_id", org_id)
                            .in_("order_id", [str(o["id"]) for o in orders]).execute()):
             if ln.get("status") != "void" and ln.get("outlet") in by:
-                by[ln["outlet"]] += _int(ln.get("price_kobo")) * _int(ln.get("quantity"))
+                by[ln["outlet"]] += 0 if ln.get("comp") else _int(ln.get("price_kobo")) * _int(ln.get("quantity"))
     mini = sum(_int(c.get("total_kobo")) for c in rs._rows(db.table("minibar_checks").select("total_kobo, billed, checked_at").eq("org_id", org_id).eq("property_id", pid).eq("billed", True)
                                                           .gt("checked_at", (start - timedelta(seconds=1)).isoformat()).lt("checked_at", end.isoformat()).execute())
                if recon._lagos_day(c.get("checked_at")) == day)

@@ -4,7 +4,7 @@
  * The server decides who may do what; the tabs shown follow the same permissions.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { ChevronLeft, ChevronRight, FileText, Plus, ReceiptText, Search, Settings, Wallet } from 'lucide-react'
+import { BarChart3, ChevronLeft, ChevronRight, FileText, Plus, ReceiptText, Search, Settings, Wallet } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { card, inp, btnP, btnG, disabled } from '../invoices/invoiceUi'
@@ -16,6 +16,7 @@ import CashView from './CashView'
 import ExpenseForm from './ExpenseForm'
 import ExpenseDetail from './ExpenseDetail'
 import AccountSettings from './AccountSettings'
+import ReportsView from './ReportsView'
 import { money, shortDay, pageText } from './accountsMoney'
 
 const PAGE = 25
@@ -73,7 +74,7 @@ export default function AccountsModule() {
   const total = data?.total || 0
   const today = new Date(`${setup.today}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
   const tabs = [...(seesExpenses ? [['expenses', 'Expenses', ReceiptText]] : []), ...(seesBills ? [['bills', 'Bills', FileText]] : []),
-    ...(me.cash_view ? [['cash', 'Cash', Wallet]] : []), ...(me.settings ? [['settings', 'Settings', Settings]] : [])]
+    ...(me.cash_view ? [['cash', 'Cash', Wallet]] : []), ...(me.reports ? [['reports', 'Reports', BarChart3]] : []), ...(me.settings ? [['settings', 'Settings', Settings]] : [])]
   const tab = tabs.some(([id]) => id === picked) ? picked : tabs[0]?.[0]
 
   const segment = tabs.length > 1 && (
@@ -169,6 +170,8 @@ export default function AccountsModule() {
         <BillsView setup={setup} isMobile={isMobile} segment={segment} onStats={setBillStats} />
       ) : tab === 'cash' ? (
         <CashView setup={setup} isMobile={isMobile} segment={segment} />
+      ) : tab === 'reports' ? (
+        <ReportsView setup={setup} isMobile={isMobile} segment={segment} />
       ) : (
         <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, padding: '12px 14px', borderBottom: `1px solid ${ds.border}` }}>

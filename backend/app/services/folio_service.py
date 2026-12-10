@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 PAY_METHODS = ("cash", "pos", "bank_transfer", "ussd", "other")
 BILLABLE = ("confirmed", "held", "checked_in", "checked_out")
 MAX_KOBO = 1_000_000_000          # N10,000,000 in one entry is a typing mistake
-ENTRY_COLS = "id, kind, description, amount_kobo, method, payment_account_label, created_by, created_at, voided_at, void_reason"
+ENTRY_COLS = "id, kind, description, amount_kobo, method, payment_account_label, created_by, created_at, voided_at, void_reason, is_comp"
 
 
 def _kobo(v: Any, field: str) -> int:
@@ -287,8 +287,9 @@ def add_entry(db, org_id: str, user_id: Optional[str], reservation_id: Any, kind
             pct = bf.discount_limit_pct(db, org_id, r["property_id"])
             room = int(r.get("total_kobo") or 0)
             room_cap = bf.allowed_discount_kobo(room, pct)
-            if f["discounts_kobo"] + amt > room_cap:
-                left = max(0, room_cap - f["discounts_kobo"])
+            given = f["discounts_kobo"] - sum(int(e["amount_kobo"]) for e in f["entries"] if e.get("is_comp") and not e.get("voided_at"))
+            if given + amt > room_cap:                       # complimentary nights don't use up the front desk's discount limit
+                left = max(0, room_cap - given)
                 msg = (f"You can give up to {pct:g}% off the room without a manager ({_money(left)} left on this booking). Ask a manager to approve this one."
                        if pct > 0 else "Only a manager can give a discount here. Ask a manager to approve this one.")
                 raise hosp.HospError("NEEDS_APPROVAL", msg, 422, "amount")

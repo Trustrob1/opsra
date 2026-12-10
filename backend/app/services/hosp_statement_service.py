@@ -107,13 +107,13 @@ def _order_details(db, org_id: str, entry_ids: list) -> dict:
     if not orders:
         return {}
     lines: dict = {}
-    for ln in rs._rows(db.table("pos_order_lines").select("order_id, name, quantity, price_kobo, status").eq("org_id", org_id)
+    for ln in rs._rows(db.table("pos_order_lines").select("order_id, name, quantity, price_kobo, status, comp").eq("org_id", org_id)
                        .in_("order_id", [str(o["id"]) for o in orders]).execute()):
         if ln.get("status") != "void":
             lines.setdefault(str(ln["order_id"]), []).append(ln)
     out = {}
     for o in orders:
-        text = [f"{ln['quantity']} × {ln['name']}  {pdfs.money(int(ln['price_kobo']) * int(ln['quantity']) / 100)}"
+        text = [f"{ln['quantity']} × {ln['name']}  {'complimentary' if ln.get('comp') else pdfs.money(int(ln['price_kobo']) * int(ln['quantity']) / 100)}"
                 for ln in lines.get(str(o["id"]), [])]
         text += [f"{c.get('name')} {c.get('percent')}%{' (included)' if c.get('inclusive') else ''}  {pdfs.money(int(c.get('amount_kobo') or 0) / 100)}"
                  for c in (o.get("charges") or [])]

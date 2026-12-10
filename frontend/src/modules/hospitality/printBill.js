@@ -15,7 +15,7 @@ const where = (o) => (o.table_name ? `Table ${o.table_name}` : o.outlet === 'bar
 
 export function printBill(order) {
   const live = (order.lines || []).filter((l) => l.status !== 'void')
-  const rows = live.map((l) => `<tr><td>${escHtml(l.quantity)} × ${escHtml(l.name)}${l.note ? `<div class="m">${escHtml(l.note)}</div>` : ''}</td><td class="r">${money(l.amount_kobo)}</td></tr>`).join('')
+  const rows = live.map((l) => `<tr><td>${escHtml(l.quantity)} × ${escHtml(l.name)}${l.comp ? '<div class="m">Complimentary</div>' : ''}${l.note ? `<div class="m">${escHtml(l.note)}</div>` : ''}</td><td class="r">${money(l.amount_kobo)}</td></tr>`).join('')
   const charges = (order.charges || []).map((c) => `<tr><td>${escHtml(c.name)} ${escHtml(c.percent)}%${c.inclusive ? ' (included)' : ''}</td><td class="r">${money(c.amount_kobo)}</td></tr>`).join('')
   const paid = order.status === 'paid' ? `<div class="c m">Paid${order.method ? ` by ${escHtml(String(order.method).replace('_', ' '))}` : ''}${order.receipt_number ? ` · Receipt ${escHtml(order.receipt_number)}` : ''}</div>`
     : order.status === 'charged' ? '<div class="c m">Charged to room</div>' : ''

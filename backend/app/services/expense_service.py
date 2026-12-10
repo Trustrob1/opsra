@@ -21,6 +21,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
 from uuid import uuid4
 
+from app.services import inventory_service as stock
 from app.services import invoice_service as inv
 
 logger = logging.getLogger(__name__)
@@ -32,7 +33,7 @@ PAID_FROM_LABEL = {"till_cash": "Till cash", "petty_cash": "Petty cash", "bank_t
 OUT_OF_TILL = ("waiting", "approved")          # the cash has left the drawer unless rejected or cancelled
 VIEWS = ("all", "waiting", "to_pay", "paid", "rejected", "cancelled")
 PERMS = ("expenses_record", "expenses_view_all", "expenses_approve", "expenses_settings", "cash_handle", "bills_record", "bills_pay")
-DEFAULT_SETTINGS = {"approval_on": True, "approval_above": 50000, "approver": "owner_manager", "till_cash_on": True,
+DEFAULT_SETTINGS = {"day_ends_hour": 0, "approval_on": True, "approval_above": 50000, "approver": "owner_manager", "till_cash_on": True,
                     "petty_cash_on": False, "receipt_required_on": True, "receipt_above": 5000,
                     "petty_float": 0, "petty_warn_below": 0, "petty_keeper_id": None, "bank_accounts": [],
                     "bill_approval_on": True, "bill_remind_days": 3, "bill_remind_to": "owner_manager"}
@@ -205,7 +206,7 @@ def setup(db, org_ctx: dict) -> dict:
     if c["cash"] or c["settings"]:   # who looks after the box, and who took cash to the bank
         staff = [{"id": u["id"], "name": u.get("full_name") or u.get("email") or "Staff"}
                  for u in _rows(db.table("users").select("id, full_name, email").eq("org_id", org_id).order("full_name").execute())]
-    out = {"me": {**c, "id": org_ctx.get("id")}, "staff": staff, "settings": settings, "categories": categories,
+    out = {"me": {**c, "id": org_ctx.get("id"), "reports": stock.is_manager(org_ctx)}, "staff": staff, "settings": settings, "categories": categories,
            "departments": _departments(hotel, categories),
            "paid_from": [{"key": m, "label": PAID_FROM_LABEL[m]} for m in methods],
            "today": inv.today().isoformat(), "business": _business_name(db, org_id), "roles": []}

@@ -143,7 +143,7 @@ export default function RestaurantModule() {
       <>
       {err && <div style={errBox} role="alert">{err}</div>}
       {(canMoney || taker) && <GuestCalls key={`calls-${property.id}`} property={property} scope="restaurant" setErr={setErr} signal={counts.table_calls} style={{ marginBottom: 12 }} />}
-      {active === 'orders' && <OrdersTab key={property.id} property={property} setErr={setErr} counts={counts} />}
+      {active === 'orders' && <OrdersTab key={property.id} property={property} setErr={setErr} counts={counts} canManage={canManage} />}
       {active === 'history' && <OrderHistory key={property.id} property={property} setErr={setErr} />}
       {active === 'take' && <TakeOrders key={property.id} property={property} setErr={setErr} />}
       {active === 'kitchen' && <KitchenTab key={property.id} property={property} setErr={setErr} counts={counts} />}

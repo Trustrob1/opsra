@@ -48,8 +48,18 @@ def _day(value) -> date:
     return d
 
 
-def _bounds(d: date) -> tuple[str, str]:
-    start = datetime(d.year, d.month, d.day, tzinfo=inv.LAGOS)
+def day_ends_hour(db, org_id: str) -> int:
+    """REPORTS-4a: when this business's day ends (0 = midnight, 6 = 6am the next morning)."""
+    try:
+        rows = _rows(db.table("expense_settings").select("day_ends_hour").eq("org_id", org_id).limit(1).execute())
+        return max(0, min(12, int((rows[0].get("day_ends_hour") if rows else 0) or 0)))
+    except Exception:
+        logger.warning("could not read the day-end hour for org %s", org_id, exc_info=True)
+        return 0
+
+
+def _bounds(d: date, hour: int = 0) -> tuple[str, str]:
+    start = datetime(d.year, d.month, d.day, tzinfo=inv.LAGOS) + timedelta(hours=hour)
     return start.isoformat(), (start + timedelta(days=1)).isoformat()
 
 
@@ -75,7 +85,7 @@ def _hotel_refunds(db, org_id: str, start: str, end: str, region: str = "") -> l
 
 def compute(db, org_id: str, d: date, region: str = "") -> dict:
     """The live numbers for a day: lines per method, summary, by rep, money still waiting."""
-    start, end = _bounds(d)
+    start, end = _bounds(d, day_ends_hour(db, org_id))
     q = db.table("receipts").select("id, invoice_id, amount, method, recorded_by, region, voided_at") \
         .eq("org_id", org_id).gte("paid_at", start).lt("paid_at", end)
     if region:

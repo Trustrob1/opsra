@@ -57,6 +57,7 @@ class SettingsIn(_Strict):
     bill_approval_on: Optional[bool] = None
     bill_remind_days: Optional[int] = Field(None, ge=0, le=30)
     bill_remind_to: Optional[Literal["owner", "owner_manager"]] = None
+    day_ends_hour: Optional[int] = Field(None, ge=0, le=12)
 
 
 class CategoryIn(_Strict):

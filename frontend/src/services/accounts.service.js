@@ -23,3 +23,7 @@ export const rejectBill        = (id, reason) => api.post(`${BASE}/bills/${id}/r
 export const payBill           = (id, body) => api.post(`${BASE}/bills/${id}/pay`, body).then(d)
 export const cancelBill        = (id, reason) => api.post(`${BASE}/bills/${id}/cancel`, { reason }).then(d)
 export const cancelBillPayment = (id, reason) => api.post(`${BASE}/bills/payments/${id}/cancel`, { reason }).then(d)
+
+// REPORTS-4a — End of day, Sales, Money, Customers (routers/accounts_reports.py).
+export const getReport         = (kind, params) => api.get(`${BASE}/reports/${kind}`, { params }).then(d)
+export const getReportFile     = (kind, format, params) => api.get(`${BASE}/reports/${kind}/export`, { params: { ...params, format }, responseType: 'blob' }).then((r) => r.data)

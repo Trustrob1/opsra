@@ -5,18 +5,20 @@
  * (children is a function given those parts). Money is typed in naira, sent as kobo.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Gift } from 'lucide-react'
 import { statement, headline } from './statement'
 import { ds } from '../../utils/ds'
 import ReceiptActions from '../invoices/ReceiptActions'   // the same print / PDF / send-by-WhatsApp-or-email buttons Opsra uses everywhere
 import { card, lab, inp, btnP, btnG, disabled, errBox, nairaShort } from '../inventory/stockUi'
 import {
   getFolio, addCharge, takePayment, refundGuest, keepMoney, isoToday, voidEntry, voidPayment, getConfirmation, getPaymentAccounts,
-  askDiscount, getBookingDiscountRequests, errorCode,
+  askDiscount, getBookingDiscountRequests, getRoomComp, errorCode,
   hospError, hospErrorField, toKobo, toNaira,
 } from '../../services/hospitality.service'
 import Ic from './BtnIcon'
 import StatementSend from './StatementSend'
 import { Dialog } from './BookingScreenParts'
+import { RoomComp } from './Complimentary'
 
 const METHODS = [['cash', 'Cash'], ['pos', 'POS'], ['bank_transfer', 'Bank transfer'], ['ussd', 'USSD'], ['other', 'Other']]
 const money = (k) => nairaShort(toNaira(k))
@@ -87,11 +89,17 @@ export default function ReservationBill({ reservation, version, request, phone, 
   const [openRcpt, setOpenRcpt] = useState('')    // a payment line whose receipt buttons are showing
   const [reqs, setReqs] = useState([])            // BOOKING-FLOW-1: discounts asked of a manager for this booking
   const [needApproval, setNeedApproval] = useState(false)   // the discount just tried is above the front desk limit
+  const [freeing, setFreeing] = useState(false)             // REPORTS-4a: the "Which nights are free?" window
+  const [freeWaiting, setFreeWaiting] = useState(0)         // nights waiting for a manager
 
   const load = useCallback(() => { getFolio(reservationId).then(setF).catch((e) => setErr(hospError(e))) }, [reservationId])
   useEffect(() => { load() }, [load, version])
   const loadReqs = useCallback(() => { getBookingDiscountRequests(reservationId).then(setReqs).catch(() => setReqs([])) }, [reservationId])
   useEffect(() => { loadReqs() }, [loadReqs])
+  const loadFree = useCallback(() => {
+    if (canAct) getRoomComp(reservationId).then((r) => setFreeWaiting((r?.nights || []).filter((n) => n.state === 'waiting').length)).catch(() => {})
+  }, [reservationId, canAct])
+  useEffect(() => { loadFree() }, [loadFree, version])
   useEffect(() => { getPaymentAccounts(propertyId, true).then(setAccounts).catch(() => setAccounts([])) }, [propertyId])
   const set = (k, v) => setForm((x) => ({ ...x, [k]: v }))
   // Bank transfers pick a bank account and POS picks a terminal, once the property has set some up
@@ -177,9 +185,13 @@ export default function ReservationBill({ reservation, version, request, phone, 
 
   const waiting = reqs.filter((q) => q.status === 'pending')
   const declined = reqs.filter((q) => q.status === 'declined').slice(0, 1)
-  const notices = (waiting.length > 0 || declined.length > 0 || (justPaid && !mode) || (err && !mode && !msg)) && (
+  const notices = (freeWaiting > 0 || waiting.length > 0 || declined.length > 0 || (justPaid && !mode) || (err && !mode && !msg)) && (
     <div style={{ display: 'grid', gap: 10 }}>
       {err && !mode && !msg && <div style={{ ...errBox, marginBottom: 0 }} role="alert">{err}</div>}
+      {freeWaiting > 0 && (
+        <div role="status" style={{ background: '#FFF7E0', border: '1px solid #F0D78A', borderRadius: 10, padding: '10px 12px', color: '#7A5300', fontSize: 14 }}>
+          <strong>Waiting for a manager:</strong> {freeWaiting} complimentary night{freeWaiting === 1 ? '' : 's'}
+        </div>)}
       {waiting.map((q) => (
         <div key={q.id} role="status" style={{ background: '#FFF7E0', border: '1px solid #F0D78A', borderRadius: 10, padding: '10px 12px', color: '#7A5300', fontSize: 14 }}>
           <strong>Waiting for a manager:</strong> {money(q.amount_kobo)} off{q.group_id ? ' for the whole group' : ''} · {q.reason}
@@ -329,6 +341,7 @@ export default function ReservationBill({ reservation, version, request, phone, 
           {canAct && open && <button type="button" style={toolBtn} onClick={() => open_('charge')}><Ic n="add" />{phone ? 'Extra' : 'Add extra'}</button>}
           {/* on a phone the advance sits in the bottom bar, unless Take payment is there instead */}
           {canAct && ahead && (wide || owing) && <button type="button" style={toolBtn} onClick={() => open_('advance')}><Ic n="pay" />{phone ? 'Advance' : 'Take advance'}</button>}
+          {canAct && open && <button type="button" style={toolBtn} onClick={() => { onOpenForm(); setFreeing(true) }}><Gift size={15} aria-hidden="true" />{phone ? 'Free' : 'Complimentary'}</button>}
           {canAct && <StatementSend key={reservationId} reservationId={reservationId} onSent={onChanged} />}
         </div>
       </div>
@@ -341,5 +354,7 @@ export default function ReservationBill({ reservation, version, request, phone, 
       </div>
     </div>)
 
-  return children({ summary: <MoneyStrip f={f} status={status} phone={phone} />, notices, pay, advance, ret, menu, dialog, table })
+  const freeDialog = freeing && <RoomComp reservation={reservation} phone={phone} onClose={() => setFreeing(false)}
+    onDone={() => { setFreeing(false); load(); loadFree(); onChanged() }} />
+  return children({ summary: <MoneyStrip f={f} status={status} phone={phone} />, notices, pay, advance, ret, menu, dialog: <>{dialog}{freeDialog}</>, table })
 }

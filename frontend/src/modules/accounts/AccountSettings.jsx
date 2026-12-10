@@ -36,6 +36,7 @@ export default function AccountSettings({ setup, isMobile, onSaved, onCategories
       petty_cash_on: s.petty_cash_on, receipt_required_on: s.receipt_required_on, receipt_above: s.receipt_above || 0, record_role_ids: roles,
       petty_float: s.petty_float || 0, petty_warn_below: s.petty_warn_below || 0, petty_keeper_id: s.petty_keeper_id || null,
       bank_accounts: account.trim() ? [...s.bank_accounts, account.trim()] : s.bank_accounts,
+      day_ends_hour: Number(s.day_ends_hour || 0),
       bill_approval_on: s.bill_approval_on, bill_remind_days: s.bill_remind_days, bill_remind_to: s.bill_remind_to,
     }).then((r) => { onSaved(r); setS((x) => ({ ...x, bank_accounts: r.settings.bank_accounts })); setAccount(''); setMsg('Saved.') }).catch((e) => setErr(expError(e))).finally(() => setBusy(false))
   }
@@ -71,6 +72,14 @@ export default function AccountSettings({ setup, isMobile, onSaved, onCategories
               </select>
             </Field>
             <span style={{ fontSize: 12.5, color: ds.gray }}>Nobody approves their own, except the owner.</span>
+          </Section>
+          <Section title="Business day">
+            <Field label="A day ends at">
+              <select style={inp} value={s.day_ends_hour || 0} onChange={(e) => set('day_ends_hour')(Number(e.target.value))}>
+                {Array.from({ length: 13 }, (_, h) => <option key={h} value={h}>{h === 0 ? '12 midnight' : h === 12 ? '12 noon' : `${h}:00am`}</option>)}
+              </select>
+            </Field>
+            <span style={{ fontSize: 12.5, color: ds.gray }}>Set this to when your night shift ends. Money taken after midnight then counts on the day before, in reports and day close.</span>
           </Section>
           <Section title="Cash and receipts">
             <Check1 label="Staff can pay from the till" sub="It comes off the expected cash at day close" on={s.till_cash_on} onChange={set('till_cash_on')} />
