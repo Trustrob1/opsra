@@ -156,6 +156,17 @@ def _left_owing(db, org_id: str, pid: str, with_money: bool) -> list:
     return sorted(out, key=lambda x: str(x["at"]), reverse=True)
 
 
+def _money_to_return(db, org_id: str, pid: str, with_money: bool) -> list:
+    """LEDGER-1: guests who have gone (or cancelled) while the hotel still holds their money."""
+    from app.services import folio_service as folio
+    rows = folio.money_to_return(db, org_id, pid)
+    if not rows:
+        return []
+    units = {str(u["id"]): u["number"] for u in rs._rows(db.table("units").select("id, number").eq("org_id", org_id).execute())}
+    return [{**{k: v for k, v in x.items() if k != "unit_id"}, "room": units.get(str(x.get("unit_id"))),
+             "held_kobo": x["held_kobo"] if with_money else None} for x in rows]
+
+
 def _par(jobs: dict) -> dict:
     """DB-INDEX-1: run independent lookups side by side. Each job is a no-argument function; a job that raises
     re-raises here (jobs that must not fail the page are wrapped in _safe by the caller)."""
@@ -205,6 +216,7 @@ def dashboard(db, org_id: str, property_id: Any, day: Optional[date] = None, wit
         out["needs_decision"].insert(0, {"kind": "overstay", "day": day.isoformat(), "action": "Open today's departures",
                                          "text": f"{len(late)} guest{'s are' if len(late) != 1 else ' is'} still checked in after the departure date."})
     out["left_owing"] = _safe("left owing", lambda: _left_owing(db, org_id, pid, with_money), [])
+    out["money_to_return"] = _safe("money to return", lambda: _money_to_return(db, org_id, pid, with_money), [])
     b = first["board"]
     if b:
         out["room_tiles"] = [{"unit_id": r["unit_id"], "number": r["number"], "status": r["status"], "guest_name": (r["guest"] or {}).get("name")} for r in b["rooms"]]

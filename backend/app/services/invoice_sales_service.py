@@ -314,6 +314,8 @@ def sync_receipt(db, org_id: str, receipt: dict) -> dict:
             return {"action": "none"}
         if receipt.get("voided_at"):
             n = _delete(db, org_id, "receipt_id", receipt["id"])
+            db.table("direct_sales").delete().eq("org_id", org_id).eq("receipt_id", receipt["id"]) \
+                .eq("import_source", "hotel_refund").execute()      # LEDGER-1: no minus left without its sale
             return {"action": "removed" if n else "none", "rows": n}
         if not _settings(db, org_id).get("sales_record_enabled"):
             return {"action": "off"}
@@ -336,6 +338,40 @@ def sync_receipt(db, org_id: str, receipt: dict) -> dict:
         return {"action": "added" if n else "none", "rows": n}
     except Exception as exc:  # S14
         logger.warning("invoice_sales: receipt sync failed org=%s receipt=%s: %s", org_id, receipt.get("id"), exc)
+        return {"action": "failed"}
+
+
+# ───────────────────────────── hotel refund (LEDGER-1) ─────────────────────────────
+
+HOTEL_REFUND_SOURCE = "hotel_refund"
+
+
+def reverse_hotel_refund(db, org_id: str, reservation: dict, entry: dict, receipt_ids: list) -> dict:
+    """A refund on a hotel bill takes a NEGATIVE row, never more than what that booking's payments put on the Sales
+    Record. Never raises."""
+    try:
+        ids = [str(i) for i in receipt_ids]
+        if not ids:
+            return {"action": "none"}
+        have = _rows(db.table("direct_sales").select("amount, import_source, region, rep_name, recorded_by, receipt_id, customer_id, phone")
+                     .eq("org_id", org_id).in_("receipt_id", ids).execute())
+        sold = [x for x in have if x.get("import_source") == SOURCE]
+        net = sum((inv._money(x.get("amount")) for x in have if x.get("import_source") in (SOURCE, HOTEL_REFUND_SOURCE)), Decimal("0"))
+        amount = min(Decimal(int(entry["amount_kobo"])) / 100, net)
+        if not sold or amount <= 0:
+            return {"action": "none"}
+        base = sold[-1]
+        n = _insert(db, [{
+            "org_id": org_id, "customer_id": base.get("customer_id"), "customer_name": reservation.get("guest_name"),
+            "phone": base.get("phone"), "amount": -inv._f(amount), "currency": "NGN", "sale_date": str(inv.today()),
+            "channel": SOURCE, "import_source": HOTEL_REFUND_SOURCE, "region": base.get("region"),
+            "rep_name": base.get("rep_name"), "recorded_by": base.get("recorded_by"), "model": None, "units": None,
+            "reconciliation_status": "Pending", "notes": f"Hotel refund: {entry.get('description') or ''}".strip()[:500],
+            "receipt_id": base.get("receipt_id"), "source_ref": f"hrf:{entry['id']}",
+        }])
+        return {"action": "added" if n else "none", "rows": n}
+    except Exception as exc:  # S14
+        logger.warning("invoice_sales: hotel refund reversal failed org=%s: %s", org_id, exc)
         return {"action": "failed"}
 
 

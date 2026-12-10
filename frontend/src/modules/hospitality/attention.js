@@ -20,6 +20,17 @@ export function attention(d, money, day) {
       sub: [x.allowed_by && `Allowed by ${x.allowed_by}`, x.at && day(String(x.at).slice(0, 10)), x.reason].filter(Boolean).join(' · '),
     })
   }
+  const back = d.money_to_return || []                       // LEDGER-1: gone or cancelled, and the hotel still holds money
+  for (const x of back.slice(0, 5)) {
+    out.push({
+      key: `back-${x.reservation_id}`, rank: 2.5, go: 'hosp-res', params: { tab: 'today', open: x.reservation_id }, action: 'Open bill',
+      text: `${x.held_kobo != null ? `${money(x.held_kobo)} to return to` : 'Money to return to'} ${x.guest_name}${x.room ? ` (room ${x.room})` : ''}.`,
+      sub: [x.status === 'checked_out' ? 'Checked out' : x.status === 'no_show' ? 'No-show' : 'Cancelled', x.ended && day(String(x.ended).slice(0, 10))].filter(Boolean).join(' · '),
+    })
+  }
+  if (back.length > 5) {
+    out.push({ key: 'back-more', rank: 2.6, go: 'hosp-res', params: { tab: 'bookings' }, action: 'Open bookings', text: `And ${back.length - 5} more booking${back.length - 5 === 1 ? '' : 's'} with money to return.` })
+  }
   const items = d.stock?.items || []
   const total = (d.stock?.out || 0) + (d.stock?.expiring || 0)
   if (total > 0) {

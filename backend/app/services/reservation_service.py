@@ -714,15 +714,21 @@ def check_out(db, org_id: str, user_id: Optional[str], reservation_id: Any, toda
                       "total_kobo": sum(x["rate_kobo"] for x in rates)})
     # CHECKOUT-1: money still owed (on the bill as it will be after leaving) needs a manager and a reason
     from app.services import folio_service as folio           # lazy: folio_service imports this module
-    owed = folio._view(db, org_id, {**r, **patch})["balance_kobo"]
+    after = folio._view(db, org_id, {**r, **patch})
+    owed, holding = after["balance_kobo"], after["held_kobo"]
     why = hosp._text(override_reason, "override_reason", 300, required=False)
     if owed > 0 and not (is_manager and why and len(why) >= 3):
         raise HospError("BALANCE_DUE", f"\u20a6{owed // 100:,} is still owed on this bill. Take the payment, or a manager can check the guest out with a reason.", 409)
+    # LEDGER-1: unused money is returned first, or a manager lets the guest go and it stays on "Money to return"
+    if holding > 0 and not (is_manager and why and len(why) >= 3):
+        raise HospError("MONEY_HELD", f"The hotel still holds \u20a6{holding // 100:,} of this guest\u2019s money. A manager can return it, or check the guest out with a reason.", 409)
     db.table("reservations").update(patch).eq("org_id", org_id).eq("id", r["id"]).execute()
     db.table("units").update({"hk_status": "dirty", "updated_at": _now()}).eq("org_id", org_id).eq("id", r["unit_id"]).execute()
     _event(db, org_id, r["id"], "checked_out", user_id, {"early": "check_out" in patch})
     if owed > 0:      # its own kind, so the list of unpaid departures stays quick to read
         _event(db, org_id, r["id"], "left_owing", user_id, {"amount_kobo": owed, "reason": why})
+    if holding > 0:
+        _event(db, org_id, r["id"], "left_holding", user_id, {"amount_kobo": holding, "reason": why})
     from app.services import housekeeping_service as hk      # HOSP-4a: the room gets its cleaning job (never undoes the check-out)
     hk.on_check_out(db, org_id, r["unit_id"], r["id"])
     return {**r, **patch}

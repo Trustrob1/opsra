@@ -9,6 +9,7 @@ Voiding an entry or a payment, and refunds: managers only.
   POST /hospitality/reservations/{id}/charges        {kind: extra|discount, description, amount_kobo}
   POST /hospitality/reservations/{id}/payments       {amount_kobo, method, reference?, note?}
   POST /hospitality/reservations/{id}/refunds        {amount_kobo, method, reason}          (manager)
+  POST /hospitality/reservations/{id}/keep-money     {reason}   cancelled/no-show only      (manager)
   GET  /hospitality/reservations/{id}/confirmation   message text and a wa.me link
   POST /hospitality/folio-entries/{id}/void          {reason}                              (manager)
   GET  /hospitality/properties/{id}/payment-accounts            bank accounts and POS terminals (?active=true for the cashier)
@@ -56,6 +57,11 @@ class PaymentIn(_Strict):
     reference: Optional[str] = Field(None, max_length=200)
     note: Optional[str] = Field(None, max_length=200)
     payment_account_id: Optional[UUID] = None
+    advance: bool = False                       # LEDGER-1: money paid ahead; may be more than the balance
+
+
+class KeepIn(_Strict):
+    reason: str = Field(..., max_length=200)
 
 
 class RefundIn(_Strict):
@@ -96,7 +102,7 @@ def take_payment(reservation_id: UUID, body: PaymentIn, db=Depends(get_supabase)
         return _deny()
     try:
         return ok(data=folio.record_payment(db, _org_id(org), _user_id(org), reservation_id, body.amount_kobo, body.method,
-                                            body.reference, body.note, body.payment_account_id))
+                                            body.reference, body.note, body.payment_account_id, body.advance))
     except hosp.HospError as e:
         return _fail(e)
 
@@ -118,6 +124,16 @@ def confirmation(reservation_id: UUID, db=Depends(get_supabase), org=Depends(get
         return _deny()
     try:
         return ok(data=folio.confirmation_text(db, _org_id(org), reservation_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/reservations/{reservation_id}/keep-money")
+def keep_money(reservation_id: UUID, body: KeepIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return _deny()
+    try:
+        return ok(data=folio.keep_money(db, _org_id(org), _user_id(org), reservation_id, body.reason))
     except hosp.HospError as e:
         return _fail(e)
 

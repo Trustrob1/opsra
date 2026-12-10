@@ -1,14 +1,16 @@
 /**
  * frontend/src/modules/hospitality/ReservationBill.jsx
- * HOSP-2b — the guest's bill inside a booking: room, extras, discounts, payments (receipts), balance, deposit,
- * refunds, voiding (managers) and the confirmation message for WhatsApp. Money is typed in naira, sent as kobo.
+ * HOSP-2b / LEDGER-1 — the money side of a booking: the money box, take payment or advance, extras and discounts, returning or
+ * keeping money, voiding (managers), the booking message and the statement. The booking panel decides where each part sits
+ * (children is a function given those parts). Money is typed in naira, sent as kobo.
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { statement, headline } from './statement'
 import { ds } from '../../utils/ds'
 import ReceiptActions from '../invoices/ReceiptActions'   // the same print / PDF / send-by-WhatsApp-or-email buttons Opsra uses everywhere
 import { card, lab, inp, btnP, btnG, disabled, errBox, nairaShort } from '../inventory/stockUi'
 import {
-  getFolio, addCharge, takePayment, refundGuest, voidEntry, voidPayment, getConfirmation, getPaymentAccounts,
+  getFolio, addCharge, takePayment, refundGuest, keepMoney, isoToday, voidEntry, voidPayment, getConfirmation, getPaymentAccounts,
   askDiscount, getBookingDiscountRequests, errorCode,
   hospError, hospErrorField, toKobo, toNaira,
 } from '../../services/hospitality.service'
@@ -19,16 +21,52 @@ const money = (k) => nairaShort(toNaira(k))
 // Amounts are typed with thousands commas (900,000); the raw digits are kept in state and sent as kobo
 const cleanAmt = (v) => { const t = String(v).replace(/[^0-9.]/g, ''); const i = t.indexOf('.'); return i < 0 ? t : `${t.slice(0, i + 1)}${t.slice(i + 1).replace(/\./g, '').slice(0, 2)}` }
 const fmtAmt = (v) => { const [w, f] = String(v ?? '').split('.'); const n = w.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, ','); return f === undefined ? n : `${n}.${f}` }
-const row = { display: 'flex', justifyContent: 'space-between', gap: 12, padding: '4px 0', color: ds.dark, fontSize: 14.5 }
 
 const hintStyle = { gridColumn: '1 / -1', margin: 0, fontSize: 13.5, color: ds.gray }
 
-export default function ReservationBill({ reservationId, propertyId, status, canAct, canManage, onChanged }) {
+const AHEAD = ['confirmed', 'held', 'checked_in']
+const BIG_KOBO = 100_000_000          // ₦1,000,000: ask "is that right?" before saving
+const small = { ...btnG, minHeight: 28, padding: '0 8px', fontSize: 12 }
+const TONE = { held: ['#FFF7E0', '#7A5300'], owing: ['#FBE4E4', '#9B1C1C'], left: ['#fff', ds.dark], paid: ['#DDF3E6', '#136B3A'] }
+const shortDay = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+const signed = (k) => `${k < 0 ? '−' : ''}${money(Math.abs(k))}`
+
+function MoneyBox({ f, status }) {
+  const h = headline(f, status)
+  const [bg, fg] = TONE[h.tone]
+  const total = Math.max(1, f.net_paid_kobo)
+  const part = (k) => `${Math.max(0, Math.round((100 * k) / total))}%`
+  const fact = (label, k, strong) => (
+    <div style={{ flex: '1 1 80px' }}><div style={{ fontSize: 12, color: strong ? '#136B3A' : ds.gray, fontWeight: strong ? 700 : 400 }}>{label}</div>
+      <div style={{ fontSize: 15, fontWeight: strong ? 800 : 700, color: strong ? '#136B3A' : ds.dark }}>{signed(k)}</div></div>)
+  return (
+    <div style={{ ...card, background: bg }} aria-label="Money">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+        <span style={{ fontSize: 13, fontWeight: 600, color: fg === ds.dark ? ds.gray : fg }}>{h.label}</span>
+        {(h.tone !== 'paid' || h.kobo > 0) && <span style={{ fontSize: 28, fontWeight: 800, color: fg }}>{money(h.kobo)}</span>}
+      </div>
+      {h.tone === 'left' && (<>
+        <div role="img" aria-label={`Used ${money(f.used_kobo)}, set aside ${money(f.set_aside_kobo)}, free ${money(Math.max(0, f.free_kobo))} of ${money(f.net_paid_kobo)}`}
+          style={{ display: 'flex', height: 10, borderRadius: 5, overflow: 'hidden', margin: '8px 0', background: '#E1E5EC' }}>
+          <span style={{ width: part(f.used_kobo), background: '#8A92A3' }} /><span style={{ width: part(f.set_aside_kobo), background: '#A9BEF2' }} /><span style={{ width: part(f.free_kobo), background: '#1F8A4C' }} />
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{fact('Used', f.used_kobo)}{fact('For nights to come', f.set_aside_kobo)}{fact('Free to spend', f.free_kobo, true)}</div>
+      </>)}
+      <div style={{ fontSize: 12.5, color: ds.gray, marginTop: 8 }}>{['cancelled', 'no_show'].includes(status) ? `Bought ${money(f.used_kobo)}` : `Bill ${money(f.charges_kobo)}`} · Paid in {money(f.paid_kobo)}{f.refunded_kobo > 0 ? ` · Returned ${money(f.refunded_kobo)}` : ''}</div>
+      {f.deposit_due_kobo > 0 && !f.deposit_paid && <div style={{ fontSize: 13, color: '#8A5300', marginTop: 2 }}>Deposit still due: {money(f.deposit_outstanding_kobo)} of {money(f.deposit_due_kobo)}</div>}
+    </div>
+  )
+}
+
+export default function ReservationBill({ reservation, version, request, wide, canAct, canManage, onChanged, onOpenForm, children }) {
+  const reservationId = reservation.id
+  const propertyId = reservation.property_id
+  const status = reservation.status
   const [f, setF] = useState(null)
   const [err, setErr] = useState('')
   const [field, setField] = useState('')
   const [busy, setBusy] = useState(false)
-  const [mode, setMode] = useState('')   // '' | pay | charge | refund | void
+  const [mode, setMode] = useState('')   // '' | pay | advance | charge | refund | keep | void
   const [form, setForm] = useState({ amount: '', method: 'cash', reference: '', description: '', kind: 'extra', reason: '' })
   const [target, setTarget] = useState(null)   // { type: 'entry'|'payment', id, label }
   const [msg, setMsg] = useState(null)
@@ -41,7 +79,7 @@ export default function ReservationBill({ reservationId, propertyId, status, can
   const [needApproval, setNeedApproval] = useState(false)   // the discount just tried is above the front desk limit
 
   const load = useCallback(() => { getFolio(reservationId).then(setF).catch((e) => setErr(hospError(e))) }, [reservationId])
-  useEffect(() => { load() }, [load])
+  useEffect(() => { load() }, [load, version])
   const loadReqs = useCallback(() => { getBookingDiscountRequests(reservationId).then(setReqs).catch(() => setReqs([])) }, [reservationId])
   useEffect(() => { loadReqs() }, [loadReqs])
   useEffect(() => { getPaymentAccounts(propertyId, true).then(setAccounts).catch(() => setAccounts([])) }, [propertyId])
@@ -56,7 +94,8 @@ export default function ReservationBill({ reservationId, propertyId, status, can
       <select id="bill-acct" style={{ ...inp, ...(field === 'payment_account_id' ? { borderColor: '#C53030' } : {}) }} value={acctId} onChange={(e) => setAcct(e.target.value)}>
         <option value="">Choose…</option>{options.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</select></div>)
 
-  const close = () => { setMode(''); setTarget(null); setErr(''); setField(''); setNeedApproval(false) }
+  const [sure, setSure] = useState(false)        // a very large amount, confirmed once
+  const close = () => { setMode(''); setTarget(null); setErr(''); setField(''); setNeedApproval(false); setSure(false) }
 
   const run = async (fn) => {
     setBusy(true); setErr(''); setField(''); setNeedApproval(false)
@@ -76,17 +115,30 @@ export default function ReservationBill({ reservationId, propertyId, status, can
     } catch (e) { setErr(hospError(e)) } finally { setBusy(false) }
   }
 
-  const openPay = () => { setMode('pay'); setErr(''); set('amount', f && f.balance_kobo > 0 ? String(toNaira(f.deposit_outstanding_kobo || f.balance_kobo)) : '') }
+  const open_ = (m, amount = '') => { onOpenForm(); setMode(m); setErr(''); setField(''); setSure(false); setForm((x) => ({ ...x, amount, reason: '' })) }
+  const openPay = () => open_('pay', f && f.balance_kobo > 0 ? String(toNaira(f.deposit_outstanding_kobo || f.balance_kobo)) : '')
+  const openRefund = (kobo) => { const k = typeof kobo === 'number' ? kobo : f?.held_kobo; open_('refund', k > 0 ? String(toNaira(k)) : '') }
+  // the booking panel can ask for a form: "Take payment" or "Return the money" on a stopped check-out
+  const asked = useRef(0)
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per request (asked.current)
+  useEffect(() => {
+    if (!request || !f || request.n === asked.current) return
+    asked.current = request.n
+    if (request.mode === 'pay') openPay(); else if (request.mode === 'refund') openRefund()
+    else if (request.mode === 'refund-out') {      // before check-out: what the hotel would still hold once the guest leaves
+      const today = isoToday()
+      openRefund(today > reservation.check_in && today < reservation.check_out ? f.left_kobo : f.free_kobo)    // leaving early drops the unused nights
+    } else if (request.mode === 'close') { close(); setMsg(null) }
+  })
   const showMessage = async () => {
     setErr('')
     try { setMsg(await getConfirmation(reservationId)); setCopied(false) } catch (e) { setErr(hospError(e)) }
   }
   const copy = async () => { try { await navigator.clipboard.writeText(msg.text); setCopied(true) } catch { setErr('Could not copy. Select the text and copy it.') } }
 
-  if (!f) return <div style={card}>{err ? <div style={errBox} role="alert">{err}</div> : 'Loading the bill…'}</div>
+  if (!f) return children({ summary: <div style={card}>{err ? <div style={errBox} role="alert">{err}</div> : 'Loading the bill…'}</div>, money: null, tools: null, form: null, table: null })
   const open = ['confirmed', 'held', 'checked_in', 'checked_out'].includes(status)
-  const live = f.entries.filter((e) => !e.voided_at)
-  const goodPayments = f.payments.filter((p) => !p.voided_at)
+  const ahead = AHEAD.includes(status)
   const amountKobo = toKobo(form.amount)
 
   // BOOKING-FLOW-1b: say why a button is greyed out
@@ -94,77 +146,58 @@ export default function ReservationBill({ reservationId, propertyId, status, can
   const chargeWhy = !form.description.trim() ? (form.kind === 'discount' ? 'Say what this discount is for.' : 'Say what this charge is for.') : amountKobo < 1 ? 'Enter the amount.' : ''
   const refundWhy = amountKobo < 1 ? 'Enter the amount to give back.' : form.reason.trim().length < 3 ? 'Give a reason, at least 3 letters.' : (needAcct && !acctId) ? 'Choose the bank account or POS terminal.' : ''
   const voidWhy = form.reason.trim().length < 3 ? 'Say why, at least 3 letters.' : ''
-  return (
-    <div style={card} aria-label="Bill">
-      <div style={{ ...lab, marginBottom: 8 }}>Bill</div>
-      {err && <div style={errBox} role="alert">{err}</div>}
-      <div style={row}><span>Room</span><span>{money(f.room_kobo)}</span></div>
-      {live.filter((e) => e.kind !== 'refund').map((e) => (
-        <div key={e.id} style={row}>
-          <span>{e.kind === 'discount' ? 'Discount: ' : ''}{e.description}
-            {canManage && <button type="button" style={{ ...btnG, minHeight: 28, marginLeft: 8, padding: '0 8px', fontSize: 12 }} onClick={() => { setMode('void'); setTarget({ type: 'entry', id: e.id, label: e.description }) }}><Ic n="void" />Void</button>}</span>
-          <span>{e.kind === 'discount' ? '−' : ''}{money(e.amount_kobo)}</span>
-        </div>))}
-      <div style={{ ...row, fontWeight: 700, borderTop: `1px solid ${ds.border}`, marginTop: 6, paddingTop: 8 }}><span>Total</span><span>{money(f.charges_kobo)}</span></div>
-      {goodPayments.map((p) => (
-        <div key={p.id}>
-        <div style={row}>
-          <span>Paid {String(p.method).replace('_', ' ')}{p.payment_account_label ? ` (${p.payment_account_label})` : ''} · {p.number}
-            <button type="button" style={{ ...btnG, minHeight: 28, marginLeft: 8, padding: '0 8px', fontSize: 12 }} onClick={() => setOpenRcpt(openRcpt === p.id ? '' : p.id)}><Ic n={openRcpt === p.id ? 'hide' : 'receipt'} />{openRcpt === p.id ? 'Hide receipt' : 'Receipt'}</button>
-            {canManage && <button type="button" style={{ ...btnG, minHeight: 28, marginLeft: 8, padding: '0 8px', fontSize: 12 }} onClick={() => { setMode('void'); setTarget({ type: 'payment', id: p.id, label: p.number }) }}><Ic n="void" />Void</button>}</span>
-          <span>−{money(Math.round(Number(p.amount) * 100))}</span>
-        </div>
-        {openRcpt === p.id && <div style={{ padding: '4px 0 8px' }}><ReceiptActions receipt={p} isAdmin={false} onChanged={load} /></div>}
-        </div>))}
-      {live.filter((e) => e.kind === 'refund').map((e) => <div key={e.id} style={row}><span>Refunded{e.payment_account_label ? ` (${e.payment_account_label})` : ''}: {e.description}</span><span>{money(e.amount_kobo)}</span></div>)}
-      <div style={{ ...row, fontWeight: 700, fontSize: 16 }}>
-        <span>{f.balance_kobo < 0 ? 'Owed to guest' : 'Balance due'}</span><span>{money(Math.abs(f.balance_kobo))}</span>
-      </div>
-      {f.deposit_due_kobo > 0 && (
-        <div style={{ fontSize: 13.5, color: f.deposit_paid ? '#2F9E5B' : '#C47A00', marginTop: 2 }}>
-          {f.deposit_paid ? 'Deposit paid' : `Deposit still due: ${money(f.deposit_outstanding_kobo)} of ${money(f.deposit_due_kobo)}`}
-        </div>)}
 
+  const savePay = () => {
+    if (amountKobo >= BIG_KOBO && !sure) { setSure(true); return }
+    run(async () => { const out = await takePayment(reservationId, { amount_kobo: amountKobo, method: form.method, reference: form.reference.trim() || null, payment_account_id: acctId || null, advance: mode === 'advance' }); setJustPaid(out.receipt); setOpenRcpt(''); setSure(false); return out })
+  }
+
+  // ---- the money buttons
+  const main = []
+  if (canAct && open && f.balance_kobo > 0) main.push(<button key="pay" type="button" style={btnP} onClick={openPay}><Ic n="pay" />Take payment</button>)
+  if (canAct && ahead) main.push(<button key="adv" type="button" style={f.balance_kobo > 0 ? btnG : btnP} onClick={() => open_('advance')}><Ic n="pay" />Take advance</button>)
+  if (canManage && f.held_kobo > 0) main.push(<button key="ret" type="button" style={btnP} onClick={openRefund}><Ic n="refund" />Return {money(f.held_kobo)}</button>)
+  if (canManage && f.held_kobo > 0 && ['cancelled', 'no_show'].includes(status)) main.push(<button key="keep" type="button" style={btnG} onClick={() => open_('keep')}><Ic n="ok" />Keep it</button>)
+  const tools = []
+  if (canAct && open) tools.push(<button key="chg" type="button" style={btnG} onClick={() => open_('charge')}><Ic n="add" />Add extra or discount</button>)
+  if (canManage && f.net_paid_kobo > 0 && f.held_kobo <= 0) tools.push(<button key="ref" type="button" style={btnG} onClick={openRefund}><Ic n="refund" />Return money</button>)
+  if (canAct && open) tools.push(<button key="msg" type="button" style={btnG} onClick={showMessage}><Ic n="message" />Booking message</button>)
+
+  const formShown = err || mode || msg || justPaid || reqs.some((q) => q.status !== 'approved')
+  const forms = !formShown ? null : (
+    <div style={{ ...card, display: 'grid', gap: 10 }}>
+      {err && <div style={{ ...errBox, marginBottom: 0 }} role="alert">{err}</div>}
       {reqs.filter((q) => q.status === 'pending').map((q) => (
-        <div key={q.id} role="status" style={{ marginTop: 10, background: '#FFF7E0', border: '1px solid #F0D78A', borderRadius: 10, padding: '10px 12px', color: '#7A5300', fontSize: 14 }}>
+        <div key={q.id} role="status" style={{ background: '#FFF7E0', border: '1px solid #F0D78A', borderRadius: 10, padding: '10px 12px', color: '#7A5300', fontSize: 14 }}>
           <strong>Waiting for a manager:</strong> {money(q.amount_kobo)} off{q.group_id ? ' for the whole group' : ''} · {q.reason}
         </div>))}
       {reqs.filter((q) => q.status === 'declined').slice(0, 1).map((q) => (
-        <div key={q.id} role="status" style={{ marginTop: 10, background: '#FBE4E4', border: '1px solid #F2B8B8', borderRadius: 10, padding: '10px 12px', color: '#8A1C1C', fontSize: 14 }}>
+        <div key={q.id} role="status" style={{ background: '#FBE4E4', border: '1px solid #F2B8B8', borderRadius: 10, padding: '10px 12px', color: '#8A1C1C', fontSize: 14 }}>
           <strong>A manager declined</strong> {money(q.amount_kobo)} off · {q.reason}{q.decision_note ? ` · “${q.decision_note}”` : ''}
         </div>))}
-
       {justPaid && !mode && (
-        <div role="status" style={{ marginTop: 12, background: '#F0FAF4', border: '1px solid #BFE3CD', borderRadius: 10, padding: 12 }}>
+        <div role="status" style={{ background: '#F0FAF4', border: '1px solid #BFE3CD', borderRadius: 10, padding: 12 }}>
           <div style={{ fontWeight: 600, color: ds.dark, marginBottom: 8 }}>Payment saved · receipt {justPaid.number}</div>
           <ReceiptActions receipt={justPaid} isAdmin={false} onChanged={load} />
           <div style={{ marginTop: 8 }}><button type="button" style={{ ...btnG, minHeight: 32, fontSize: 13 }} onClick={() => setJustPaid(null)}><Ic n="ok" />Done</button></div>
         </div>)}
-
-      {canAct && open && !mode && (
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
-          {f.balance_kobo > 0 && <button type="button" style={btnP} onClick={openPay}><Ic n="pay" />Take payment</button>}
-          <button type="button" style={btnG} onClick={() => { setMode('charge'); setErr('') }}><Ic n="add" />Add extra or discount</button>
-          <button type="button" style={btnG} onClick={showMessage}><Ic n="message" />Booking message</button>
-        </div>)}
-      {canManage && !mode && f.net_paid_kobo > 0 && (
-        <div style={{ marginTop: 8 }}><button type="button" style={btnG} onClick={() => { setMode('refund'); setErr(''); set('amount', '') }}><Ic n="refund" />Refund guest</button></div>)}
-
-      {mode === 'pay' && (
-        <div style={{ marginTop: 12, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, alignItems: 'end' }}>
-          <div><label style={lab} htmlFor="pay-a">Amount (₦)</label><input id="pay-a" style={{ ...inp, ...(field === 'amount' ? { borderColor: '#C53030' } : {}) }} inputMode="decimal" value={fmtAmt(form.amount)} onChange={(e) => set('amount', cleanAmt(e.target.value))} /></div>
+      {(mode === 'pay' || mode === 'advance') && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, alignItems: 'end' }}>
+          <div><label style={lab} htmlFor="pay-a">Amount (₦)</label><input id="pay-a" style={{ ...inp, ...(field === 'amount' ? { borderColor: '#C53030' } : {}) }} inputMode="decimal" value={fmtAmt(form.amount)} onChange={(e) => { setSure(false); set('amount', cleanAmt(e.target.value)) }} /></div>
           <div><label style={lab} htmlFor="pay-m">How they paid</label><select id="pay-m" style={inp} value={form.method} onChange={(e) => set('method', e.target.value)}>{METHODS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
           {acctPicker}
           <div><label style={lab} htmlFor="pay-r">Reference (optional)</label><input id="pay-r" style={inp} maxLength={200} value={form.reference} onChange={(e) => set('reference', e.target.value)} /></div>
           <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" style={disabled(btnP, busy || amountKobo < 1 || (needAcct && !acctId))} disabled={busy || amountKobo < 1 || (needAcct && !acctId)} onClick={() => run(async () => { const out = await takePayment(reservationId, { amount_kobo: amountKobo, method: form.method, reference: form.reference.trim() || null, payment_account_id: acctId || null }); setJustPaid(out.receipt); setOpenRcpt(''); return out })}><Ic n="save" />Save payment</button>
+            <button type="button" style={disabled(btnP, busy || !!payWhy)} disabled={busy || !!payWhy} onClick={savePay}><Ic n="save" />{sure ? `Yes, save ${money(amountKobo)}` : mode === 'advance' ? 'Save advance' : 'Save payment'}</button>
             <button type="button" style={btnG} onClick={close}><Ic n="back" />Back</button>
           </div>
           {payWhy && <p role="status" style={hintStyle}>{payWhy}</p>}
+          {sure && !payWhy && <p role="alert" style={{ ...hintStyle, color: '#9B1C1C', fontWeight: 600 }}>{money(amountKobo)} is a large amount. Check the zeros, then press the button again.</p>}
+          {mode === 'advance' && <p style={hintStyle}>Money paid ahead. What the guest spends comes off it, and what is not used goes back to them.</p>}
         </div>)}
 
       {mode === 'charge' && (
-        <div style={{ marginTop: 12, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, alignItems: 'end' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, alignItems: 'end' }}>
           <div><label style={lab} htmlFor="ch-k">Type</label><select id="ch-k" style={inp} value={form.kind} onChange={(e) => set('kind', e.target.value)}><option value="extra">Extra (adds to bill)</option><option value="discount">Discount (reduces bill)</option></select></div>
           <div><label style={lab} htmlFor="ch-d">What for</label><input id="ch-d" style={{ ...inp, ...(field === 'description' ? { borderColor: '#C53030' } : {}) }} maxLength={200} placeholder="Laundry, minibar, airport pickup…" value={form.description} onChange={(e) => set('description', e.target.value)} /></div>
           <div><label style={lab} htmlFor="ch-a">Amount (₦)</label><input id="ch-a" style={{ ...inp, ...(field === 'amount' ? { borderColor: '#C53030' } : {}) }} inputMode="decimal" value={fmtAmt(form.amount)} onChange={(e) => set('amount', cleanAmt(e.target.value))} /></div>
@@ -181,7 +214,7 @@ export default function ReservationBill({ reservationId, propertyId, status, can
         </div>)}
 
       {mode === 'refund' && (
-        <div style={{ marginTop: 12, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, alignItems: 'end' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, alignItems: 'end' }}>
           <div><label style={lab} htmlFor="rf-a">Amount (₦, up to {money(f.net_paid_kobo)})</label><input id="rf-a" style={{ ...inp, ...(field === 'amount' ? { borderColor: '#C53030' } : {}) }} inputMode="decimal" value={fmtAmt(form.amount)} onChange={(e) => set('amount', cleanAmt(e.target.value))} /></div>
           <div><label style={lab} htmlFor="rf-m">Paid back by</label><select id="rf-m" style={inp} value={form.method} onChange={(e) => set('method', e.target.value)}>{METHODS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
           {acctPicker}
@@ -195,7 +228,7 @@ export default function ReservationBill({ reservationId, propertyId, status, can
         </div>)}
 
       {mode === 'void' && target && (
-        <div style={{ marginTop: 12 }}>
+        <div>
           <label style={lab} htmlFor="vd-r">Why void {target.label}?</label>
           <input id="vd-r" style={{ ...inp, ...(field === 'reason' ? { borderColor: '#C53030' } : {}) }} maxLength={300} value={form.reason} onChange={(e) => set('reason', e.target.value)} />
           <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
@@ -206,8 +239,19 @@ export default function ReservationBill({ reservationId, propertyId, status, can
           {voidWhy && <p role="status" style={{ margin: '8px 0 0', fontSize: 13.5, color: ds.gray }}>{voidWhy}</p>}
         </div>)}
 
+      {mode === 'keep' && (
+        <div>
+          <label style={lab} htmlFor="kp-r">Why is the hotel keeping {money(f.held_kobo)}?</label>
+          <input id="kp-r" style={inp} maxLength={200} value={form.reason} onChange={(e) => set('reason', e.target.value)} placeholder="For example: cancelled on the day of arrival" />
+          <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+            <button type="button" style={disabled(btnP, busy || !!voidWhy)} disabled={busy || !!voidWhy} onClick={() => run(() => keepMoney(reservationId, form.reason.trim()))}><Ic n="ok" />Keep {money(f.held_kobo)}</button>
+            <button type="button" style={btnG} onClick={close}><Ic n="back" />Back</button>
+          </div>
+          {voidWhy && <p role="status" style={{ margin: '8px 0 0', fontSize: 13.5, color: ds.gray }}>{voidWhy}</p>}
+        </div>)}
+
       {msg && (
-        <div style={{ marginTop: 12, background: '#F7F8FA', border: `1px solid ${ds.border}`, borderRadius: 10, padding: 12 }}>
+        <div style={{ background: '#F7F8FA', border: `1px solid ${ds.border}`, borderRadius: 10, padding: 12 }}>
           <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontFamily: ds.fontDm, fontSize: 14, color: ds.dark }}>{msg.text}</pre>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
             <button type="button" style={btnG} onClick={copy}><Ic n={copied ? 'ok' : 'copy'} />{copied ? 'Copied' : 'Copy message'}</button>
@@ -217,6 +261,54 @@ export default function ReservationBill({ reservationId, propertyId, status, can
             <button type="button" style={btnG} onClick={() => setMsg(null)}><Ic n="close" />Close</button>
           </div>
         </div>)}
+    </div>)
+
+  // ---- the statement
+  const s = statement(reservation, f, isoToday())
+  const actions = (x) => (
+    <>
+      {x.payment && <button type="button" style={small} aria-expanded={openRcpt === x.payment.id} onClick={() => setOpenRcpt(openRcpt === x.payment.id ? '' : x.payment.id)}><Ic n={openRcpt === x.payment.id ? 'hide' : 'receipt'} />Receipt</button>}
+      {canManage && x.payment && <button type="button" style={small} onClick={() => { open_('void'); setTarget({ type: 'payment', id: x.payment.id, label: x.payment.number }) }}><Ic n="void" />Void</button>}
+      {canManage && x.entry && x.entry.kind !== 'refund' && <button type="button" style={small} onClick={() => { open_('void'); setTarget({ type: 'entry', id: x.entry.id, label: x.entry.description }) }}><Ic n="void" />Void</button>}
+    </>)
+  const receiptFor = (x) => x.payment && openRcpt === x.payment.id && <div style={{ padding: '6px 0 2px', gridColumn: '1 / -1', width: '100%' }}><ReceiptActions receipt={x.payment} isAdmin={false} onChanged={load} /></div>
+  const cols = { display: 'grid', gridTemplateColumns: '64px minmax(0,1fr) 92px 92px 92px', columnGap: 10, alignItems: 'start' }
+  const num = { textAlign: 'right' }
+  const line = (x, coming) => (wide ? (
+    <div key={x.key} role="row" style={{ ...cols, padding: '9px 16px', borderTop: `1px ${coming ? 'dashed #B9C0CC' : `solid ${ds.border}`}`, fontSize: 14, color: coming ? ds.gray : ds.dark }}>
+      <span role="cell">{shortDay(x.date)}</span>
+      <span role="cell"><span style={{ fontWeight: 600 }}>{x.title}</span>{x.sub && <span style={{ display: 'block', fontSize: 12, color: ds.gray }}>{x.sub}</span>}{!coming && <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: x.payment || x.entry ? 4 : 0 }}>{actions(x)}</span>}</span>
+      <span role="cell" style={num}>{x.charge ? signed(x.charge) : ''}</span>
+      <span role="cell" style={{ ...num, color: x.paid > 0 ? '#136B3A' : undefined, fontWeight: x.paid ? 700 : 400 }}>{x.paid ? signed(x.paid) : ''}</span>
+      <span role="cell" style={{ ...num, color: x.left < 0 ? '#9B1C1C' : undefined }}>{signed(x.left)}</span>
+      {receiptFor(x)}
     </div>
-  )
+  ) : (
+    <div key={x.key} style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 10, padding: '10px 14px', borderTop: `1px ${coming ? 'dashed #B9C0CC' : `solid ${ds.border}`}` }}>
+      <div style={{ minWidth: 0, flex: '1 1 150px' }}>
+        <div style={{ fontWeight: 600, fontSize: 14, color: coming ? ds.gray : ds.dark }}>{x.title}</div>
+        <div style={{ fontSize: 12, color: ds.gray }}>{[shortDay(x.date), x.sub].filter(Boolean).join(' · ')}</div>
+        {!coming && (x.payment || x.entry) && <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>{actions(x)}</div>}
+      </div>
+      <div style={{ textAlign: 'right' }}>
+        <div style={{ fontWeight: 700, fontSize: 14, color: x.paid > 0 ? '#136B3A' : coming ? ds.gray : ds.dark }}>{x.paid > 0 ? `+${money(x.paid)}` : signed(x.paid || x.charge)}</div>
+        <div style={{ fontSize: 12, color: x.left < 0 ? '#9B1C1C' : ds.gray }}>{x.left < 0 ? `owes ${money(-x.left)}` : `left ${money(x.left)}`}</div>
+      </div>
+      {receiptFor(x)}
+    </div>
+  ))
+  const end = s.ahead.length ? s.ahead[s.ahead.length - 1].left : s.rows.length ? s.rows[s.rows.length - 1].left : 0
+  const table = (
+    <div style={{ ...card, padding: 0 }} role={wide ? 'table' : undefined} aria-label="Statement">
+      <div style={{ padding: '12px 16px', fontWeight: 700, fontSize: 15, color: ds.dark }}>Statement</div>
+      {wide && <div role="row" style={{ ...cols, padding: '0 16px 6px', fontSize: 11.5, fontWeight: 700, color: ds.gray }}><span role="columnheader">DATE</span><span role="columnheader">ITEM</span><span role="columnheader" style={num}>CHARGE</span><span role="columnheader" style={num}>PAID IN</span><span role="columnheader" style={num}>LEFT</span></div>}
+      {s.rows.map((x) => line(x, false))}
+      {s.ahead.map((x) => line(x, true))}
+      {s.rows.length + s.ahead.length === 0 && <div style={{ padding: '10px 16px', borderTop: `1px solid ${ds.border}`, color: ds.gray, fontSize: 14 }}>Nothing on this bill yet.</div>}
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '12px 16px', borderTop: `2px solid ${ds.dark}`, fontWeight: 800, color: end < 0 ? '#9B1C1C' : ds.dark }}>
+        <span>{end < 0 ? 'Still to pay' : s.ahead.length ? 'Free after all nights' : 'Money left'}</span><span>{money(Math.abs(end))}</span>
+      </div>
+    </div>)
+
+  return children({ summary: <MoneyBox f={f} status={status} />, money: main, tools, form: forms, table })
 }

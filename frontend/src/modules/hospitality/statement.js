@@ -1,0 +1,49 @@
+// LEDGER-1: the bill as a dated list with a running "money left", worked out from the booking and its folio (kept apart so it can be tested).
+const ENDED = ['cancelled', 'no_show']
+const day = (v) => String(v).slice(0, 10)
+const nightAt = (d) => new Date(`${d}T23:59:00`).getTime()
+const naira = (p) => Math.round(Number(p.amount) * 100)
+
+/** r: the booking, f: its folio, today: 'YYYY-MM-DD'. Returns { rows, ahead } (money in kobo). */
+export function statement(r, f, today) {
+  const live = !ENDED.includes(r.status) && r.status !== 'checked_out'
+  let nights = ENDED.includes(r.status) ? [] : (r.nightly_rates || []).map((n) => ({ date: day(n.date), kobo: Number(n.rate_kobo) || 0 }))
+  const priced = nights.reduce((s, n) => s + n.kobo, 0)
+  const whole = !ENDED.includes(r.status) && priced !== f.room_kobo        // prices that do not add up night by night: one line
+  if (whole) nights = [{ date: day(r.check_in), kobo: f.room_kobo, label: `Room, ${r.nights} night${r.nights === 1 ? '' : 's'}` }]
+  const slept = nights.filter((n) => !live || n.date < today || whole)
+  const ahead = nights.filter((n) => !slept.includes(n))
+
+  const rows = []
+  slept.forEach((n) => rows.push({ key: `n-${n.date}`, at: nightAt(n.date), date: n.date, title: n.label || `Room ${r.unit_number} · night ${nights.indexOf(n) + 1}`, charge: n.kobo, paid: 0 }))
+  for (const e of f.entries || []) {
+    if (e.voided_at) continue
+    const base = { key: `e-${e.id}`, at: new Date(e.created_at).getTime(), date: day(e.created_at), entry: e }
+    if (e.kind === 'extra') rows.push({ ...base, title: e.description, charge: e.amount_kobo, paid: 0 })
+    else if (e.kind === 'discount') rows.push({ ...base, title: `Discount: ${e.description}`, charge: -e.amount_kobo, paid: 0 })
+    else rows.push({ ...base, title: 'Money returned', sub: [e.description, e.payment_account_label].filter(Boolean).join(' · '), charge: 0, paid: -e.amount_kobo })
+  }
+  for (const p of f.payments || []) {
+    if (p.voided_at) continue
+    const advance = /^advance/i.test(p.description || '')
+    rows.push({ key: `p-${p.id}`, at: new Date(p.paid_at).getTime(), date: day(p.paid_at), payment: p, charge: 0, paid: naira(p),
+      title: `${advance ? 'Advance' : 'Payment'} · ${String(p.method).replace('_', ' ')}`, sub: [p.number, p.payment_account_label].filter(Boolean).join(' · ') })
+  }
+  rows.sort((a, b) => a.at - b.at)
+  let left = 0
+  rows.forEach((x) => { left += x.paid - x.charge; x.left = left })
+  const coming = ahead.map((n) => { left -= n.kobo; return { key: `a-${n.date}`, date: n.date, title: `Night ${nights.indexOf(n) + 1}, set aside`, charge: n.kobo, paid: 0, left } })
+  return { rows, ahead: coming }
+}
+
+/** What the money box at the top says. */
+export function headline(f, status) {
+  if (f.held_kobo > 0) return { tone: 'held', label: 'Money to return', kobo: f.held_kobo }
+  if (ENDED.includes(status)) {                          // the nights are not charged: only what was bought can be owed
+    const owed = f.used_kobo - f.net_paid_kobo
+    return owed > 0 ? { tone: 'owing', label: 'Still to pay', kobo: owed } : { tone: 'paid', label: f.kept_kobo > 0 ? 'Kept by the hotel' : 'Settled', kobo: f.kept_kobo || 0 }
+  }
+  if (f.balance_kobo > 0) return { tone: 'owing', label: 'Still to pay', kobo: f.balance_kobo }
+  if (['confirmed', 'held', 'checked_in'].includes(status) && f.left_kobo > 0) return { tone: 'left', label: 'Money left', kobo: f.left_kobo }
+  return { tone: 'paid', label: 'Settled', kobo: 0 }
+}

@@ -2,7 +2,8 @@
 DAY-CLOSE-1 - end-of-day closing.
 
 For one Lagos day (and optionally one region) the money that should be there, per way of paying:
-  expected = receipts paid that day (not voided) - refunds approved that day (RETURNS-1), per method.
+  expected = receipts paid that day (not voided) - refunds approved that day (RETURNS-1)
+             - refunds recorded on hotel bills that day (LEDGER-1), per method.
 The person counts what is really there; any difference needs a reason; then the day is closed. Only an owner reopens it.
 Money waiting for an admin's OK is shown, not counted: it counts on the day it is confirmed.
 Store-credit refunds are shown but move no cash, so they stay out of "expected".
@@ -55,6 +56,18 @@ def can_reopen(org_ctx: dict) -> bool:
     return (org_ctx.get("roles") or {}).get("template") == "owner"
 
 
+def _hotel_refunds(db, org_id: str, start: str, end: str, region: str = "") -> list:
+    """Refunds recorded on hotel bills that day (folio entries, kobo). A refund belongs to the region its booking paid in."""
+    rows = [e for e in _rows(db.table("folio_entries").select("reservation_id, amount_kobo, method, voided_at").eq("org_id", org_id)
+                             .eq("kind", "refund").gte("created_at", start).lt("created_at", end).execute()) if not e.get("voided_at")]
+    if region and rows:
+        ids = sorted({str(e["reservation_id"]) for e in rows})
+        in_region = {str(x["reservation_id"]) for x in _rows(db.table("receipts").select("reservation_id, region").eq("org_id", org_id)
+                                                             .in_("reservation_id", ids).execute()) if x.get("region") == region}
+        rows = [e for e in rows if str(e["reservation_id"]) in in_region]
+    return [{"method": e.get("method"), "amount": Decimal(int(e.get("amount_kobo") or 0)) / 100} for e in rows]
+
+
 def compute(db, org_id: str, d: date, region: str = "") -> dict:
     """The live numbers for a day: lines per method, summary, by rep, money still waiting."""
     start, end = _bounds(d)
@@ -73,6 +86,8 @@ def compute(db, org_id: str, d: date, region: str = "") -> dict:
                                                               .in_("id", ids).execute())}
         refunds = [r for r in refunds if inv_region.get(r["invoice_id"]) == region]
 
+    hotel = _hotel_refunds(db, org_id, start, end, region)   # LEDGER-1: money handed back to hotel guests
+
     by_m: dict = {m: {"method": m, "sales": 0, "received": Decimal("0"), "refunded": Decimal("0"), "_inv": set()} for m in METHODS}
     for r in receipts:
         m = r.get("method") if r.get("method") in by_m else "other"
@@ -84,6 +99,8 @@ def compute(db, org_id: str, d: date, region: str = "") -> dict:
             by_m[r["refund_method"]]["refunded"] += inv._money(r.get("amount"))
         else:
             credit += inv._money(r.get("amount"))
+    for h in hotel:
+        by_m[h.get("method") if h.get("method") in by_m else "other"]["refunded"] += h["amount"]
     lines = []
     for m in METHODS:
         b = by_m[m]
@@ -112,7 +129,7 @@ def compute(db, org_id: str, d: date, region: str = "") -> dict:
     unpaid = sum((inv._money(i.get("total")) - inv._money(i.get("amount_paid")) for i in _rows(iq.execute())), Decimal("0"))
 
     received = sum((inv._money(r.get("amount")) for r in receipts), Decimal("0"))
-    refunded = sum((inv._money(r.get("amount")) for r in refunds), Decimal("0"))
+    refunded = sum((inv._money(r.get("amount")) for r in refunds), Decimal("0")) + sum((h["amount"] for h in hotel), Decimal("0"))
     return {"day": d.isoformat(), "region": region, "lines": lines, "by_rep": by_rep,
             "summary": {"sales": len({r.get("invoice_id") or r["id"] for r in receipts}), "total_sold": inv._f(received),
                         "refunds": inv._f(refunded), "store_credit": inv._f(credit), "unpaid": inv._f(unpaid)},

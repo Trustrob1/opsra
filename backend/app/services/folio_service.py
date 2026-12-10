@@ -9,7 +9,12 @@ HOSP-2b - the guest's bill and payments for one booking.
   Payments are ordinary Opsra receipts (receipts.reservation_id links them to the booking), so they show in Receipts,
            the Sales Record and Day close like any other money. Receipt amounts are naira; the hotel works in kobo.
   Balance  charges - (paid - refunded). Negative means the guest has overpaid and is owed money.
-  Rules    No payments or new charges on a cancelled or no-show booking. A payment cannot be more than the balance.
+  Advance  (LEDGER-1) money paid ahead of spending. It is a payment that may be more than the balance. The bill then
+           reads: used (nights slept + extras - discounts), set aside (nights still to come), left (net paid - used) and
+           free (net paid - all charges). After check-out, cancellation or no-show, money the hotel still holds is
+           "held" until it is refunded, or (cancelled / no-show only) kept with a manager's reason.
+  Rules    No payments or new charges on a cancelled or no-show booking. A payment cannot be more than the balance
+           unless it is an advance, which only a booking that has not ended can take.
            A discount cannot be more than the bill. A refund cannot be more than what the guest has paid net.
            Voiding a payment or entry and refunds are manager-only (the router checks), and each is written to the
            booking's history.
@@ -61,9 +66,12 @@ def _money(kobo: int) -> str:
     return f"N{kobo / 100:,.2f}".replace(".00", "")
 
 
-def _view(db, org_id: str, r: dict) -> dict:
-    entries = _entries(db, org_id, r["id"])
-    receipts = _receipts(db, org_id, r["id"])
+AHEAD = ("held", "confirmed", "checked_in")       # a stay that has not ended: it can take an advance
+ENDED = ("checked_out", "cancelled", "no_show")   # money still held on these has to go back (or be kept)
+
+
+def _figures(r: dict, entries: list, receipts: list, today: Optional[date] = None) -> dict:
+    """All the bill's numbers, worked out from the entries and receipts (no database)."""
     live = [e for e in entries if not e.get("voided_at")]
     room = int(r.get("total_kobo") or 0)
     extras = sum(int(e["amount_kobo"]) for e in live if e["kind"] == "extra")
@@ -74,7 +82,20 @@ def _view(db, org_id: str, r: dict) -> dict:
     net_paid = paid - refunds
     balance = charges - net_paid
     due = int(r.get("deposit_due_kobo") or 0)
+    status = r.get("status")
+    if status in ("cancelled", "no_show"):          # the nights were not used: only what was actually bought counts
+        used, set_aside = max(0, extras - discounts), 0
+    else:
+        set_aside = 0
+        if status in AHEAD:
+            day = (today or rs.today_for({})).isoformat()
+            ahead = sum(int(n.get("rate_kobo") or 0) for n in (r.get("nightly_rates") or []) if str(n.get("date"))[:10] >= day)
+            set_aside = max(0, min(ahead, charges))
+        used = charges - set_aside
+    held = max(0, net_paid - used) if status in ENDED else 0
     return {
+        "used_kobo": used, "set_aside_kobo": set_aside, "left_kobo": net_paid - used,
+        "free_kobo": net_paid - used - set_aside, "held_kobo": held, "kept_kobo": 0,
         "reservation_id": r["id"], "status": r.get("status"),
         "room_kobo": room, "extras_kobo": extras, "discounts_kobo": discounts, "charges_kobo": charges,
         "paid_kobo": paid, "refunded_kobo": refunds, "net_paid_kobo": net_paid, "balance_kobo": balance,
@@ -82,6 +103,20 @@ def _view(db, org_id: str, r: dict) -> dict:
         "deposit_outstanding_kobo": max(0, due - net_paid),
         "entries": entries, "payments": receipts,
     }
+
+
+def _kept(events: list) -> int:
+    return sum(int((e.get("detail") or {}).get("amount_kobo") or 0) for e in events)
+
+
+def _view(db, org_id: str, r: dict) -> dict:
+    f = _figures(r, _entries(db, org_id, r["id"]), _receipts(db, org_id, r["id"]))
+    if f["held_kobo"] > 0 and r.get("status") in ("cancelled", "no_show"):
+        kept = _kept(rs._rows(db.table("reservation_events").select("detail").eq("org_id", org_id)
+                              .eq("reservation_id", str(r["id"])).eq("kind", "money_kept").execute()))
+        f["kept_kobo"] = min(kept, f["held_kobo"])
+        f["held_kobo"] -= f["kept_kobo"]
+    return f
 
 
 def get_folio(db, org_id: str, reservation_id: Any) -> dict:
@@ -248,20 +283,22 @@ def void_entry(db, org_id: str, user_id: Optional[str], entry_id: Any, reason: A
 # ---------------------------------------------------------------- payments
 
 def record_payment(db, org_id: str, user_id: Optional[str], reservation_id: Any, amount_kobo: Any, method: Any,
-                   reference: Any = None, note: Any = None, payment_account_id: Any = None) -> dict:
+                   reference: Any = None, note: Any = None, payment_account_id: Any = None, advance: bool = False) -> dict:
     r = rs._reservation(db, org_id, reservation_id)
     _need_open(r, "Taking a payment")
+    if advance and r.get("status") not in AHEAD:
+        raise hosp.HospError("INVALID_STATE", "This stay has ended, so it cannot take an advance.", 409)
     if method not in PAY_METHODS:
         raise rs._bad("Choose how the guest paid.", "method")
     amt = _kobo(amount_kobo, "amount")
     acct = _pick_account(db, org_id, r["property_id"], method, payment_account_id)
     f = _view(db, org_id, r)
-    if amt > max(0, f["balance_kobo"]):
+    if not advance and amt > max(0, f["balance_kobo"]):
         left = max(0, f["balance_kobo"])
         raise rs._bad(f"That is more than the balance due ({_money(left)})." if left else "Nothing is owed on this booking.", "amount")
     unit = rs._rows(db.table("units").select("number").eq("org_id", org_id).eq("id", r["unit_id"]).limit(1).execute())
     room = unit[0]["number"] if unit else ""
-    kind = "Deposit" if r.get("status") in ("confirmed", "held") else "Payment"
+    kind = "Advance" if advance else "Deposit" if r.get("status") in ("confirmed", "held") else "Payment"
     desc = hosp._text(note, "note", 200) or (f"{kind} for room {room}, {r['check_in']} to {r['check_out']}"
                                              + (f" via {acct['label']}" if acct else ""))
     receipt = pay._insert_receipt(db, org_id, {
@@ -277,8 +314,8 @@ def record_payment(db, org_id: str, user_id: Optional[str], reservation_id: Any,
         sales.sync_receipt(db, org_id, {**receipt, "_contact": {"customer_phone": r.get("guest_phone"), "customer_email": r.get("guest_email")}})
     except Exception:
         logger.warning("hosp payment: sales record sync failed res=%s", r["id"], exc_info=True)
-    rs._event(db, org_id, r["id"], "payment_taken", user_id, {"amount_kobo": amt, "method": method, "receipt": receipt.get("number"),
-                                                                    "account": acct["label"] if acct else None})
+    rs._event(db, org_id, r["id"], "advance_taken" if advance else "payment_taken", user_id,
+              {"amount_kobo": amt, "method": method, "receipt": receipt.get("number"), "account": acct["label"] if acct else None})
     return {"receipt": receipt, "folio": _view(db, org_id, r)}
 
 
@@ -313,13 +350,72 @@ def refund(db, org_id: str, user_id: Optional[str], reservation_id: Any, amount_
     f = _view(db, org_id, r)
     if amt > f["net_paid_kobo"]:
         raise rs._bad(f"The guest has paid {_money(max(0, f['net_paid_kobo']))} net, so you cannot refund more than that.", "amount")
-    db.table("folio_entries").insert({"org_id": org_id, "reservation_id": r["id"], "kind": "refund", "description": why,
+    saved = rs._rows(db.table("folio_entries").insert({"org_id": org_id, "reservation_id": r["id"], "kind": "refund", "description": why,
                                       "amount_kobo": amt, "method": method, "created_by": user_id, "created_at": rs._now(),
                                       "payment_account_id": acct["id"] if acct else None,
-                                      "payment_account_label": acct["label"] if acct else None}).execute()
+                                      "payment_account_label": acct["label"] if acct else None}).execute())
+    try:   # Sales Record: money given back is no longer a sale (never undoes the refund)
+        from app.services import invoice_sales_service as sales
+        if saved:
+            sales.reverse_hotel_refund(db, org_id, r, saved[0], [x["id"] for x in f["payments"] if not x.get("voided_at")])
+    except Exception:
+        logger.warning("hosp refund: sales record reversal failed res=%s", r["id"], exc_info=True)
     rs._event(db, org_id, r["id"], "refund_paid", user_id, {"amount_kobo": amt, "method": method, "reason": why,
                                                             "account": acct["label"] if acct else None})
     return _view(db, org_id, r)
+
+
+def keep_money(db, org_id: str, user_id: Optional[str], reservation_id: Any, reason: Any) -> dict:
+    """A manager keeps what is held on a cancelled or no-show booking (the hotel's cancellation rule)."""
+    r = rs._reservation(db, org_id, reservation_id)
+    if r.get("status") not in ("cancelled", "no_show"):
+        raise hosp.HospError("INVALID_STATE", "Money can only be kept on a cancelled or no-show booking.", 409)
+    why = hosp._text(reason, "reason", 200)
+    if not why or len(why) < 3:
+        raise rs._bad("Say why the hotel is keeping this money.", "reason")
+    held = _view(db, org_id, r)["held_kobo"]
+    if held <= 0:
+        raise hosp.HospError("INVALID_STATE", "No money is held on this booking.", 409)
+    rs._event(db, org_id, r["id"], "money_kept", user_id, {"amount_kobo": held, "reason": why})
+    return _view(db, org_id, r)
+
+
+def _chunks(items: list, size: int = 100):
+    for i in range(0, len(items), size):
+        yield items[i:i + size]
+
+
+def money_to_return(db, org_id: str, property_id: Any) -> list:
+    """Ended bookings of one property where the hotel still holds the guest's money. Read in batches, not one by one."""
+    paid_ids = sorted({str(x["reservation_id"]) for x in rs._rows(
+        db.table("receipts").select("reservation_id").eq("org_id", org_id)
+        .gt("reservation_id", "00000000-0000-0000-0000-000000000000").execute()) if x.get("reservation_id")})
+    res: list = []
+    for part in _chunks(paid_ids):
+        res += rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", str(property_id))
+                        .in_("status", list(ENDED)).in_("id", part).execute())
+    if not res:
+        return []
+    entries: dict = {}
+    receipts: dict = {}
+    kept: dict = {}
+    for part in _chunks([str(r["id"]) for r in res]):
+        for e in rs._rows(db.table("folio_entries").select("reservation_id, kind, amount_kobo, voided_at").eq("org_id", org_id).in_("reservation_id", part).execute()):
+            entries.setdefault(str(e["reservation_id"]), []).append(e)
+        for x in rs._rows(db.table("receipts").select("reservation_id, amount, voided_at").eq("org_id", org_id).in_("reservation_id", part).execute()):
+            receipts.setdefault(str(x["reservation_id"]), []).append(x)
+        for ev in rs._rows(db.table("reservation_events").select("reservation_id, detail").eq("org_id", org_id).eq("kind", "money_kept").in_("reservation_id", part).execute()):
+            kept.setdefault(str(ev["reservation_id"]), []).append(ev)
+    out = []
+    for r in res:
+        k = str(r["id"])
+        held = _figures(r, entries.get(k, []), receipts.get(k, []))["held_kobo"]
+        if r.get("status") != "checked_out":
+            held -= _kept(kept.get(k, []))
+        if held > 0:
+            out.append({"reservation_id": r["id"], "guest_name": r.get("guest_name"), "unit_id": r.get("unit_id"), "status": r.get("status"),
+                        "held_kobo": held, "ended": r.get("checked_out_at") or r.get("cancelled_at") or r.get("updated_at")})
+    return sorted(out, key=lambda x: str(x["ended"]), reverse=True)
 
 
 # ---------------------------------------------------------------- confirmation message
