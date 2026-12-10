@@ -5,8 +5,8 @@ import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { card, inp, btnP, btnG, btnDanger, disabled } from '../invoices/invoiceUi'
 import { Panel, Field, ErrorBox } from '../accounts/accountsUi'
-import { getStaff, reactivateStaff, removeStaff, addStaffRecord, returnItem, removeRecord, getRecordFile, uploadHrFile, hrError } from '../../services/hr.service'
-import { TYPES, day, standing, loginText, two } from './hrLogic'
+import { getStaff, getStaffTime, reactivateStaff, removeStaff, addStaffRecord, returnItem, removeRecord, getRecordFile, uploadHrFile, hrError } from '../../services/hr.service'
+import { TYPES, day, standing, loginText, box, dayLong, requestTitle, requestSub, STATUS, two } from './hrLogic'
 import { Tag, Face, Section, Row, Fact, Empty } from './hrUi'
 import StaffForm from './StaffForm'
 import LeaveForm from './LeaveForm'
@@ -61,6 +61,7 @@ function RecordForm({ staffId, kind, onClose, onSaved }) {
 export default function StaffPage({ setup, staffId, onBack, onChanged }) {
   const isMobile = useIsMobile()
   const [p, setP] = useState(null)
+  const [time, setTime] = useState(null)
   const [err, setErr] = useState('')
   const [open, setOpen] = useState('')          // edit | login | leave | note | item | document
   const [tick, setTick] = useState(0)
@@ -68,6 +69,7 @@ export default function StaffPage({ setup, staffId, onBack, onChanged }) {
   useEffect(() => {
     let live = true
     getStaff(staffId).then((r) => { if (live) setP(r) }).catch((e) => { if (live) setErr(hrError(e, 'Could not load this person.')) })
+    getStaffTime(staffId).then((r) => { if (live) setTime(r) }).catch(() => { /* the rest of the page still shows */ })
     return () => { live = false }
   }, [staffId, tick])
   const saved = useCallback(() => { setOpen(''); setErr(''); setTick((t) => t + 1); onChanged() }, [onChanged])
@@ -134,6 +136,17 @@ export default function StaffPage({ setup, staffId, onBack, onChanged }) {
           </Section>
         </div>
         <div style={{ display: 'grid', gap: 14, minWidth: 0 }}>
+          {time && working && time.shifts.some((s) => s.cell || s.leave) && (
+            <Section title="Coming shifts">
+              {time.shifts.map((s) => { const [name, hours] = box(s.cell, s.leave); return <Row key={s.day}><b>{dayLong(s.day)}</b><span style={{ color: ds.gray, textAlign: 'right' }}>{[name || 'Not set', hours].filter(Boolean).join(' · ')}</span></Row> })}
+            </Section>
+          )}
+          {time && (
+            <Section title="Time off">
+              {time.balances.map((b) => <Row key={b.type_id}><b>{b.name}</b><span style={{ color: ds.gray }}>{b.left === null ? `${b.used} taken this year` : `${b.left} of ${b.allowed} days left`}</span></Row>)}
+              {time.requests.map((r) => <Row key={r.id}><span><b>{requestTitle(r)}</b><span style={{ display: 'block', fontSize: 12.5, color: ds.gray }}>{requestSub(r)}</span></span><Tag tone={STATUS[r.status][1]}>{STATUS[r.status][0]}</Tag></Row>)}
+            </Section>
+          )}
           <Section title="Items issued" action={link('Add', 'item')}>
             {p.items.map((i) => (
               <Row key={i.id}>

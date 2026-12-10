@@ -47,3 +47,57 @@ export const personBody = (f) => {
 
 /** two fields side by side, one under the other on a phone */
 export const two = (isMobile) => ({ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0,1fr)' : 'repeat(2, minmax(0,1fr))', gap: 12 })
+
+// ── HR-2: dates, roster boxes and requests ────────────────────────────────
+const at = (v) => new Date(`${String(v).slice(0, 10)}T00:00:00`)
+const iso = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`
+export const addDays = (v, n) => { const x = at(v); x.setDate(x.getDate() + n); return iso(x) }
+export const mondayOf = (v) => addDays(v, -((at(v).getDay() + 6) % 7))
+export const addMonths = (m, n) => { const x = at(`${m}-01`); x.setMonth(x.getMonth() + n); return iso(x).slice(0, 7) }
+export const monthName = (m) => at(`${m}-01`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
+export const dayName = (v) => at(v).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric' })
+export const dayLong = (v) => at(v).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
+
+/** '14 – 20 Dec 2026', '22 Dec', '29 Dec – 4 Jan' */
+export const span = (a, b) => {
+  if (!a) return ''
+  const [x, y] = [at(a), at(b || a)]
+  const m = (z) => z.toLocaleDateString('en-GB', { month: 'short' })
+  if (iso(x) === iso(y)) return `${x.getDate()} ${m(x)}`
+  if (x.getMonth() === y.getMonth()) return `${x.getDate()} – ${y.getDate()} ${m(y)}`
+  return `${x.getDate()} ${m(x)} – ${y.getDate()} ${m(y)}`
+}
+
+/** '07:00' -> '7a', for the small boxes */
+const tiny = (v) => clock(v).replace('am', 'a').replace('pm', 'p')
+export const boxHours = (c) => (c?.start2 ? `${tiny(c.start)}–${tiny(c.end)}, ${tiny(c.start2)}–${tiny(c.end2)}` : c?.start ? `${tiny(c.start)} – ${tiny(c.end)}` : '')
+
+/** [label, hours, tone] for one roster box */
+export const box = (cell, leave) => {
+  if (leave) return ['Leave', '', 'leave']
+  if (!cell) return ['', '', 'none']
+  if (cell.kind === 'off') return ['Off', '', 'off']
+  const tone = cell.start2 ? 'other' : cell.end < cell.start ? 'night' : 'day'
+  return [cell.name, boxHours(cell), tone]
+}
+
+export const STATUS = { waiting: ['Waiting', 'warn'], asked_colleague: ['Asked colleague', 'warn'], approved: ['Approved', 'ok'], declined: ['Declined', 'bad'], cancelled: ['Cancelled', 'off'] }
+
+export const requestTitle = (r) => (r.kind === 'leave' ? span(r.date_from, r.date_to) : r.kind === 'swap' ? `Swap ${dayLong(r.date_from)}` : r.title)
+export const requestSub = (r) => (r.kind === 'leave' ? `${r.type || 'Leave'} · ${r.days} day${r.days === 1 ? '' : 's'}` : r.kind === 'swap' ? `With ${r.with_name}` : r.reason || 'Other')
+
+/** The roster as plain text, for sending to people who have no login. */
+export const rosterText = (departmentName, view) => {
+  const lines = view.people.map((p) => `${p.name}: ${p.cells.filter((c) => !c.gone).map((c) => {
+    const [label, hours] = box(c.cell, c.leave)
+    return label ? `${dayName(c.day)} ${label}${hours ? ` ${hours}` : ''}` : null
+  }).filter(Boolean).join('; ') || 'not set'}`)
+  return `${departmentName} roster, ${span(view.days[0], view.days[6])}\n\n${lines.join('\n')}`
+}
+
+/** roster box colours */
+const BOXES = { day: ['#E6F6EC', '#136C33'], night: ['#E7EFFD', '#1B4FB8'], other: ['#EEF0F4', '#1B1F28'], off: ['#F6F7FA', '#5B6270'], leave: ['#FFF3E0', '#8A5200'], none: ['#fff', '#98A2B3'] }
+export const boxColours = (tone) => BOXES[tone] || BOXES.none
+
+/** the row of summary cards */
+export const stats = (isMobile) => ({ display: 'grid', gap: 10, gridTemplateColumns: isMobile ? 'repeat(2, minmax(0,1fr))' : 'repeat(4, minmax(0,1fr))' })

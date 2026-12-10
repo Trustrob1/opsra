@@ -1,48 +1,70 @@
 /**
  * frontend/src/modules/hr/HrModule.jsx
- * HR-1 — staff records and departments. The server decides who may use it.
+ * HR — today, staff, the roster, time off and departments. The server decides who may use it.
+ * HR people see everything; a department head sees Today, Roster and Time off for their own department.
  * (Departments & Teams moved here from Admin.)
  */
 import { useCallback, useEffect, useState } from 'react'
-import { Boxes, UsersRound, Users } from 'lucide-react'
+import { Boxes, CalendarDays, House, Sun, UsersRound, Users } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { card } from '../invoices/invoiceUi'
 import { ErrorBox } from '../accounts/accountsUi'
-import { getHrSetup, hrError } from '../../services/hr.service'
+import { getHrMe, getHrSetup, getHrTeam, hrError } from '../../services/hr.service'
 import TeamsConfig from '../admin/TeamsConfig'
 import StaffList from './StaffList'
 import StaffPage from './StaffPage'
 import Departments from './Departments'
+import TodayTab from './TodayTab'
+import RosterTab from './RosterTab'
+import TimeOffTab from './TimeOffTab'
 
 export default function HrModule() {
   const isMobile = useIsMobile()
-  const [setup, setSetup] = useState(null)
+  const [who, setWho] = useState(null)          // {manage, head_of}
+  const [setup, setSetup] = useState(null)      // HR people only
+  const [team, setTeam] = useState(null)
   const [err, setErr] = useState('')
-  const [tab, setTab] = useState('staff')
+  const [tab, setTab] = useState('today')
   const [openId, setOpenId] = useState(null)
+  const [rosterStart, setRosterStart] = useState(null)
   const [filters, setFilters] = useState({ view: 'all', q: '', department_id: '', offset: 0 })
 
-  const load = useCallback(() => getHrSetup().then((r) => { setSetup(r); setErr('') }).catch((e) => setErr(hrError(e, 'Could not load HR. Please refresh.'))), [])
-  useEffect(() => { load() }, [load])
+  const fail = useCallback((e) => setErr(hrError(e, 'Could not load HR. Please refresh.')), [])
+  const load = useCallback((manage) => {
+    // the staff list first: opening it makes a record for every login
+    const first = manage ? getHrSetup().then(setSetup) : Promise.resolve()
+    return first.then(() => getHrTeam()).then((r) => { setTeam(r); setErr('') }).catch(fail)
+  }, [fail])
+  useEffect(() => {
+    getHrMe().then((m) => { setWho(m); if (m.manage || m.head_of.length) load(m.manage) }).catch(fail)
+  }, [load, fail])
 
   const wrap = (children) => <div style={{ padding: 'clamp(12px, 2.5vw, 28px)', display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 14, fontFamily: ds.fontDm, color: ds.dark, alignContent: 'start' }}>{children}</div>
-  if (!setup) return wrap(err ? <ErrorBox>{err}</ErrorBox> : <div style={{ color: ds.gray }}>Loading…</div>)
-  if (!setup.me.manage) return wrap(<div style={{ ...card, color: ds.gray }}>You don’t have access to HR.</div>)
+  const loading = wrap(err ? <ErrorBox>{err}</ErrorBox> : <div style={{ color: ds.gray }}>Loading…</div>)
+  if (!who) return loading
+  if (!who.manage && !who.head_of.length) return wrap(<div style={{ ...card, color: ds.gray }}>You don’t have access to HR.</div>)
+  if (!team || (who.manage && !setup)) return loading
 
-  const tabs = [['staff', 'Staff', Users], ['departments', 'Departments', Boxes], ...(setup.me.teams_setup ? [['teams', 'Teams', UsersRound]] : [])]
-  const pick = (id) => { setTab(id); setOpenId(null); if (id !== 'teams') load() }
+  const tabs = [['today', 'Today', House], ...(who.manage ? [['staff', 'Staff', Users]] : []), ['roster', 'Roster', CalendarDays], ['timeoff', 'Time off', Sun],
+    ...(who.manage ? [['departments', 'Departments', Boxes]] : []), ...(setup?.me.teams_setup ? [['teams', 'Teams', UsersRound]] : [])]
+  const pick = (id) => { setTab(id); setOpenId(null); setRosterStart(null); if (id !== 'teams') load(who.manage) }
+  const go = (to, from) => {
+    if (to === 'staff') { if (!who.manage) return; pick('staff'); setOpenId(from.staff_id || null); return }
+    pick(to)
+    if (to === 'roster') setRosterStart(from)
+  }
 
   return wrap(
     <>
       <div style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', borderBottom: `1px solid ${ds.border}` }}>
         <h1 style={{ margin: 0, fontSize: 22 }}>HR</h1>
-        <div role="tablist" style={{ display: 'flex', gap: 4 }}>
+        <div role="tablist" style={{ display: 'flex', gap: 4, maxWidth: '100%', overflowX: 'auto' }}>
           {tabs.map(([id, label, icon]) => {
             const Icon = icon
             return (
               <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => pick(id)}
-                style={{ minHeight: 44, padding: '0 10px', border: 0, borderBottom: `3px solid ${tab === id ? ds.teal : 'transparent'}`, background: 'transparent', fontFamily: ds.fontDm, fontSize: 14.5, fontWeight: 700, color: tab === id ? ds.dark : ds.gray, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                style={{ minHeight: 44, padding: '0 10px', whiteSpace: 'nowrap', border: 0, borderBottom: `3px solid ${tab === id ? ds.teal : 'transparent'}`, background: 'transparent', fontFamily: ds.fontDm, fontSize: 14.5, fontWeight: 700, color: tab === id ? ds.dark : ds.gray, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
                 {!isMobile && <Icon size={16} />}{label}
               </button>
             )
@@ -50,10 +72,13 @@ export default function HrModule() {
         </div>
       </div>
       <ErrorBox>{err}</ErrorBox>
-      {tab === 'staff' && (openId
-        ? <StaffPage setup={setup} staffId={openId} onBack={() => setOpenId(null)} onChanged={load} />
-        : <StaffList setup={setup} filters={filters} setFilters={setFilters} onOpen={setOpenId} onChanged={load} />)}
-      {tab === 'departments' && <Departments setup={setup} onChanged={load} onSeePeople={(id) => { setFilters({ view: 'all', q: '', department_id: id, offset: 0 }); pick('staff') }} />}
+      {tab === 'today' && <TodayTab onGo={go} />}
+      {tab === 'staff' && who.manage && (openId
+        ? <StaffPage setup={setup} staffId={openId} onBack={() => setOpenId(null)} onChanged={() => load(true)} />
+        : <StaffList setup={setup} filters={filters} setFilters={setFilters} onOpen={setOpenId} onChanged={() => load(true)} />)}
+      {tab === 'roster' && <RosterTab key={rosterStart?.department_id || 'roster'} team={team} start={rosterStart} />}
+      {tab === 'timeoff' && <TimeOffTab team={team} />}
+      {tab === 'departments' && who.manage && <Departments setup={setup} onChanged={() => load(true)} onSeePeople={(id) => { setFilters({ view: 'all', q: '', department_id: id, offset: 0 }); pick('staff') }} />}
       {tab === 'teams' && <TeamsConfig />}
     </>,
   )

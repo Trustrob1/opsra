@@ -84,6 +84,8 @@ import DeliveriesModule from './modules/deliveries/DeliveriesModule'    // DELIV
 import SalesModule from './modules/sales/SalesModule'                   // SALE-1
 import AccountsModule from './modules/accounts/AccountsModule'   // ACCOUNTS-1
 import HrModule from './modules/hr/HrModule'   // HR-1
+import MyWork from './modules/hr/MyWork'   // HR-2
+import { getHrMe } from './services/hr.service'   // HR-2
 import { getWebchatSettings } from './services/webchat.service'          // WEBCHAT-RESULTS-1: is the chat switched on (the Web chat menu item)
 import BillingModule from './modules/billing/BillingModule'             // ACCOUNT-PLANS AP-3
 import BillingBanner from './modules/billing/BillingBanner'             // ACCOUNT-PLANS AP-3
@@ -140,6 +142,7 @@ const NAV = [
   { id: 'sales', label: 'Sales', icon: 'sales', module: '19', active: true, group: 'operations' },   // SALE-1
   { id: 'accounts', label: 'Accounts', icon: 'accounts', module: '21', active: true, group: 'operations' },   // ACCOUNTS-1
   { id: 'hr', label: 'HR', icon: 'hr', module: '22', active: true, group: 'operations' },   // HR-1
+  { id: 'mywork', label: 'My work', icon: 'mywork', module: '22', active: true, group: 'operations' },   // HR-2
   { id: 'invoices', label: 'Invoices', icon: 'invoices', module: '17', active: true, group: 'operations' },   // INV-2
   { id: 'inventory', label: 'Inventory', icon: 'inventory', module: '18', active: true, group: 'operations' },   // STOCK-1
   { id: 'deliveries', label: 'Deliveries', icon: 'deliveries', module: '18', active: true, group: 'operations' },   // DELIVERY-1
@@ -184,6 +187,7 @@ const NAV_ICONS = {
   sales: ShoppingCart,   // SALE-1
   accounts: Wallet,   // ACCOUNTS-1
   hr: IdCard,   // HR-1
+  mywork: CalendarClock,   // HR-2
 }
 
 // ─── Root ─────────────────────────────────────────────────────────────────────
@@ -846,6 +850,13 @@ function AppShell() {
     }).catch(() => { if (live) setIsPlatformOrg(false) })
     return () => { live = false }
   }, [user?.id])
+  const [hrMe, setHrMe] = useState(null)   // HR-2: my shifts menu, and heads of department
+  useEffect(() => {
+    let live = true
+    setHrMe(null)
+    if (user) getHrMe().then((r) => { if (live) setHrMe(r) }).catch(() => { /* HR is simply not shown */ })
+    return () => { live = false }
+  }, [user?.id])
   // REPORTS-DEPT-1 Phase 2/3: a department-scoped role (department_id set
   // on their role, e.g. "Marketing Lead") can now also see Reports —
   // mirrors ReportsModule.jsx's own RBAC gate exactly, so nav visibility
@@ -856,12 +867,12 @@ function AppShell() {
     || ['is_admin', 'expenses_record', 'expenses_view_all', 'expenses_approve', 'expenses_settings', 'cash_handle', 'bills_record', 'bills_pay'].some((k) => user?.roles?.permissions?.[k] === true))
   // HR-1: the owner, operations manager, admins and roles ticked "Manage HR" (the server decides again)
   const canHr = _userTemplate !== 'affiliate_partner' && (['owner', 'ops_manager'].includes(_userTemplate)
-    || ['is_admin', 'hr_manage'].some((k) => user?.roles?.permissions?.[k] === true))
+    || ['is_admin', 'hr_manage'].some((k) => user?.roles?.permissions?.[k] === true) || (hrMe?.head_of?.length || 0) > 0)   // HR-2: department heads
   const visibleNav = NAV.filter(item => {
     // HOSP-1: the hotel menu belongs to hospitality businesses; they see it instead of the sales-and-marketing items
     if (item.id === 'hospitality' && !hotelManager) return false   // DASH-2: Home is the owner's and manager's dashboard
     if (item.group === 'hospitality') return isHospitality && _userTemplate !== 'affiliate_partner' && _userTemplate !== 'inventory_manager'
-    if (isHospitality && !['conversations', 'sales', 'accounts', 'hr', 'invoices', 'inventory', 'tasks', 'reports'].includes(item.id)) return false   // everything else is for other kinds of business
+    if (isHospitality && !['conversations', 'sales', 'accounts', 'hr', 'mywork', 'invoices', 'inventory', 'tasks', 'reports'].includes(item.id)) return false   // everything else is for other kinds of business
     // STOCK-4: the Inventory Manager sees Inventory and nothing else (the server answers 403 everywhere else)
     if (_userTemplate === 'inventory_manager') return item.id === 'inventory' || item.id === 'deliveries'
     // SCOPE-1: everyone but affiliates; reps see only their own sales there
@@ -877,6 +888,7 @@ function AppShell() {
     // ACCOUNTS-1: owners, managers, and roles ticked for Accounts (the server decides again)
     if (item.id === 'accounts') return canAccounts
     if (item.id === 'hr') return canHr
+    if (item.id === 'mywork') return !!hrMe?.my_work
     if (isNoCrm) return item.id === 'conversations' || item.id === 'knowledge'
     if (item.id === 'knowledge') return false
     if (item.id === 'ops'     && ['sales_agent', 'affiliate_partner'].includes(_userTemplate)) return false
@@ -914,7 +926,7 @@ function AppShell() {
   // WA-AUTO-1: keep wa_automation orgs on screens they own (WEB-ONLY-1b: and web_chat orgs).
   useEffect(() => {
     if (!isNoCrm) return
-    if (!['conversations', 'knowledge', 'billing', 'admin', 'webchat', 'invoices', 'inventory', 'deliveries', 'sales', 'accounts', 'hr'].includes(view)) { setView('conversations'); setActiveNav('conversations') }
+    if (!['conversations', 'knowledge', 'billing', 'admin', 'webchat', 'invoices', 'inventory', 'deliveries', 'sales', 'accounts', 'hr', 'mywork'].includes(view)) { setView('conversations'); setActiveNav('conversations') }
   }, [isNoCrm, view])
   const [selectedLeadId, setSelectedLeadId] = useState(null)
   const [showNotif, setShowNotif]           = useState(false)
@@ -1341,6 +1353,9 @@ function AppShell() {
         {view === 'hr' && canHr && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><HrModule /></div>
         )}
+        {view === 'mywork' && hrMe?.my_work && (
+          <div style={{ animation: 'fadeIn 0.25s ease' }}><MyWork /></div>
+        )}
         {view === 'tasks' && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><TaskBoard user={user} onOpenLead={(leadId) =>openLeadProfile(leadId)} /></div>
         )}
@@ -1376,7 +1391,7 @@ function AppShell() {
         {(view === 'superadmin' || view === 'superadmin_health' || view === 'superadmin_create_org') && isPlatformOrg && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><SuperadminShell initial={view === 'superadmin_create_org' ? 'create' : 'health'} /></div>
         )}
-        {!['leads', 'lead-profile', 'demo-queue', 'whatsapp', 'support', 'renewal', 'ops', 'tasks', 'admin', 'conversations', 'commissions', 'superadmin', 'superadmin_create_org', 'superadmin_health', 'reports', 'performance', 'project-planner', 'business-activities', 'event-funnels', 'sites', 'billing', 'knowledge', 'webchat', 'invoices', 'inventory', 'deliveries', 'sales', 'accounts', 'hr', 'hospitality', 'hosp-res', 'hosp-hk', 'hosp-rb'].includes(view) && (
+        {!['leads', 'lead-profile', 'demo-queue', 'whatsapp', 'support', 'renewal', 'ops', 'tasks', 'admin', 'conversations', 'commissions', 'superadmin', 'superadmin_create_org', 'superadmin_health', 'reports', 'performance', 'project-planner', 'business-activities', 'event-funnels', 'sites', 'billing', 'knowledge', 'webchat', 'invoices', 'inventory', 'deliveries', 'sales', 'accounts', 'hr', 'mywork', 'hospitality', 'hosp-res', 'hosp-hk', 'hosp-rb'].includes(view) && (
           <ComingSoon navId={view} />
         )}
       </main>

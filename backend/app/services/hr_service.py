@@ -422,7 +422,11 @@ def delete_record(db, org: dict, record_id: str) -> dict:
 
 
 def upload_file(db, org: dict, data: bytes) -> dict:
-    org_id = _need(org)
+    return store_file(db, _need(org), org.get("id"), data)
+
+
+def store_file(db, org_id: str, user_id: str, data: bytes) -> dict:
+    """A PDF or photo into the private bucket, under the uploader's own folder."""
     if not data or len(data) > FILE_MAX:
         raise _err("The file must be under 8 MB.", "file")
     if data[:5] == b"%PDF-":
@@ -441,7 +445,7 @@ def upload_file(db, org: dict, data: bytes) -> dict:
         except Exception:
             raise _err("That photo could not be read. Try another one.", "file")
         body, ext, mime = buf.getvalue(), "jpg", "image/jpeg"
-    path = f"{org_id}/{org.get('id')}/{secrets.token_hex(16)}.{ext}"
+    path = f"{org_id}/{user_id}/{secrets.token_hex(16)}.{ext}"
     try:
         db.storage.from_(BUCKET).upload(path=path, file=body, file_options={"content-type": mime, "upsert": "true"})
     except Exception as exc:
@@ -587,10 +591,21 @@ def _finish_leaving(db, org_id: str, s: dict, by=None) -> list:
     db.table("hr_staff").update({"status": "left", "status_from": s.get("leaving_on"), "login_off": switch, "handover_plan": None,
                                  "updated_at": _now()}).eq("id", s["id"]).eq("org_id", org_id).execute()
     _clear_heads(db, org_id, s["id"])
+    _drop_future(db, org_id, s)
     for line in moved:
         _event(db, org_id, s["id"], "Handed over " + line, by)
     _event(db, org_id, s["id"], f"{REASONS.get(s.get('leaving_reason'), 'Left')}. Last working day {s.get('leaving_on')}", by)
     return moved
+
+
+def _drop_future(db, org_id: str, s: dict) -> None:
+    """HR-2: someone who has left comes off later rosters, and their open requests are closed."""
+    try:
+        db.table("hr_roster").delete().eq("org_id", org_id).eq("staff_id", s["id"]).gt("day", s.get("leaving_on") or _today().isoformat()).execute()
+        db.table("hr_requests").update({"status": "cancelled", "decided_at": _now()}).eq("org_id", org_id).eq("staff_id", s["id"]).in_(
+            "status", ["waiting", "asked_colleague"]).execute()
+    except Exception as exc:  # S14: leaving must still be recorded
+        logger.warning("hr leaving cleanup failed staff=%s: %s", s.get("id"), exc)
 
 
 def deactivate(db, org: dict, staff_id: str, data: dict) -> dict:

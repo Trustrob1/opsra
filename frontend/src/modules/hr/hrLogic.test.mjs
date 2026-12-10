@@ -23,3 +23,20 @@ test('blank fields are sent as null and the main branch is not repeated', () => 
   assert.equal(b.phone, null)
   assert.deepEqual(b.other_property_ids, ['p2'])
 })
+
+import { addDays, mondayOf, span, box, rosterText } from './hrLogic.js'
+
+test('weeks and date ranges', () => {
+  assert.equal(mondayOf('2026-12-10'), '2026-12-07')
+  assert.equal(mondayOf('2026-12-13'), '2026-12-07')
+  assert.equal(addDays('2026-12-31', 1), '2027-01-01')
+  assert.equal(span('2026-12-22', '2026-12-24'), '22 – 24 Dec')
+  assert.equal(span('2026-12-29', '2027-01-04'), '29 Dec – 4 Jan')
+})
+
+test('roster boxes and the text that gets shared', () => {
+  assert.deepEqual(box({ kind: 'shift', name: 'Night', start: '19:00', end: '07:00' }), ['Night', '7p – 7a', 'night'])
+  assert.equal(box({ kind: 'off' }, true)[0], 'Leave')
+  const text = rosterText('Bar', { days: ['2026-12-14', 0, 0, 0, 0, 0, '2026-12-20'], people: [{ name: 'Kemi', cells: [{ day: '2026-12-14', cell: { kind: 'off' } }] }] })
+  assert.match(text, /Bar roster, 14 – 20 Dec\n\nKemi: Mon 14 Off/)
+})
