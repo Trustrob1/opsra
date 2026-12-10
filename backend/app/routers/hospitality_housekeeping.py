@@ -19,6 +19,7 @@ Plan feature: `hospitality` (whole router).
   POST /hospitality/housekeeping/assign-many               {items: [{unit_id, user_id?}]}
   GET  /hospitality/reservations/{id}/minibar-check        where the mini-bar count for this stay stands
   POST /hospitality/reservations/{id}/minibar-check        front desk asks for a count before check-out
+  POST /hospitality/minibar-checks/{id}/followed-up           a manager has dealt with a not-billed loss
   GET  /hospitality/properties/{id}/minibar/asked          rooms waiting to be counted
 
 S1/S2: org_id only from get_current_org; every id is checked against the org in the service.
@@ -344,6 +345,11 @@ def minibar_rooms(property_id: UUID, db=Depends(get_supabase), org=Depends(get_c
 @router.get("/hospitality/properties/{property_id}/minibar/not-billed")
 def minibar_not_billed(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
     return _mb(org, mb.not_billed, db, _org_id(org), property_id, manage=True)
+
+
+@router.post("/hospitality/minibar-checks/{check_id}/followed-up")
+def minibar_followed_up(check_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _mb(org, mb.mark_followed_up, db, _org_id(org), _user_id(org), check_id, manage=True)
 
 
 @router.post("/hospitality/units/{unit_id}/minibar/restock")

@@ -9,6 +9,10 @@ import { useCallback, useEffect, useState } from 'react'
 import { Settings, Boxes } from 'lucide-react'
 import { pill } from './tabPill'
 import { MinibarTab } from './MinibarTab'
+import ProblemsTab from './ProblemsTab'
+import { Segmented } from './toolbarUi'
+import { bar } from './toolbarStyles'
+import { KINDS } from './hkLogic'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import useAuthStore from '../../store/authStore'
@@ -22,8 +26,8 @@ import usePending from './usePending'
 import SetupShell from './SetupShell'
 import { Badge as PendingBadge } from './PendingBadge'
 import {
-  getOverview, getProperties, getHousekeeping, getIssues, markRoomDirty, startCleaning, tickChecklist, finishCleaning,
-  approveRoom, sendRoomBack, markRoomClean, returnToService, getHkStaff, assignRoom, getSupplies, createSupply, receiveSupply, updateStockItem, archiveStockItem, reportIssue, resolveIssue, hospError, hospErrorField, isoToday, addDays, niceDay,
+  getOverview, getProperties, getHousekeeping, markRoomDirty, startCleaning, tickChecklist, finishCleaning,
+  approveRoom, sendRoomBack, markRoomClean, returnToService, getHkStaff, assignRoom, getSupplies, createSupply, receiveSupply, updateStockItem, archiveStockItem, reportIssue, hospError, hospErrorField, isoToday, addDays, niceDay,
 } from '../../services/hospitality.service'
 
 const STATUS = {
@@ -31,7 +35,6 @@ const STATUS = {
   inspect: ['To inspect', '#6B46C1', '#EDE4FF'], clean: ['Clean', '#2F9E5B', '#CDEFD8'], out_of_service: ['Out of service', '#9B2C2C', '#FADADA'],
 }
 const FILTERS = [['all', 'All'], ['mine', 'My rooms'], ['dirty', 'Needs cleaning'], ['cleaning', 'Being cleaned'], ['inspect', 'To inspect'], ['clean', 'Clean'], ['out_of_service', 'Out of service']]
-const KINDS = { damaged: 'Damaged', missing: 'Missing', maintenance: 'Needs repair' }
 const tap = { minHeight: 46 }
 
 // HK-CLEAN-1: one person's rooms - arriving guests first, rooms already finished and waiting for a check last
@@ -204,45 +207,6 @@ function RoomCard({ unit, perms, reload, setErr, setup, staff, meId }) {
   )
 }
 
-function IssuesTab({ property, canSign, setErr, onChanged }) {
-  const [rows, setRows] = useState(null)
-  const [show, setShow] = useState('open')
-  const [openId, setOpenId] = useState('')
-  const [note, setNote] = useState('')
-  const [busy, setBusy] = useState(false)
-  const load = useCallback(() => { getIssues(property.id, show).then(setRows).catch((e) => setErr(hospError(e))) }, [property.id, show, setErr])
-  useEffect(() => { load() }, [load])
-  const resolve = async (id) => {
-    setBusy(true); setErr('')
-    try { await resolveIssue(id, note.trim()); setOpenId(''); setNote(''); load(); if (onChanged) onChanged() } catch (e) { setErr(hospError(e)) } finally { setBusy(false) }
-  }
-  return (
-    <div style={{ display: 'grid', gap: 10 }}>
-      <div style={{ display: 'flex', gap: 6 }}>
-        {[['open', 'Open'], ['resolved', 'Resolved']].map(([k, v]) => <button key={k} type="button" aria-pressed={show === k} style={{ ...pill(show === k) }} onClick={() => setShow(k)}>{v}</button>)}
-      </div>
-      {!rows ? <div style={{ color: ds.gray }}>Loading…</div> : rows.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>{show === 'open' ? 'No open problems.' : 'Nothing resolved yet.'}</p> : rows.map((i) => (
-        <div key={i.id} style={{ ...card, padding: 14 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-            <strong style={{ color: ds.dark }}>Room {i.unit_number} · {i.title}</strong>
-            <span style={{ color: ds.gray, fontSize: 13.5 }}>{KINDS[i.kind]}{i.blocks_room ? ' · room out of sale' : ''}</span>
-          </div>
-          {i.details && <div style={{ color: ds.gray, fontSize: 14, marginTop: 4 }}>{i.details}</div>}
-          <div style={{ color: ds.gray, fontSize: 13, marginTop: 4 }}>Reported {niceDay(i.created_at)}{i.reported_by_name ? ` by ${i.reported_by_name}` : ''}{i.status === 'resolved' && i.resolve_note ? ` · Fixed: ${i.resolve_note}` : ''}</div>
-          {i.status === 'open' && canSign && (openId === i.id ? (
-            <div style={{ display: 'grid', gap: 8, marginTop: 10 }}>
-              <input aria-label="What was done" style={{ ...inp, ...tap }} maxLength={500} placeholder="What was done (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button type="button" style={disabled({ ...btnP, ...tap }, busy)} disabled={busy} onClick={() => resolve(i.id)}>Mark resolved</button>
-                <button type="button" style={{ ...btnG, ...tap }} onClick={() => setOpenId('')}>Back</button>
-              </div>
-            </div>
-          ) : <div style={{ marginTop: 10 }}><button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setOpenId(i.id); setNote('') }}>Resolve</button></div>)}
-        </div>))}
-    </div>
-  )
-}
-
 function SuppliesTab({ property, setErr, onChanged }) {
   const [data, setData] = useState(null)
   const [name, setName] = useState('')
@@ -338,7 +302,7 @@ export default function HousekeepingModule() {
   const [board, setBoard] = useState(null)
   const [staff, setStaff] = useState([])
   const [err, setErr] = useState('')
-  const [slot, setSlot] = useState(null)         // HK-VIEW-2: the supervisor's search and List/Map sit in the header row
+  const [slot, setSlot] = useState(null)         // HK-VIEW-2 / MB-UI-1: each tab puts its search and main button in the toolbar
   const [view, setView] = useState('')           // HK-CLEAN-1 (phone): '' = this person's usual screen, 'mine', 'all'
   const [jobId, setJobId] = useState('')         // HK-CLEAN-1 (phone): the one room being worked on
   const [flash, setFlash] = useState('')
@@ -403,23 +367,16 @@ export default function HousekeepingModule() {
 
   return (
     <div style={pad}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
-        <h1 style={{ margin: '0 6px 0 0', fontSize: 22, color: ds.dark, flex: isMobile ? 1 : 'none' }}>Housekeeping</h1>
-        {!setup && (
-          <div role="tablist" style={{ display: 'flex', gap: 6, ...(isMobile ? { order: 1, flexBasis: '100%' } : {}) }}>
-            {[['rooms', 'Rooms'], ['issues', 'Problems'], ...(perms.canClean ? [['minibar', 'Mini-bar']] : [])].map(([id, label]) => (
-              <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} style={{ ...pill(tab === id), display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                {label}
-                {id === 'rooms' && <PendingBadge n={(counts.hk_requests || 0) + (counts.minibar_asks || 0)} />}
-                {id === 'issues' && openCount > 0 && <span aria-label={`${openCount} open`} style={{ background: '#C53030', color: '#fff', borderRadius: 999, fontSize: 12, fontWeight: 700, minWidth: 20, height: 20, padding: '0 6px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{openCount}</span>}
-              </button>))}
-          </div>)}
-        <div ref={setSlot} style={{ display: showMine && tab === 'rooms' ? 'none' : 'flex', flex: isMobile ? '1 1 100%' : '1 1 260px', order: isMobile ? 2 : 0, minWidth: 0, gap: 10, alignItems: 'center' }} />
-        {properties.length > 1 && (
-          <select aria-label="Property" value={propertyId} onChange={(e) => { setPropertyId(e.target.value); setBoard(null) }} style={{ minHeight: 42, borderRadius: 10, border: `1.5px solid ${ds.border}`, padding: '0 12px', fontSize: 14 }}>
-            {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
-        {perms.canSign && !setup && (
-          <button type="button" aria-label="Setup" title="Setup" style={{ ...btnG, width: 42, height: 42, padding: 0, justifyContent: 'center' }} onClick={() => { setSetup(true); setErr('') }}><Settings size={18} aria-hidden="true" /></button>)}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '4px 12px', flexWrap: 'wrap', marginBottom: isMobile ? 12 : 16 }}>
+        <h1 style={{ margin: 0, fontSize: 22, color: ds.dark }}>Housekeeping</h1>
+        <span style={{ color: ds.gray, fontSize: 14 }}>{niceDay(isoToday())} · {property.name}</span>
+        <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
+          {properties.length > 1 && (
+            <select aria-label="Property" value={propertyId} onChange={(e) => { setPropertyId(e.target.value); setBoard(null) }} style={{ minHeight: 40, borderRadius: 10, border: `1.5px solid ${ds.border}`, padding: '0 12px', fontSize: 14 }}>
+              {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
+          {perms.canSign && !setup && (
+            <button type="button" aria-label="Setup" title="Setup" style={{ ...btnG, width: 40, height: 40, padding: 0, justifyContent: 'center' }} onClick={() => { setSetup(true); setErr('') }}><Settings size={18} aria-hidden="true" /></button>)}
+        </span>
       </div>
       {setup && perms.canSign ? (
         <>
@@ -433,7 +390,20 @@ export default function HousekeepingModule() {
       {err && <div style={errBox} role="alert">{err}</div>}
       {perms.canClean && <div style={{ marginBottom: 16 }}><GuestRequests property={property} scope="housekeeping" setErr={setErr} onChanged={reload} signal={counts.hk_requests} /></div>}
 
-      {perms.canClean && <MinibarAsks key={property.id} property={property} setErr={setErr} signal={counts.minibar_asks} />}
+      {perms.canClean && <MinibarAsks key={`asks-${property.id}`} property={property} setErr={setErr} signal={counts.minibar_asks} />}
+
+      {/* MB-UI-1: the tabs sit in one toolbar and stay put; Problems and Mini-bar are lists inside the same card */}
+      <div style={{ background: '#fff', border: `1px solid ${ds.border}`, borderRadius: 14, marginBottom: tab === 'rooms' ? 14 : 0 }}>
+        <div style={{ ...bar(isMobile), ...(tab === 'rooms' ? { borderBottom: 0 } : {}) }}>
+          <Segmented tabs label="Housekeeping" grow={isMobile} value={tab} onChange={setTab} items={[
+            ['rooms', 'Rooms', <PendingBadge key="n" n={(counts.hk_requests || 0) + (counts.minibar_asks || 0)} />],
+            ['issues', 'Problems', openCount > 0 && <span key="n" aria-label={`${openCount} open`} style={{ background: '#C53030', color: '#fff', borderRadius: 999, fontSize: 12, fontWeight: 700, minWidth: 20, height: 20, padding: '0 6px', marginLeft: 6, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{openCount}</span>],
+            ...(perms.canClean ? [['minibar', 'Mini-bar']] : [])]} />
+          <div ref={setSlot} style={{ display: showMine && tab === 'rooms' ? 'none' : 'flex', flex: isMobile ? '1 1 100%' : '1 1 260px', minWidth: 0, gap: 10, alignItems: 'center' }} />
+        </div>
+        {tab === 'minibar' && perms.canClean && <MinibarTab key={property.id} property={property} canManage={canManage} toolSlot={slot} />}
+        {tab === 'issues' && <ProblemsTab key={property.id} property={property} units={board?.units || []} canSign={perms.canSign} canReport={perms.canClean} onChanged={reload} toolSlot={slot} />}
+      </div>
 
       {tab === 'rooms' && board && isMobile && (cleanerOnly || mine.length > 0 || view === 'mine') && (
         <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
@@ -463,8 +433,6 @@ export default function HousekeepingModule() {
             {units.map((u) => <RoomCard key={`${u.id}-${u.hk_status}-${u.task?.status || ''}`} unit={u} perms={perms} reload={reload} setErr={setErr} setup={board.supplies} staff={staff} meId={meId} />)}
           </div>
         </>))}
-      {tab === 'minibar' && perms.canClean && <MinibarTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
-      {tab === 'issues' && <IssuesTab key={property.id} property={property} canSign={perms.canSign} setErr={setErr} onChanged={reload} />}
       </>
       )}
     </div>

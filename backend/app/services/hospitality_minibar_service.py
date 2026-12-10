@@ -121,7 +121,7 @@ def rooms(db, org_id: str, property_id: Any) -> list:
     """Each room's mini-bar: what is in it against par, who is staying, and when it was last checked."""
     prop = hosp._property(db, org_id, property_id)
     items = list_setup(db, org_id, prop["id"])["items"]
-    units = [u for u in _rows(db.table("units").select("id, number, hk_status").eq("org_id", org_id).eq("property_id", str(prop["id"])).eq("is_active", True).execute())]
+    units = [u for u in _rows(db.table("units").select("id, number, floor, hk_status").eq("org_id", org_id).eq("property_id", str(prop["id"])).eq("is_active", True).execute())]
     units.sort(key=lambda u: (len(str(u["number"])), str(u["number"])))
     lv = _levels(db, org_id, [str(u["id"]) for u in units])
     stays = {str(r["unit_id"]): r for r in _rows(db.table("reservations").select("unit_id, guest_name").eq("org_id", org_id).eq("property_id", str(prop["id"])).eq("status", "checked_in").execute())}
@@ -136,7 +136,7 @@ def rooms(db, org_id: str, property_id: Any) -> list:
         stocked = any(r["qty"] is not None for r in row_items)
         short = [r for r in row_items if (r["qty"] or 0) < r["par"]]
         c = last.get(str(u["id"]))
-        out.append({"unit_id": u["id"], "number": u["number"], "guest_name": (stays.get(str(u["id"])) or {}).get("guest_name"), "stocked": stocked,
+        out.append({"unit_id": u["id"], "number": u["number"], "floor": u.get("floor"), "guest_name": (stays.get(str(u["id"])) or {}).get("guest_name"), "stocked": stocked,
                     "needs_restock": bool(short), "items": row_items, "last_checked": c.get("checked_at") if c else None,
                     "last_not_billed": bool(c and c.get("total_kobo") and not c.get("billed"))})
     return out
@@ -216,11 +216,25 @@ def check(db, org_id: str, user_id: Optional[str], unit_id: Any, counts: Any) ->
 def not_billed(db, org_id: str, property_id: Any, limit: int = 30) -> list:
     """Checks where something was missing but nobody could be charged, newest first."""
     prop = hosp._property(db, org_id, property_id)
-    rows = [c for c in _rows(db.table("minibar_checks").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"])).execute()) if c.get("total_kobo") and not c.get("billed")]
+    rows = [c for c in _rows(db.table("minibar_checks").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"])).execute())
+            if c.get("total_kobo") and not c.get("billed") and not c.get("followed_up_at")]
     rows.sort(key=lambda c: str(c.get("checked_at") or ""), reverse=True)
     numbers = {str(u["id"]): u["number"] for u in _rows(db.table("units").select("id, number").eq("org_id", org_id).eq("property_id", str(prop["id"])).execute())}
     return [{"id": c["id"], "room": numbers.get(str(c["unit_id"])), "checked_at": c.get("checked_at"), "total_kobo": _int(c["total_kobo"]),
              "lines": c.get("lines") or []} for c in rows[:max(1, min(limit, 100))]]
+
+
+def mark_followed_up(db, org_id: str, user_id: Optional[str], check_id: Any) -> dict:
+    """MB-UI-1: a manager has dealt with a not-billed loss, so it leaves the list. The check itself is kept."""
+    rows = _rows(db.table("minibar_checks").select("*").eq("org_id", org_id).eq("id", str(check_id)).limit(1).execute())
+    if not rows:
+        raise hosp._missing("Mini-bar check")
+    c = rows[0]
+    if c.get("billed") or not c.get("total_kobo"):
+        raise hosp.HospError("INVALID_STATE", "There is nothing to follow up on this check.", 409)
+    if not c.get("followed_up_at"):
+        db.table("minibar_checks").update({"followed_up_at": rs._now(), "followed_up_by": user_id}).eq("org_id", org_id).eq("id", c["id"]).execute()
+    return {"id": c["id"], "followed_up": True}
 
 
 # ── asking for a count before check-out ──────────────────────────────────────────────────────────

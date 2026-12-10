@@ -112,6 +112,29 @@ def test_a_check_with_nobody_checked_in_is_saved_as_not_billed(bar):
     assert {x["number"]: x for x in mb.rooms(db, ORG, prop["id"])}[r["number"]]["last_not_billed"] is True
 
 
+def test_a_followed_up_loss_leaves_the_list_but_the_check_is_kept(bar):
+    db, prop, std, units = bar
+    r = room(db, units)
+    mb.restock(db, ORG, USER, r["id"])
+    out = mb.check(db, ORG, USER, r["id"], [{"product_id": BEER, "present": 1}, {"product_id": WATER, "present": 3}])
+    assert [x["id"] for x in mb.not_billed(db, ORG, prop["id"])] == [out["check_id"]]
+    assert mb.mark_followed_up(db, ORG, USER, out["check_id"])["followed_up"]
+    assert mb.not_billed(db, ORG, prop["id"]) == [] and len(db.t["minibar_checks"]) == 1
+    assert db.t["minibar_checks"][0]["followed_up_by"] == USER
+    assert mb.mark_followed_up(db, ORG, USER, out["check_id"])["followed_up"]                        # asking twice is harmless
+    with pytest.raises(hosp.HospError):
+        mb.mark_followed_up(db, ORG, USER, "b9999999-9999-4999-8999-999999999999")
+
+
+def test_a_billed_check_cannot_be_marked_followed_up(bar):
+    db, prop, std, units = bar
+    guest = checked_in(db, prop, std, units)
+    mb.restock(db, ORG, USER, guest["unit_id"])
+    out = mb.check(db, ORG, USER, guest["unit_id"], [{"product_id": BEER, "present": 0}, {"product_id": WATER, "present": 3}])
+    with pytest.raises(hosp.HospError):
+        mb.mark_followed_up(db, ORG, USER, out["check_id"])
+
+
 def test_a_closed_bill_stops_the_charge_and_saves_nothing(bar):
     db, prop, std, units = bar
     guest = checked_in(db, prop, std, units)
