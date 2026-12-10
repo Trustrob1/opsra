@@ -22,7 +22,9 @@ const FILTERS = [['all', 'All rooms'], ['occupied', 'Occupied'], ['arriving', 'A
 const chip = (s) => { const [, bg, fg] = STATUS[s] || STATUS.vacant; return { borderRadius: 999, padding: '3px 10px', fontSize: 12, fontWeight: 700, background: bg, color: fg, whiteSpace: 'nowrap' } }
 const partyText = (g) => `${g.adults} adult${g.adults === 1 ? '' : 's'}${g.children ? `, ${g.children} child${g.children === 1 ? '' : 'ren'}` : ''}`
 const owes = (g) => !!g && g.status === 'checked_in' && (g.balance_kobo || 0) > 0
-const keep = (r, f) => f === 'all' || (f === 'owing' ? owes(r.guest) : r.status === f)
+// Occupied = a guest is checked in, including one who is due out or overdue today
+const inRoom = (r) => r.guest?.status === 'checked_in'
+const keep = (r, f) => f === 'all' || (f === 'owing' ? owes(r.guest) : f === 'occupied' ? inRoom(r) : r.status === f)
 
 function useBoard(property) {
   const [b, setB] = useState(null)
@@ -78,7 +80,7 @@ export default function RoomsBoard({ property, canAct, canManage, initialFilter 
   const [openId, setOpenId] = useState(null)
   if (err && !b) return <div style={errBox} role="alert">{err}</div>
   if (!b) return <div style={{ color: ds.gray }}>Loading…</div>
-  const counts = { ...b.counts, owing: b.owing.count }
+  const counts = { ...b.counts, occupied: b.rooms.filter(inRoom).length, owing: b.owing.count }
   const rooms = b.rooms.filter((r) => keep(r, f))
   const chosen = b.rooms.find((r) => r.unit_id === sel) || rooms[0] || b.rooms[0]
   return (
