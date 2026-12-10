@@ -26,7 +26,7 @@ from app.services import reservation_service as rs
 
 logger = logging.getLogger(__name__)
 PLACE = {"ingredient": "Kitchen", "drink": "Bar", "consumable": "Housekeeping store"}
-EXPLAINED = ("used_orders", "used_housekeeping", "minibar", "wasted", "lost", "moved")
+EXPLAINED = ("used_orders", "used_housekeeping", "minibar", "wasted", "lost", "moved", "used_prep")
 SOLD_STATUS = ("sent", "preparing", "ready", "served")
 
 

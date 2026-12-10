@@ -104,7 +104,7 @@ def meta(row: dict) -> dict:
     except (TypeError, ValueError):
         ps = 0
     return {"kind": kind, "unit": unit, "pack_name": (cf.get("pack_name") or "pack") if ps >= 2 else None, "pack_size": ps if ps >= 2 else None,
-            "track_expiry": bool(cf.get("track_expiry"))}
+            "track_expiry": bool(cf.get("track_expiry")), "prepared": bool(cf.get("prepared"))}
 
 
 def pack_fields(body: dict, current: Optional[dict] = None) -> dict:
@@ -171,6 +171,19 @@ def available_map(db, org_id: str, location_id: Any, product_ids: list) -> dict:
             for r in lv if r.get("item_id") in by_item}
 
 
+def _held_all(db, org_id: str, product_ids: list) -> dict:
+    """product id -> units held across every place."""
+    items = [i for i in _stock_rows(db, org_id, "id, product_id, variant", product_ids) if not i.get("variant")]
+    by_item = {i["id"]: str(i["product_id"]) for i in items}
+    ids, out = list(by_item), {}
+    for n in range(0, len(ids), 150):
+        for r in rs._rows(db.table("stock_levels").select("item_id, on_hand").eq("org_id", org_id).in_("item_id", ids[n:n + 150]).execute()):
+            pid = by_item.get(r.get("item_id"))
+            if pid:
+                out[pid] = out.get(pid, 0) + int(r.get("on_hand") or 0)
+    return out
+
+
 def _own(db, org_id: str, property_id: Any, point_id: Any) -> dict:
     """{kind: stock place} a sales point keeps itself."""
     from app.services import sales_points_service as sp
@@ -187,6 +200,7 @@ def list_items(db, org_id: str, property_id: Any, kind: Optional[str] = None, ar
     rows = _rows_all(db, org_id, archived)
     out, maps = [], {}
     info = {str(i["product_id"]): i for i in _stock_rows(db, org_id, "product_id, variant, cost_price, reorder_level", [r["id"] for r in rows]) if not i.get("variant")}
+    held = _held_all(db, org_id, [r["id"] for r in rows]) if with_cost else {}
     soon: dict = {}
     try:
         from app.services import hospitality_batch_service as hb
@@ -205,7 +219,7 @@ def list_items(db, org_id: str, property_id: Any, kind: Optional[str] = None, ar
         avail = None if maps[m["kind"]] is None else maps[m["kind"]].get(str(r["id"]), 0)
         ps = m["pack_size"]
         nx = soon.get(str(r["id"]))
-        out.append({"pack_name": m["pack_name"], "pack_size": ps, "track_expiry": m["track_expiry"],
+        out.append({"prepared": m["prepared"], "pack_name": m["pack_name"], "pack_size": ps, "track_expiry": m["track_expiry"],
                     "packs": None if not ps or avail is None else avail // ps, "loose": None if not ps or avail is None else avail % ps,
                     "next_expiry": nx, "product_id": r["id"], "label": r.get("title"), "variant": "", "kind": m["kind"], "unit": m["unit"],
                     "on_hand": avail, "on_hand_label": label_qty(avail, m["unit"]), "place": KIND_PLACE[m["kind"]],
@@ -215,6 +229,7 @@ def list_items(db, org_id: str, property_id: Any, kind: Optional[str] = None, ar
         out[-1]["low_at"] = low_at
         out[-1]["low"] = avail is not None and (avail <= 0 or (low_at is not None and avail <= int(low_at)))
         if with_cost:
+            out[-1]["held_all"] = held.get(str(r["id"]), 0)         # every place: what the average cost is worked over
             cost = None if extra.get("cost_price") in (None, "") else float(extra["cost_price"])
             out[-1]["cost_each"] = cost
             out[-1]["value"] = None if cost is None or avail is None else round(cost * avail, 2)
@@ -329,13 +344,17 @@ def _has_moves(db, org_id: str, product_id: Any) -> bool:
 
 
 def _menu_uses(db, org_id: str, product_id: Any) -> list:
-    """Names of the menu items whose recipe uses this item."""
+    """Names of the menu items and prepared items whose recipe uses this item."""
+    parts = rs._rows(db.table("prep_lines").select("prep_id").eq("org_id", org_id).eq("product_id", str(product_id)).execute())
+    made: list = []
+    if parts:
+        preps = rs._rows(db.table("prep_items").select("product_id").eq("org_id", org_id).in_("id", sorted({str(p["prep_id"]) for p in parts})).execute())
+        wanted = {str(p["product_id"]) for p in preps}
+        made = [str(r.get("title") or "") for r in _rows_all(db, org_id) if str(r["id"]) in wanted]
     lines = rs._rows(db.table("recipe_lines").select("menu_item_id").eq("org_id", org_id).eq("product_id", str(product_id)).execute())
     ids = sorted({str(ln["menu_item_id"]) for ln in lines})
-    if not ids:
-        return []
-    items = rs._rows(db.table("menu_items").select("id, name").eq("org_id", org_id).in_("id", ids).execute())
-    return sorted(str(i.get("name") or "") for i in items)
+    items = rs._rows(db.table("menu_items").select("id, name").eq("org_id", org_id).in_("id", ids).execute()) if ids else []
+    return sorted([str(i.get("name") or "") for i in items] + made)
 
 
 def _hk_uses(db, org_id: str, product_id: Any) -> bool:
@@ -367,6 +386,8 @@ def update_item(db, org_id: str, user_id: Optional[str], product_id: Any, body: 
     if new_unit not in BASE_UNITS:
         raise hosp._bad("Choose pieces, grams or millilitres.", "unit")
     if (new_kind, new_unit) != (m["kind"], m["unit"]):
+        if m["prepared"]:
+            raise hosp._bad("The kitchen prepares this item, so its type and unit can't change.", "kind")
         if _has_moves(db, org_id, prod["id"]):
             raise hosp._bad("This item already has stock records, so its type and unit can't change. Archive it and add it again with the right ones.", "kind")
         uses = _menu_uses(db, org_id, prod["id"])

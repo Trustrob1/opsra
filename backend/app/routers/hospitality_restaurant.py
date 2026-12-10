@@ -37,6 +37,7 @@ from app.services import hospitality_stock_service as hs
 from app.services import hospitality_recon_service as recon
 from app.services import hospitality_stock_report_service as hsr
 from app.services import inventory_service as stock
+from app.services import kitchen_service as kitchen
 from app.services import plan_gate_service as plan_gate
 from app.services import restaurant_service as rest
 from app.services import sales_points_service as sp
@@ -214,10 +215,85 @@ def stock_item_restore(product_id: UUID, db=Depends(get_supabase), org=Depends(g
         return _fail(e)
 
 
+# ── KITCHEN-1: prepared bases and cooked batches ─────────────────────────────────────────────
+
+class PrepLineIn(_Strict):
+    product_id: UUID
+    quantity: Num
+    unit: Optional[Literal["portion", "pcs", "g", "kg", "ml", "l"]] = None
+
+
+class PrepIn(_Strict):
+    name: str = Field(..., max_length=80)
+    style: Optional[Literal["base", "batch"]] = None
+    unit: Optional[Literal["portion", "pcs", "g", "kg", "ml", "l"]] = None
+    yield_qty: Num
+    keeps_days: Optional[int] = Field(None, ge=0, le=3650)
+    low_at: Optional[Num] = None
+    lines: List[PrepLineIn] = Field(..., min_length=1, max_length=30)
+
+
+class PrepMakeIn(_Strict):
+    batches: int = Field(1, ge=1, le=50)
+    quantity: Num
+    unit: Optional[Literal["portion", "pcs", "g", "kg", "ml", "l"]] = None
+
+
+class PrepThrowIn(_Strict):
+    quantity: Num
+    unit: Optional[Literal["portion", "pcs", "g", "kg", "ml", "l"]] = None
+    reason: Literal["past_date", "spoilt", "burnt", "other"]
+    note: Optional[str] = Field(None, max_length=200)
+
+
+def can_kitchen(org: dict) -> bool:
+    return can_stock(org) or _perms(org).get("kitchen") is True
+
+
+def _kitchen_call(allowed: bool, fn, *a, **kw):
+    if not allowed:
+        return _deny()
+    try:
+        return ok(data=fn(*a, **kw))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.get("/hospitality/properties/{property_id}/kitchen/prep")
+def prep_list(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _kitchen_call(can_kitchen(org), kitchen.list_prepared, db, _org_id(org), property_id, with_cost=hosp.can_manage(org))
+
+
+@router.post("/hospitality/properties/{property_id}/kitchen/prep")
+def prep_new(property_id: UUID, body: PrepIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _kitchen_call(hosp.can_manage(org), kitchen.save_prepared, db, _org_id(org), _user_id(org), property_id, _dump(body))
+
+
+@router.patch("/hospitality/properties/{property_id}/kitchen/prep/{prep_id}")
+def prep_edit(property_id: UUID, prep_id: UUID, body: PrepIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _kitchen_call(hosp.can_manage(org), kitchen.save_prepared, db, _org_id(org), _user_id(org), property_id, _dump(body), prep_id=prep_id)
+
+
+@router.post("/hospitality/properties/{property_id}/kitchen/prep/{prep_id}/make")
+def prep_make(property_id: UUID, prep_id: UUID, body: PrepMakeIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _kitchen_call(can_kitchen(org), kitchen.make, db, _org_id(org), _user_id(org), property_id, prep_id, _dump(body))
+
+
+@router.post("/hospitality/properties/{property_id}/kitchen/prep/{prep_id}/throw")
+def prep_throw(property_id: UUID, prep_id: UUID, body: PrepThrowIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _kitchen_call(can_kitchen(org), kitchen.throw_away, db, _org_id(org), _user_id(org), property_id, prep_id, _dump(body))
+
+
+@router.get("/hospitality/properties/{property_id}/kitchen/prep-log")
+def prep_history(property_id: UUID, days: int = Query(31, ge=1, le=366), db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _kitchen_call(can_kitchen(org), kitchen.history, db, _org_id(org), property_id, days, with_cost=hosp.can_manage(org))
+
+
 @router.get("/hospitality/properties/{property_id}/menu")
 def menu(property_id: UUID, all: bool = Query(False), section_id: Optional[UUID] = Query(None), db=Depends(get_supabase), org=Depends(get_current_org)):
     try:
-        return ok(data=rest.list_menu(db, _org_id(org), property_id, include_inactive=bool(all) and hosp.can_manage(org), section_id=section_id))
+        return ok(data=rest.list_menu(db, _org_id(org), property_id, include_inactive=bool(all) and hosp.can_manage(org), section_id=section_id,
+                                          with_cost=hosp.can_manage(org)))
     except hosp.HospError as e:
         return _fail(e)
 

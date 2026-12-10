@@ -110,6 +110,13 @@ export const receiveStockItem  = (id, body) => api.post(`${P(id)}/stock-items/re
 export const updateStockItem   = (pid, body) => api.patch(`/api/v1/hospitality/stock-items/${pid}`, body).then(d)
 export const archiveStockItem  = (pid) => api.post(`/api/v1/hospitality/stock-items/${pid}/archive`).then(d)
 export const restoreStockItem  = (pid) => api.post(`/api/v1/hospitality/stock-items/${pid}/restore`).then(d)
+// KITCHEN-1: prepared bases and cooked batches
+export const getPrepared       = (id) => api.get(`${P(id)}/kitchen/prep`).then(d)
+export const createPrepared    = (id, body) => api.post(`${P(id)}/kitchen/prep`, body).then(d)
+export const updatePrepared    = (id, prepId, body) => api.patch(`${P(id)}/kitchen/prep/${prepId}`, body).then(d)
+export const makePrepared      = (id, prepId, body) => api.post(`${P(id)}/kitchen/prep/${prepId}/make`, body).then(d)
+export const throwPrepared     = (id, prepId, body) => api.post(`${P(id)}/kitchen/prep/${prepId}/throw`, body).then(d)
+export const getPrepLog        = (id, days = 31) => api.get(`${P(id)}/kitchen/prep-log`, { params: { days } }).then(d)
 export const getMenu           = (id, all = false, sectionId = null) => api.get(`${P(id)}/menu`, { params: { ...(all ? { all: true } : {}), ...(sectionId ? { section_id: sectionId } : {}) } }).then(d)
 export const createMenuItem    = (id, body) => api.post(`${P(id)}/menu`, body).then(d)
 export const updateMenuItem    = (mid, body) => api.patch(`/api/v1/hospitality/menu/${mid}`, body).then(d)

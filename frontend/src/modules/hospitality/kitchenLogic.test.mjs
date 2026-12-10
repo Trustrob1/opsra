@@ -1,0 +1,33 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { amount, averageAfter, dishSums, menuShown, needs, prepShown, unitFor } from './kitchenLogic.js'
+
+test('amounts read the way a cook says them', () => {
+  assert.equal(amount(5000, 'g'), '5 kg')
+  assert.equal(amount(200, 'g'), '200 g')
+  assert.equal(amount(1, 'pcs', true), '1 portion')
+  assert.equal(amount(2, 'pcs'), '2 pcs')
+  assert.equal(unitFor('g', 2000), 'kg')
+  assert.equal(unitFor('pcs', 20), 'portion')
+})
+
+test('two batches show what is short, and the cost only when every part has one', () => {
+  const item = { lines: [{ label: 'Tomatoes', quantity: 5000, in_stock: 9000, cost: 8000 }, { label: 'Pepper', quantity: 1000, in_stock: 3000, cost: 2500 }] }
+  assert.deepEqual(needs(item, 2).short, ['Tomatoes'])
+  assert.equal(needs(item, 2).total, 21000)
+  assert.equal(needs({ lines: [{ label: 'Oil', quantity: 1, in_stock: 5 }] }, 1).total, null)
+})
+
+test('dish sums, chips and the average cost', () => {
+  const dear = { name: 'Fish', price_kobo: 750000, food_cost_kobo: 420000, recipe: [1], cost_missing: [] }
+  const none = { name: 'Plantain', price_kobo: 100000, food_cost_kobo: null, recipe: [1], cost_missing: ['Plantain'] }
+  assert.deepEqual(dishSums(dear), { food: 4200, make: 3300, percent: 56, high: true })
+  assert.equal(dishSums(none), null)
+  assert.deepEqual(menuShown([dear, none], 'high', '', '').map((m) => m.name), ['Fish'])
+  assert.deepEqual(menuShown([dear, none], 'missing', '', '').map((m) => m.name), ['Plantain'])
+  assert.equal(prepShown([{ name: 'Stew', status: 'past', is_low: true }], 'low', '').length, 1)
+  const avg = averageAfter({ unit: 'g', cost_each: 1.6, held_all: 4000 }, '10', 'kg', '2200')
+  assert.equal(Math.round(avg.after[0]), 2029)
+  assert.equal(avg.before[0], 1600)
+  assert.equal(averageAfter({ unit: 'g', cost_each: null, held_all: 0 }, '1', 'kg', '10'), null)
+})

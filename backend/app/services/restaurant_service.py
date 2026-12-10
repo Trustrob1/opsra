@@ -308,6 +308,31 @@ def clear_item_photo(db, org_id: str, item_id: Any) -> dict:
     return get_item(db, org_id, rows[0]["id"])
 
 
+def _costing(db, org_id: str, lines: list) -> dict:
+    """What each ingredient costs, and which of them the kitchen prepares itself. Managers only."""
+    from app.services import kitchen_service as ks
+    return {"unit": ks.unit_costs(db, org_id, sorted({str(l["product_id"]) for l in lines})),
+            "prepared": {str(p["product_id"]) for p in ks.prep_rows(db, org_id)}}
+
+
+def _add_costs(view: dict, costing: dict) -> dict:
+    total, missing = 0, []
+    for line in view["recipe"]:
+        pid = line["product_id"]
+        line["prepared"] = pid in costing["prepared"]
+        if line["prepared"] and line["unit"] == "pcs":
+            line["quantity_label"] = f"{line['quantity']} portion{'' if line['quantity'] == 1 else 's'}"
+        each = costing["unit"].get(pid)
+        line["cost"] = None if each is None else round(float(each * line["quantity"]), 2)
+        if each is None:
+            missing.append(line["label"])
+        else:
+            total += each * line["quantity"]
+    view["food_cost_kobo"] = int(round(total * 100)) if view["recipe"] and not missing else None
+    view["cost_missing"] = missing
+    return view
+
+
 def _shape(row: dict, lines: list, names: dict, units: dict, avail: dict) -> dict:
     rec, portions = [], None
     for l in lines:
@@ -360,7 +385,7 @@ def _context(db, org_id: str, property_id: str, menu_ids: list, point: Optional[
     return lines, names, units, by_outlet
 
 
-def list_menu(db, org_id: str, property_id: Any, include_inactive: bool = False, section_id: Any = None) -> list:
+def list_menu(db, org_id: str, property_id: Any, include_inactive: bool = False, section_id: Any = None, with_cost: bool = False) -> list:
     """The menu. With a section, prices are that section's and items not sold there are left out."""
     prop = hosp._property(db, org_id, property_id)
     rows = rs._rows(db.table("menu_items").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"])).execute())
@@ -368,9 +393,12 @@ def list_menu(db, org_id: str, property_id: Any, include_inactive: bool = False,
     point = get_section(db, org_id, prop["id"], section_id) if section_id else None
     lines, names, units, avail = _context(db, org_id, str(prop["id"]), [r["id"] for r in rows], point)
     prices = _prices(db, org_id, [r["id"] for r in rows])
+    costing = _costing(db, org_id, lines) if with_cost else None
     out = []
     for r in rows:
         v = _shape(r, [l for l in lines if l["menu_item_id"] == r["id"]], names, units, avail[r["outlet"]])
+        if costing:
+            _add_costs(v, costing)
         v["section_prices"] = prices.get(str(r["id"]), {})
         if section_id:
             o = v["section_prices"].get(str(section_id))

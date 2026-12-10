@@ -13,6 +13,7 @@ import { Dialog } from './BookingScreenParts'
 import { Dot, Pager, ListFrame, RowMenu } from './listUi'
 import { headRow, bodyRow, clip } from './listStyles'
 import { stockShown, costShown, lowShown } from './listLogic'
+import { amount, averageAfter } from './kitchenLogic'
 import { UNIT_CHOICES, num } from './stockUnits'
 import { ExpiryPanel, PackFields } from './StockExtras'
 import { TrailPanel } from './StockReports'
@@ -28,7 +29,7 @@ const PAGE = 25
 const small = { ...btnG, minHeight: 32, padding: '0 10px', fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 5 }
 const dots = { border: 0, background: 'none', cursor: 'pointer', width: 34, height: 34, borderRadius: 8, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: ds.gray }
 const rows = { display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'end' }
-const qtyLabel = (i) => (i.on_hand === null ? '—' : `${i.on_hand_label || 0}${i.unit === 'pcs' ? ' pcs' : ''}`)
+const qtyLabel = (i) => (i.on_hand === null ? '—' : i.prepared && i.unit === 'pcs' ? amount(i.on_hand, 'pcs', true) : `${i.on_hand_label || 0}${i.unit === 'pcs' ? ' pcs' : ''}`)
 const packLine = (i) => [i.pack_size && i.packs !== null ? `${i.packs} ${i.pack_name}${i.packs === 1 || /s$/i.test(i.pack_name) ? '' : 's'}${i.loose ? ` + ${i.loose}` : ''}` : '', i.next_expiry ? `next expiry ${i.next_expiry}` : ''].filter(Boolean).join(' · ')
 const unitsFor = (i) => [...(i.pack_size ? [['pack', `${i.pack_name} of ${i.pack_size}`]] : []), ...UNIT_CHOICES[i.unit]]
 const level = (i) => (i.on_hand !== null && i.on_hand <= 0 ? <Dot k="pay" text="Out" /> : i.low ? <Dot k="new" text="Low" /> : null)
@@ -136,6 +137,8 @@ function Receive({ property, item, point, phone, onClose, onDone }) {
   const [fail, setFail] = useState('')
   const unitName = a.unit === 'pack' ? item.pack_name : unitsFor(item).find(([v]) => v === a.unit)?.[1]
   const off = busy || !Number(a.qty) || (item.track_expiry && !a.expiry)
+  const avg = averageAfter(item, a.qty, a.unit, a.cost)       // KITCHEN-1: shown before saving; the database does the same sum
+  const per = (c) => `${naira(Math.round(c[0] * 100) / 100)}${c[1] ? ` per ${c[1]}` : ' each'}`
   const save = async () => {
     setBusy(true); setFail('')
     try {
@@ -158,6 +161,11 @@ function Receive({ property, item, point, phone, onClose, onDone }) {
         {item.track_expiry && <div style={{ width: 150 }}><label style={lab} htmlFor="rb">Batch no. (optional)</label>
           <input id="rb" style={{ ...inp, ...tap }} maxLength={60} value={a.ref} onChange={(e) => setA({ ...a, ref: e.target.value })} /></div>}
       </div>
+      {avg && (
+        <div role="status" style={{ background: '#F5F8FE', border: '1px solid #D6E2FA', borderRadius: 12, padding: '10px 14px', marginTop: 12, fontSize: 14, color: ds.dark }}>
+          Average cost becomes <b>{per(avg.after)}</b> (was {per(avg.before)}).
+          <div style={{ fontSize: 12.5, color: ds.gray, marginTop: 2 }}>{amount(avg.held, item.unit, item.prepared)} you already have at {per(avg.before)}, and {amount(Math.round(avg.added), item.unit, item.prepared)} new at {per(avg.each)}.</div>
+        </div>)}
       <div style={{ display: 'flex', gap: 8, marginTop: 14 }}>
         <button type="button" style={disabled({ ...btnP, ...tap }, off)} disabled={off} onClick={save}>Add stock</button>
         <button type="button" style={{ ...btnG, ...tap }} onClick={onClose}>Cancel</button></div>
@@ -248,7 +256,7 @@ export default function StockTab({ property, canStock, setErr }) {
       { key: 'edit', label: 'Edit', icon: <Pencil size={15} />, run: () => setWin({ type: 'edit', item: i }) },
       { key: 'archive', label: 'Archive', icon: <Archive size={15} />, run: () => setWin({ type: 'archive', item: i }) }]
   }
-  const canAdd = (i) => canStock && view === 'active' && i.place_set
+  const canAdd = (i) => canStock && view === 'active' && i.place_set && !i.prepared   // prepared food is added on the Prep tab
   const addButton = (i) => <button type="button" style={small} onClick={(e) => { e.stopPropagation(); setWin({ type: 'add', item: i }) }}><Plus size={14} aria-hidden="true" />Add stock</button>
   const chips = [['all', 'All', all.length], ['drink', 'Drinks'], ['ingredient', 'Ingredients'], ['low', 'Low or out', all.filter((i) => i.low).length]]
   return (
@@ -278,7 +286,7 @@ export default function StockTab({ property, canStock, setErr }) {
       {view === 'active' && !at && <ExpiryPanel property={property} canStock={canStock} setErr={setErr} refreshKey={bump} onChanged={load} />}
       {!items ? <div style={{ color: ds.gray }}>Loading…</div> : (
         <ListFrame height={phone ? null : 'max(420px, calc(100dvh - 230px))'}>
-          {!phone && <div style={headRow(grid)}><span>Item</span><span>Type</span><span>In stock</span>{costs && <><span style={{ textAlign: 'right' }}>Cost each</span><span style={{ textAlign: 'right' }}>Worth</span></>}<span /></div>}
+          {!phone && <div style={headRow(grid)}><span>Item</span><span>Type</span><span>In stock</span>{costs && <><span style={{ textAlign: 'right' }}>Average cost</span><span style={{ textAlign: 'right' }}>Worth</span></>}<span /></div>}
           <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
             {shown.length === 0 && <p style={{ color: ds.gray, margin: 0, padding: 16 }}>{all.length === 0 ? (view === 'archived' ? 'No archived items.' : 'Nothing here yet.') : 'Nothing matches that.'}</p>}
             {part.map((i) => {

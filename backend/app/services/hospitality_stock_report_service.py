@@ -28,6 +28,7 @@ MAX_DAYS = 366
 BUCKET_LABEL = {
     "received": "Received", "used_orders": "Used in restaurant and bar orders", "used_housekeeping": "Used by housekeeping",
     "wasted": "Wasted or damaged", "lost": "Lost or stolen", "count": "Corrected by a stock count", "moved": "Moved between places", "minibar": "Put in room mini-bars",
+    "made": "Made in the kitchen", "used_prep": "Used to prepare food",
     "other_out": "Taken out (other)", "other_in": "Put in (other)", "start": "Starting stock",
 }
 
@@ -55,6 +56,10 @@ def bucket(m: dict) -> str:
     kind, why, d = m.get("kind"), str(m.get("reason") or ""), _num(m.get("d_on_hand"))
     if kind == "import":
         return "start"
+    if why.startswith("Made in prep"):
+        return "made"
+    if why.startswith("Used in prep"):
+        return "used_prep"
     if kind == "receive":
         return "received"
     if kind in ("transfer_out", "transfer_in", "transfer_cancel"):
