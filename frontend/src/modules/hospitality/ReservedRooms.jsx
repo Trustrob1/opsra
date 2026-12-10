@@ -1,10 +1,9 @@
 /**
  * frontend/src/modules/hospitality/ReservedRooms.jsx
- * BOOKING-FLOW-2e — "Reserved rooms": every room that is blocked for a guest who has not checked in, in one list, with where each one stands
+ * BOOKING-FLOW-2e — Bookings > "Not checked in" (was the Reserved rooms tab): every room that is blocked for a guest who has not checked in, in one list, with where each one stands
  * (overdue, waiting for payment, not fully paid, paid). Release one or several; a reason is always needed. Nothing is released by itself.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { BedDouble } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { card, btnG, errBox, nairaShort } from '../inventory/stockUi'
 import { getReservedRooms, releaseReservedRooms, hospError, niceDay, toNaira } from '../../services/hospitality.service'
@@ -58,16 +57,12 @@ export default function ReservedRooms({ property, canAct, refreshKey, onOpen, on
 
   return (
     <div style={{ display: 'grid', gap: 12 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <BedDouble size={20} color={ds.tealDark} aria-hidden="true" />
-        <h2 style={{ margin: 0, fontSize: 18, color: ds.dark }}>Reserved rooms</h2>
-        <span style={{ color: ds.gray, fontSize: 13.5 }}>Every room blocked for a guest who has not checked in yet. A reserved room cannot be booked by anyone else until you release it.</span>
-      </div>
+      <div style={{ color: ds.gray, fontSize: 14 }}>Every room blocked for a guest who has not checked in yet. A reserved room cannot be booked by anyone else until you release it.</div>
       <div role="group" aria-label="Show" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
         {FILTERS.map(([k, l]) => <button key={k} type="button" aria-pressed={view === k} style={pill(view === k)} onClick={() => { setView(k); setPicked([]) }}>{l} · {c[k] || 0}</button>)}
       </div>
       {note && <div role="status" style={{ background: '#DDF3E6', color: '#136B3A', borderRadius: 10, padding: '10px 14px', fontSize: 14, fontWeight: 600 }}>{note}</div>}
-      {data.truncated && <div role="status" style={{ color: ds.gray, fontSize: 13.5 }}>Showing the 200 nearest arrivals. Use All bookings or the Calendar for later dates.</div>}
+      {data.truncated && <div role="status" style={{ color: ds.gray, fontSize: 13.5 }}>Showing the 200 nearest arrivals. Use All or the Rooms calendar for later dates.</div>}
       {asking && (
         <ReasonBox title={askRows.length === 1 ? `Release the room for ${askRows[0].guest_name}?` : `Release ${askRows.length} rooms?`}
           text={<span style={{ color: ds.dark, fontSize: 14.5 }}>Rooms for guests who were due are marked no-show. Rooms for later dates are cancelled. Either way the room is free to book again.{paidRows.length > 0 ? ` Money already paid stays on the bill (${paidRows.map((r) => `${r.guest_name}: ${nairaShort(toNaira(r.paid_kobo))}`).join(', ')}). A manager can record a refund there.` : ''}</span>}

@@ -285,20 +285,20 @@ def test_walk_in_with_check_in_now_and_check_out_leaves_the_room_dirty(env):
     db, prop, std, suite, _ = env
     r = book(db, prop, std, d(0), d(3), "Walk-in", source="walk_in", check_in_now=True)
     assert r["status"] == "checked_in"
-    out = rs.check_out(db, ORG, USER, r["id"])            # leaves on the first day: nights not used drop off
+    out = rs.check_out(db, ORG, USER, r["id"], is_manager=True, override_reason="test")            # leaves on the first day: nights not used drop off
     assert out["status"] == "checked_out"
     unit = next(u for u in db.t["units"] if u["id"] == r["unit_id"])
     assert unit["hk_status"] == "dirty"
     assert out["total_kobo"] == 0 or out["nights"] >= 0
     with pytest.raises(hosp.HospError):
-        rs.check_out(db, ORG, USER, r["id"])
+        rs.check_out(db, ORG, USER, r["id"], is_manager=True, override_reason="test")
 
 
 def test_early_check_out_shortens_the_stay_and_the_total(env, monkeypatch):
     db, prop, std, suite, _ = env
     r = book(db, prop, std, d(0), d(4), source="walk_in", check_in_now=True)
     monkeypatch.setattr(rs, "today_for", lambda p: TODAY + timedelta(days=2))
-    out = rs.check_out(db, ORG, USER, r["id"])
+    out = rs.check_out(db, ORG, USER, r["id"], is_manager=True, override_reason="test")
     assert out["nights"] == 2 and out["total_kobo"] == 2_000_000 and out["check_out"] == d(2)
 
 

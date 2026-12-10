@@ -68,7 +68,6 @@ import TermsOfService from './pages/TermsOfService'
 import { _supabase } from './services/api'
 import PublicCatalogShell from './catalog/PublicCatalogShell'
 import ReportsModule from './modules/reports/ReportsModule'
-import HotelReports from './modules/hospitality/HotelReports'   // REPORT-2
 import PerformanceModule from './modules/performance/PerformanceModule'
 import EventFunnelsModule from './modules/funnels/EventFunnelsModule'   // FUNNEL-1B
 import WaSignupPage from './pages/WaSignupPage'                      // WA-AUTO-5
@@ -799,6 +798,8 @@ function AppShell() {
     try { return localStorage.getItem('opsra_vertical') === 'hospitality' ? 'hospitality' : 'general' } catch { return 'general' }
   })
   const isHospitality = vertical === 'hospitality'
+  const hotelManager = ['owner', 'ops_manager'].includes(user?.roles?.template)
+    || ['is_admin', 'manage_property_settings'].some((k) => user?.roles?.permissions?.[k] === true)     // same people the server calls managers
   const isWaOnly = productMode === 'wa_automation'
   const isChatOnly = productMode === 'web_chat'
   const isNoCrm = isWaOnly || isChatOnly
@@ -841,6 +842,7 @@ function AppShell() {
   const _departmentId = user?.roles?.department_id ?? null
   const visibleNav = NAV.filter(item => {
     // HOSP-1: the hotel menu belongs to hospitality businesses; they see it instead of the sales-and-marketing items
+    if (item.id === 'hospitality' && !hotelManager) return false   // DASH-2: Home is the owner's and manager's dashboard
     if (item.group === 'hospitality') return isHospitality && _userTemplate !== 'affiliate_partner' && _userTemplate !== 'inventory_manager'
     if (isHospitality && !['conversations', 'sales', 'invoices', 'inventory', 'tasks', 'reports'].includes(item.id)) return false   // everything else is for other kinds of business
     // STOCK-4: the Inventory Manager sees Inventory and nothing else (the server answers 403 everywhere else)
@@ -862,8 +864,7 @@ function AppShell() {
     if (item.id === 'event-funnels' && !['owner', 'ops_manager', 'admin'].includes(_userTemplate)) return false
     // SITE-1A: Sites — owner / ops_manager (edit) and admin (read-only), same gate as Event Funnels
     if (item.id === 'sites' && (!isPlatformOrg || !['owner', 'ops_manager', 'admin'].includes(_userTemplate))) return false
-    if (item.id === 'reports' && !['owner', 'ops_manager'].includes(_userTemplate) && !_departmentId
-      && !(isHospitality && (_userTemplate === 'admin' || useAuthStore.getState().hasPermission('manage_property_settings')))) return false   // REPORT-2: hotel report is for managers
+    if (item.id === 'reports' && !['owner', 'ops_manager'].includes(_userTemplate) && !_departmentId) return false
     // Project Planner: owner + ops_manager only — a planning tool for leadership, not day-to-day staff
     if (item.id === 'project-planner' && !['owner', 'ops_manager'].includes(_userTemplate)) return false
     // Performance Hub: visible to all roles (each role sees their own scoped view)
@@ -880,16 +881,16 @@ function AppShell() {
   useEffect(() => {
     if (_userTemplate === 'inventory_manager' && !['inventory', 'deliveries'].includes(view)) { setView('inventory'); setActiveNav('inventory') }
   }, [_userTemplate, view])
-  // HOSP-1: a hospitality business opens on its own home screen instead of the Lead Center.
+  // HOSP-1 / DASH-2: owners and managers open on Home; everyone else opens on the screen for their work.
   useEffect(() => {
-    if (!isHospitality || view !== 'leads') return
-    // HK-CLEAN-1: someone who only cleans opens straight on their rooms when signing in on a phone
+    if (!isHospitality || !(view === 'leads' || (view === 'hospitality' && !hotelManager))) return
     const p = user?.roles?.permissions || {}
-    const cleanerOnly = p.housekeeping === true && !['owner', 'ops_manager'].includes(_userTemplate)
-      && !['is_admin', 'manage_property_settings', 'front_desk', 'hk_supervisor'].some((k) => p[k] === true)
-    const home = cleanerOnly && window.innerWidth < 768 ? 'hosp-hk' : 'hospitality'
+    let home = 'hosp-res'
+    if (hotelManager) home = 'hospitality'
+    else if (!p.front_desk && (p.hk_supervisor || p.housekeeping)) home = 'hosp-hk'     // HK-CLEAN-1: cleaners start on their rooms
+    else if (!p.front_desk && (p.pos_cashier || p.kitchen || p.storekeeper)) home = 'hosp-rb'
     setView(home); setActiveNav(home)
-  }, [isHospitality, view, user, _userTemplate])
+  }, [isHospitality, view, user, hotelManager])
   // WA-AUTO-1: keep wa_automation orgs on screens they own (WEB-ONLY-1b: and web_chat orgs).
   useEffect(() => {
     if (!isNoCrm) return
@@ -1338,7 +1339,7 @@ function AppShell() {
           <div style={{ animation: 'fadeIn 0.25s ease' }}><CommissionsModule user={user} /></div>
         )}
         {view === 'reports' && (
-          <div style={{ animation: 'fadeIn 0.25s ease' }}>{isHospitality ? <HotelReports user={user} /> : <ReportsModule user={user} />}</div>
+          <div style={{ animation: 'fadeIn 0.25s ease' }}><ReportsModule user={user} /></div>
         )}
         {view === 'project-planner' && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><ProjectPlannerModule /></div>

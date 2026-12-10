@@ -44,7 +44,7 @@ def check_in_out(env, number="101"):
     db, prop, std, suite, units = env
     r = book(db, prop, std, d(0), d(1), unit_id=units[number]["id"])
     rs.check_in(db, ORG, USER, r["id"], {})
-    rs.check_out(db, ORG, USER, r["id"], today=date(2030, 1, 10))
+    rs.check_out(db, ORG, USER, r["id"], is_manager=True, override_reason="test", today=date(2030, 1, 10))
     return r
 
 

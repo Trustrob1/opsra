@@ -50,7 +50,7 @@ def _stay_rows(db, org_id: str, pid: str, day: date) -> dict:
     base = lambda: db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", pid)       # noqa: E731
     return {"in_house": rs._rows(base().eq("status", "checked_in").execute()),
             "arrivals": rs._rows(base().eq("check_in", day.isoformat()).in_("status", ["held", "confirmed", "checked_in"]).execute()),
-            "leaving": rs._rows(base().eq("check_out", day.isoformat()).eq("status", "checked_in").execute()),
+            "leaving": rs._rows(base().lt("check_out", (day + timedelta(days=1)).isoformat()).eq("status", "checked_in").execute()),
             "tonight": rs._rows(base().in_("status", ["checked_in", "checked_out"]).lt("check_in", (day + timedelta(days=1)).isoformat())
                                 .gt("check_out", day.isoformat()).execute())}
 
@@ -122,12 +122,38 @@ def _forecast(db, org_id: str, pid: str, day: date, total: int, days: int = 14) 
     if not total:
         return []
     rows = rs._rows(db.table("reservations").select("check_in, check_out, status").eq("org_id", org_id).eq("property_id", pid).in_("status", ["held", "confirmed", "checked_in"]).execute())
+    # a guest still checked in after their departure date takes the room tonight
+    rows = [{**r, "check_out": (day + timedelta(days=1)).isoformat()} if r.get("status") == "checked_in" and str(r["check_out"])[:10] < day.isoformat() else r for r in rows]
     out = []
     for i in range(days):
         d = day + timedelta(days=i)
         n = sum(1 for r in rows if str(r["check_in"])[:10] <= d.isoformat() < str(r["check_out"])[:10])
         out.append({"date": d.isoformat(), "occupied": n, "pct": min(100, round(100 * n / total))})
     return out
+
+
+def _left_owing(db, org_id: str, pid: str, with_money: bool) -> list:
+    """CHECKOUT-1: guests a manager let leave with money owed, until it is paid."""
+    from app.services import folio_service as folio
+    events = rs._rows(db.table("reservation_events").select("reservation_id, detail, by_user, created_at").eq("org_id", org_id).eq("kind", "left_owing").execute())
+    if not events:
+        return []
+    last = {str(e["reservation_id"]): e for e in sorted(events, key=lambda e: str(e.get("created_at")))}
+    res = rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", pid).eq("status", "checked_out").in_("id", list(last)).execute())
+    if not res:
+        return []
+    names = {str(u["id"]): u.get("full_name") for u in rs._rows(db.table("users").select("id, full_name").eq("org_id", org_id).execute())}
+    units = {str(u["id"]): u["number"] for u in rs._rows(db.table("units").select("id, number").eq("org_id", org_id).execute())}
+    out = []
+    for r in res:
+        owed = folio._view(db, org_id, r)["balance_kobo"]
+        if owed <= 0:
+            continue
+        e = last[str(r["id"])]
+        out.append({"reservation_id": r["id"], "guest_name": r.get("guest_name"), "room": units.get(str(r.get("unit_id"))),
+                    "balance_kobo": owed if with_money else None, "allowed_by": names.get(str(e.get("by_user"))),
+                    "reason": (e.get("detail") or {}).get("reason"), "at": e.get("created_at")})
+    return sorted(out, key=lambda x: str(x["at"]), reverse=True)
 
 
 def _par(jobs: dict) -> dict:
@@ -174,6 +200,11 @@ def dashboard(db, org_id: str, property_id: Any, day: Optional[date] = None, wit
     unbilled = first["unbilled"]
     if unbilled:
         out["needs_decision"].append({"kind": "minibar", "day": day.isoformat(), "text": f"{len(unbilled)} mini-bar check{'s' if len(unbilled) != 1 else ''} found missing items that could not be billed.", "action": "Open mini-bar"})
+    late = [r for r in stays["leaving"] if str(r.get("check_out"))[:10] < day.isoformat()]
+    if late:
+        out["needs_decision"].insert(0, {"kind": "overstay", "day": day.isoformat(), "action": "Open today's departures",
+                                         "text": f"{len(late)} guest{'s are' if len(late) != 1 else ' is'} still checked in after the departure date."})
+    out["left_owing"] = _safe("left owing", lambda: _left_owing(db, org_id, pid, with_money), [])
     b = first["board"]
     if b:
         out["room_tiles"] = [{"unit_id": r["unit_id"], "number": r["number"], "status": r["status"], "guest_name": (r["guest"] or {}).get("name")} for r in b["rooms"]]

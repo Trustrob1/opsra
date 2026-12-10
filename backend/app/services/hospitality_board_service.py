@@ -58,7 +58,8 @@ def _guest(db, org_id: str, r: dict, day: date) -> dict:
     g = {"reservation_id": r["id"], "name": r.get("guest_name"), "phone": r.get("guest_phone"), "email": r.get("guest_email"),
          "adults": _int(r.get("adults")) or 1, "children": _int(r.get("children")), "check_in": r.get("check_in"), "check_out": r.get("check_out"),
          "nights": _int(r.get("nights")), "night_no": night, "rate_kobo": _rate(r), "source": r.get("source"), "status": r.get("status"),
-         "notes": r.get("notes"), "id_checked": bool(r.get("guest_id_number")), "leaving_today": bool(cout and cout == day)}
+         "notes": r.get("notes"), "id_checked": bool(r.get("guest_id_number")), "leaving_today": bool(cout and cout == day),
+         "overdue": bool(cout and cout < day and r.get("status") == "checked_in")}
     g.update(_bill(db, org_id, r))
     return g
 
@@ -77,6 +78,8 @@ def board(db, org_id: str, property_id: Any, day: Optional[date] = None) -> dict
         logger.warning("board: photos unavailable", exc_info=True)
     res = rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", pid).in_("status", ["checked_in", "held", "confirmed"])
                    .gt("check_out", (day - timedelta(days=1)).isoformat()).execute())   # check_out == today is still in the building
+    seen = {str(r.get("id")) for r in res}                                              # guests past their departure date are still in the room
+    res += [r for r in rs._in_house(db, org_id, pid).values() if str(r.get("id")) not in seen]
     by_unit: dict = {}
     for r in res:
         by_unit.setdefault(str(r.get("unit_id")), []).append(r)
@@ -94,7 +97,7 @@ def board(db, org_id: str, property_id: Any, day: Optional[date] = None) -> dict
         later = [r for r in mine if r is not cur and str(r.get("check_in"))[:10] >= day.isoformat()]
         hk = u.get("hk_status")
         if here:
-            status = "leaving" if str(here.get("check_out"))[:10] == day.isoformat() else "occupied"
+            status = "leaving" if str(here.get("check_out"))[:10] <= day.isoformat() else "occupied"
         elif arriving:
             status = "arriving"
         elif hk == "out_of_service":

@@ -1,7 +1,6 @@
 /**
  * frontend/src/modules/hospitality/HospitalityModule.jsx
- * HOSP-1 — Home of a hotel / shortlet business: today's screen, with Setup (rooms and prices, settings) behind one button.
- * REPORT-2: rooms and guests live under Reservations; the report lives under Reports.
+ * HOSP-1 / DASH-2 — Home of a hotel / shortlet business (owners and managers): the dashboard, with Setup behind one button.
  * A business with no property yet (and no finished set-up) is taken to the set-up wizard.
  */
 import { useCallback, useEffect, useState } from 'react'
@@ -9,14 +8,13 @@ import { Settings, Hotel, Globe, CreditCard, SlidersHorizontal, ChevronLeft, Plu
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { card, btnG, errBox } from '../inventory/stockUi'
-import { getOverview, getProperties, hospError } from '../../services/hospitality.service'
+import { getOverview, getProperties, hospError, isoToday, niceDay } from '../../services/hospitality.service'
 import HospitalityOnboarding from './HospitalityOnboarding'
 import HospitalityRooms from './HospitalityRooms'
 import HospitalitySettings from './HospitalitySettings'
 import HospitalityAccounts from './HospitalityAccounts'   // HOSP-2c
 import { HospitalityDashboard } from './HospitalityDashboard'   // HOSP-7b
 import OnlineBooking from './OnlineBooking'
-import { goHosp } from './hospNav'
 
 // UI-REDESIGN-3: everything that is set up once lives behind one Setup button.
 const SETUP_GROUPS = [
@@ -62,7 +60,10 @@ export default function HospitalityModule() {
   return (
     <div style={pad}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-        <h1 style={{ margin: 0, fontSize: 22, color: ds.dark }}>{property ? property.name : 'Hotel and shortlets'}</h1>
+        <div>
+          <h1 style={{ margin: 0, fontSize: 22, color: ds.dark }}>{property ? property.name : 'Hotel and shortlets'}</h1>
+          {property && <div style={{ color: ds.gray, fontSize: 14, marginTop: 2 }}>{niceDay(isoToday())}{property.city ? ` · ${property.city}` : ''}</div>}
+        </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
           {properties.length > 1 && (
             <select aria-label="Property" value={propertyId} onChange={(e) => setPropertyId(e.target.value)}
@@ -103,15 +104,7 @@ export default function HospitalityModule() {
         <>
           {!property && <div style={card}>No property yet. {canManage ? 'Use “Add a property” to start.' : ''}</div>}
 
-          {property && (
-            <div style={{ display: 'grid', gap: 16 }}>
-              <div style={card}>
-                <div style={{ color: ds.gray, fontSize: 13.5 }}>{property.kind === 'hotel' ? 'Hotel' : 'Shortlet'}{property.city ? ` · ${property.city}` : ''}</div>
-                <div style={{ color: ds.dark, marginTop: 4 }}>{property.address || 'No address added yet.'}</div>
-              </div>
-              <HospitalityDashboard key={property.id} property={property} onGo={(filter, unit) => goHosp('hosp-res', { tab: 'rooms', filter, unit: unit || '' })} />
-            </div>
-          )}
+          {property && <HospitalityDashboard key={property.id} property={property} />}
         </>
       )}
     </div>

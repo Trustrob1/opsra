@@ -87,6 +87,10 @@ class CheckInIn(_Strict):
     override_reason: Optional[str] = Field(None, max_length=300)
 
 
+class CheckOutIn(_Strict):
+    override_reason: Optional[str] = Field(None, max_length=300)      # CHECKOUT-1: a manager letting a guest leave owing money
+
+
 class BlockIn(_Strict):
     unit_id: UUID
     start_date: str = Field(..., max_length=10)
@@ -245,11 +249,12 @@ def check_in(reservation_id: UUID, body: CheckInIn, db=Depends(get_supabase), or
 
 
 @router.post("/hospitality/reservations/{reservation_id}/check-out")
-def check_out(reservation_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+def check_out(reservation_id: UUID, body: Optional[CheckOutIn] = None, db=Depends(get_supabase), org=Depends(get_current_org)):
     if not can_front_desk(org):
         return _deny()
     try:
-        return ok(data=rs.check_out(db, _org_id(org), _user_id(org), reservation_id))
+        return ok(data=rs.check_out(db, _org_id(org), _user_id(org), reservation_id, is_manager=hosp.can_manage(org),
+                                    override_reason=body.override_reason if body else None))
     except hosp.HospError as e:
         return _fail(e)
 

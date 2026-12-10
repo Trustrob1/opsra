@@ -3,7 +3,7 @@
  * HOSP-2a — one booking: who, which room, dates, money due, history, and the actions that fit its status
  * (check in, check out, change dates, move room, cancel, no-show). The server decides who may do what.
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import ReservationBill from './ReservationBill'
 import { ds } from '../../utils/ds'
@@ -17,7 +17,7 @@ import { MinibarAsk } from './MinibarCheck'
 import RoomOptions from './RoomOptions'
 
 const STATUS = { confirmed: 'Booked', held: 'Held', checked_in: 'In house', checked_out: 'Checked out', cancelled: 'Cancelled', no_show: 'No-show', enquiry: 'Enquiry' }
-const EVENT = { created: 'Booked', moved: 'Moved to another room', dates_changed: 'Dates changed', cancelled: 'Cancelled', no_show: 'Marked no-show', checked_in: 'Checked in', checked_out: 'Checked out', minibar_check_asked: 'Mini-bar check asked' }
+const EVENT = { created: 'Booked', moved: 'Moved to another room', dates_changed: 'Dates changed', cancelled: 'Cancelled', no_show: 'Marked no-show', checked_in: 'Checked in', checked_out: 'Checked out', left_owing: 'Checked out with money owed', minibar_check_asked: 'Mini-bar check asked' }
 const when = (v) => new Date(v).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
 export default function ReservationDetail({ id, canAct, canManage, onClose, onChanged, initialMode = '', onOpenGroup }) {
@@ -28,6 +28,8 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
   const [mode, setMode] = useState(initialMode)     // '' | checkin | dates | move | cancel (TODAY-DESK-1: the Today list can open it in checkin)
   const [form, setForm] = useState({ id_type: '', id_number: '', override_reason: '', check_in: '', check_out: '', reason: '' })
   const [needOverride, setNeedOverride] = useState(false)
+  const [owedNote, setOwedNote] = useState('')     // CHECKOUT-1: the server's "still owed" message
+  const billRef = useRef(null)
   const [options, setOptions] = useState(null)   // BOOKING-MOVE-1: rooms it can move to {rooms, current_total_kobo, ...}
   const [taken, setTaken] = useState(null)       // the room is taken for the new dates: {message, dates}
   const [paid, setPaid] = useState(0)
@@ -49,6 +51,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
     try { await fn(); setMode(''); setNeedOverride(false); load(); onChanged(); if (after) after() } catch (e) {
       setErr(hospError(e)); setField(hospErrorField(e) || '')
       if (errorCode(e) === 'NEEDS_OVERRIDE') setNeedOverride(true)
+      if (errorCode(e) === 'BALANCE_DUE') { setErr(''); setOwedNote(hospError(e)); setMode('checkout') }
     } finally { setBusy(false) }
   }
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }))
@@ -96,7 +99,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
               {r.group_id && onOpenGroup && <button type="button" style={{ ...btnG, marginTop: 10 }} onClick={() => onOpenGroup(r.group_id, r.property_id)}><Ic n="group" />Part of a group booking · see all rooms</button>}
             </div>
 
-            <ReservationBill key={`${r.check_in}-${r.check_out}-${r.status}-${r.unit_id}-${counted}`} reservationId={r.id} propertyId={r.property_id} status={r.status} canAct={canAct} canManage={canManage} onChanged={onChanged} />
+            <div ref={billRef}><ReservationBill key={`${r.check_in}-${r.check_out}-${r.status}-${r.unit_id}-${counted}`} reservationId={r.id} propertyId={r.property_id} status={r.status} canAct={canAct} canManage={canManage} onChanged={onChanged} /></div>
 
             {canAct && r.status === 'checked_in' && !mode && <MinibarAsk key={r.unit_id} reservationId={r.id} onAnswered={onCounted} />}
 
@@ -130,6 +133,22 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
                     onClick={() => run(() => checkInGuest(r.id, { id_type: form.id_type.trim() || null, id_number: form.id_number.trim() || null, override_reason: form.override_reason.trim() || null }))}><Ic n="checkin" />Check in</button>
                   <button type="button" style={btnG} onClick={() => { setMode(''); setNeedOverride(false) }}><Ic n="back" />Back</button>
                 </div>
+              </div>)}
+
+            {mode === 'checkout' && (
+              <div style={card}>
+                <div role="alert" style={{ ...errBox, marginBottom: 10 }}>{owedNote}</div>
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <button type="button" style={btnP} onClick={() => { setMode(''); billRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }) }}><Ic n="pay" />Take payment</button>
+                  <button type="button" style={btnG} onClick={() => setMode('')}><Ic n="back" />Back</button>
+                </div>
+                {canManage ? (
+                  <div style={{ marginTop: 14, borderTop: `1px solid ${ds.border}`, paddingTop: 10 }}>
+                    <label style={lab} htmlFor="co-r">Check out with money still owed: why?</label>
+                    <input id="co-r" style={inp} maxLength={300} value={form.reason} onChange={(e) => set('reason', e.target.value)} placeholder="For example: company pays on invoice" />
+                    <button type="button" style={{ ...disabled(btnDanger, busy || form.reason.trim().length < 3), marginTop: 8 }} disabled={busy || form.reason.trim().length < 3}
+                      onClick={() => run(() => checkOutGuest(r.id, form.reason.trim()))}><Ic n="checkout" />Check out anyway</button>
+                  </div>) : <p style={{ margin: '10px 0 0', color: ds.gray, fontSize: 14 }}>Only a manager can check a guest out while money is owed.</p>}
               </div>)}
 
             {mode === 'dates' && (
@@ -183,7 +202,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
 
             <div style={card}>
               <div style={{ ...lab, marginBottom: 8 }}>History</div>
-              {(r.events || []).map((e) => <div key={e.id} style={{ fontSize: 14, color: ds.dark, padding: '3px 0' }}>{EVENT[e.kind] || e.kind} <span style={{ color: ds.gray }}>· {when(e.created_at)}</span></div>)}
+              {(r.events || []).map((e) => <div key={e.id} style={{ fontSize: 14, color: ds.dark, padding: '3px 0' }}>{EVENT[e.kind] || e.kind} <span style={{ color: ds.gray }}>· {when(e.created_at)}{e.kind === 'left_owing' && e.detail ? ` · ${nairaShort(toNaira(e.detail.amount_kobo))}${e.detail.reason ? ` · ${e.detail.reason}` : ''}` : ''}</span></div>)}
             </div>
           </div>)}
       </div>

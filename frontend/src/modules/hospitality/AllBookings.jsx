@@ -1,13 +1,13 @@
 /**
  * frontend/src/modules/hospitality/AllBookings.jsx
- * REPORT-2 — Reservations > All bookings: filter by stay dates, status and how the guest booked, with the count and room total
- * for each channel, and a download of what is on screen. Reports open this list with the channel already chosen.
+ * REPORT-2 — Reservations > Bookings: filter by stay dates and how the guest booked, with the count and room total for each
+ * channel, and a download of what is on screen. Home opens this list with the channel already chosen.
  */
 import { useEffect, useState } from 'react'
 import { Download } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
-import { card, lab, inp, btnG, disabled, errBox, nairaShort } from '../inventory/stockUi'
+import { card, inp, btnG, disabled, errBox, nairaShort } from '../inventory/stockUi'
 import { getReservations, hospError, isoToday, addDays, niceDay, toNaira } from '../../services/hospitality.service'
 import { GroupChip } from './TodayRow'
 import { sourceLabel } from './sources'
@@ -38,14 +38,13 @@ function StatusPill({ status }) {
   return <span style={{ fontSize: 12, fontWeight: 700, padding: '4px 10px', borderRadius: 999, background: bg, color: fg, whiteSpace: 'nowrap' }}>{STATUS[status] || status}</span>
 }
 
-export default function AllBookings({ property, refreshKey, onOpen, onOpenGroup, initial }) {
+export default function AllBookings({ property, status = 'all', refreshKey, onOpen, onOpenGroup, initial }) {
   const mobile = useIsMobile()
   const [rows, setRows] = useState(null)
   const [q, setQ] = useState('')
   const [period, setPeriod] = useState(initial?.from ? 'custom' : 'near')
   const [from, setFrom] = useState(initial?.from || addDays(isoToday(), -6))
   const [to, setTo] = useState(initial?.to || isoToday())          // the last day shown
-  const [status, setStatus] = useState(initial?.status || 'all')
   const [channel, setChannel] = useState(initial?.source || 'all')
   const [err, setErr] = useState('')
   const chosen = PERIODS().find((p) => p[0] === period)
@@ -86,21 +85,15 @@ export default function AllBookings({ property, refreshKey, onOpen, onOpenGroup,
         {period === 'custom' && <>
           <input aria-label="From" type="date" style={sel} value={from} max={to} onChange={(e) => { if (e.target.value) { setRows(null); setFrom(e.target.value) } }} />
           <input aria-label="To" type="date" style={sel} value={to} min={from} onChange={(e) => { if (e.target.value) { setRows(null); setTo(e.target.value) } }} /></>}
-        <select aria-label="Status" style={sel} value={status} onChange={(e) => setStatus(e.target.value)}>
-          {STATUS_FILTERS.map(([k, l]) => <option key={k} value={k}>Status: {l}</option>)}</select>
         <input aria-label="Search guest, phone or room" placeholder="Search guest, phone or room" style={{ ...inp, flex: '1 1 220px', minHeight: 44 }} value={q} onChange={(e) => setQ(e.target.value)} />
         <button type="button" style={disabled({ ...btnG, minHeight: 44 }, !shown.length)} disabled={!shown.length} onClick={download}><Download size={16} aria-hidden="true" />Download list</button>
       </div>
-      <div>
-        <div style={{ ...lab, marginBottom: 6 }}>Booked through (tap to filter)</div>
-        <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(${mobile ? 140 : 160}px, 1fr))`, gap: 8 }}>
-          {totals.map((c) => (
-            <button key={c.key} type="button" aria-pressed={channel === c.key} onClick={() => setChannel(c.key)}
-              style={{ textAlign: 'left', padding: '10px 14px', borderRadius: 12, cursor: 'pointer', fontFamily: ds.fontDm, border: `1.5px solid ${channel === c.key ? ds.teal : ds.border}`, background: channel === c.key ? '#E0EAFF' : '#fff', color: ds.dark }}>
-              <span style={{ display: 'block', fontSize: 13.5, fontWeight: 700 }}>{c.label}</span>
-              <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 6, flexWrap: 'wrap' }}><b style={{ fontSize: 20 }}>{c.count}</b><span style={{ fontSize: 13, color: ds.gray }}>{money(c.total_kobo)}</span></span>
-            </button>))}
-        </div>
+      <div role="group" aria-label="Booked through" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        {totals.map((c) => (
+          <button key={c.key} type="button" aria-pressed={channel === c.key} onClick={() => setChannel(c.key)}
+            style={{ display: 'inline-flex', gap: 6, alignItems: 'center', minHeight: 38, padding: '0 12px', borderRadius: 10, cursor: 'pointer', fontFamily: ds.fontDm, fontSize: 13.5, border: `1.5px solid ${channel === c.key ? ds.teal : ds.border}`, background: channel === c.key ? '#E0EAFF' : '#fff', color: ds.dark }}>
+            <b>{c.label}</b><b>{c.count}</b><span style={{ color: ds.gray, fontSize: 12.5 }}>{money(c.total_kobo)}</span>
+          </button>))}
       </div>
       {!rows ? <div style={{ color: ds.gray }}>Loading…</div> : shown.length === 0 ? <div style={{ ...card, color: ds.gray }}>No bookings match these filters.</div> : (
         <>

@@ -105,7 +105,7 @@ export default function HotelReport({ property }) {
   const d = got && got.key === key ? got.now : null
   const p = got && got.key === key ? got.before : null
   const r = d?.rooms
-  const open = (source) => goHosp('hosp-res', { tab: 'all', source, status: 'stayed', from: start, to: end })
+  const open = (source) => goHosp('hosp-res', { tab: 'bookings', show: 'stayed', source, from: start, to: end })
   const days = d ? Math.max(1, d.days || d.rooms.by_day.length) : 1
   const vs = `against the ${days} day${days === 1 ? '' : 's'} before`
   const sold = d ? d.revenue.departments.filter((x) => x.amount_kobo > 0) : []

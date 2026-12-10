@@ -52,7 +52,7 @@ export const changeDates       = (rid, body) => api.post(`/api/v1/hospitality/re
 export const cancelReservation = (rid, reason) => api.post(`/api/v1/hospitality/reservations/${rid}/cancel`, { reason }).then(d)
 export const markNoShow        = (rid, reason) => api.post(`/api/v1/hospitality/reservations/${rid}/no-show`, { reason }).then(d)
 export const checkInGuest      = (rid, body = {}) => api.post(`/api/v1/hospitality/reservations/${rid}/check-in`, body).then(d)
-export const checkOutGuest     = (rid) => api.post(`/api/v1/hospitality/reservations/${rid}/check-out`).then(d)
+export const checkOutGuest     = (rid, override_reason) => api.post(`/api/v1/hospitality/reservations/${rid}/check-out`, override_reason ? { override_reason } : {}).then(d)
 export const getBlocks         = (id) => api.get(`${P(id)}/blocks`).then(d)
 export const createBlock       = (body) => api.post('/api/v1/hospitality/blocks', body).then(d)
 export const deleteBlock       = (bid) => api.delete(`/api/v1/hospitality/blocks/${bid}`).then(d)

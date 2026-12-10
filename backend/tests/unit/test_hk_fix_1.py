@@ -51,7 +51,7 @@ def test_check_out_during_a_cleaning_keeps_room_and_job_in_step(env):
     r = stay(env)
     hk.mark_dirty(db, ORG, USER, units["101"]["id"])
     start_it(db, ORG, USER, units["101"]["id"])
-    rs.check_out(db, ORG, USER, r["id"])
+    rs.check_out(db, ORG, USER, r["id"], is_manager=True, override_reason="test")
     assert hk_of(db, units["101"]) == "cleaning" and live(db, units["101"])[0]["status"] == "cleaning"
 
 
@@ -62,7 +62,7 @@ def test_check_out_of_a_room_waiting_for_inspection_starts_it_over(env):
     ready_to_finish(db, units["101"])
     hk.finish(db, ORG, USER, units["101"]["id"])
     assert live(db, units["101"])[0]["status"] == "inspect"
-    rs.check_out(db, ORG, USER, r["id"])
+    rs.check_out(db, ORG, USER, r["id"], is_manager=True, override_reason="test")
     t = live(db, units["101"])
     assert len(t) == 1 and t[0]["status"] == "open" and not any(x["done"] for x in t[0]["checklist"])
     assert hk_of(db, units["101"]) == "dirty"
@@ -126,7 +126,7 @@ def test_ask_then_count_then_the_charge_is_on_the_bill(guest):
 def test_check_out_is_never_blocked_and_drops_the_request(guest):
     db, prop, unit, r = guest
     mb.ask_check(db, ORG, USER, r["id"])
-    rs.check_out(db, ORG, USER, r["id"])
+    rs.check_out(db, ORG, USER, r["id"], is_manager=True, override_reason="test")
     assert mb.asked_checks(db, ORG, prop["id"]) == []
     with pytest.raises(hosp.HospError):
         mb.ask_check(db, ORG, USER, r["id"])

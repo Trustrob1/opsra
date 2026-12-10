@@ -368,7 +368,7 @@ def today_board(db, org_id: str, property_id: Any, today: Optional[date] = None,
                 .in_("status", list(ACTIVE)).gt("check_out", (today - timedelta(days=1)).isoformat())
                 .lt("check_in", (today + timedelta(days=1)).isoformat()).execute())
     arrivals = [r for r in res if r["status"] in ("confirmed", "held") and _date(r["check_in"], "x") <= today]
-    in_house = [r for r in res if r["status"] == "checked_in"]
+    in_house = list(_in_house(db, org_id, str(prop["id"])).values())      # every guest still checked in, overdue ones too
     departures = [r for r in in_house if _date(r["check_out"], "x") <= today]
     active_units = [u for u in units if u.get("is_active", True)]
     staying = sorted([r for r in in_house if r not in departures], key=lambda r: (str(r.get("check_out")), str(r.get("guest_name") or "").lower()))   # TODAY-DESK-1f: in a room tonight, not leaving today
@@ -700,7 +700,8 @@ def check_in(db, org_id: str, user_id: Optional[str], reservation_id: Any, body:
     return {**r, **patch}
 
 
-def check_out(db, org_id: str, user_id: Optional[str], reservation_id: Any, today: Optional[date] = None) -> dict:
+def check_out(db, org_id: str, user_id: Optional[str], reservation_id: Any, today: Optional[date] = None,
+              is_manager: bool = False, override_reason: Any = None) -> dict:
     r = _reservation(db, org_id, reservation_id)
     _need_status(r, ("checked_in",), "checked out")
     prop = _property(db, org_id, r["property_id"])
@@ -711,9 +712,17 @@ def check_out(db, org_id: str, user_id: Optional[str], reservation_id: Any, toda
         rates = [x for x in (r.get("nightly_rates") or []) if _date(x["date"], "x") < today]
         patch.update({"check_out": today.isoformat(), "nights": (today - ci).days, "nightly_rates": rates,
                       "total_kobo": sum(x["rate_kobo"] for x in rates)})
+    # CHECKOUT-1: money still owed (on the bill as it will be after leaving) needs a manager and a reason
+    from app.services import folio_service as folio           # lazy: folio_service imports this module
+    owed = folio._view(db, org_id, {**r, **patch})["balance_kobo"]
+    why = hosp._text(override_reason, "override_reason", 300, required=False)
+    if owed > 0 and not (is_manager and why and len(why) >= 3):
+        raise HospError("BALANCE_DUE", f"\u20a6{owed // 100:,} is still owed on this bill. Take the payment, or a manager can check the guest out with a reason.", 409)
     db.table("reservations").update(patch).eq("org_id", org_id).eq("id", r["id"]).execute()
     db.table("units").update({"hk_status": "dirty", "updated_at": _now()}).eq("org_id", org_id).eq("id", r["unit_id"]).execute()
     _event(db, org_id, r["id"], "checked_out", user_id, {"early": "check_out" in patch})
+    if owed > 0:      # its own kind, so the list of unpaid departures stays quick to read
+        _event(db, org_id, r["id"], "left_owing", user_id, {"amount_kobo": owed, "reason": why})
     from app.services import housekeeping_service as hk      # HOSP-4a: the room gets its cleaning job (never undoes the check-out)
     hk.on_check_out(db, org_id, r["unit_id"], r["id"])
     return {**r, **patch}

@@ -178,7 +178,7 @@ def test_early_check_out_lowers_the_bill(env, monkeypatch):
     rs.check_in(db, ORG, USER, r["id"], {"override_reason": "Walk-in"} if False else None) if False else None
     db.t["reservations"][0].update({"status": "checked_in"})
     db.t["units"] = db.t.get("units", [])
-    out = rs.check_out(db, ORG, USER, r["id"], today=__import__("datetime").date(2030, 1, 11))
+    out = rs.check_out(db, ORG, USER, r["id"], is_manager=True, override_reason="test", today=__import__("datetime").date(2030, 1, 11))
     f = folio.get_folio(db, ORG, r["id"])
     assert f["room_kobo"] == out["total_kobo"] == 1_000_000 * 1
 
