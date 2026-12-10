@@ -18,7 +18,7 @@ from app.dependencies import get_current_org
 from app.models.common import ok
 from app.routers.hospitality import _deny, _fail
 from app.routers.hospitality_housekeeping import can_clean
-from app.routers.hospitality_orders import can_kitchen, can_order
+from app.routers.hospitality_orders import can_cook, can_money, can_order
 from app.routers.hospitality_reservations import _org_id, can_front_desk
 from app.services import hospitality_activity_service as act
 from app.services import hospitality_service as hosp
@@ -32,7 +32,7 @@ router = APIRouter(dependencies=[Depends(plan_gate.require("hospitality"))])
 @router.get("/hospitality/properties/{property_id}/pending")
 def pending(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
     try:
-        return ok(data=act.pending(db, _org_id(org), property_id, orders_on=can_order(org), kitchen_on=can_kitchen(org),
+        return ok(data=act.pending(db, _org_id(org), property_id, orders_on=can_money(org), calls_on=can_order(org), kitchen_on=can_cook(org),
                                    desk_on=hosp.can_manage(org) or can_front_desk(org), hk_on=can_clean(org), acc=sp.access(db, org, property_id)))
     except hosp.HospError as e:
         return _fail(e)
@@ -42,7 +42,7 @@ def pending(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current
 def order_history(property_id: UUID, status: Literal["all", "open", "fulfilled", "paid", "room", "cancelled"] = Query("all"), days: int = Query(7, ge=0, le=3650),
                   page: Optional[int] = Query(None, ge=1), page_size: int = Query(25, ge=1, le=100), point_id: Optional[UUID] = Query(None), export: bool = Query(False),
                   q: Optional[str] = Query(None, max_length=60), db=Depends(get_supabase), org=Depends(get_current_org)):
-    if not can_order(org):
+    if not can_money(org):
         return _deny()
     try:
         if page is not None or export:                             # POS-2: a page at a time, with totals over everything that matches

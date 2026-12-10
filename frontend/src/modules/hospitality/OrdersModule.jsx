@@ -12,14 +12,16 @@ import { pill } from './tabPill'
 import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, btnG, btnDanger, disabled, errBox, naira } from '../inventory/stockUi'
 import { useIsMobile } from '../../hooks/useIsMobile'
-import { QuietTabs } from './toolbarUi'
+import { QuietTabs, Segmented } from './toolbarUi'
 import { HAIR } from './toolbarStyles'
 import { Dialog } from './BookingScreenParts'
 import { Dot, Pager, ListFrame, RowMenu } from './listUi'
+import TablePicker from './TablePicker'
+import { NOTE_CHIPS, hasChip, toggleChip, sendLabel, rememberedPoint, rememberPoint } from './takeLogic'
 import { clip } from './listStyles'
 import {
-  getOpenOrders, createOrder, getOrder, addOrderLine, setOrderLineQty, voidOrderLine, sendOrder, settleOrder, deliverOrder, voidOrder, deleteOrder,
-  getKitchen, setLineStatus, getInHouse, getMenu, getTables, getSalesPoints, getPaymentAccounts, hospError, toNaira,
+  getOpenOrders, getOrder, addOrderLine, setOrderLineQty, voidOrderLine, sendOrder, settleOrder, deliverOrder, voidOrder, deleteOrder,
+  setOrderLineNote, getKitchen, setLineStatus, getInHouse, getMenu, getSalesPoints, getPaymentAccounts, hospError, toNaira,
 } from '../../services/hospitality.service'
 import { printBill, printSlip } from './printBill'
 import GuestOrders from './GuestOrders'
@@ -27,9 +29,6 @@ import { Badge } from './PendingBadge'
 
 const tap = { minHeight: 44 }
 const withIcon = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }
-const POINT_KEY = 'opsra.salesPoint'
-const remembered = (pid) => { try { return window.localStorage.getItem(`${POINT_KEY}.${pid}`) || '' } catch { return '' } }
-const remember = (pid, id) => { try { window.localStorage.setItem(`${POINT_KEY}.${pid}`, id) } catch { /* private window: not remembered */ } }
 const money = (k) => naira(toNaira(k))
 const OUTLET = { restaurant: 'Restaurant', bar: 'Bar', room_service: 'Room service' }
 const METHODS = [['cash', 'Cash'], ['pos', 'POS'], ['bank_transfer', 'Bank transfer'], ['ussd', 'USSD'], ['other', 'Other']]
@@ -45,56 +44,18 @@ function Chip({ style: [fg, bg, label], children }) {
 const PAGE = 20
 const CHIPS = [['all', 'All'], ['ready', 'Ready'], ['new', 'Not sent'], ['pay', 'To pay']]
 
-function NewOrder({ property, info, point, points, tables, inUse, phone, onClose, onMade }) {
-  const [f, setF] = useState({ outlet: 'restaurant', table_id: '', guest_name: '', reservation_id: '' })
-  const [guests, setGuests] = useState([])
-  const [busy, setBusy] = useState(false)
-  const [fail, setFail] = useState('')
-  const canRooms = info ? info.rooms : false
-  const room = f.outlet === 'room_service' && canRooms
-  useEffect(() => { if (f.outlet === 'room_service') getInHouse(property.id).then((g) => { setGuests(g); setF((x) => (x.reservation_id || !g[0] ? x : { ...x, reservation_id: g[0].reservation_id })) }).catch(() => setGuests([])) }, [f.outlet, property.id])
-  const taken = new Set(inUse)
-  const myTables = tables.filter((t) => t.is_active !== false && (point ? t.section_id === point.id : !info?.restricted || !t.section_id || points.some((p) => p.id === t.section_id)))
-  const needPoint = !!info?.restricted && info?.chosen && !point
-  const stop = busy || needPoint || (room && !f.reservation_id)
-  const field = { ...inp, ...tap, width: '100%', boxSizing: 'border-box' }
-  const create = async () => {
-    setBusy(true); setFail('')
-    try {
-      const o = await createOrder(property.id, { outlet: room ? 'room_service' : 'restaurant', ...(room ? { reservation_id: f.reservation_id } : { ...(f.table_id ? { table_id: f.table_id } : {}), ...(point ? { section_id: point.id } : {}) }), ...(f.guest_name.trim() ? { guest_name: f.guest_name.trim() } : {}) })
-      onMade(o.id)
-    } catch (e) { setFail(hospError(e)); setBusy(false) }
-  }
+function NewOrder({ property, info, point, phone, onClose, onOpen }) {
   return (
-    <Dialog title={`New order${point ? ` · ${point.name}` : ''}`} onClose={onClose} phone={phone}>
-      {fail && <div style={errBox} role="alert">{fail}</div>}
-      <div style={{ display: 'grid', gap: 10 }}>
-        {canRooms && <div><label style={lab} htmlFor="no-outlet">For</label>
-          <select id="no-outlet" style={field} value={f.outlet} onChange={(e) => setF({ ...f, outlet: e.target.value })}>
-            <option value="restaurant">Table or counter</option><option value="room_service">Room delivery</option></select></div>}
-        {room ? (
-          <div><label style={lab} htmlFor="no-room">Deliver to</label>
-            <select id="no-room" style={field} value={f.reservation_id} onChange={(e) => setF({ ...f, reservation_id: e.target.value })}>
-              {guests.length === 0 && <option value="">No guest is checked in</option>}
-              {guests.map((g) => <option key={g.reservation_id} value={g.reservation_id}>Room {g.room} · {g.guest_name}</option>)}</select></div>
-        ) : (
-          <div><label style={lab} htmlFor="no-table">Table</label>
-            <select id="no-table" style={field} value={f.table_id} onChange={(e) => setF({ ...f, table_id: e.target.value })}>
-              <option value="">No table</option>
-              {myTables.map((t) => <option key={t.id} value={t.id} disabled={taken.has(t.id)}>{t.name}{!point && t.section_name ? ` (${t.section_name})` : ''}{taken.has(t.id) ? ' · in use' : ''}</option>)}</select></div>)}
-        <div><label style={lab} htmlFor="no-guest">Guest name (optional)</label>
-          <input id="no-guest" style={field} maxLength={80} value={f.guest_name} onChange={(e) => setF({ ...f, guest_name: e.target.value })} /></div>
-        <div><button type="button" style={disabled({ ...btnP, ...tap, ...withIcon }, stop)} disabled={stop} onClick={create}><Plus size={16} aria-hidden="true" />Start order</button></div>
-      </div>
+    <Dialog title={`New order${point ? ` · ${point.name}` : ''}`} onClose={onClose} phone={phone} width={720}>
+      <TablePicker property={property} info={info} point={point} phone={phone} onOpen={onOpen} />
     </Dialog>)
 }
 
 export function OrdersTab({ property, setErr, counts = {} }) {
   const phone = useIsMobile()
   const [data, setData] = useState(null)
-  const [tables, setTables] = useState([])
   const [info, setInfo] = useState(null)                 // the sales points this person may use
-  const [chosen, setChosen] = useState(() => remembered(property.id))
+  const [chosen, setChosen] = useState(() => rememberedPoint(property.id))
   const [state, setState] = useState('all')
   const [q, setQ] = useState('')
   const [find, setFind] = useState('')                   // what is actually searched: q, a moment after typing stops
@@ -119,11 +80,10 @@ export function OrdersTab({ property, setErr, counts = {} }) {
   useEffect(() => { load(); const t = setInterval(() => { if (document.visibilityState === 'visible') load() }, 30000); return () => clearInterval(t) }, [load, counts.kitchen, counts.bar])
   useEffect(() => { const t = setTimeout(() => { setFind(q.trim()); setPage(1) }, 350); return () => clearTimeout(t) }, [q])
   useEffect(() => {
-    getTables(property.id).then(setTables).catch(() => {})
     getSalesPoints(property.id).then(setInfo).catch(() => setInfo({ points: [], restricted: false, chosen: false, rooms: true }))
   }, [property.id])
-  const pick = (id) => { setChosen(id); remember(property.id, id); setPage(1); setCurrent('') }
-  const onMade = (id) => { setCreating(false); setFresh(id); setState('all'); setCurrent(id); load() }
+  const pick = (id) => { setChosen(id); rememberPoint(property.id, id); setPage(1); setCurrent('') }
+  const onMade = (id, isNew) => { setCreating(false); setFresh(isNew ? id : ''); setState('all'); setCurrent(id); load() }
   const back = () => { setCurrent(''); setAdding(false); load() }
   const pills = points.length > 1 || (points.length === 1 && !info?.restricted)
   const items = data?.items || []
@@ -175,7 +135,7 @@ export function OrdersTab({ property, setErr, counts = {} }) {
           <div style={{ display: full ? 'none' : 'block', minHeight: 0, minWidth: 0 }}>{list}</div>
           <div style={{ minWidth: 0, minHeight: 0 }}>{detail || <ListFrame height="100%"><p style={{ color: ds.gray, margin: 'auto', padding: 20 }}>{items.length ? 'Pick an order to see it here.' : 'Nothing is open.'}</p></ListFrame>}</div>
         </div>)}
-      {creating && <NewOrder property={property} info={info} point={point} points={points} tables={tables} inUse={data?.tables_in_use || []} phone={phone} onClose={() => setCreating(false)} onMade={onMade} />}
+      {creating && <NewOrder property={property} info={info} point={point} phone={phone} onClose={() => setCreating(false)} onOpen={onMade} />}
     </div>
   )
 }
@@ -192,7 +152,7 @@ const orderState = (order) => {
 }
 const sum = { display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 13, color: ds.gray }
 
-export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChanged, onDeleted, tick, startAdding }) {
+export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChanged, onDeleted, tick, startAdding, taker }) {
   const phone = useIsMobile()
   const [order, setOrder] = useState(null)
   const [menu, setMenu] = useState([])
@@ -209,6 +169,9 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
   const [accounts, setAccounts] = useState([])
   const [guests, setGuests] = useState(null)
   const [guest, setGuest] = useState('')
+  const [noteId, setNoteId] = useState('')              // the unsent dish whose note is being written
+  const [note, setNote] = useState('')
+  const [side, setSide] = useState('menu')              // on a phone, while adding: the menu or the order
   const reload = useCallback(() => getOrder(orderId).then(setOrder).catch((e) => setFail(hospError(e))), [orderId])
   const sectionId = order ? order.section_id || '' : null
   useEffect(() => { if (sectionId !== null && adding) getMenu(property.id, false, sectionId || null).then(setMenu).catch(() => {}) }, [property.id, sectionId, adding])
@@ -234,7 +197,8 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
   const canDeliver = open && order.outlet === 'room_service' && order.unsent === 0 && live.length > 0 && live.every((l) => l.status === 'ready' || l.status === 'served')
   const serveAll = () => act(async () => { for (const l of readyLines) await setLineStatus(l.id, 'served') })
   // one blue button: the next thing to do with this order
-  const next = !open ? null : order.unsent > 0 ? 'send' : canDeliver ? 'deliver' : readyLines.length > 0 ? 'serve' : live.length > 0 ? 'pay' : 'add'
+  const next = !open ? null : order.unsent > 0 ? 'send' : canDeliver ? 'deliver' : readyLines.length > 0 ? 'serve' : live.length > 0 && !taker ? 'pay' : 'add'
+  const saveNote = (lid, text) => act(() => setOrderLineNote(lid, text))
   const voidable = live.some((l) => ['sent', 'preparing', 'ready', 'served'].includes(l.status))
   const togglePay = () => setPanel(panel === 'pay' ? '' : 'pay')
   // nothing was ever put on it (anything sent stays on as a line, even voided), so it can simply be removed
@@ -246,9 +210,9 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
   const more = [
     ...(live.length > 0 ? [{ key: 'bill', label: 'Print bill', icon: <Printer size={15} />, run: () => printBill(order) }] : []),
     ...(order.in_kitchen > 0 ? [{ key: 'slip', label: 'Print slip', icon: <Printer size={15} />, run: () => printSlip(order) }] : []),
-    ...(open && order.outlet !== 'room_service' && live.length > 0 ? [{ key: 'room', label: 'Charge to room', icon: <BedDouble size={15} />, run: openRoom }] : []),
-    ...(open && voidable ? [{ key: 'void', label: voiding ? 'Stop voiding items' : 'Void an item', icon: <Ban size={15} />, run: () => { setVoiding((v) => !v); setVoidId('') } }] : []),
-    ...(open && !empty ? [{ key: 'cancel', label: 'Cancel order', icon: <X size={15} />, danger: true, run: () => setPanel('cancel') }] : []),
+    ...(!taker && open && order.outlet !== 'room_service' && live.length > 0 ? [{ key: 'room', label: 'Charge to room', icon: <BedDouble size={15} />, run: openRoom }] : []),
+    ...(!taker && open && voidable ? [{ key: 'void', label: voiding ? 'Stop voiding items' : 'Void an item', icon: <Ban size={15} />, run: () => { setVoiding((v) => !v); setVoidId('') } }] : []),
+    ...(!taker && open && !empty ? [{ key: 'cancel', label: 'Cancel order', icon: <X size={15} />, danger: true, run: () => setPanel('cancel') }] : []),
   ]
   const outlineBtn = { ...btnG, ...withIcon, minHeight: 42 }
   const primary = disabled({ ...btnP, ...withIcon, minHeight: 42, padding: '0 22px' }, busy)
@@ -262,7 +226,8 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
           <div style={{ display: 'grid', gridTemplateColumns: narrow ? '34px minmax(0,1fr) auto' : '34px minmax(0,1fr) 90px 100px 100px', gap: 10, alignItems: 'center', fontSize: 14, color: ds.dark }}>
             <span style={{ color: ds.gray }}>{l.quantity} ×</span>
             <span style={{ minWidth: 0 }}><strong>{l.name}</strong>
-              {l.note && <span style={{ display: 'block', color: ds.gray, fontSize: 13 }}>{l.note}</span>}
+              {l.note && noteId !== l.id && <span style={{ display: 'block', color: '#7A5300', fontSize: 13, fontWeight: 700 }}>{l.note}</span>}
+              {open && l.status === 'new' && <span style={{ display: 'block', color: ds.gray, fontSize: 12.5 }}>to {l.made_at}</span>}
               {narrow && <span style={{ display: 'block' }}><Dot k={l.status} /></span>}</span>
             {!narrow && <><span style={{ color: ds.gray, fontSize: 13 }}>{l.outlet === 'bar' ? 'Bar' : 'Kitchen'}</span><span><Dot k={l.status} /></span></>}
             <span style={{ textAlign: 'right' }}>{money(l.amount_kobo)}</span>
@@ -272,6 +237,18 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
               <button type="button" aria-label={`One less ${l.name}`} style={{ ...btnG, minHeight: 34, width: 38 }} disabled={busy || l.quantity <= 1} onClick={() => act(() => setOrderLineQty(l.id, l.quantity - 1))}>−</button>
               <button type="button" aria-label={`One more ${l.name}`} style={{ ...btnG, minHeight: 34, width: 38 }} disabled={busy} onClick={() => act(() => setOrderLineQty(l.id, l.quantity + 1))}>+</button>
               <button type="button" style={{ ...btnG, minHeight: 34 }} disabled={busy} onClick={() => act(() => voidOrderLine(l.id))}>Remove</button>
+              <span style={{ flex: 1 }} />
+              <button type="button" aria-expanded={noteId === l.id} style={{ border: 0, background: 'none', cursor: 'pointer', color: ds.teal, fontWeight: 700, fontSize: 13, fontFamily: ds.fontDm, minHeight: 34, whiteSpace: 'nowrap' }}
+                onClick={() => { if (noteId === l.id) { setNoteId(''); if (note !== (l.note || '')) saveNote(l.id, note) } else { setNoteId(l.id); setNote(l.note || '') } }}>{noteId === l.id ? 'Done' : l.note ? 'Change note' : 'Add note'}</button>
+            </div>)}
+          {open && l.status === 'new' && noteId === l.id && (
+            <div style={{ display: 'grid', gap: 6, marginTop: 8, paddingLeft: 44 }}>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {NOTE_CHIPS.map((c) => <button key={c} type="button" aria-pressed={hasChip(note, c)} style={{ ...pill(hasChip(note, c)), padding: '0 12px', fontSize: 13, minHeight: 34 }} disabled={busy}
+                  onClick={() => { const next = toggleChip(note, c); setNote(next); saveNote(l.id, next) }}>{c}</button>)}
+              </div>
+              <input aria-label={`Note for ${l.name}`} placeholder="Or type a note" maxLength={200} style={{ ...inp, ...tap, width: '100%', boxSizing: 'border-box' }} value={note} onChange={(e) => setNote(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') { setNoteId(''); saveNote(l.id, note) } }} />
             </div>)}
           {open && voiding && ['sent', 'preparing', 'ready', 'served'].includes(l.status) && (voidId === l.id ? (
             <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap', paddingLeft: 44 }}>
@@ -341,13 +318,14 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
 
   const actions = (
     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '12px 18px', borderTop: `1px solid ${ds.border}`, flex: 'none' }}>
-      {next === 'send' && <button type="button" style={primary} disabled={busy} onClick={() => act(() => sendOrder(order.id))}><Send size={16} aria-hidden="true" />Send to kitchen / bar ({order.unsent})</button>}
+      {next === 'send' && <button type="button" style={primary} disabled={busy} onClick={() => act(() => sendOrder(order.id))}><Send size={16} aria-hidden="true" />{sendLabel(live)}</button>}
       {next === 'deliver' && <button type="button" style={primary} disabled={busy} onClick={() => act(() => deliverOrder(order.id))}><Check size={16} aria-hidden="true" />Delivered to room {order.room_number}: charge the bill</button>}
       {next === 'serve' && <button type="button" style={primary} disabled={busy} onClick={serveAll}><Check size={16} aria-hidden="true" />Mark served</button>}
       {next === 'pay' && <button type="button" style={primary} disabled={busy} onClick={togglePay}><Banknote size={16} aria-hidden="true" />Take payment</button>}
       {open && !isAdding && <button type="button" style={next === 'add' ? primary : outlineBtn} onClick={() => setAdding(true)}><Plus size={16} aria-hidden="true" />Add items</button>}
-      {open && live.length > 0 && next !== 'pay' && <button type="button" style={outlineBtn} onClick={togglePay}><Banknote size={16} aria-hidden="true" />Take payment</button>}
+      {!taker && open && live.length > 0 && next !== 'pay' && <button type="button" style={outlineBtn} onClick={togglePay}><Banknote size={16} aria-hidden="true" />Take payment</button>}
       {!open && live.length > 0 && <button type="button" style={outlineBtn} onClick={() => printBill(order)}><Printer size={16} aria-hidden="true" />Print bill</button>}
+      {taker && open && live.length > 0 && order.unsent === 0 && !canDeliver && <span style={{ color: ds.gray, fontSize: 13 }}>A cashier takes the payment.</span>}
       <span style={{ flex: 1 }} />
       {empty && <button type="button" style={{ ...outlineBtn, color: '#B42318' }} onClick={() => setPanel(panel === 'delete' ? '' : 'delete')}><Trash2 size={16} aria-hidden="true" />Delete order</button>}
       {open && <RowMenu label="More actions" up items={more} buttonStyle={outlineBtn} button={<>More <ChevronDown size={14} aria-hidden="true" /></>} />}
@@ -378,18 +356,20 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
         <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
           {isAdding
             ? <button type="button" style={{ ...btnG, ...withIcon, minHeight: 40 }} onClick={() => { setAdding(false); setCat(''); setQ('') }}><ChevronLeft size={15} aria-hidden="true" />Done adding</button>
-            : <button type="button" style={{ ...btnG, ...withIcon, minHeight: 40 }} onClick={onBack}><ChevronLeft size={15} aria-hidden="true" />Orders</button>}
+            : <button type="button" style={{ ...btnG, ...withIcon, minHeight: 40 }} onClick={onBack}><ChevronLeft size={15} aria-hidden="true" />{taker ? 'Back' : 'Orders'}</button>}
           {isAdding && head}
         </div>)}
       {!isAdding ? bill : (
         <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', alignItems: 'flex-start' }}>
-          <div style={{ ...card, padding: 14, flex: '1 1 480px', minWidth: 0 }}>
+          {phone && <Segmented tabs grow label="Menu or order" items={[['menu', 'Menu'], ['order', `Order (${live.reduce((n, l) => n + l.quantity, 0)})`]]} value={side} onChange={setSide} />}
+          <div style={{ ...card, padding: 14, flex: '1 1 480px', minWidth: 0, ...(phone && side !== 'menu' ? { display: 'none' } : {}) }}>
+            {fail && phone && <div style={errBox} role="alert">{fail}</div>}
             <input aria-label="Search the menu" style={{ ...inp, ...tap, marginBottom: 10, width: '100%', boxSizing: 'border-box' }} value={q} maxLength={60} placeholder="Search the menu" onChange={(e) => setQ(e.target.value)} />
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 10 }}>
               {['', ...cats].map((c) => <button key={c || 'all'} type="button" aria-pressed={cat === c} style={{ ...pill(cat === c), padding: '0 12px', fontSize: 13 }} onClick={() => setCat(c)}>{c || 'All'}</button>)}
             </div>
             {shown.length === 0 && <p style={{ color: ds.gray, margin: 0 }}>{menu.length === 0 ? 'No menu items yet. Add them on the Menu tab.' : 'Nothing matches that. Clear the search or pick All.'}</p>}
-            <div style={{ display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))' }}>
+            <div style={{ display: 'grid', gap: 12, gridTemplateColumns: `repeat(auto-fill, minmax(${phone ? 132 : 150}px, 1fr))` }}>
               {shown.map((m) => {
                 const out = m.stock_status === 'out'
                 return (
@@ -408,7 +388,10 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
               })}
             </div>
           </div>
-          <div style={{ flex: '1 1 320px', maxWidth: phone ? 'none' : 400, minWidth: 0, alignSelf: 'stretch' }}>{bill}</div>
+          <div style={{ flex: '1 1 320px', maxWidth: phone ? 'none' : 400, minWidth: 0, alignSelf: 'stretch', ...(phone && side !== 'order' ? { display: 'none' } : {}) }}>{bill}</div>
+          {phone && side === 'menu' && live.length > 0 && (
+            <button type="button" style={{ ...btnP, ...withIcon, position: 'sticky', bottom: 'calc(88px + env(safe-area-inset-bottom))', width: '100%', minHeight: 50, boxShadow: '0 8px 20px rgba(16,24,40,.25)' }} onClick={() => setSide('order')}>
+              View order · {live.reduce((n, l) => n + l.quantity, 0)} items · {money(order.total_kobo)}</button>)}
         </div>)}
     </div>
   )

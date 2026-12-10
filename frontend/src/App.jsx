@@ -893,7 +893,7 @@ function AppShell() {
     let home = 'hosp-res'
     if (hotelManager) home = 'hospitality'
     else if (!p.front_desk && (p.hk_supervisor || p.housekeeping)) home = 'hosp-hk'     // HK-CLEAN-1: cleaners start on their rooms
-    else if (!p.front_desk && (p.pos_cashier || p.kitchen || p.storekeeper)) home = 'hosp-rb'
+    else if (!p.front_desk && (p.pos_cashier || p.order_taker || p.kitchen || p.storekeeper)) home = 'hosp-rb'
     setView(home); setActiveNav(home)
   }, [isHospitality, view, user, hotelManager])
   // WA-AUTO-1: keep wa_automation orgs on screens they own (WEB-ONLY-1b: and web_chat orgs).

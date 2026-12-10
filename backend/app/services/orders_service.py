@@ -135,6 +135,12 @@ def _line_view(ln: dict) -> dict:
             "sent_at": ln.get("sent_at"), "ready_at": ln.get("ready_at"), "served_at": ln.get("served_at")}
 
 
+def made_at(db, org_id: str, property_id: Any, lines: list) -> dict:
+    """{line id: 'Main kitchen', 'Rooftop bar'...}: where each line is made. Points are only read if a line needs one."""
+    own = {str(p["id"]): p for p in sp.rows(db, org_id, property_id)} if any(ln.get("station_id") for ln in lines) else {}
+    return {ln["id"]: sp.station_name(own.get(str(ln.get("station_id"))), "bar" if ln.get("outlet") == "bar" else "kitchen") for ln in lines}
+
+
 def _view(db, org_id: str, order: dict, lines: Optional[list] = None, settings: Optional[dict] = None) -> dict:
     lines = _lines(db, org_id, order["id"]) if lines is None else lines
     if order.get("status") == "open":
@@ -144,6 +150,7 @@ def _view(db, org_id: str, order: dict, lines: Optional[list] = None, settings: 
         sub = totals(lines, [])["subtotal_kobo"]
         t = {"subtotal_kobo": sub, "charges": order.get("charges") or [], "total_kobo": int(order.get("total_kobo") or 0)}
     live = [ln for ln in lines if ln.get("status") != "void"]
+    where = made_at(db, org_id, order["property_id"], lines)
     return {"id": order["id"], "property_id": order["property_id"], "number": order["number"], "outlet": order["outlet"],
             "table_id": order.get("table_id"), "table_name": order.get("table_name"),
             "section_id": order.get("section_id"), "section_name": order.get("section_name"), "guest_name": order.get("guest_name"),
@@ -151,7 +158,7 @@ def _view(db, org_id: str, order: dict, lines: Optional[list] = None, settings: 
             "receipt_id": order.get("receipt_id"), "void_reason": order.get("void_reason"),
             "room_number": order.get("room_number"), "delivered_at": order.get("delivered_at"),
             "opened_at": order.get("opened_at"), "settled_at": order.get("settled_at"),
-            "lines": [_line_view(ln) for ln in lines], "unsent": sum(1 for ln in live if ln["status"] == "new"),
+            "lines": [_line_view(ln) | {"made_at": where[ln["id"]]} for ln in lines], "unsent": sum(1 for ln in live if ln["status"] == "new"),
             "in_kitchen": sum(1 for ln in live if ln["status"] in ("sent", "preparing", "ready")), **t}
 
 
@@ -359,6 +366,17 @@ def add_line(db, org_id: str, user_id: Optional[str], order_id: Any, body: dict)
         db.table("pos_order_lines").insert({"org_id": org_id, "order_id": order["id"], "menu_item_id": item["id"], "name": item["name"],
                                             "outlet": item["outlet"], "price_kobo": price, "quantity": qty, "note": note,
                                             "station_id": station, "status": "new", "created_at": _now()}).execute()
+    return _view(db, org_id, order)
+
+
+def set_note(db, org_id: str, line_id: Any, note: Any) -> dict:
+    """A word for the kitchen or bar on one dish ("No pepper"). Only before it is sent: after that the ticket is already out."""
+    ln = _line(db, org_id, line_id)
+    order = _order(db, org_id, ln["order_id"])
+    _need_open(order)
+    if ln["status"] != "new":
+        raise _state("This item has already been sent, so its note can't be changed. Tell the kitchen or bar.")
+    db.table("pos_order_lines").update({"note": hosp._text(note, "note", 200)}).eq("org_id", org_id).eq("id", ln["id"]).execute()
     return _view(db, org_id, order)
 
 

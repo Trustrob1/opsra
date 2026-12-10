@@ -55,16 +55,17 @@ def _kitchen_counts(db, org_id: str, pid: str, acc: sp.Access = sp.ALL) -> dict:
     return {k: len(v) for k, v in out.items()}
 
 
-def _compute(db, org_id: str, pid: str, orders_on: bool, kitchen_on: bool, desk_on: bool, hk_on: bool, acc: sp.Access = sp.ALL) -> dict:
+def _compute(db, org_id: str, pid: str, orders_on: bool, kitchen_on: bool, desk_on: bool, hk_on: bool, acc: sp.Access = sp.ALL, calls_on: bool = False) -> dict:
     out = {"guest_orders": 0, "table_calls": 0, "kitchen": 0, "bar": 0, "desk_requests": 0, "reception_calls": 0, "hk_requests": 0, "minibar_asks": 0,
            "discount_approvals": 0, "group_holds_ended": 0, "late_arrivals": 0}
     calls = None
-    if orders_on or desk_on:                                  # one read of the open calls serves both counts
+    if orders_on or calls_on or desk_on:                                  # one read of the open calls serves both counts
         calls = rs._rows(db.table("hotel_guest_calls").select("kind").eq("org_id", org_id).eq("property_id", pid).eq("status", "open").execute())
+    if orders_on or calls_on:                                  # waiters answer table calls too
+        out["table_calls"] = len([c for c in calls if c["kind"] in ("waiter", "bill")])
     if orders_on:
         out["guest_orders"] = (_count(db, "hotel_guest_orders", org_id, pid, status="waiting") if acc.points is None
                                else len(roomorder.waiting(db, org_id, pid, acc)))
-        out["table_calls"] = len([c for c in calls if c["kind"] in ("waiter", "bill")])
     if kitchen_on:
         out.update(_kitchen_counts(db, org_id, pid, acc))
     if desk_on:
@@ -89,15 +90,15 @@ def _compute(db, org_id: str, pid: str, orders_on: bool, kitchen_on: bool, desk_
     return out
 
 
-def pending(db, org_id: str, property_id: Any, *, orders_on: bool, kitchen_on: bool, desk_on: bool, hk_on: bool, acc: sp.Access = sp.ALL) -> dict:
+def pending(db, org_id: str, property_id: Any, *, orders_on: bool, kitchen_on: bool, desk_on: bool, hk_on: bool, acc: sp.Access = sp.ALL, calls_on: bool = False) -> dict:
     prop = hosp._property(db, org_id, property_id)
     pid = str(prop["id"])
-    key = (org_id, pid, orders_on, kitchen_on, desk_on, hk_on, acc)
+    key = (org_id, pid, orders_on, kitchen_on, desk_on, hk_on, acc, calls_on)
     hit = _CACHE.get(key)
     now = time.monotonic()
     if hit and now - hit[0] < CACHE_SECONDS:
         return dict(hit[1])
-    out = _compute(db, org_id, pid, orders_on, kitchen_on, desk_on, hk_on, acc)
+    out = _compute(db, org_id, pid, orders_on, kitchen_on, desk_on, hk_on, acc, calls_on)
     if len(_CACHE) > 500:                                      # never grows without limit
         _CACHE.clear()
     _CACHE[key] = (now, out)

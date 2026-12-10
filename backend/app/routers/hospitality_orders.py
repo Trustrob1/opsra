@@ -12,10 +12,12 @@ HOSP-6b - orders at a table or the bar, the kitchen / bar ticket screen, paying 
   POST  /hospitality/orders/{id}/void {reason?}
   GET   /hospitality/properties/{id}/kitchen?place=kitchen|bar     tickets being worked on
   POST  /hospitality/order-lines/{id}/status {status: preparing|ready|served}
+  GET   /hospitality/properties/{id}/floor | /my-orders            order takers: tables and rooms; the orders I took
   GET   /hospitality/properties/{id}/in-house                       checked-in guests, for charge to room
 
 Who: managers, front desk and cashiers (permission pos_cashier) take and settle orders. Kitchen staff (permission kitchen) can
-see the tickets and move them on. Nobody else is let in. Costs are never returned.
+see the tickets and move them on. Order takers (permission order_taker: waiters, housekeepers) take, send, serve and deliver,
+and never handle money, void or cancel. Nobody else is let in. Costs are never returned.
 """
 from __future__ import annotations
 
@@ -23,6 +25,7 @@ from typing import Literal, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.database import get_supabase
@@ -33,6 +36,7 @@ from app.routers.hospitality_reservations import _org_id, _perms, _user_id
 from app.services import hospitality_roomorder_service as roomorder
 from app.services import hospitality_service as hosp
 from app.services import order_pages_service as pages
+from app.services import order_floor_service as floor
 from app.services import orders_service as orders
 from app.services import sales_points_service as sp
 from app.services import plan_gate_service as plan_gate
@@ -60,7 +64,8 @@ class LineNewIn(_Strict):
 
 
 class LineQtyIn(_Strict):
-    quantity: int = Field(..., ge=1, le=99)
+    quantity: Optional[int] = Field(None, ge=1, le=99)
+    note: Optional[str] = Field(None, max_length=200)          # POS stage 2: "" clears it
 
 
 class ReasonIn(_Strict):
@@ -79,13 +84,28 @@ class StatusIn(_Strict):
     status: Literal["preparing", "ready", "served"]
 
 
-def can_order(org: dict) -> bool:
+def can_money(org: dict) -> bool:
+    """Takes payment, charges rooms, voids and cancels."""
     p = _perms(org)
     return hosp.can_manage(org) or p.get("front_desk") is True or p.get("pos_cashier") is True
 
 
+def can_order(org: dict) -> bool:
+    """Takes orders and sends them. An order taker (waiter, housekeeper) does only this and carries them: no money."""
+    return can_money(org) or _perms(org).get("order_taker") is True
+
+
+def can_cook(org: dict) -> bool:
+    return can_money(org) or _perms(org).get("kitchen") is True
+
+
 def can_kitchen(org: dict) -> bool:
+    """Anyone who may look at an order."""
     return can_order(org) or _perms(org).get("kitchen") is True
+
+
+def _only_cashier():
+    return JSONResponse(status_code=403, content={"success": False, "data": None, "error": {"code": "FORBIDDEN", "message": "Ask a cashier to do that."}})
 
 
 def _guard(db, org: dict, order_id=None, line_id=None) -> None:
@@ -124,6 +144,26 @@ def order_new(property_id: UUID, body: OrderNewIn, db=Depends(get_supabase), org
         return _fail(e)
 
 
+@router.get("/hospitality/properties/{property_id}/floor")
+def order_floor(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_order(org):
+        return _deny()
+    try:
+        return ok(data=floor.floor(db, _org_id(org), property_id, sp.access(db, org, property_id)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.get("/hospitality/properties/{property_id}/my-orders")
+def my_orders(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_order(org):
+        return _deny()
+    try:
+        return ok(data=floor.mine(db, _org_id(org), _user_id(org), property_id, sp.access(db, org, property_id)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
 @router.get("/hospitality/orders/{order_id}")
 def order_get(order_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
     if not can_kitchen(org):
@@ -152,7 +192,14 @@ def line_qty(line_id: UUID, body: LineQtyIn, db=Depends(get_supabase), org=Depen
         return _deny()
     try:
         _guard(db, org, line_id=line_id)
-        return ok(data=orders.set_quantity(db, _org_id(org), _user_id(org), line_id, body.quantity))
+        if body.quantity is None and body.note is None:
+            raise orders._bad("Enter a quantity or a note.", "quantity")
+        data = None
+        if body.quantity is not None:
+            data = orders.set_quantity(db, _org_id(org), _user_id(org), line_id, body.quantity)
+        if body.note is not None:
+            data = orders.set_note(db, _org_id(org), line_id, body.note)
+        return ok(data=data)
     except hosp.HospError as e:
         return _fail(e)
 
@@ -163,6 +210,8 @@ def line_void(line_id: UUID, body: ReasonIn, db=Depends(get_supabase), org=Depen
         return _deny()
     try:
         _guard(db, org, line_id=line_id)
+        if not can_money(org) and orders._line(db, _org_id(org), line_id)["status"] != "new":
+            return _only_cashier()
         return ok(data=orders.void_line(db, _org_id(org), _user_id(org), line_id, body.reason))
     except hosp.HospError as e:
         return _fail(e)
@@ -174,6 +223,8 @@ def line_status(line_id: UUID, body: StatusIn, db=Depends(get_supabase), org=Dep
         return _deny()
     try:
         _guard(db, org, line_id=line_id)
+        if not can_cook(org) and not (body.status == "served" and orders._line(db, _org_id(org), line_id)["status"] == "ready"):
+            return _only_cashier()
         return ok(data=orders.set_line_status(db, _org_id(org), _user_id(org), line_id, body.status))
     except hosp.HospError as e:
         return _fail(e)
@@ -192,7 +243,7 @@ def order_send(order_id: UUID, db=Depends(get_supabase), org=Depends(get_current
 
 @router.post("/hospitality/orders/{order_id}/settle")
 def order_settle(order_id: UUID, body: SettleIn, db=Depends(get_supabase), org=Depends(get_current_org)):
-    if not can_order(org):
+    if not can_money(org):
         return _deny()
     try:
         _guard(db, org, order_id)
@@ -218,6 +269,8 @@ def order_delete(order_id: UUID, db=Depends(get_supabase), org=Depends(get_curre
         return _deny()
     try:
         _guard(db, org, order_id)
+        if not can_money(org) and str(orders._order(db, _org_id(org), order_id).get("opened_by")) != str(_user_id(org)):
+            return _only_cashier()
         return ok(data=orders.delete_order(db, _org_id(org), _user_id(org), order_id))
     except hosp.HospError as e:
         return _fail(e)
@@ -225,7 +278,7 @@ def order_delete(order_id: UUID, db=Depends(get_supabase), org=Depends(get_curre
 
 @router.post("/hospitality/orders/{order_id}/void")
 def order_void(order_id: UUID, body: ReasonIn, db=Depends(get_supabase), org=Depends(get_current_org)):
-    if not can_order(org):
+    if not can_money(org):
         return _deny()
     try:
         _guard(db, org, order_id)
@@ -237,7 +290,7 @@ def order_void(order_id: UUID, body: ReasonIn, db=Depends(get_supabase), org=Dep
 @router.get("/hospitality/properties/{property_id}/kitchen")
 def kitchen(property_id: UUID, place: Literal["kitchen", "bar"] = Query("kitchen"), point_id: Optional[UUID] = Query(None),
             db=Depends(get_supabase), org=Depends(get_current_org)):
-    if not can_kitchen(org):
+    if not can_cook(org):
         return _deny()
     try:
         return ok(data=orders.kitchen(db, _org_id(org), property_id, place, point_id, sp.access(db, org, property_id)))
@@ -262,7 +315,7 @@ class DeclineIn(_Strict):
 
 @router.get("/hospitality/properties/{property_id}/guest-orders")
 def guest_orders(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
-    if not can_order(org):
+    if not can_money(org):
         return _deny()
     try:
         return ok(data=roomorder.waiting(db, _org_id(org), property_id, sp.access(db, org, property_id)))
@@ -272,7 +325,7 @@ def guest_orders(property_id: UUID, db=Depends(get_supabase), org=Depends(get_cu
 
 @router.post("/hospitality/guest-orders/{order_id}/confirm")
 def guest_order_confirm(order_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
-    if not can_order(org):
+    if not can_money(org):
         return _deny()
     try:
         o = roomorder._mine(db, _org_id(org), order_id)
@@ -284,7 +337,7 @@ def guest_order_confirm(order_id: UUID, db=Depends(get_supabase), org=Depends(ge
 
 @router.post("/hospitality/guest-orders/{order_id}/decline")
 def guest_order_decline(order_id: UUID, body: DeclineIn, db=Depends(get_supabase), org=Depends(get_current_org)):
-    if not can_order(org):
+    if not can_money(org):
         return _deny()
     try:
         o = roomorder._mine(db, _org_id(org), order_id)

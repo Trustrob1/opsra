@@ -215,7 +215,7 @@ def staff(db, org_id: str) -> list:
     for r in got:
         role = (r or {}).get("roles") or {}
         perms = role.get("permissions") or {}
-        if not r.get("id") or hosp.can_manage({"roles": role}) or not any(perms.get(k) is True for k in ("front_desk", "pos_cashier", "kitchen")):
+        if not r.get("id") or hosp.can_manage({"roles": role}) or not any(perms.get(k) is True for k in ("front_desk", "pos_cashier", "order_taker", "kitchen")):
             continue
         out.append({"id": str(r["id"]), "name": r.get("full_name") or r.get("email") or "Staff"})
     out.sort(key=lambda r: str(r["name"]).lower())

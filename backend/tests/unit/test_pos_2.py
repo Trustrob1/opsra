@@ -148,3 +148,44 @@ def test_only_an_order_with_nothing_on_it_can_be_deleted(client, taken):
     db.t["pos_orders"][-1]["status"] = "paid"
     with pytest.raises(hosp.HospError):
         orders.delete_order(db, ORG, USER, paid["id"])
+
+
+def test_an_order_taker_takes_sends_and_serves_but_never_touches_money(client, taken):
+    db, prop, *_ = client.env
+    jollof, star, bread, t1 = kitchen_ready(db, prop)
+    staff_row(db, USER, "Ngozi", order_taker=True)
+    client.state["org"] = _payload("sales_agent", {"order_taker": True})
+    base, p = "/api/v1/hospitality/orders", f"/api/v1/hospitality/properties/{prop['id']}"
+    made = client.post(f"{p}/orders", json={"outlet": "restaurant", "table_id": t1["id"]})
+    assert made.status_code == 200
+    oid = made.json()["data"]["id"]
+    line = client.post(f"{base}/{oid}/lines", json={"menu_item_id": jollof["id"], "quantity": 2}).json()["data"]["lines"][0]
+    noted = client.patch(f"/api/v1/hospitality/order-lines/{line['id']}", json={"note": "No pepper"}).json()["data"]["lines"][0]
+    assert noted["note"] == "No pepper" and noted["quantity"] == 2 and noted["made_at"] == "Main kitchen"
+    assert client.patch(f"/api/v1/hospitality/order-lines/{line['id']}", json={}).status_code == 422
+    assert client.post(f"{base}/{oid}/send").status_code == 200
+    assert client.patch(f"/api/v1/hospitality/order-lines/{line['id']}", json={"note": "late"}).status_code != 200
+    status = f"/api/v1/hospitality/order-lines/{line['id']}/status"
+    assert client.post(status, json={"status": "ready"}).status_code == 403          # the kitchen says when it is ready
+    assert client.post(status, json={"status": "served"}).status_code == 403         # not before it is ready
+    for url, body in [(f"{base}/{oid}/settle", {"mode": "pay", "method": "cash"}), (f"{base}/{oid}/void", {"reason": "left"}),
+                      (f"/api/v1/hospitality/order-lines/{line['id']}/void", {"reason": "left"})]:
+        assert client.post(url, json=body).status_code == 403, url
+    assert client.get(f"{p}/order-history").status_code == 403
+    assert client.get(f"{p}/kitchen").status_code == 403
+    orders.set_line_status(db, ORG, USER, line["id"], "ready")
+    mine = client.get(f"{p}/my-orders").json()["data"]
+    assert [o["state"] for o in mine] == ["ready"] and mine[0]["lines"][0]["note"] == "No pepper" and mine[0]["table_name"] == t1["name"]
+    tables = client.get(f"{p}/floor").json()["data"]["tables"]
+    assert next(t for t in tables if t["id"] == t1["id"])["order"]["taken_by"] == "Ngozi"
+    assert client.post(status, json={"status": "served"}).status_code == 200
+
+
+def test_an_order_taker_deletes_only_an_empty_order_of_their_own(client, taken):
+    db, prop, *_ = client.env
+    kitchen_ready(db, prop)
+    other = orders.open_order(db, ORG, NGOZI, prop["id"], {"outlet": "restaurant"})
+    own = orders.open_order(db, ORG, USER, prop["id"], {"outlet": "restaurant"})
+    client.state["org"] = _payload("sales_agent", {"order_taker": True})
+    assert client.delete(f"/api/v1/hospitality/orders/{other['id']}").status_code == 403
+    assert client.delete(f"/api/v1/hospitality/orders/{own['id']}").status_code == 200

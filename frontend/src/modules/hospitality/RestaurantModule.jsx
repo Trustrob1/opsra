@@ -14,6 +14,7 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import useAuthStore from '../../store/authStore'
 import { card, lab, inp, btnP, btnG, disabled, errBox, naira } from '../inventory/stockUi'
 import { OrdersTab, KitchenTab } from './OrdersModule'
+import TakeOrders from './TakeOrders'
 import TableCodes from './TableCodes'
 import GuestCalls from './GuestCalls'
 import OrderHistory from './OrderHistory'
@@ -240,7 +241,7 @@ function TablesTab({ property, canManage, setErr }) {
   )
 }
 
-const TAB_ICON = { orders: ShoppingBag, history: History, kitchen: ChefHat, menu: UtensilsCrossed, stock: Package, reports: BarChart3, tables: Table2 }
+const TAB_ICON = { take: ShoppingBag, orders: ShoppingBag, history: History, kitchen: ChefHat, menu: UtensilsCrossed, stock: Package, reports: BarChart3, tables: Table2 }
 function TabIcon({ id }) { const Icon = TAB_ICON[id]; return Icon ? <Icon size={15} aria-hidden="true" /> : null }
 
 export default function RestaurantModule() {
@@ -261,12 +262,14 @@ export default function RestaurantModule() {
   const has = (k) => useAuthStore.getState().hasPermission(k)
   const canManage = !!overview.can_manage
   const canStock = canManage || has('storekeeper')
-  const canOrder = canManage || has('front_desk') || has('pos_cashier')
-  const canKitchen = canOrder || has('kitchen')
+  const canMoney = canManage || has('front_desk') || has('pos_cashier')
+  const taker = !canMoney && has('order_taker')                       // waiters and housekeepers: take and carry, no money
+  const canKitchen = canMoney || has('kitchen')
   // UI-REDESIGN-3: for owners and managers the menu, sections and tables are one-off setup, so they sit behind a Setup button.
   // Everyone else keeps seeing them as tabs, exactly as before.
   const setupGroups = [['Menu and seating', [['points', 'Sales points', MapPin], ['menu', 'Menu', UtensilsCrossed], ['tables', 'Tables', Table2]]]]
-  const tabs = [...(canOrder ? [['orders', 'Orders'], ['history', 'All orders']] : []), ...(canKitchen ? [['kitchen', 'Kitchen & bar']] : []),
+  const takerOnly = taker && !has('kitchen') && !has('storekeeper')
+  const tabs = takerOnly ? [['take', 'Take orders']] : [...(canMoney ? [['orders', 'Orders'], ['history', 'All orders']] : []), ...(taker ? [['take', 'Take orders']] : []), ...(canKitchen ? [['kitchen', 'Kitchen & bar']] : []),
     ...(canManage ? [] : [['menu', 'Menu']]), ['stock', 'Stock'], ...(canStock ? [['reports', 'Stock reports']] : []), ...(canManage ? [] : [['tables', 'Tables']])]
   const active = tab || tabs[0][0]
   const badge = { orders: (counts.guest_orders || 0) + (counts.table_calls || 0), kitchen: (counts.kitchen || 0) + (counts.bar || 0) }
@@ -277,7 +280,7 @@ export default function RestaurantModule() {
       <div style={{ display: 'flex', alignItems: 'center', columnGap: 22, flexWrap: 'wrap', marginBottom: 14, borderBottom: setup ? 0 : `1px solid ${ds.border}` }}>
         <h1 style={{ margin: 0, fontSize: 19, color: ds.dark, whiteSpace: 'nowrap', minHeight: 44, display: 'flex', alignItems: 'center', ...(isMobile ? { flex: 1 } : {}) }}>Restaurant &amp; Bar</h1>
         {isMobile && setupButton}
-        {!setup && (
+        {!setup && tabs.length > 1 && (
           <div role="tablist" style={{ display: 'flex', gap: 20, overflowX: 'auto', overflowY: 'hidden', maxWidth: '100%', ...(isMobile ? { flex: '1 1 100%' } : {}) }}>
             {tabs.map(([id, label]) => {
               const on = active === id
@@ -305,9 +308,10 @@ export default function RestaurantModule() {
       ) : (
       <>
       {err && <div style={errBox} role="alert">{err}</div>}
-      {canOrder && <GuestCalls key={`calls-${property.id}`} property={property} scope="restaurant" setErr={setErr} signal={counts.table_calls} style={{ marginBottom: 12 }} />}
+      {(canMoney || taker) && <GuestCalls key={`calls-${property.id}`} property={property} scope="restaurant" setErr={setErr} signal={counts.table_calls} style={{ marginBottom: 12 }} />}
       {active === 'orders' && <OrdersTab key={property.id} property={property} setErr={setErr} counts={counts} />}
       {active === 'history' && <OrderHistory key={property.id} property={property} setErr={setErr} />}
+      {active === 'take' && <TakeOrders key={property.id} property={property} setErr={setErr} />}
       {active === 'kitchen' && <KitchenTab key={property.id} property={property} setErr={setErr} counts={counts} />}
       {active === 'menu' && <MenuTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
       {active === 'stock' && <StockTab key={property.id} property={property} canStock={canStock} setErr={setErr} />}
