@@ -56,19 +56,19 @@ function TodayTab({ property, refreshKey, onOpen, onOpenGroup, onReviewHolds, co
   const late = b.arrivals.filter((r) => r.check_in < b.date).length
   const owing = b.departures.filter((r) => r.balance_kobo > 0).length
   const jump = (id) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ block: 'start' }) }
-  const stat = (label, value, hint, what, go) => (
+  const stat = (label, value, hint, what, go, debt) => (
     <button type="button" onClick={go} aria-label={`${label} ${value}. ${what}`} style={{ ...card, textAlign: 'left', cursor: 'pointer', font: 'inherit', width: '100%' }}>
       <span style={lab}>{label}</span>
       <span style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 22, fontWeight: 700, color: ds.dark }}>{value}</span><span style={{ fontSize: 13.5, color: ds.gray }}>{hint}</span>
+        <span style={{ fontSize: 22, fontWeight: 700, color: ds.dark }}>{value}</span><span style={{ fontSize: 13.5, color: debt ? '#9B1C1C' : ds.gray, fontWeight: debt ? 700 : 400 }}>{hint}</span>
       </span>
     </button>)
   return (
     <div style={{ display: 'grid', gap: 16 }}>
       {counts?.group_holds_ended > 0 && (
-        <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', background: '#FFF1D6', border: '1px solid #F0D9A0', borderRadius: 12, padding: '12px 16px', fontFamily: ds.fontDm }}>
-          <Chip tone="warn">Needs action</Chip>
-          <span style={{ fontWeight: 600, fontSize: 15, color: '#5E3C00' }}>{counts.group_holds_ended === 1 ? '1 group hold has ended' : `${counts.group_holds_ended} group holds have ended`} with rooms still unpaid. Rooms stay blocked until you release them.</span>
+        <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', background: '#FBE4E4', border: '1px solid #F2B8B8', borderRadius: 12, padding: '12px 16px', fontFamily: ds.fontDm }}>
+          <Chip tone="bad">Needs action</Chip>
+          <span style={{ fontWeight: 600, fontSize: 15, color: '#8A1C1C' }}>{counts.group_holds_ended === 1 ? '1 group hold has ended' : `${counts.group_holds_ended} group holds have ended`} with rooms still unpaid. Rooms stay blocked until you release them.</span>
           <button type="button" style={{ ...btnP, minHeight: 40, marginLeft: 'auto' }} onClick={onReviewHolds}>Review them</button>
         </div>)}
       {canManage && <DiscountApprovals property={property} signal={counts?.discount_approvals} onChanged={onChanged} />}
@@ -76,7 +76,7 @@ function TodayTab({ property, refreshKey, onOpen, onOpenGroup, onReviewHolds, co
       <GuestRequests property={property} scope="desk" setErr={setErr} signal={counts?.desk_requests} />
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
         {stat('Arriving', b.arrivals.length - late, [stillPaying ? `${stillPaying} still paying` : 'to check in', late ? `${late} late` : ''].filter(Boolean).join(' · '), 'Go to arrivals', () => jump('today-arrivals'))}
-        {stat('Leaving', b.departures.length, owing ? `${owing} ${owing === 1 ? 'owes' : 'owe'} money` : 'to check out', 'Go to departures', () => jump('today-departures'))}
+        {stat('Leaving', b.departures.length, owing ? `${owing} ${owing === 1 ? 'owes' : 'owe'} money` : 'to check out', 'Go to departures', () => jump('today-departures'), owing > 0)}
         {stat('In house', b.in_house, 'guests staying', 'Go to the staying tonight list', () => jump('today-staying'))}
         {stat('Occupancy', `${b.occupancy_percent}%`, `${b.in_house} of ${b.units} rooms`, 'Open the calendar', () => goTab('calendar'))}
       </div>

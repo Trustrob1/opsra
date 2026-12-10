@@ -3,7 +3,7 @@ const TITLE = { created: 'Booked', moved: 'Room changed', dates_changed: 'Dates 
 const WITH_AMOUNT = ['left_owing', 'left_holding', 'money_kept', 'payment_taken', 'advance_taken', 'refund_paid', 'charge_added', 'discount_given', 'entry_voided']
 const WITH_REASON = ['left_owing', 'left_holding', 'money_kept', 'cancelled', 'no_show']
 const ICON = { created: 'dates', moved: 'move', dates_changed: 'dates', cancelled: 'cancel', no_show: 'noshow', checked_in: 'checkin', checked_out: 'checkout', left_owing: 'checkout', left_holding: 'checkout', minibar_check_asked: 'remind', payment_taken: 'pay', advance_taken: 'pay', refund_paid: 'refund', money_kept: 'pay', charge_added: 'add', discount_given: 'discount', entry_voided: 'void', payment_voided: 'void', statement_sent: 'send' }
-const TONE = { created: 'info', checked_in: 'info', checked_out: 'info', payment_taken: 'money', advance_taken: 'money', left_owing: 'warn', left_holding: 'warn', money_kept: 'warn', cancelled: 'bad', no_show: 'bad', entry_voided: 'bad', payment_voided: 'bad' }
+const TONE = { created: 'info', checked_in: 'info', checked_out: 'info', payment_taken: 'money', advance_taken: 'money', left_owing: 'bad', left_holding: 'warn', money_kept: 'warn', cancelled: 'bad', no_show: 'bad', entry_voided: 'bad', payment_voided: 'bad' }
 
 const day = (d) => d.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'short' }).replace(',', '')
 const time = (d) => d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })

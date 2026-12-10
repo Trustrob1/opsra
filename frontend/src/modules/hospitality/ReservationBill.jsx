@@ -29,7 +29,7 @@ const hintStyle = { gridColumn: '1 / -1', margin: 0, fontSize: 13.5, color: ds.g
 const AHEAD = ['confirmed', 'held', 'checked_in']
 const BIG_KOBO = 100_000_000          // ₦1,000,000: ask "is that right?" before saving
 const small = { ...btnG, minHeight: 28, padding: '0 8px', fontSize: 12 }
-const OWES = '#7A5300'          // owed but not late: amber, not an alarm
+const OWES = '#9B1C1C'          // money owed is always red
 const TONE = { held: ['#FFF7E0', '#7A5300'], owing: ['#FBE4E4', '#9B1C1C'], left: ['#fff', ds.dark], paid: ['#DDF3E6', '#136B3A'] }
 const shortDay = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 const signed = (k) => `${k < 0 ? '−' : ''}${money(Math.abs(k))}`
@@ -39,7 +39,7 @@ function MoneyStrip({ f, status, phone }) {
   const h = headline(f, status)
   const ended = ['cancelled', 'no_show'].includes(status)
   const overdue = h.tone === 'owing' && status === 'checked_out'
-  const [bg, fg] = overdue ? TONE.owing : h.tone === 'owing' || h.tone === 'held' ? TONE.held : TONE.paid
+  const [bg, fg] = h.tone === 'owing' ? TONE.owing : h.tone === 'held' ? TONE.held : TONE.paid
   let note = ''
   if (h.tone === 'owing') note = overdue ? 'The guest has left' : ['confirmed', 'held', 'checked_in'].includes(status) ? 'Due by check-out' : ''
   if (h.tone === 'left') note = f.set_aside_kobo > 0 ? `${money(Math.max(0, f.free_kobo))} free to spend · ${money(f.set_aside_kobo)} for nights to come` : 'Free to spend'
@@ -281,9 +281,9 @@ export default function ReservationBill({ reservation, version, request, phone, 
           </div>
         </div>)}
     </div>)
-  const stands = f.balance_kobo > 0 ? ` · still to pay ${money(f.balance_kobo)}` : ''
+  const stands = f.balance_kobo > 0 && <span style={{ color: OWES, fontWeight: 700 }}> · still to pay {money(f.balance_kobo)}</span>
   const dialog = body && (
-    <Dialog title={mode ? titles[mode] : 'Booking message'} subtitle={`${reservation.guest_name}${stands}`} phone={phone} width={mode === 'charge' ? 640 : 520} onClose={() => { close(); setMsg(null) }}>{body}</Dialog>)
+    <Dialog title={mode ? titles[mode] : 'Booking message'} subtitle={<>{reservation.guest_name}{stands}</>} phone={phone} width={mode === 'charge' ? 640 : 520} onClose={() => { close(); setMsg(null) }}>{body}</Dialog>)
 
   // ---- the statement
   const s = statement(reservation, f, isoToday())

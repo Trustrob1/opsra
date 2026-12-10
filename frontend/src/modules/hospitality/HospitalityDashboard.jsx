@@ -38,9 +38,9 @@ function Attention({ items }) {
     <section aria-label="Needs your attention" style={{ ...card, borderColor: '#E5C27A', background: '#FFFBF2', display: 'grid', gap: 2 }}>
       <h2 style={{ margin: '0 0 4px', fontSize: 16, color: '#5E3C00' }}>Needs your attention</h2>
       {items.map((x) => (
-        <div key={x.key} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', borderTop: '1px solid #F0DFB4', padding: '8px 0' }}>
+        <div key={x.key} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', borderTop: '1px solid #F0DFB4', ...(x.debt ? { background: '#FBE4E4', borderRadius: 8, padding: '8px 10px' } : { padding: '8px 0' }) }}>
           <div style={{ flex: '1 1 260px', minWidth: 0 }}>
-            <div style={{ fontSize: 14.5, fontWeight: 600, color: ds.dark }}>{x.text}</div>
+            <div style={{ fontSize: 14.5, fontWeight: 600, color: x.debt ? '#9B1C1C' : ds.dark }}>{x.text}</div>
             {x.sub && <div style={{ fontSize: 13, color: ds.gray }}>{x.sub}</div>}
           </div>
           <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => goHosp(x.go, x.params)}>{x.action}</button>

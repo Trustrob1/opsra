@@ -11,11 +11,11 @@ const GO = {
 export function attention(d, money, day) {
   const out = (d.needs_decision || []).map((n, i) => {
     const [go, params, action] = GO[n.kind] || GO.stock
-    return { key: `${n.kind}-${i}`, rank: ORDER[n.kind] ?? 6, text: n.text, go, params, action }
+    return { key: `${n.kind}-${i}`, rank: ORDER[n.kind] ?? 6, text: n.text, go, params, action, debt: n.kind === 'owing' }
   })
   for (const x of d.left_owing || []) {
     out.push({
-      key: `left-${x.reservation_id}`, rank: 2, go: 'hosp-res', params: { tab: 'today', open: x.reservation_id }, action: 'Open bill',
+      key: `left-${x.reservation_id}`, rank: 2, debt: true, go: 'hosp-res', params: { tab: 'today', open: x.reservation_id }, action: 'Open bill',
       text: `${x.guest_name} left owing${x.balance_kobo != null ? ` ${money(x.balance_kobo)}` : ' money'}${x.room ? ` (room ${x.room})` : ''}.`,
       sub: [x.allowed_by && `Allowed by ${x.allowed_by}`, x.at && day(String(x.at).slice(0, 10)), x.reason].filter(Boolean).join(' · '),
     })

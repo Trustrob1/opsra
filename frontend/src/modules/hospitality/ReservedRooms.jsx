@@ -20,7 +20,7 @@ const when = (v) => new Date(v).toLocaleString('en-GB', { weekday: 'short', day:
 function StateChip({ r }) {
   if (r.state === 'overdue') return <Chip tone="bad">{r.arrive_by && !r.days_late ? `Was due by ${new Date(r.arrive_by).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}` : r.days_late === 1 ? 'Overdue: was due yesterday' : `Overdue: was due ${niceDay(r.check_in)}`}</Chip>
   if (r.state === 'waiting') return <Chip tone="warn">{r.hold_until ? `Held until ${when(r.hold_until)}` : 'Waiting for payment'}</Chip>
-  if (r.state === 'unpaid') return <Chip tone="warn">Owes {nairaShort(toNaira(r.balance_kobo))}</Chip>
+  if (r.state === 'unpaid') return <Chip tone="bad">Owes {nairaShort(toNaira(r.balance_kobo))}</Chip>
   return <Chip tone="ok">Paid</Chip>
 }
 

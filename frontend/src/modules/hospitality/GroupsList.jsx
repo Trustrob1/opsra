@@ -13,7 +13,7 @@ import { Chip } from './TodayRow'
 import Ic from './BtnIcon'
 
 const VIEWS = [['open', 'All open'], ['ended', 'Hold ended'], ['holding', 'Guests paying'], ['all', 'Everything']]
-const LOOK = { ended: ['warn', 'Hold ended, needs action'], holding: ['info', 'Guests paying'], paid: ['ok', 'Fully paid'], open: ['info', 'Balance due, no deadline'], closed: ['info', 'Closed'] }
+const LOOK = { ended: ['bad', 'Hold ended, needs action'], holding: ['info', 'Guests paying'], paid: ['ok', 'Fully paid'], open: ['bad', 'Balance due, no deadline'], closed: ['info', 'Closed'] }
 const money = (k) => nairaShort(toNaira(k))
 const pill = (on) => ({ minHeight: 40, padding: '0 14px', borderRadius: 999, cursor: 'pointer', fontFamily: ds.fontDm, fontSize: 14, fontWeight: 600, border: `1.5px solid ${on ? ds.teal : ds.border}`, background: on ? ds.mint : '#fff', color: on ? ds.tealDark : ds.dark })
 
@@ -76,7 +76,7 @@ export default function GroupsList({ property, refreshKey, initialView = 'open',
                 <Progress paid={g.paid_kobo} total={g.charges_kobo} />
                 <span style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', fontSize: 14.5, color: ds.dark }}>
                   <span><strong>{money(g.paid_kobo)}</strong> of {money(g.charges_kobo)} paid</span>
-                  <span style={{ color: ds.gray }}>{g.status === 'paid' ? 'All rooms paid' : `${paidRooms} of ${g.rooms} rooms paid`}{g.balance_kobo > 0 ? ` · ${money(g.balance_kobo)} left` : ''}</span>
+                  <span style={{ color: ds.gray }}>{g.status === 'paid' ? 'All rooms paid' : `${paidRooms} of ${g.rooms} rooms paid`}{g.balance_kobo > 0 && <b style={{ color: '#9B1C1C' }}> · {money(g.balance_kobo)} left</b>}</span>
                 </span>
               </span>
             </button>

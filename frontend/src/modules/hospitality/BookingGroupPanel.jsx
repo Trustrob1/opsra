@@ -123,7 +123,7 @@ export default function BookingGroupPanel({ groupId, propertyId, canAct, onClose
               <div style={{ color: ds.gray, fontSize: 14 }}>{g.reservations.length} rooms{g.group.lead_name ? ` · booked by ${g.group.lead_name}` : ''}{g.group.lead_phone ? ` · ${g.group.lead_phone}` : ''}</div>
               <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 10, color: ds.dark }}><span>Total</span><strong>{money(g.totals.charges_kobo)}</strong></div>
               <div style={{ display: 'flex', justifyContent: 'space-between', color: ds.dark }}><span>Paid</span><strong>{money(g.totals.paid_kobo)}</strong></div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', color: ds.dark, fontSize: 17 }}><span>Still to pay</span><strong>{money(g.totals.balance_kobo)}</strong></div>
+              <div style={g.totals.balance_kobo > 0 ? { display: 'flex', justifyContent: 'space-between', color: '#9B1C1C', background: '#FBE4E4', borderRadius: 8, padding: '6px 10px', fontSize: 17 } : { display: 'flex', justifyContent: 'space-between', color: ds.dark, fontSize: 17 }}><span>Still to pay</span><strong>{money(g.totals.balance_kobo)}</strong></div>
               {canAct && !mode && (
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
                   {owed > 0 && <button type="button" style={btnP} onClick={() => { setMode('pay'); set('amount', String(toNaira(g.totals.deposit_outstanding_kobo || owed))); setErr(''); setOk('') }}><Ic n="pay" />Take payment for all rooms</button>}
@@ -140,15 +140,15 @@ export default function BookingGroupPanel({ groupId, propertyId, canAct, onClose
                 </div>
                 <div style={{ height: 10, borderRadius: 5, background: '#E3E7EE', overflow: 'hidden' }} aria-hidden="true">
                   <div style={{ width: `${pr.totals.paid_kobo + pr.totals.owed_kobo > 0 ? Math.round(100 * pr.totals.paid_kobo / (pr.totals.paid_kobo + pr.totals.owed_kobo)) : 0}%`, height: '100%', background: '#136B3A' }} /></div>
-                <div style={{ color: ds.gray, fontSize: 14 }}>{pr.totals.rooms_paid} of {pr.totals.rooms} rooms paid · {money(pr.totals.owed_kobo)} still owed</div>
-                {pr.hold.expired && pr.totals.owed_kobo > 0 && <div style={{ color: '#7A5300', fontSize: 14.5 }}>Nothing is released automatically. A room with a payment recorded is never released.</div>}
+                <div style={{ color: ds.gray, fontSize: 14 }}>{pr.totals.rooms_paid} of {pr.totals.rooms} rooms paid · <b style={{ color: pr.totals.owed_kobo > 0 ? '#9B1C1C' : ds.gray }}>{money(pr.totals.owed_kobo)} still owed</b></div>
+                {pr.hold.expired && pr.totals.owed_kobo > 0 && <div style={{ color: '#9B1C1C', fontSize: 14.5 }}>Nothing is released automatically. A room with a payment recorded is never released.</div>}
                 {pr.rooms.map((r) => (
                   <div key={r.reservation_id} style={{ borderTop: `1px solid ${ds.border}`, paddingTop: 10, display: 'grid', gap: 6 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, color: ds.dark }}>
-                      <strong>Room {r.unit_number} · {r.guest_name}</strong><strong>{money(r.state === 'paid' ? r.paid_kobo : r.owed_kobo)}</strong></div>
+                      <strong>Room {r.unit_number} · {r.guest_name}</strong><strong style={{ color: (r.state === 'unpaid' || r.state === 'part') && r.owed_kobo > 0 ? '#9B1C1C' : undefined }}>{money(r.state === 'paid' ? r.paid_kobo : r.owed_kobo)}</strong></div>
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                       <span style={{ fontSize: 12.5, fontWeight: 700, padding: '3px 9px', borderRadius: 999,
-                        background: r.state === 'paid' ? '#DDF3E6' : r.state === 'part' ? '#FFF1D6' : r.state === 'released' ? '#EEF0F4' : '#FFF1D6', color: r.state === 'paid' ? '#136B3A' : r.state === 'released' ? '#3B4254' : '#8A5A00' }}>
+                        background: r.state === 'paid' ? '#DDF3E6' : r.state === 'released' ? '#EEF0F4' : '#FBE4E4', color: r.state === 'paid' ? '#136B3A' : r.state === 'released' ? '#3B4254' : '#9B1C1C' }}>
                         {{ paid: 'Paid in full', part: 'Part paid', unpaid: r.sent_at ? 'Waiting' : 'Not sent', released: 'Released' }[r.state]}</span>
                       <span style={{ color: ds.gray, fontSize: 13.5, flex: 1 }}>{r.sent_at ? `Sent by ${(VIA.find(([k]) => k === r.sent_via) || [])[1] || ''} ${whenText(r.sent_at)}` : (r.phone || r.email || 'No contact yet')}</span>
                       {canAct && (r.state === 'unpaid' || r.state === 'part') && <button type="button" style={{ ...btnG, minHeight: 38, fontSize: 14, display: 'inline-flex', alignItems: 'center', gap: 6 }} onClick={() => sendTo(r)}><ViaIcon via={bestVia(pr.send_via, r)} />{r.sent_at ? 'Send again' : 'Send details'}</button>}
@@ -215,7 +215,7 @@ export default function BookingGroupPanel({ groupId, propertyId, canAct, onClose
                   <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8, color: ds.dark }}>
                     <strong>Room {r.unit_number} · {r.guest_name}</strong><span style={{ color: ds.gray, fontSize: 13.5 }}>{STATUS[r.status] || r.status}</span></span>
                   <span style={{ color: ds.gray, fontSize: 14 }}>{r.type_name} · {niceDay(r.check_in)} to {niceDay(r.check_out)} · {r.adults} adult{r.adults === 1 ? '' : 's'}{r.children ? `, ${r.children} child${r.children === 1 ? '' : 'ren'}` : ''}</span>
-                  {r.folio && <span style={{ color: ds.dark, fontSize: 14 }}>Bill {money(r.folio.charges_kobo)}{r.folio.discounts_kobo > 0 ? ` (after ${money(r.folio.discounts_kobo)} discount)` : ''} · {r.folio.balance_kobo > 0 ? `${money(r.folio.balance_kobo)} due` : 'paid'}</span>}
+                  {r.folio && <span style={{ color: ds.dark, fontSize: 14 }}>Bill {money(r.folio.charges_kobo)}{r.folio.discounts_kobo > 0 ? ` (after ${money(r.folio.discounts_kobo)} discount)` : ''} · {r.folio.balance_kobo > 0 ? <b style={{ color: '#9B1C1C' }}>{money(r.folio.balance_kobo)} due</b> : 'paid'}</span>}
                 </button>))}
             </div>
             {canAct && !mode && <GroupManage g={g} groupId={groupId} propertyId={propertyId} onError={setErr} onDone={(msg) => { setOk(msg); load(); onChanged() }} />}
