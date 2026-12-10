@@ -48,13 +48,13 @@ export default function BookingSaved({ result, onOpen, onOpenGroup, onPay, onAno
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, color: ds.dark, marginTop: 4 }}><span>Total after discounts</span><strong>{money(totals.charges_kobo)}</strong></div>
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, color: ds.dark }}><span>Paid</span><strong>{money(totals.paid_kobo)}</strong></div>
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 16, color: ds.dark }}><span>Still to pay</span><strong>{money(owed)}</strong></div>
-        {!many && totals.paid_kobo > totals.charges_kobo && <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, color: '#136B3A' }}><span>Extra to spend (advance)</span><strong>{money(totals.paid_kobo - totals.charges_kobo)}</strong></div>}
+        {!held && totals.paid_kobo > totals.charges_kobo && <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, color: '#136B3A' }}><span>Extra to spend (advance)</span><strong>{money(totals.paid_kobo - totals.charges_kobo)}</strong></div>}
       </div>
 
       {held && <Line tone="warn" Icon={Clock}>The rooms are held until {until}. Each guest pays their own room. Send them their payment details from the group.</Line>}
       {held && pay.paid_room && <Line tone="ok" Icon={CheckCircle2}>Payment of {money(pay.amount_kobo)} taken for the booker’s room. {pay.receipts?.length ? `Receipt ${pay.receipts.map((x) => x.number).join(', ')}.` : ''}</Line>}
       {held && pay.error && <Line tone="bad" Icon={AlertTriangle}>The booker’s payment was not taken: {pay.error.message} Take it from the booking.</Line>}
-      {pay.status === 'paid' && <Line tone="ok" Icon={CheckCircle2}>Payment of {money(pay.amount_kobo)} taken{many ? ` and shared across ${pay.rooms} rooms` : ''}. {pay.receipts?.length ? `Receipt${pay.receipts.length > 1 ? 's' : ''} ${pay.receipts.map((x) => x.number).join(', ')}.` : ''}</Line>}
+      {pay.status === 'paid' && <Line tone="ok" Icon={CheckCircle2}>Payment of {money(pay.amount_kobo)} taken{many ? ` and shared across ${pay.rooms} rooms` : ''}{pay.advance_kobo > 0 ? `, ${money(pay.advance_kobo)} of it kept as an advance` : ''}. {pay.receipts?.length ? `Receipt${pay.receipts.length > 1 ? 's' : ''} ${pay.receipts.map((x) => x.number).join(', ')}.` : ''}</Line>}
       {pay.status === 'partial' && <Line tone="bad" Icon={AlertTriangle}>Only part of the payment was recorded ({money(pay.amount_kobo)}). {pay.error?.message} Take the rest from the booking.</Line>}
       {pay.status === 'failed' && <Line tone="bad" Icon={AlertTriangle}>The booking is saved, but the payment was not taken: {pay.error?.message} Take it from the booking.</Line>}
       {pay.status === 'none' && <Line tone="ok" Icon={CheckCircle2}>{pay.message}</Line>}

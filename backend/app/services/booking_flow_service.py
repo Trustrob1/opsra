@@ -582,6 +582,32 @@ def _clean_rooms(body: dict) -> list:
     return rooms
 
 
+def _pay_with_advance(db, org_id: str, user_id: Optional[str], created: list, owed: int, extra: int, pay_body: dict) -> dict:
+    """Pay every room in full, then record what is left over as an advance on the booker's room (the first in the booker's name)."""
+    if owed > 0:
+        out = pay_reservations(db, org_id, user_id, created, owed, pay_body["method"], pay_body.get("reference"),
+                               pay_body.get("payment_account_id"))
+    else:
+        out = {"amount_kobo": 0, "receipts": [], "error": None, "rooms": 0}
+    if out["error"]:
+        return out
+    booker = str(pay_body.get("booker_name") or "")
+    room = next((r for r in created if str(r.get("guest_name") or "") == booker), created[0])
+    try:
+        res = folio.record_payment(db, org_id, user_id, room["id"], extra, pay_body["method"], pay_body.get("reference"),
+                                   None, pay_body.get("payment_account_id"), True)
+    except hosp.HospError as e:
+        out["error"] = {"code": e.code, "message": e.message, "field": e.field}
+        return out
+    except Exception:
+        logger.warning("booking flow: advance failed for %s", room.get("id"), exc_info=True)
+        out["error"] = {"code": "INTEGRATION_ERROR", "message": "The rooms are paid but the extra was not recorded. Take it as an advance from the booker’s room.", "field": None}
+        return out
+    out["receipts"] = [*out["receipts"], res["receipt"]]
+    out.update(amount_kobo=out["amount_kobo"] + extra, advance_kobo=extra, advance_reservation_id=room["id"], rooms=len(created))
+    return out
+
+
 def _plan_payment(db, org_id: str, user_id: Optional[str], pay_body: Optional[dict], created: list) -> dict:
     """Take the payment asked for. Never raises: the booking is already saved, so a problem comes back as a message."""
     kind = (pay_body or {}).get("kind") or "later"
@@ -611,8 +637,13 @@ def _plan_payment(db, org_id: str, user_id: Optional[str], pay_body: Optional[di
             res = folio.record_payment(db, org_id, user_id, created[0]["id"], amount, pay_body["method"], pay_body.get("reference"),
                                        None, pay_body.get("payment_account_id"), advance)
             return {"status": "paid", "amount_kobo": amount, "receipts": [res["receipt"]], "rooms": 1, "error": None}
-        out = pay_reservations(db, org_id, user_id, created, amount, pay_body["method"], pay_body.get("reference"),
-                               pay_body.get("payment_account_id"))
+        # LEDGER-4: an "other amount" above all the rooms together: the rooms are paid, the rest is an advance on the booker's room
+        extra = amount - due["full"] if kind == "other" else 0
+        if extra <= 0:
+            out = pay_reservations(db, org_id, user_id, created, amount, pay_body["method"], pay_body.get("reference"),
+                                   pay_body.get("payment_account_id"))
+        else:
+            out = _pay_with_advance(db, org_id, user_id, created, due["full"], extra, pay_body)
         return {"status": "paid" if out["receipts"] and not out["error"] else ("partial" if out["receipts"] else "failed"), **out}
     except hosp.HospError as e:
         return {"status": "failed", "error": {"code": e.code, "message": e.message, "field": e.field}}
@@ -731,7 +762,7 @@ def create_booking(db, org_id: str, user_id: Optional[str], body: dict, is_manag
             logger.warning("booking flow: discount failed", exc_info=True)
             discount = {"status": "failed", "error": {"code": "INTEGRATION_ERROR", "message": "Could not add the discount. Add it from the bill.", "field": None}}
 
-    payment = _plan_payment(db, org_id, user_id, body.get("payment"), created)
+    payment = _plan_payment(db, org_id, user_id, {**body["payment"], "booker_name": lead} if body.get("payment") else None, created)
 
     # several rooms and "check them in now": check in the rooms that can be, say which could not
     not_checked_in = []

@@ -1,7 +1,7 @@
 /**
  * frontend/src/modules/hospitality/ReservationBill.jsx
- * HOSP-2b / LEDGER-1 — the money side of a booking: the money box, take payment or advance, extras and discounts, returning or
- * keeping money, voiding (managers), the booking message and the statement. The booking panel decides where each part sits
+ * HOSP-2b / LEDGER-4 — the money side of a booking: the money strip, take payment or advance, extras and discounts, returning or
+ * keeping money, voiding (managers), the booking message and the statement. The booking screen decides where each part sits
  * (children is a function given those parts). Money is typed in naira, sent as kobo.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -16,6 +16,7 @@ import {
 } from '../../services/hospitality.service'
 import Ic from './BtnIcon'
 import StatementSend from './StatementSend'
+import { Dialog } from './BookingScreenParts'
 
 const METHODS = [['cash', 'Cash'], ['pos', 'POS'], ['bank_transfer', 'Bank transfer'], ['ussd', 'USSD'], ['other', 'Other']]
 const money = (k) => nairaShort(toNaira(k))
@@ -28,38 +29,46 @@ const hintStyle = { gridColumn: '1 / -1', margin: 0, fontSize: 13.5, color: ds.g
 const AHEAD = ['confirmed', 'held', 'checked_in']
 const BIG_KOBO = 100_000_000          // ₦1,000,000: ask "is that right?" before saving
 const small = { ...btnG, minHeight: 28, padding: '0 8px', fontSize: 12 }
+const OWES = '#7A5300'          // owed but not late: amber, not an alarm
 const TONE = { held: ['#FFF7E0', '#7A5300'], owing: ['#FBE4E4', '#9B1C1C'], left: ['#fff', ds.dark], paid: ['#DDF3E6', '#136B3A'] }
 const shortDay = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 const signed = (k) => `${k < 0 ? '−' : ''}${money(Math.abs(k))}`
 
-function MoneyBox({ f, status }) {
+/** Bill, paid, and where the money stands, across the top. */
+function MoneyStrip({ f, status, phone }) {
   const h = headline(f, status)
-  const [bg, fg] = TONE[h.tone]
-  const total = Math.max(1, f.net_paid_kobo)
-  const part = (k) => `${Math.max(0, Math.round((100 * k) / total))}%`
-  const fact = (label, k, strong) => (
-    <div style={{ flex: '1 1 80px' }}><div style={{ fontSize: 12, color: strong ? '#136B3A' : ds.gray, fontWeight: strong ? 700 : 400 }}>{label}</div>
-      <div style={{ fontSize: 15, fontWeight: strong ? 800 : 700, color: strong ? '#136B3A' : ds.dark }}>{signed(k)}</div></div>)
+  const ended = ['cancelled', 'no_show'].includes(status)
+  const overdue = h.tone === 'owing' && status === 'checked_out'
+  const [bg, fg] = overdue ? TONE.owing : h.tone === 'owing' || h.tone === 'held' ? TONE.held : TONE.paid
+  let note = ''
+  if (h.tone === 'owing') note = overdue ? 'The guest has left' : ['confirmed', 'held', 'checked_in'].includes(status) ? 'Due by check-out' : ''
+  if (h.tone === 'left') note = f.set_aside_kobo > 0 ? `${money(Math.max(0, f.free_kobo))} free to spend · ${money(f.set_aside_kobo)} for nights to come` : 'Free to spend'
+  const deposit = f.deposit_due_kobo > 0 && !f.deposit_paid ? `Deposit still due: ${money(f.deposit_outstanding_kobo)}` : ''
+  const fig = (label, value, extra) => (
+    <div style={{ flex: 1, minWidth: 0, padding: phone ? '10px 14px' : '16px 20px' }}>
+      <div style={{ fontSize: 13, color: ds.gray, fontWeight: 600 }}>{label}</div>
+      <div style={{ fontSize: phone ? 18 : 28, fontWeight: 800, color: ds.dark }}>{value}</div>
+      {extra && <div style={{ fontSize: 12.5, color: ds.gray }}>{extra}</div>}
+    </div>)
   return (
-    <div style={{ ...card, background: bg }} aria-label="Money">
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
-        <span style={{ fontSize: 13, fontWeight: 600, color: fg === ds.dark ? ds.gray : fg }}>{h.label}</span>
-        {(h.tone !== 'paid' || h.kobo > 0) && <span style={{ fontSize: 28, fontWeight: 800, color: fg }}>{money(h.kobo)}</span>}
+    <div style={{ ...card, padding: 0, overflow: 'hidden', display: 'flex', flexDirection: phone ? 'column' : 'row' }} aria-label="Money">
+      <div style={{ display: 'flex', flex: 2, order: phone ? 2 : 0 }}>
+        {fig(ended ? 'Bought' : 'Bill', money(ended ? f.used_kobo : f.charges_kobo))}
+        <div style={{ width: 1, background: ds.border }} />
+        {fig('Paid', money(f.paid_kobo), f.refunded_kobo > 0 ? `Returned ${money(f.refunded_kobo)}` : '')}
       </div>
-      {h.tone === 'left' && (<>
-        <div role="img" aria-label={`Used ${money(f.used_kobo)}, set aside ${money(f.set_aside_kobo)}, free ${money(Math.max(0, f.free_kobo))} of ${money(f.net_paid_kobo)}`}
-          style={{ display: 'flex', height: 10, borderRadius: 5, overflow: 'hidden', margin: '8px 0', background: '#E1E5EC' }}>
-          <span style={{ width: part(f.used_kobo), background: '#8A92A3' }} /><span style={{ width: part(f.set_aside_kobo), background: '#A9BEF2' }} /><span style={{ width: part(f.free_kobo), background: '#1F8A4C' }} />
-        </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{fact('Used', f.used_kobo)}{fact('For nights to come', f.set_aside_kobo)}{fact('Free to spend', f.free_kobo, true)}</div>
-      </>)}
-      <div style={{ fontSize: 12.5, color: ds.gray, marginTop: 8 }}>{['cancelled', 'no_show'].includes(status) ? `Bought ${money(f.used_kobo)}` : `Bill ${money(f.charges_kobo)}`} · Paid in {money(f.paid_kobo)}{f.refunded_kobo > 0 ? ` · Returned ${money(f.refunded_kobo)}` : ''}</div>
-      {f.deposit_due_kobo > 0 && !f.deposit_paid && <div style={{ fontSize: 13, color: '#8A5300', marginTop: 2 }}>Deposit still due: {money(f.deposit_outstanding_kobo)} of {money(f.deposit_due_kobo)}</div>}
+      <div style={{ flex: 1.3, background: bg, padding: phone ? '12px 14px' : '16px 20px' }}>
+        <div style={{ fontSize: 13, color: fg, fontWeight: 700 }}>{h.label}</div>
+        <div style={{ fontSize: 28, fontWeight: 800, color: fg }}>{money(h.kobo)}</div>
+        {note && <div style={{ fontSize: 12.5, color: fg }}>{note}</div>}
+        {deposit && <div style={{ fontSize: 12.5, color: fg }}>{deposit}</div>}
+      </div>
     </div>
   )
 }
 
-export default function ReservationBill({ reservation, version, request, wide, canAct, canManage, onChanged, onOpenForm, children }) {
+export default function ReservationBill({ reservation, version, request, phone, canAct, canManage, onChanged, onOpenForm, children }) {
+  const wide = !phone
   const reservationId = reservation.id
   const propertyId = reservation.property_id
   const status = reservation.status
@@ -137,7 +146,7 @@ export default function ReservationBill({ reservation, version, request, wide, c
   }
   const copy = async () => { try { await navigator.clipboard.writeText(msg.text); setCopied(true) } catch { setErr('Could not copy. Select the text and copy it.') } }
 
-  if (!f) return children({ summary: <div style={card}>{err ? <div style={errBox} role="alert">{err}</div> : 'Loading the bill…'}</div>, money: null, tools: null, form: null, table: null })
+  if (!f) return children({ summary: <div style={card}>{err ? <div style={errBox} role="alert">{err}</div> : 'Loading the bill…'}</div>, menu: [] })
   const open = ['confirmed', 'held', 'checked_in', 'checked_out'].includes(status)
   const ahead = AHEAD.includes(status)
   const amountKobo = toKobo(form.amount)
@@ -153,26 +162,29 @@ export default function ReservationBill({ reservation, version, request, wide, c
     run(async () => { const out = await takePayment(reservationId, { amount_kobo: amountKobo, method: form.method, reference: form.reference.trim() || null, payment_account_id: acctId || null, advance: mode === 'advance' }); setJustPaid(out.receipt); setOpenRcpt(''); setSure(false); return out })
   }
 
-  // ---- the money buttons
-  const main = []
-  if (canAct && open && f.balance_kobo > 0) main.push(<button key="pay" type="button" style={btnP} onClick={openPay}><Ic n="pay" />Take payment</button>)
-  if (canAct && ahead) main.push(<button key="adv" type="button" style={f.balance_kobo > 0 ? btnG : btnP} onClick={() => open_('advance')}><Ic n="pay" />Take advance</button>)
-  if (canManage && f.held_kobo > 0) main.push(<button key="ret" type="button" style={btnP} onClick={openRefund}><Ic n="refund" />Return {money(f.held_kobo)}</button>)
-  if (canManage && f.held_kobo > 0 && ['cancelled', 'no_show'].includes(status)) main.push(<button key="keep" type="button" style={btnG} onClick={() => open_('keep')}><Ic n="ok" />Keep it</button>)
-  const tools = []
-  if (canAct && open) tools.push(<button key="chg" type="button" style={btnG} onClick={() => open_('charge')}><Ic n="add" />Add extra or discount</button>)
-  if (canManage && f.net_paid_kobo > 0 && f.held_kobo <= 0) tools.push(<button key="ref" type="button" style={btnG} onClick={openRefund}><Ic n="refund" />Return money</button>)
-  if (canAct && open) tools.push(<button key="msg" type="button" style={btnG} onClick={showMessage}><Ic n="message" />Booking message</button>)
+  // ---- the money buttons: the header (or the bottom bar on a phone), the statement and the More menu share them out
+  const big = { minHeight: 44, whiteSpace: 'nowrap', ...(phone ? { flex: 1, padding: '0 6px' } : {}) }
+  const owing = canAct && open && f.balance_kobo > 0
+  const pay = owing && <button type="button" style={{ ...btnG, ...big }} onClick={openPay}><Ic n="pay" />Take payment</button>
+  const advance = canAct && ahead && <button type="button" style={{ ...btnG, ...big }} onClick={() => open_('advance')}><Ic n="pay" />Take advance</button>
+  const ret = canManage && f.held_kobo > 0 && (<>
+    {['cancelled', 'no_show'].includes(status) && <button type="button" style={{ ...btnG, ...big }} onClick={() => open_('keep')}><Ic n="ok" />Keep it</button>}
+    <button type="button" style={{ ...btnP, ...big }} onClick={openRefund}><Ic n="refund" />Return {money(f.held_kobo)}</button>
+  </>)
+  const menu = []
+  if (canAct && open) menu.push({ key: 'msg', group: 'change', icon: 'message', title: 'Booking message', sub: 'Copy it or send on WhatsApp', run: showMessage })
+  if (canManage && f.net_paid_kobo > 0 && f.held_kobo <= 0) menu.push({ key: 'ref', group: 'change', icon: 'refund', title: 'Return money', sub: `${money(f.net_paid_kobo)} paid on this booking`, run: openRefund })
 
-  const formShown = err || mode || msg || justPaid || reqs.some((q) => q.status !== 'approved')
-  const forms = !formShown ? null : (
-    <div style={{ ...card, display: 'grid', gap: 10 }}>
-      {err && <div style={{ ...errBox, marginBottom: 0 }} role="alert">{err}</div>}
-      {reqs.filter((q) => q.status === 'pending').map((q) => (
+  const waiting = reqs.filter((q) => q.status === 'pending')
+  const declined = reqs.filter((q) => q.status === 'declined').slice(0, 1)
+  const notices = (waiting.length > 0 || declined.length > 0 || (justPaid && !mode) || (err && !mode && !msg)) && (
+    <div style={{ display: 'grid', gap: 10 }}>
+      {err && !mode && !msg && <div style={{ ...errBox, marginBottom: 0 }} role="alert">{err}</div>}
+      {waiting.map((q) => (
         <div key={q.id} role="status" style={{ background: '#FFF7E0', border: '1px solid #F0D78A', borderRadius: 10, padding: '10px 12px', color: '#7A5300', fontSize: 14 }}>
           <strong>Waiting for a manager:</strong> {money(q.amount_kobo)} off{q.group_id ? ' for the whole group' : ''} · {q.reason}
         </div>))}
-      {reqs.filter((q) => q.status === 'declined').slice(0, 1).map((q) => (
+      {declined.map((q) => (
         <div key={q.id} role="status" style={{ background: '#FBE4E4', border: '1px solid #F2B8B8', borderRadius: 10, padding: '10px 12px', color: '#8A1C1C', fontSize: 14 }}>
           <strong>A manager declined</strong> {money(q.amount_kobo)} off · {q.reason}{q.decision_note ? ` · “${q.decision_note}”` : ''}
         </div>))}
@@ -182,6 +194,12 @@ export default function ReservationBill({ reservation, version, request, wide, c
           <ReceiptActions receipt={justPaid} isAdmin={false} onChanged={load} />
           <div style={{ marginTop: 8 }}><button type="button" style={{ ...btnG, minHeight: 32, fontSize: 13 }} onClick={() => setJustPaid(null)}><Ic n="ok" />Done</button></div>
         </div>)}
+    </div>)
+
+  const titles = { pay: 'Take payment', advance: 'Take advance', charge: 'Add extra or discount', refund: 'Return money', void: 'Void this line', keep: 'Keep the money' }
+  const body = !(mode || msg) ? null : (
+    <div style={{ display: 'grid', gap: 10 }}>
+      {err && <div style={{ ...errBox, marginBottom: 0 }} role="alert">{err}</div>}
       {(mode === 'pay' || mode === 'advance') && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, alignItems: 'end' }}>
           <div><label style={lab} htmlFor="pay-a">Amount (₦)</label><input id="pay-a" style={{ ...inp, ...(field === 'amount' ? { borderColor: '#C53030' } : {}) }} inputMode="decimal" value={fmtAmt(form.amount)} onChange={(e) => { setSure(false); set('amount', cleanAmt(e.target.value)) }} /></div>
@@ -251,7 +269,7 @@ export default function ReservationBill({ reservation, version, request, wide, c
           {voidWhy && <p role="status" style={{ margin: '8px 0 0', fontSize: 13.5, color: ds.gray }}>{voidWhy}</p>}
         </div>)}
 
-      {msg && (
+      {msg && !mode && (
         <div style={{ background: '#F7F8FA', border: `1px solid ${ds.border}`, borderRadius: 10, padding: 12 }}>
           <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontFamily: ds.fontDm, fontSize: 14, color: ds.dark }}>{msg.text}</pre>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
@@ -263,6 +281,9 @@ export default function ReservationBill({ reservation, version, request, wide, c
           </div>
         </div>)}
     </div>)
+  const stands = f.balance_kobo > 0 ? ` · still to pay ${money(f.balance_kobo)}` : ''
+  const dialog = body && (
+    <Dialog title={mode ? titles[mode] : 'Booking message'} subtitle={`${reservation.guest_name}${stands}`} phone={phone} width={mode === 'charge' ? 640 : 520} onClose={() => { close(); setMsg(null) }}>{body}</Dialog>)
 
   // ---- the statement
   const s = statement(reservation, f, isoToday())
@@ -273,15 +294,15 @@ export default function ReservationBill({ reservation, version, request, wide, c
       {canManage && x.entry && x.entry.kind !== 'refund' && <button type="button" style={small} onClick={() => { open_('void'); setTarget({ type: 'entry', id: x.entry.id, label: x.entry.description }) }}><Ic n="void" />Void</button>}
     </>)
   const receiptFor = (x) => x.payment && openRcpt === x.payment.id && <div style={{ padding: '6px 0 2px', gridColumn: '1 / -1', width: '100%' }}><ReceiptActions receipt={x.payment} isAdmin={false} onChanged={load} /></div>
-  const cols = { display: 'grid', gridTemplateColumns: '64px minmax(0,1fr) 92px 92px 92px', columnGap: 10, alignItems: 'start' }
-  const num = { textAlign: 'right' }
+  const cols = { display: 'grid', gridTemplateColumns: '56px minmax(0,1fr) 84px 84px 112px', columnGap: 10, alignItems: 'start' }
+  const num = { textAlign: 'right', whiteSpace: 'nowrap' }
   const line = (x, coming) => (wide ? (
-    <div key={x.key} role="row" style={{ ...cols, padding: '9px 16px', borderTop: `1px ${coming ? 'dashed #B9C0CC' : `solid ${ds.border}`}`, fontSize: 14, color: coming ? ds.gray : ds.dark }}>
+    <div key={x.key} role="row" style={{ ...cols, padding: '9px 16px', borderTop: `1px ${coming ? 'dashed #B9C0CC' : `solid ${ds.border}`}`, fontSize: 14, color: ds.dark }}>
       <span role="cell">{shortDay(x.date)}</span>
       <span role="cell"><span style={{ fontWeight: 600 }}>{x.title}</span>{x.sub && <span style={{ display: 'block', fontSize: 12, color: ds.gray }}>{x.sub}</span>}{!coming && <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: x.payment || x.entry ? 4 : 0 }}>{actions(x)}</span>}</span>
       <span role="cell" style={num}>{x.charge ? signed(x.charge) : ''}</span>
       <span role="cell" style={{ ...num, color: x.paid > 0 ? '#136B3A' : undefined, fontWeight: x.paid ? 700 : 400 }}>{x.paid ? signed(x.paid) : ''}</span>
-      <span role="cell" style={{ ...num, color: x.left < 0 ? '#9B1C1C' : undefined }}>{signed(x.left)}</span>
+      <span role="cell" style={{ ...num, color: x.left < 0 ? OWES : undefined, fontWeight: x.left < 0 ? 700 : 400 }}>{x.left < 0 ? `owes ${money(-x.left)}` : money(x.left)}</span>
       {receiptFor(x)}
     </div>
   ) : (
@@ -293,26 +314,32 @@ export default function ReservationBill({ reservation, version, request, wide, c
       </div>
       <div style={{ textAlign: 'right' }}>
         <div style={{ fontWeight: 700, fontSize: 14, color: x.paid > 0 ? '#136B3A' : coming ? ds.gray : ds.dark }}>{x.paid > 0 ? `+${money(x.paid)}` : signed(x.paid || x.charge)}</div>
-        <div style={{ fontSize: 12, color: x.left < 0 ? '#9B1C1C' : ds.gray }}>{x.left < 0 ? `owes ${money(-x.left)}` : `left ${money(x.left)}`}</div>
+        <div style={{ fontSize: 12, color: x.left < 0 ? OWES : ds.gray }}>{x.left < 0 ? `owes ${money(-x.left)}` : `left ${money(x.left)}`}</div>
       </div>
       {receiptFor(x)}
     </div>
   ))
   const end = s.ahead.length ? s.ahead[s.ahead.length - 1].left : s.rows.length ? s.rows[s.rows.length - 1].left : 0
+  const toolBtn = { ...btnG, minHeight: 44, padding: '0 12px', whiteSpace: 'nowrap' }
   const table = (
     <div style={{ ...card, padding: 0 }} role={wide ? 'table' : undefined} aria-label="Statement">
       <div style={{ padding: '10px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-        <span style={{ fontWeight: 700, fontSize: 15, color: ds.dark }}>Statement</span>
-        {canAct && <StatementSend key={reservationId} reservationId={reservationId} onSent={onChanged} />}
+        <h2 style={{ margin: 0, fontWeight: 700, fontSize: 17, color: ds.dark }}>Statement</h2>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          {canAct && open && <button type="button" style={toolBtn} onClick={() => open_('charge')}><Ic n="add" />{phone ? 'Extra' : 'Add extra'}</button>}
+          {/* on a phone the advance sits in the bottom bar, unless Take payment is there instead */}
+          {canAct && ahead && (wide || owing) && <button type="button" style={toolBtn} onClick={() => open_('advance')}><Ic n="pay" />{phone ? 'Advance' : 'Take advance'}</button>}
+          {canAct && <StatementSend key={reservationId} reservationId={reservationId} onSent={onChanged} />}
+        </div>
       </div>
-      {wide && <div role="row" style={{ ...cols, padding: '0 16px 6px', fontSize: 11.5, fontWeight: 700, color: ds.gray }}><span role="columnheader">DATE</span><span role="columnheader">ITEM</span><span role="columnheader" style={num}>CHARGE</span><span role="columnheader" style={num}>PAID IN</span><span role="columnheader" style={num}>LEFT</span></div>}
+      {wide && <div role="row" style={{ ...cols, padding: '0 16px 6px', fontSize: 11.5, fontWeight: 700, color: ds.gray }}><span role="columnheader">DATE</span><span role="columnheader">ITEM</span><span role="columnheader" style={num}>CHARGE</span><span role="columnheader" style={num}>PAID</span><span role="columnheader" style={num}>BALANCE</span></div>}
       {s.rows.map((x) => line(x, false))}
       {s.ahead.map((x) => line(x, true))}
       {s.rows.length + s.ahead.length === 0 && <div style={{ padding: '10px 16px', borderTop: `1px solid ${ds.border}`, color: ds.gray, fontSize: 14 }}>Nothing on this bill yet.</div>}
-      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '12px 16px', borderTop: `2px solid ${ds.dark}`, fontWeight: 800, color: end < 0 ? '#9B1C1C' : ds.dark }}>
-        <span>{end < 0 ? 'Still to pay' : s.ahead.length ? 'Free after all nights' : 'Money left'}</span><span>{money(Math.abs(end))}</span>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '12px 16px', borderTop: `2px solid ${ds.dark}`, fontWeight: 800, color: ds.dark }}>
+        <span>{end < 0 ? 'Still to pay' : s.ahead.length ? 'Free after all nights' : 'Money left'}</span><span style={{ color: end < 0 ? OWES : end > 0 ? '#136B3A' : ds.dark }}>{money(Math.abs(end))}</span>
       </div>
     </div>)
 
-  return children({ summary: <MoneyBox f={f} status={status} />, money: main, tools, form: forms, table })
+  return children({ summary: <MoneyStrip f={f} status={status} phone={phone} />, notices, pay, advance, ret, menu, dialog, table })
 }

@@ -2,15 +2,16 @@
  * frontend/src/modules/hospitality/ReservationDetail.jsx
  * HOSP-2a — one booking: who, which room, dates, money due, history, and the actions that fit its status
  * (check in, check out, change dates, move room, cancel, no-show). The server decides who may do what.
- * LEDGER-1: wide screens show money and actions on the left and the statement on the right; narrow screens show the money and
- * main actions on top, then Bill, Booking and History tabs.
+ * LEDGER-4: it fills the whole screen. A fixed header carries the main actions and a More menu; the money is across the top, the
+ * statement beside the guest, stay and history cards. Phones: the main buttons sit at the bottom. Forms open in a box on top.
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { X } from 'lucide-react'
+import { useCallback, useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { ArrowLeft, ChevronDown, MoreHorizontal } from 'lucide-react'
 import ReservationBill from './ReservationBill'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
-import { card, lab, inp, btnP, btnG, btnDanger, disabled, errBox, nairaShort } from '../inventory/stockUi'
+import { lab, inp, btnP, btnG, btnDanger, disabled, errBox, nairaShort } from '../inventory/stockUi'
 import {
   getReservation, getFolio, checkInGuest, checkOutGuest, changeDates, moveReservation, cancelReservation, markNoShow, getRoomOptions,
   hospError, hospErrorField, errorCode, toNaira, isoToday, addDays, niceDay,
@@ -18,11 +19,9 @@ import {
 import Ic from './BtnIcon'
 import { MinibarAsk } from './MinibarCheck'
 import RoomOptions from './RoomOptions'
+import { Dialog, MoreMenu, GuestCard, StayCard, HistoryCard } from './BookingScreenParts'
 
 const STATUS = { confirmed: 'Booked', held: 'Held', checked_in: 'In house', checked_out: 'Checked out', cancelled: 'Cancelled', no_show: 'No-show', enquiry: 'Enquiry' }
-const EVENT = { created: 'Booked', moved: 'Moved to another room', dates_changed: 'Dates changed', cancelled: 'Cancelled', no_show: 'Marked no-show', checked_in: 'Checked in', checked_out: 'Checked out', left_owing: 'Checked out with money owed', minibar_check_asked: 'Mini-bar check asked', payment_taken: 'Payment taken', advance_taken: 'Advance taken', refund_paid: 'Money returned', left_holding: 'Checked out with money to return', money_kept: 'Money kept by the hotel', charge_added: 'Extra added', discount_given: 'Discount given', entry_voided: 'Bill line voided', payment_voided: 'Payment voided', statement_sent: 'Statement sent' }
-const WITH_AMOUNT = ['left_owing', 'left_holding', 'money_kept', 'payment_taken', 'advance_taken', 'refund_paid', 'charge_added', 'discount_given', 'entry_voided']
-const when = (v) => new Date(v).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 
 export default function ReservationDetail({ id, canAct, canManage, onClose, onChanged, initialMode = '', onOpenGroup }) {
   const [r, setR] = useState(null)
@@ -31,12 +30,14 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
   const [busy, setBusy] = useState(false)
   const [mode, setModeRaw] = useState(initialMode)  // '' | checkin | checkout | holding | dates | move | cancel | noshow (TODAY-DESK-1: the Today list can open it in checkin)
   const [request, setRequest] = useState(null)      // asks the money part to open or close a form
-  const [tab, setTab] = useState('bill')            // narrow screens
+  const [tab, setTab] = useState('bill')            // phones
+  const [more, setMore] = useState(false)
+  const shell = useCallback((el) => { if (el && !el.contains(document.activeElement)) el.focus() }, [])   // so Escape works straight away
   const wide = !useIsMobile(900)
+  const phone = !wide
   const [form, setForm] = useState({ id_type: '', id_number: '', override_reason: '', check_in: '', check_out: '', reason: '' })
   const [needOverride, setNeedOverride] = useState(false)
   const [owedNote, setOwedNote] = useState('')     // CHECKOUT-1 / LEDGER-1: why the server stopped the check-out
-  const topRef = useRef(null)
   const [options, setOptions] = useState(null)   // BOOKING-MOVE-1: rooms it can move to {rooms, current_total_kobo, ...}
   const [taken, setTaken] = useState(null)       // the room is taken for the new dates: {message, dates}
   const [paid, setPaid] = useState(0)
@@ -67,7 +68,6 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
   }
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }))
 
-  useEffect(() => { if (mode || ['pay', 'refund-out'].includes(request?.mode)) topRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }) }, [mode, request])
 
   const readPaid = () => getFolio(id).then((f) => setPaid(f.net_paid_kobo)).catch(() => setPaid(0))
   const openMove = async () => {
@@ -90,22 +90,15 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
     } finally { setBusy(false) }
   }
 
-  const live = r && ['confirmed', 'held', 'checked_in'].includes(r.status)
-
-  const stay = live && canAct && (r.status === 'checked_in'
-    ? <button key="out" type="button" style={btnG} disabled={busy} onClick={() => run(() => checkOutGuest(r.id))}><Ic n="checkout" />Check out</button>
-    : <button key="in" type="button" style={btnP} onClick={() => setMode('checkin')}><Ic n="checkin" />Check in</button>)
-  const changes = live && canAct && [
-    <button key="dates" type="button" style={btnG} onClick={openDates}><Ic n="dates" />{r.status === 'checked_in' ? 'Change departure' : 'Change dates'}</button>,
-    <button key="move" type="button" style={btnG} onClick={openMove}><Ic n="move" />Move room</button>,
-    r.status !== 'checked_in' && <button key="cancel" type="button" style={btnG} onClick={() => setMode('cancel')}><Ic n="cancel" />Cancel booking</button>,
-    r.status !== 'checked_in' && r.check_in <= isoToday() && <button key="noshow" type="button" style={btnG} disabled={busy} onClick={() => setMode('noshow')}><Ic n="noshow" />No-show</button>,
-  ]
+  const closeForm = () => { setMode(''); setNeedOverride(false); setErr('') }
+  // the page behind stays put while the booking is open
+  useEffect(() => { const was = document.body.style.overflow; document.body.style.overflow = 'hidden'; return () => { document.body.style.overflow = was } }, [])
 
   const forms = r && mode && (
     <>
+            {err && <div style={errBox} role="alert">{err}</div>}
             {mode === 'checkin' && (
-              <div style={card}>
+              <div>
                 {due && (due.owed > 0
                   ? <div role="status" style={{ background: '#FBE4E4', color: '#9B1C1C', borderRadius: 8, padding: '8px 12px', marginBottom: 10, fontSize: 14, fontWeight: 600 }}>{nairaShort(toNaira(due.owed))} still to pay{due.paid > 0 ? ` (${nairaShort(toNaira(due.paid))} already paid)` : ''}. Use Take payment, before or after checking in.</div>
                   : <div role="status" style={{ background: '#DDF3E6', color: '#136B3A', borderRadius: 8, padding: '8px 12px', marginBottom: 10, fontSize: 14, fontWeight: 600 }}>Paid in full.</div>)}
@@ -127,7 +120,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
               </div>)}
 
             {mode === 'checkout' && (
-              <div style={card}>
+              <div>
                 <div role="alert" style={{ ...errBox, marginBottom: 10 }}>{owedNote}</div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   <button type="button" style={btnP} onClick={() => { setModeRaw(''); ask('pay') }}><Ic n="pay" />Take payment</button>
@@ -143,7 +136,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
               </div>)}
 
             {mode === 'holding' && (
-              <div style={card}>
+              <div>
                 <div role="alert" style={{ ...errBox, marginBottom: 10 }}>{owedNote}</div>
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   {canManage && <button type="button" style={btnP} onClick={() => { setModeRaw(''); ask('refund-out') }}><Ic n="refund" />Return the money</button>}
@@ -159,7 +152,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
               </div>)}
 
             {mode === 'dates' && (
-              <div style={card}>
+              <div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
                   {r.status !== 'checked_in' && <div><label style={lab} htmlFor="dt-i">Check-in</label><input id="dt-i" style={inp} type="date" min={isoToday()} value={form.check_in} onChange={(e) => setDate('check_in', e.target.value)} /></div>}
                   <div><label style={lab} htmlFor="dt-o">Check-out</label><input id="dt-o" style={inp} type="date" min={addDays(form.check_in || r.check_in, 1)} value={form.check_out} onChange={(e) => setDate('check_out', e.target.value)} /></div>
@@ -178,15 +171,14 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
               </div>)}
 
             {mode === 'move' && (
-              <div style={card}>
-                <div style={{ ...lab, marginBottom: 8 }}>Move to a free room</div>{err && <div style={errBox} role="alert">{err}</div>}
-                {!options && !err && <p style={{ margin: 0, color: ds.gray }}>Loading…</p>}
+              <div>
+                                {!options && !err && <p style={{ margin: 0, color: ds.gray }}>Loading…</p>}
                 {options && <RoomOptions data={options} busy={busy} paidKobo={paid} onMove={(unit_id, keep) => run(() => moveReservation(r.id, unit_id, keep))} />}
                 <div style={{ marginTop: 12 }}><button type="button" style={btnG} onClick={() => setMode('')}><Ic n="back" />Back</button></div>
               </div>)}
 
             {mode === 'cancel' && (
-              <div style={card}>
+              <div>
                 <label style={lab} htmlFor="cn-r">Why is it being cancelled? (required)</label>
                 <input id="cn-r" style={inp} maxLength={500} value={form.reason} onChange={(e) => set('reason', e.target.value)} />
                 <p style={{ margin: '10px 0 0', color: ds.gray, fontSize: 13.5 }}>The room becomes free straight away. Any money already paid stays on the bill; a manager can record a refund there.</p>
@@ -197,7 +189,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
               </div>)}
 
             {mode === 'noshow' && (
-              <div style={card}>
+              <div>
                 <label style={lab} htmlFor="ns-r">Why is the guest a no-show? (required)</label>
                 <input id="ns-r" style={inp} maxLength={500} value={form.reason} onChange={(e) => set('reason', e.target.value)} placeholder="For example: phone off, did not arrive" />
                 <p style={{ margin: '10px 0 0', color: ds.gray, fontSize: 13.5 }}>The room becomes free straight away. Any money already paid stays on the bill.</p>
@@ -209,70 +201,85 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
 
     </>)
 
-  const details = r && (
-    <div style={card}>
-      <div style={{ fontWeight: 600, color: ds.dark }}>{niceDay(r.check_in)} to {niceDay(r.check_out)} · {r.nights} night{r.nights === 1 ? '' : 's'}</div>
-      <div style={{ color: ds.gray, fontSize: 14, marginTop: 4 }}>{r.adults} adult{r.adults === 1 ? '' : 's'}{r.children ? `, ${r.children} child${r.children === 1 ? '' : 'ren'}` : ''}{r.guest_phone ? ` · ${r.guest_phone}` : ''}{r.guest_email ? ` · ${r.guest_email}` : ''}</div>
-      <div style={{ marginTop: 8, color: ds.dark, fontSize: 14 }}>Room total {nairaShort(toNaira(r.total_kobo))}{r.deposit_due_kobo > 0 ? ` · deposit due ${nairaShort(toNaira(r.deposit_due_kobo))}` : ''}</div>
-      {r.guest_id_type && <div style={{ color: ds.gray, fontSize: 14, marginTop: 4 }}>ID: {r.guest_id_type} {r.guest_id_number}</div>}
-      {r.notes && <div style={{ color: ds.gray, fontSize: 14, marginTop: 6 }}>{r.notes}</div>}
-      {r.group_id && onOpenGroup && <button type="button" style={{ ...btnG, marginTop: 10 }} onClick={() => onOpenGroup(r.group_id, r.property_id)}><Ic n="group" />Part of a group booking · see all rooms</button>}
-    </div>)
+  const live = r && ['confirmed', 'held', 'checked_in'].includes(r.status)
+  const inHouse = r?.status === 'checked_in'
+  const title = { checkin: 'Check in', checkout: 'Money still owed', holding: 'The hotel holds money', dates: inHouse ? 'Change departure' : 'Change dates', move: 'Move room', cancel: 'Cancel booking', noshow: 'Mark as no-show' }[mode]
+  const stay = (style) => live && canAct && (inHouse
+    ? <button type="button" style={{ ...btnP, minHeight: 44, ...style }} disabled={busy} onClick={() => run(() => checkOutGuest(r.id))}><Ic n="checkout" />Check out</button>
+    : <button type="button" style={{ ...btnP, minHeight: 44, ...style }} onClick={() => setMode('checkin')}><Ic n="checkin" />Check in</button>)
+  const bookingItems = r && canAct && live ? [
+    { key: 'dates', group: 'change', icon: 'dates', title: inHouse ? 'Change departure' : 'Change dates', sub: `Now ${niceDay(r.check_in)} to ${niceDay(r.check_out)}`, run: openDates },
+    { key: 'move', group: 'change', icon: 'move', title: 'Move room', sub: `Now in ${r.unit_number} · ${r.type_name}`, run: openMove },
+    ...(!inHouse ? [{ key: 'cancel', group: 'end', icon: 'cancel', title: 'Cancel booking', sub: 'The room becomes free', danger: true, run: () => setMode('cancel') }] : []),
+    ...(!inHouse && r.check_in <= isoToday() ? [{ key: 'noshow', group: 'end', icon: 'noshow', title: 'No-show', sub: 'The guest did not arrive', danger: true, run: () => setMode('noshow') }] : []),
+  ] : []
 
-  const history = r && (
-    <div style={card}>
-      <div style={{ ...lab, marginBottom: 8 }}>History</div>
-      {(r.events || []).map((e) => <div key={e.id} style={{ fontSize: 14, color: ds.dark, padding: '3px 0' }}>{EVENT[e.kind] || e.kind.replace(/_/g, ' ')} <span style={{ color: ds.gray }}>· {when(e.created_at)}{WITH_AMOUNT.includes(e.kind) && e.detail?.amount_kobo ? ` · ${nairaShort(toNaira(e.detail.amount_kobo))}` : ''}{['left_owing', 'left_holding', 'money_kept'].includes(e.kind) && e.detail?.reason ? ` · ${e.detail.reason}` : ''}</span></div>)}
-    </div>)
+  const sub = r && (phone ? `Room ${r.unit_number} · ${niceDay(r.check_in)} to ${niceDay(r.check_out)}` : `Room ${r.unit_number} · ${r.type_name} · ${niceDay(r.check_in)} to ${niceDay(r.check_out)} · ${r.nights} night${r.nights === 1 ? '' : 's'}`)
+  const badge = r && ({ checked_in: ['#DDF3E6', '#136B3A'], cancelled: ['#FCEEEC', '#9B1C1C'], no_show: ['#FCEEEC', '#9B1C1C'], checked_out: ['#EEF0F4', '#5B6270'] }[r.status] || ['#E7EEFD', '#1F4FB0'])
+  const pill = (key, label) => <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
+    style={{ flex: 1, minHeight: 44, background: 'none', border: 0, borderBottom: `3px solid ${tab === key ? ds.teal : 'transparent'}`, color: tab === key ? ds.dark : ds.gray, fontWeight: 700, fontSize: 14, fontFamily: 'inherit', cursor: 'pointer' }}>{label}</button>
 
-  const minibar = r && canAct && r.status === 'checked_in' && !mode && <MinibarAsk key={r.unit_id} reservationId={r.id} onAnswered={onCounted} />
-  const wrap = (list) => <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{list}</div>
-  const stack = (list) => <div style={{ display: 'grid', gap: 8 }}>{list}</div>
-  const sub = r && `${STATUS[r.status] || r.status} · Room ${r.unit_number} (${r.type_name}) · ${niceDay(r.check_in)} to ${niceDay(r.check_out)}`
-  const pill = (id, label) => <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
-    style={{ flex: 1, minHeight: 44, background: 'none', border: 0, borderBottom: `3px solid ${tab === id ? ds.teal : 'transparent'}`, color: tab === id ? ds.dark : ds.gray, fontWeight: tab === id ? 700 : 600, fontSize: 14, fontFamily: 'inherit', cursor: 'pointer' }}>{label}</button>
-
-  return (
-    <div role="dialog" aria-modal="true" aria-label="Booking" style={{ position: 'fixed', inset: 0, background: 'rgba(15,27,45,.45)', zIndex: 60, display: 'flex', justifyContent: 'flex-end' }} onClick={onClose}>
-      <div style={{ width: wide ? 'min(1060px, 100%)' : 'min(560px, 100%)', background: '#F7F8FA', height: '100%', overflowY: 'auto', padding: wide ? 20 : 14, boxSizing: 'border-box' }} onClick={(e) => e.stopPropagation()}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, marginBottom: 12 }}>
-          <div><h2 style={{ margin: 0, fontSize: 20, color: ds.dark }}>{r ? r.guest_name : 'Booking'}</h2>{sub && <div style={{ color: ds.gray, fontSize: 13.5, marginTop: 2 }}>{sub}</div>}</div>
-          <button type="button" style={{ ...btnG, minWidth: 42, padding: 0 }} aria-label="Close" onClick={onClose}><X size={18} /></button>
+  // The header, the scrolling middle and (on phones) the buttons at the bottom. parts: what the bill hands over.
+  const screen = (parts) => {
+    const items = r ? [...bookingItems.filter((x) => x.group === 'change'), ...(parts?.menu || []), ...bookingItems.filter((x) => x.group === 'end')] : []
+    const moreBtn = items.length > 0 && (
+      <button type="button" aria-haspopup="dialog" aria-expanded={more} aria-label={phone ? 'More actions' : undefined} style={{ ...btnG, minHeight: 44, minWidth: phone ? 52 : 0 }} onClick={() => setMore((v) => !v)}>
+        {phone ? <MoreHorizontal size={20} aria-hidden="true" /> : <>More<ChevronDown size={16} aria-hidden="true" /></>}</button>)
+    const menu = more && <MoreMenu items={items} phone={phone} name={r.guest_name} onClose={() => setMore(false)} />
+    const bar = r && phone && (parts?.pay || parts?.ret || (live && canAct) || moreBtn)
+    return (
+      <div role="dialog" aria-modal="true" aria-label="Booking" tabIndex={-1} ref={shell} onKeyDown={(e) => { if (e.key === 'Escape') onClose() }}
+        style={{ position: 'fixed', inset: 0, zIndex: ds.z.modal, background: '#F6F7FA', display: 'flex', flexDirection: 'column', fontFamily: ds.fontDm, color: ds.dark, outline: 'none' }}>
+        <header style={{ flex: 'none', background: '#fff', borderBottom: `1px solid ${ds.border}`, padding: phone ? '10px 12px' : '14px 28px', paddingTop: `calc(${phone ? 10 : 14}px + env(safe-area-inset-top, 0px))`, display: 'flex', alignItems: 'center', gap: phone ? 10 : 14, flexWrap: 'wrap' }}>
+          <button type="button" style={{ ...btnG, minHeight: 44, minWidth: 44, ...(phone ? { padding: 0 } : {}) }} aria-label="Back" onClick={onClose}><ArrowLeft size={18} aria-hidden="true" />{!phone && 'Back'}</button>
+          <div style={{ flex: '1 1 200px', minWidth: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <h1 style={{ margin: 0, fontSize: phone ? 19 : 23, color: ds.dark }}>{r ? r.guest_name : 'Booking'}</h1>
+              {r && <span style={{ background: badge[0], color: badge[1], borderRadius: 999, padding: '3px 10px', fontSize: 12.5, fontWeight: 700 }}>{STATUS[r.status] || r.status}</span>}
+            </div>
+            {sub && <div style={{ color: ds.gray, fontSize: phone ? 13 : 14, marginTop: 2 }}>{sub}</div>}
+          </div>
+          {r && !phone && (
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+              {parts?.pay}{parts?.ret}{stay({ minWidth: 140 })}
+              <div style={{ position: 'relative' }}>{moreBtn}{menu}</div>
+            </div>)}
+        </header>
+        <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
+          <div style={{ maxWidth: 1240, margin: '0 auto', boxSizing: 'border-box', padding: phone ? 12 : 24, display: 'grid', gap: phone ? 12 : 16 }}>
+            {err && !mode && <div style={{ ...errBox, marginBottom: 0 }} role="alert">{err}</div>}
+            {!r && !err && <div style={{ color: ds.gray }}>Loading…</div>}
+            {r && parts && (<>
+              {parts.summary}
+              {parts.notices}
+              {r && canAct && inHouse && <MinibarAsk key={r.unit_id} reservationId={r.id} onAnswered={onCounted} />}
+              {wide ? (
+                <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
+                  <div style={{ flex: 1, minWidth: 0 }}>{parts.table}</div>
+                  <div style={{ width: 'clamp(300px, 32%, 380px)', flex: 'none', display: 'grid', gap: 14 }}>
+                    <GuestCard r={r} onOpenGroup={onOpenGroup} /><StayCard r={r} /><HistoryCard events={r.events} />
+                  </div>
+                </div>
+              ) : (<>
+                <div role="tablist" aria-label="Booking sections" style={{ display: 'flex', borderBottom: `1px solid ${ds.border}` }}>{pill('bill', 'Statement')}{pill('guest', 'Guest and history')}</div>
+                {tab === 'bill' ? parts.table : <><GuestCard r={r} onOpenGroup={onOpenGroup} /><StayCard r={r} /><HistoryCard events={r.events} /></>}
+              </>)}
+            </>)}
+          </div>
         </div>
-        {err && <div style={errBox} role="alert">{err}</div>}
-        {!r && !err && <div style={{ color: ds.gray }}>Loading…</div>}
-        {r && (
-          <ReservationBill reservation={r} version={`${r.check_in}-${r.check_out}-${r.status}-${r.unit_id}-${r.total_kobo}-${counted}`} request={request} wide={wide}
-            canAct={canAct} canManage={canManage} onChanged={() => { load(); onChanged() }} onOpenForm={() => setModeRaw('')}>
-            {({ summary, money, tools, form: billForm, table }) => (wide ? (
-              <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
-                <div style={{ width: 300, flex: 'none', display: 'grid', gap: 10 }}>
-                  {summary}
-                  {stack([money, stay, tools, changes])}
-                  {minibar}
-                  {details}
-                  {history}
-                </div>
-                <div style={{ flex: 1, minWidth: 0, display: 'grid', gap: 12 }}>
-                  <div ref={topRef} />
-                  {forms || billForm}
-                  {table}
-                </div>
-              </div>
-            ) : (
-              <div style={{ display: 'grid', gap: 10 }}>
-                {summary}
-                {wrap([money, stay])}
-                <div ref={topRef} />
-                {forms || billForm}
-                <div role="tablist" aria-label="Booking sections" style={{ display: 'flex', borderBottom: `1px solid ${ds.border}` }}>{pill('bill', 'Bill')}{pill('booking', 'Booking')}{pill('history', 'History')}</div>
-                {tab === 'bill' && <>{table}{wrap(tools)}</>}
-                {tab === 'booking' && <>{details}{wrap(changes)}{minibar}</>}
-                {tab === 'history' && history}
-              </div>
-            ))}
-          </ReservationBill>)}
-      </div>
-    </div>
-  )
+        {bar && (
+          <div style={{ flex: 'none', background: '#fff', borderTop: `1px solid ${ds.border}`, padding: '10px 12px', paddingBottom: 'calc(10px + env(safe-area-inset-bottom, 0px))', display: 'flex', gap: 8 }}>
+            {parts?.pay || parts?.advance}{parts?.ret}{stay({ flex: 1 })}{moreBtn}
+          </div>)}
+        {phone && menu}
+        {mode && r && <Dialog title={title} subtitle={r.guest_name} phone={phone} width={mode === 'move' || mode === 'dates' ? 640 : 520} onClose={closeForm}>{forms}</Dialog>}
+        {parts?.dialog}
+      </div>)
+  }
+
+  return createPortal(r ? (
+    <ReservationBill reservation={r} version={`${r.check_in}-${r.check_out}-${r.status}-${r.unit_id}-${r.total_kobo}-${counted}`} request={request} phone={phone}
+      canAct={canAct} canManage={canManage} onChanged={() => { load(); onChanged() }} onOpenForm={() => setModeRaw('')}>
+      {screen}
+    </ReservationBill>) : screen(null), document.body)
 }

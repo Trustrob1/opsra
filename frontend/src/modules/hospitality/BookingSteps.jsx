@@ -408,9 +408,9 @@ export function StepPayment({ b }) {
           </div>
           {b.payKind === 'other' && <div style={{ marginTop: 14, width: 220 }}><label style={lab} htmlFor="pm-o">Amount (₦)</label>
             <input id="pm-o" style={inp} inputMode="decimal" value={p.other} onChange={(e) => b.setPay((x) => ({ ...x, other: e.target.value.replace(/[^0-9.]/g, '') }))} /></div>}
-          {b.extraKobo > 0 && <p role="status" style={note('info')}>This is {money(b.extraKobo)} more than the total. It is saved as an advance: what the guest spends comes off it, and what is not used goes back to them.</p>}
+          {b.extraKobo > 0 && <p role="status" style={note('info')}>This is {money(b.extraKobo)} more than the total. It is saved as an advance{many ? ` on room ${b.advanceRoom}` : ''}: what the guest spends comes off it, and what is not used goes back to them.</p>}
           {b.payKind !== 'later' && <div style={{ marginTop: 18 }}><MethodFields b={b} />
-            {many && b.payKobo > 0 && <p style={{ ...note('info'), margin: '12px 0 0' }}>One payment for all {b.rooms.length} rooms. It is shared between the rooms in proportion to what each one owes.</p>}</div>}
+            {many && b.payKobo > 0 && !b.extraKobo && <p style={{ ...note('info'), margin: '12px 0 0' }}>One payment for all {b.rooms.length} rooms. It is shared between the rooms in proportion to what each one owes.</p>}</div>}
           {b.payMode === 'rest' && <p style={{ margin: '12px 0 0', color: ds.gray, fontSize: 14 }}>The rest is collected before check-in. You can take it from the booking at any time.</p>}
         </>)}
       {b.payMode !== 'guests' && !b.checkNow && (

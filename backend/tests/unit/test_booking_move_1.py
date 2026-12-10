@@ -92,3 +92,13 @@ def test_extending_into_another_room_leaves_the_old_one_to_be_cleaned(env):
     rs.change_dates(db, ORG, USER, r["id"], None, d(2), unit_id=units["102"]["id"])
     assert row(db, r)["unit_id"] == units["102"]["id"]
     assert [t for t in db.t["hk_tasks"] if t["unit_id"] == units["101"]["id"] and t["status"] in hk.LIVE]
+
+
+def test_the_history_says_who_did_it_and_which_rooms(env):
+    db, prop, std, suite, units = env
+    db.t.setdefault("users", []).append({"id": USER, "org_id": ORG, "full_name": "Ada Front"})
+    r = book(db, prop, std, d(1), d(3), unit_id=units["101"]["id"])
+    rs.move_unit(db, ORG, USER, r["id"], units["102"]["id"])
+    events = rs.get_reservation(db, ORG, r["id"])["events"]
+    moved = next(e for e in events if e["kind"] == "moved")
+    assert (moved["by_name"], moved["from_room"], moved["to_room"]) == ("Ada Front", "101", "102")

@@ -154,7 +154,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
   const payKobo = guestsPay ? (payNow !== null ? (shares[payNow] || 0) : 0)
     : payKind === 'deposit' ? Math.min(depositDue, effective) : payKind === 'full' ? effective : payKind === 'other' ? toKobo(pay.other) : 0
   const takingMoney = guestsPay ? payNow !== null : payKind !== 'later'
-  const canAdvance = !guestsPay && rooms.length === 1                       // LEDGER-3a: one room can take more than its price
+  const canAdvance = !guestsPay && rooms.length > 0                         // LEDGER-3a/4: more than the price is an advance
   const extraKobo = canAdvance && payKind === 'other' ? Math.max(0, payKobo - effective) : 0
   const bankAccts = accts.filter((a) => a.kind === 'bank')
   const [payTo, setPayTo] = useState('')                       // guests pay: the bank account the guests are told to pay into
@@ -241,7 +241,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
     today, ci, co, nights, av, err, step, mobile, totalText, setDates, mode, setMode, count, setCount, guest, setG, field,
     slots, setSlot, rooms, typeOf, unitOf, taken, setType, pickUnit, suggest, openSlot, setOpenSlot, sameNames, tooMany, canCheckInNow, checkNow,
     bookerHasContact, contactOk, opts, limit, allowed, disc, setDisc, discOk, discKobo, needsApproval, appliedNow, total, effective, depositDue,
-    bankAccts, payTo, setPayTo, guestAcct, cleared, payNote, arriveBy, setArriveBy, payMode: eff, setPayMode, payKind, setPayKind, pay, setPay, payKobo, canAdvance, extraKobo, acctKind, acctOpts, hold, setHold, holdText, via, setVia, payNow, setPayNow, shares,
+    bankAccts, payTo, setPayTo, guestAcct, cleared, payNote, arriveBy, setArriveBy, payMode: eff, setPayMode, payKind, setPayKind, pay, setPay, payKobo, canAdvance, extraKobo, advanceRoom: (rooms.find((x) => !x.s.guest_name.trim() || x.s.guest_name.trim() === guest.guest_name.trim()) || rooms[0])?.u.number, acctKind, acctOpts, hold, setHold, holdText, via, setVia, payNow, setPayNow, shares,
     canNext, why, next, back, go, busy, saveLabel, submit,
   }
 

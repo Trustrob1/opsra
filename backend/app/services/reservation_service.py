@@ -275,10 +275,34 @@ def _all_units(db, org_id: str, property_id: str) -> list:
 def get_reservation(db, org_id: str, reservation_id: Any, can_view_id: bool = False) -> dict:
     r = _reservation(db, org_id, reservation_id)
     types = hosp.list_unit_types(db, org_id, r["property_id"])
-    out = _decorate([r], _all_units(db, org_id, r["property_id"]), types, can_view_id)[0]
+    units = _all_units(db, org_id, r["property_id"])
+    out = _decorate([r], units, types, can_view_id)[0]
     ev = _rows(db.table("reservation_events").select("*").eq("org_id", org_id).eq("reservation_id", r["id"]).execute())
     ev.sort(key=lambda e: str(e.get("created_at")))
-    out["events"] = ev
+    out["events"] = _readable_events(db, org_id, ev, units)
+    return out
+
+
+def _readable_events(db, org_id: str, events: list, units: Any) -> list:
+    """LEDGER-4: who did each thing, and the room numbers of a move. Extra words only: a failed look-up never hides the history."""
+    try:
+        rows = units.values() if isinstance(units, dict) else units
+        numbers = {str(u["id"]): u.get("number") for u in rows}
+        ids = sorted({str(e["by_user"]) for e in events if e.get("by_user")})
+        names = {}
+        if ids:
+            found = _rows(db.table("users").select("id, full_name").eq("org_id", org_id).in_("id", ids).execute())
+            names = {str(u["id"]): u.get("full_name") for u in found}
+    except Exception:
+        logger.warning("reservation history: names could not be read", exc_info=True)
+        return events
+    out = []
+    for e in events:
+        d = e.get("detail") or {}
+        extra = {"by_name": names.get(str(e.get("by_user")))}
+        if e.get("kind") == "moved":
+            extra.update(from_room=numbers.get(str(d.get("from_unit"))), to_room=numbers.get(str(d.get("to_unit"))))
+        out.append({**e, **extra})
     return out
 
 

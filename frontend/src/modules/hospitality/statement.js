@@ -1,6 +1,7 @@
 // LEDGER-1: the bill as a dated list with a running "money left", worked out from the booking and its folio (kept apart so it can be tested).
 const ENDED = ['cancelled', 'no_show']
 const day = (v) => String(v).slice(0, 10)
+const short = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 const nightAt = (d) => new Date(`${d}T23:59:00`).getTime()
 const naira = (p) => Math.round(Number(p.amount) * 100)
 
@@ -15,7 +16,7 @@ export function statement(r, f, today) {
   const ahead = nights.filter((n) => !slept.includes(n))
 
   const rows = []
-  slept.forEach((n) => rows.push({ key: `n-${n.date}`, at: nightAt(n.date), date: n.date, title: n.label || `Room ${r.unit_number} · night ${nights.indexOf(n) + 1}`, charge: n.kobo, paid: 0 }))
+  slept.forEach((n) => rows.push({ key: `n-${n.date}`, at: nightAt(n.date), date: n.date, title: n.label || `Room ${r.unit_number}, night of ${short(n.date)}`, charge: n.kobo, paid: 0 }))
   for (const e of f.entries || []) {
     if (e.voided_at) continue
     const base = { key: `e-${e.id}`, at: new Date(e.created_at).getTime(), date: day(e.created_at), entry: e }
@@ -32,7 +33,7 @@ export function statement(r, f, today) {
   rows.sort((a, b) => a.at - b.at)
   let left = 0
   rows.forEach((x) => { left += x.paid - x.charge; x.left = left })
-  const coming = ahead.map((n) => { left -= n.kobo; return { key: `a-${n.date}`, date: n.date, title: `Night ${nights.indexOf(n) + 1}, set aside`, charge: n.kobo, paid: 0, left } })
+  const coming = ahead.map((n) => { left -= n.kobo; return { key: `a-${n.date}`, date: n.date, title: `Room ${r.unit_number}, night of ${short(n.date)}`, sub: 'To come', charge: n.kobo, paid: 0, left } })
   return { rows, ahead: coming }
 }
 

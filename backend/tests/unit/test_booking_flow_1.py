@@ -105,6 +105,17 @@ def test_full_payment_clears_every_room(env):
     assert out["totals"]["balance_kobo"] == 0 and out["payment"]["amount_kobo"] == 4_000_000
 
 
+def test_group_can_pay_more_than_all_rooms_and_the_extra_sits_on_the_bookers_room(env):
+    db, _, std, *_ = env
+    out = bf.create_booking(db, ORG, USER, body(env, [room(std, guest_name="Someone Else"), room(std)], payment={"kind": "other", "amount_kobo": 5_000_000, "method": "cash"}))
+    pay = out["payment"]
+    assert pay["status"] == "paid" and pay["amount_kobo"] == 5_000_000 and pay["advance_kobo"] == 1_000_000 and pay["rooms"] == 2
+    assert out["totals"]["paid_kobo"] == 5_000_000 and out["totals"]["balance_kobo"] == 0
+    booker = next(r for r in out["reservations"] if r["guest_name"] != "Someone Else")
+    assert pay["advance_reservation_id"] == booker["id"]
+    assert db.t["receipts"][-1]["description"].startswith("Advance")
+
+
 def test_other_amount_and_pay_later(env):
     db, _, std, *_ = env
     out = bf.create_booking(db, ORG, USER, body(env, [room(std), room(std)], payment={"kind": "other", "amount_kobo": 1_000_001, "method": "cash"}))
@@ -124,8 +135,6 @@ def test_a_payment_that_fails_never_takes_the_booking_back(env):
     out = bf.create_booking(db, ORG, USER, body(env, [room(std)], payment={"kind": "full"}))              # no method
     assert out["payment"]["status"] == "failed" and out["payment"]["error"]["field"] == "method"
     assert len(db.t["reservations"]) == 1
-    too_much = bf.create_booking(db, ORG, USER, body(env, [room(std), room(std)], payment={"kind": "other", "amount_kobo": 9_999_999, "method": "cash"}))
-    assert too_much["payment"]["status"] == "failed" and "more than the balance" in too_much["payment"]["error"]["message"]
 
 
 def test_one_room_can_take_more_than_its_price_as_an_advance(env):

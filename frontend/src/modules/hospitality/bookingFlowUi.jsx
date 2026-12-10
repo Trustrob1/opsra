@@ -98,10 +98,10 @@ export function NavBar({ onBack, backLabel, onNext, nextLabel, canNext, why, bus
     return (
       <div style={{ position: 'sticky', bottom: 0, zIndex: 5, background: '#fff', borderTop: `1px solid ${ds.border}`, margin: '22px -24px -22px', padding: '10px 16px 14px', boxShadow: '0 -4px 16px rgba(0,0,0,0.06)' }}>
         {whyLine}
+        {totalText && <div style={{ fontWeight: 700, color: ds.dark, fontSize: 14, textAlign: 'center', marginBottom: 8 }}>{totalText}</div>}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           {onBack && <button type="button" style={{ ...btnG, minHeight: 46, minWidth: 46, padding: 0 }} aria-label={backLabel || 'Back'} onClick={onBack}><ArrowLeft size={18} aria-hidden="true" /></button>}
-          <div style={{ flex: 1, minWidth: 0, fontWeight: 700, color: ds.dark, fontSize: 15 }}>{totalText}</div>
-          {nextBtn}
+          <div style={{ flex: 1, minWidth: 0, display: 'grid' }}>{nextBtn}</div>
         </div>
       </div>)
   }
