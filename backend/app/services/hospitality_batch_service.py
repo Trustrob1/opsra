@@ -76,6 +76,21 @@ def consumed(db, org_id: str, location_id: Any, lines: list) -> None:
         logger.warning("batch consume failed", exc_info=True)
 
 
+def moved(db, org_id: str, from_location: Any, to_location: Any, product_id: Any, qty: int) -> None:
+    """Stock moved between places: its batches (and their expiry dates) go with it, earliest expiry first. Never raises."""
+    try:
+        need = int(qty)
+        for b in _live(db, org_id, [product_id], from_location):
+            if need <= 0:
+                break
+            part = min(need, int(b["qty_remaining"]))
+            db.table("stock_batches").update({"qty_remaining": int(b["qty_remaining"]) - part}).eq("org_id", org_id).eq("id", b["id"]).execute()
+            add_batch(db, org_id, product_id, to_location, part, parse_date(b.get("expiry_date")), b.get("batch_ref"), b.get("unit_cost"))
+            need -= part
+    except Exception:
+        logger.warning("batches could not be moved", exc_info=True)
+
+
 def _shown(db, org_id: str, rows: list) -> list:
     """Batches with their quantity capped at what is really in stock (earliest expiry shortened first)."""
     out, by = [], {}
@@ -110,7 +125,8 @@ def list_batches(db, org_id: str, property_id: Any, product_id: Any = None, with
     """Batches in the property's stock places, earliest expiry first. within_days: only those expired or expiring within that many days."""
     prop = hosp._property(db, org_id, property_id)
     s = hosp.get_settings(db, org_id, prop["id"])
-    locs = {str(s.get(k)) for k in hs.KIND_SETTING.values() if s.get(k)}
+    from app.services import sales_points_service as sp
+    locs = {str(s.get(k)) for k in hs.KIND_SETTING.values() if s.get(k)} | {loc for _k, loc, _n, _p in sp.own_places(db, org_id, prop["id"])}
     try:
         rows = [r for r in _live(db, org_id, [product_id] if product_id else None) if str(r["location_id"]) in locs]
     except Exception:

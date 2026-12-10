@@ -156,8 +156,18 @@ def available_map(db, org_id: str, location_id: Any, product_ids: list) -> dict:
             for r in lv if r.get("item_id") in by_item}
 
 
-def list_items(db, org_id: str, property_id: Any, kind: Optional[str] = None, archived: bool = False) -> list:
+def _own(db, org_id: str, property_id: Any, point_id: Any) -> dict:
+    """{kind: stock place} a sales point keeps itself."""
+    from app.services import sales_points_service as sp
+    own = {k: loc for k, loc, _n, p in sp.own_places(db, org_id, property_id) if p == str(point_id)}
+    if not own:
+        raise hosp._missing("Sales point stock")
+    return own
+
+
+def list_items(db, org_id: str, property_id: Any, kind: Optional[str] = None, archived: bool = False, point_id: Any = None) -> list:
     s = hosp.get_settings(db, org_id, property_id)
+    own = _own(db, org_id, property_id, point_id) if point_id else None
     rows = _rows_all(db, org_id, archived)
     out, maps = [], {}
     soon: dict = {}
@@ -170,9 +180,9 @@ def list_items(db, org_id: str, property_id: Any, kind: Optional[str] = None, ar
         logger.warning("expiry dates for the list failed", exc_info=True)
     for r in rows:
         m = meta(r)
-        if kind and m["kind"] != kind:
+        if (kind and m["kind"] != kind) or (own is not None and m["kind"] not in own):
             continue
-        loc = s.get(KIND_SETTING[m["kind"]])
+        loc = own[m["kind"]] if own is not None else s.get(KIND_SETTING[m["kind"]])
         if m["kind"] not in maps:
             maps[m["kind"]] = available_map(db, org_id, loc, [x["id"] for x in rows if meta(x)["kind"] == m["kind"]]) if loc else None
         avail = None if maps[m["kind"]] is None else maps[m["kind"]].get(str(r["id"]), 0)
@@ -232,7 +242,12 @@ def receive_item(db, org_id: str, user_id: Optional[str], property_id: Any, body
     if not prod:
         raise hosp._missing("Item")
     m = meta(prod)
-    loc = require_place(db, org_id, property_id, m["kind"])
+    if body.get("point_id"):
+        loc = _own(db, org_id, property_id, body["point_id"]).get(m["kind"])
+        if not loc:
+            raise hosp._bad("That sales point does not keep this kind of stock itself.", "point_id")
+    else:
+        loc = require_place(db, org_id, property_id, m["kind"])
     unit_in = body.get("unit") or m["unit"]
     from app.services import hospitality_batch_service as hb
     expiry = hb.parse_date(body.get("expiry_date"))

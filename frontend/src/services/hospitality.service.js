@@ -104,7 +104,7 @@ export const returnToService   = (uid, note) => api.post(`${U(uid)}/return-to-se
 export const resolveIssue      = (iid, note) => api.post(`/api/v1/hospitality/issues/${iid}/resolve`, { note: note || null }).then(d)
 
 // HOSP-6a: Restaurant & Bar set-up (backend: routers/hospitality_restaurant.py)
-export const getStockItems     = (id, kind, archived = false) => api.get(`${P(id)}/stock-items`, { params: { ...(kind ? { kind } : {}), ...(archived ? { archived: true } : {}) } }).then(d)
+export const getStockItems     = (id, kind, archived = false, pointId = null) => api.get(`${P(id)}/stock-items`, { params: { ...(kind ? { kind } : {}), ...(archived ? { archived: true } : {}), ...(pointId ? { point_id: pointId } : {}) } }).then(d)
 export const createStockItem   = (id, body) => api.post(`${P(id)}/stock-items`, body).then(d)
 export const receiveStockItem  = (id, body) => api.post(`${P(id)}/stock-items/receive`, body).then(d)
 export const updateStockItem   = (pid, body) => api.patch(`/api/v1/hospitality/stock-items/${pid}`, body).then(d)
@@ -131,7 +131,11 @@ export const voidOrderLine     = (lid, reason) => api.post(`/api/v1/hospitality/
 export const sendOrder         = (oid) => api.post(`/api/v1/hospitality/orders/${oid}/send`).then(d)
 export const settleOrder       = (oid, body) => api.post(`/api/v1/hospitality/orders/${oid}/settle`, body).then(d)
 export const voidOrder         = (oid, reason) => api.post(`/api/v1/hospitality/orders/${oid}/void`, { reason: reason || null }).then(d)
-export const getKitchen        = (id, place = 'kitchen') => api.get(`${P(id)}/kitchen`, { params: { place } }).then(d)
+export const getKitchen        = (id, place = 'kitchen', pointId = null) => api.get(`${P(id)}/kitchen`, { params: { place, ...(pointId ? { point_id: pointId } : {}) } }).then(d)
+// POS-1: sales points, where room orders are made, and moving stock to a point's own bar or kitchen
+export const getSalesPoints    = (id) => api.get(`${P(id)}/sales-points`).then(d)
+export const setRoomOrders     = (id, body) => api.put(`${P(id)}/room-orders`, body).then(d)
+export const moveStock         = (id, body) => api.post(`${P(id)}/stock-moves`, body).then(d)
 export const setLineStatus     = (lid, status) => api.post(`/api/v1/hospitality/order-lines/${lid}/status`, { status }).then(d)
 export const getInHouse        = (id) => api.get(`${P(id)}/in-house`).then(d)
 
@@ -144,7 +148,7 @@ export const getStockValue       = (id) => api.get(`${P(id)}/stock-report/value`
 export const getWastage          = (id, days = 30) => api.get(`${P(id)}/stock-report/wastage`, { params: { days } }).then(d)
 export const getStockTrail       = (id, productId, days = 90) => api.get(`${P(id)}/stock-report/trail`, { params: { product_id: productId, days } }).then(d)
 export const getStocktakes       = (id) => api.get(`${P(id)}/stocktakes`).then(d)
-export const startStocktake      = (id, kind) => api.post(`${P(id)}/stocktakes`, { kind }).then(d)
+export const startStocktake      = (id, kind, pointId = null) => api.post(`${P(id)}/stocktakes`, { kind, ...(pointId ? { point_id: pointId } : {}) }).then(d)
 export const getStocktake        = (id, cid) => api.get(`${P(id)}/stocktakes/${cid}`).then(d)
 export const saveStocktakeCounts = (id, cid, counts) => api.put(`${P(id)}/stocktakes/${cid}/counts`, { counts }).then(d)
 export const finishStocktake     = (id, cid) => api.post(`${P(id)}/stocktakes/${cid}/finish`).then(d)

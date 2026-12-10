@@ -23,6 +23,7 @@ from app.routers.hospitality_reservations import _org_id, can_front_desk
 from app.services import hospitality_activity_service as act
 from app.services import hospitality_service as hosp
 from app.services import plan_gate_service as plan_gate
+from app.services import sales_points_service as sp
 
 router = APIRouter(dependencies=[Depends(plan_gate.require("hospitality"))])
 
@@ -31,7 +32,7 @@ router = APIRouter(dependencies=[Depends(plan_gate.require("hospitality"))])
 def pending(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
     try:
         return ok(data=act.pending(db, _org_id(org), property_id, orders_on=can_order(org), kitchen_on=can_kitchen(org),
-                                   desk_on=hosp.can_manage(org) or can_front_desk(org), hk_on=can_clean(org)))
+                                   desk_on=hosp.can_manage(org) or can_front_desk(org), hk_on=can_clean(org), acc=sp.access(db, org, property_id)))
     except hosp.HospError as e:
         return _fail(e)
 
@@ -42,6 +43,6 @@ def order_history(property_id: UUID, status: Literal["all", "open", "fulfilled",
     if not can_order(org):
         return _deny()
     try:
-        return ok(data=act.history(db, _org_id(org), property_id, status, days, q or ""))
+        return ok(data=act.history(db, _org_id(org), property_id, status, days, q or "", sp.access(db, org, property_id)))
     except hosp.HospError as e:
         return _fail(e)

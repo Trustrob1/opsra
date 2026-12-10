@@ -16,6 +16,7 @@ from app.services import hospitality_media_service as media
 from app.services import hospitality_service as hosp
 from app.services import hospitality_stock_service as hs
 from app.services import reservation_service as rs
+from app.services import sales_points_service as sp
 
 logger = logging.getLogger(__name__)
 
@@ -117,7 +118,7 @@ def create_section(db, org_id: str, property_id: Any, body: dict) -> dict:
     if len(existing) >= MAX_SECTIONS:
         raise hosp._bad(f"That is the most sections one property can have ({MAX_SECTIONS}).", "name")
     row = {"org_id": org_id, "property_id": str(prop["id"]), "name": name, "position": max([s["position"] for s in existing], default=0) + 1,
-           "is_active": True, "created_at": rs._now()}
+           "is_active": True, "created_at": rs._now(), **sp.clean(db, org_id, prop["id"], body)}
     made = rs._rows(db.table("hotel_sections").insert(row).execute())[0]
     return {"id": made["id"], "property_id": made["property_id"], "name": name, "position": row["position"], "is_active": True}
 
@@ -134,6 +135,7 @@ def update_section(db, org_id: str, section_id: Any, body: dict) -> dict:
         f["is_active"] = bool(body["is_active"])
     if body.get("position") is not None:
         f["position"] = hosp._int(body["position"], "position", 0, 1000)
+    f.update(sp.clean(db, org_id, rows[0]["property_id"], body, rows[0]))
     if f:
         db.table("hotel_sections").update(f).eq("org_id", org_id).eq("id", rows[0]["id"]).execute()
         if "name" in f:       # tables show the section's name
@@ -332,21 +334,30 @@ def _shape(row: dict, lines: list, names: dict, units: dict, avail: dict) -> dic
             "portions": portions, "stock_status": status, "limited_by": short if status in ("out", "low") else None}
 
 
-def _context(db, org_id: str, property_id: str, menu_ids: list) -> tuple:
+def _context(db, org_id: str, property_id: str, menu_ids: list, point: Optional[dict] = None) -> tuple:
     lines = rs._rows(db.table("recipe_lines").select("*").eq("org_id", org_id).in_("menu_item_id", menu_ids).execute()) if menu_ids else []
     all_items = {str(r["id"]): r for r in hs._rows_all(db, org_id)}
     names = {k: v.get("title") for k, v in all_items.items()}
     units = {k: hs.meta(v)["unit"] for k, v in all_items.items()}
     s = hosp.get_settings(db, org_id, property_id)
+
+    def levels(kind: str, loc: Any) -> dict:
+        pids = [k for k, v in all_items.items() if hs.meta(v)["kind"] == kind]
+        if not loc or not pids:
+            return {}
+        got = hs.available_map(db, org_id, loc, pids)
+        return {k: got.get(k, 0) for k in pids}
+
     avail: dict = {}
     for kind in hs.KINDS:
-        loc = s.get(hs.KIND_SETTING[kind])
-        pids = [k for k, v in all_items.items() if hs.meta(v)["kind"] == kind]
-        if loc and pids:
-            avail.update(hs.available_map(db, org_id, loc, pids))
-            for k in pids:
-                avail.setdefault(k, 0)
-    return lines, names, units, avail
+        avail.update(levels(kind, s.get(hs.KIND_SETTING[kind])))
+    own = sp.station_places(point)       # a bar item uses the point's own drinks; a food item its own ingredients
+    by_outlet = {outlet: dict(avail) for outlet in OUTLETS}
+    for outlet in OUTLETS:
+        kind = "drink" if outlet == "bar" else "ingredient"
+        if kind in own:
+            by_outlet[outlet].update(levels(kind, own[kind]))
+    return lines, names, units, by_outlet
 
 
 def list_menu(db, org_id: str, property_id: Any, include_inactive: bool = False, section_id: Any = None) -> list:
@@ -354,13 +365,12 @@ def list_menu(db, org_id: str, property_id: Any, include_inactive: bool = False,
     prop = hosp._property(db, org_id, property_id)
     rows = rs._rows(db.table("menu_items").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"])).execute())
     rows = [r for r in rows if include_inactive or r.get("is_active", True)]
-    if section_id:
-        get_section(db, org_id, prop["id"], section_id)
-    lines, names, units, avail = _context(db, org_id, str(prop["id"]), [r["id"] for r in rows])
+    point = get_section(db, org_id, prop["id"], section_id) if section_id else None
+    lines, names, units, avail = _context(db, org_id, str(prop["id"]), [r["id"] for r in rows], point)
     prices = _prices(db, org_id, [r["id"] for r in rows])
     out = []
     for r in rows:
-        v = _shape(r, [l for l in lines if l["menu_item_id"] == r["id"]], names, units, avail)
+        v = _shape(r, [l for l in lines if l["menu_item_id"] == r["id"]], names, units, avail[r["outlet"]])
         v["section_prices"] = prices.get(str(r["id"]), {})
         if section_id:
             o = v["section_prices"].get(str(section_id))
@@ -373,11 +383,11 @@ def list_menu(db, org_id: str, property_id: Any, include_inactive: bool = False,
     return out
 
 
-def get_item(db, org_id: str, item_id: Any) -> dict:
+def get_item(db, org_id: str, item_id: Any, point: Optional[dict] = None) -> dict:
     rows = rs._rows(db.table("menu_items").select("*").eq("org_id", org_id).eq("id", str(item_id)).limit(1).execute())
     if not rows:
         raise hosp._missing("Menu item")
-    lines, names, units, avail = _context(db, org_id, rows[0]["property_id"], [rows[0]["id"]])
-    out = _shape(rows[0], lines, names, units, avail)
+    lines, names, units, avail = _context(db, org_id, rows[0]["property_id"], [rows[0]["id"]], point)
+    out = _shape(rows[0], lines, names, units, avail[rows[0]["outlet"]])
     out["section_prices"] = _prices(db, org_id, [rows[0]["id"]]).get(str(rows[0]["id"]), {})
     return out

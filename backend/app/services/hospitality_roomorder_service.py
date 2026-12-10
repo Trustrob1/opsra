@@ -18,6 +18,7 @@ from app.services import hospitality_service as hosp
 from app.services import orders_service as orders
 from app.services import reservation_service as rs
 from app.services import restaurant_service as rest
+from app.services import sales_points_service as sp
 
 logger = logging.getLogger(__name__)
 MAX_LINES, MAX_QTY, WAIT_MINUTES_PAY = 20, 10, 60
@@ -228,9 +229,25 @@ def status(db, otoken: str) -> dict:
 
 
 # ------------------------------------------------------------------ staff
-def waiting(db, org_id: str, property_id: Any) -> list:
+def allowed(db, org_id: str, o: dict, acc: sp.Access) -> bool:
+    """Whether someone limited to some sales points may see and act on this guest order."""
+    if acc.points is None:
+        return True
+    if o.get("source") != "table":
+        return acc.rooms
+    t = rs._rows(db.table("dining_tables").select("section_id").eq("org_id", org_id).eq("id", str(o.get("table_id"))).limit(1).execute())
+    return acc.can(t[0].get("section_id") if t else None)
+
+
+def check_access(db, org_id: str, oid: Any, acc: sp.Access) -> None:
+    if not allowed(db, org_id, _mine(db, org_id, oid), acc):
+        raise hosp.HospError("FORBIDDEN", "This order belongs to a sales point you are not assigned to.", 403)
+
+
+def waiting(db, org_id: str, property_id: Any, acc: sp.Access = sp.ALL) -> list:
     prop = hosp._property(db, org_id, property_id)
-    rows = [r for r in rs._rows(db.table("hotel_guest_orders").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"])).eq("status", "waiting").execute())]
+    rows = [r for r in rs._rows(db.table("hotel_guest_orders").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"])).eq("status", "waiting").execute())
+            if allowed(db, org_id, r, acc)]
     rows.sort(key=lambda r: str(r.get("created_at")))
     return [{"id": r["id"], "room": r.get("room_number"), "table": r.get("table_name"), "source": r.get("source") or "room", "guest_name": r.get("guest_name"), "lines": r.get("lines") or [],
              "note": r.get("note"), "pay": r["pay_choice"], "paid": r["pay_choice"] == "paystack", "total_kobo": int(r.get("total_kobo") or 0), "created_at": r.get("created_at")} for r in rows]

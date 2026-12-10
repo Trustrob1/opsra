@@ -33,6 +33,7 @@ from app.routers.hospitality_reservations import _org_id, _perms, _user_id
 from app.services import hospitality_roomorder_service as roomorder
 from app.services import hospitality_service as hosp
 from app.services import orders_service as orders
+from app.services import sales_points_service as sp
 from app.services import plan_gate_service as plan_gate
 
 router = APIRouter(dependencies=[Depends(plan_gate.require("hospitality"))])
@@ -86,12 +87,21 @@ def can_kitchen(org: dict) -> bool:
     return can_order(org) or _perms(org).get("kitchen") is True
 
 
+def _guard(db, org: dict, order_id=None, line_id=None) -> None:
+    """Refuse anything on an order of a sales point this person is not assigned to."""
+    org_id = _org_id(org)
+    if line_id is not None:
+        order_id = orders._line(db, org_id, line_id)["order_id"]
+    order = orders._order(db, org_id, order_id)
+    sp.need(sp.access(db, org, order["property_id"]), order)
+
+
 @router.get("/hospitality/properties/{property_id}/orders")
 def order_list(property_id: UUID, which: Literal["open", "closed"] = Query("open"), db=Depends(get_supabase), org=Depends(get_current_org)):
     if not can_kitchen(org):
         return _deny()
     try:
-        return ok(data=orders.list_orders(db, _org_id(org), property_id, which))
+        return ok(data=orders.list_orders(db, _org_id(org), property_id, which, sp.access(db, org, property_id)))
     except hosp.HospError as e:
         return _fail(e)
 
@@ -101,7 +111,9 @@ def order_new(property_id: UUID, body: OrderNewIn, db=Depends(get_supabase), org
     if not can_order(org):
         return _deny()
     try:
-        return ok(data=orders.open_order(db, _org_id(org), _user_id(org), property_id, body.model_dump(mode="json")))
+        data = body.model_dump(mode="json")
+        sp.new_order_check(db, _org_id(org), property_id, sp.access(db, org, property_id), data)
+        return ok(data=orders.open_order(db, _org_id(org), _user_id(org), property_id, data))
     except hosp.HospError as e:
         return _fail(e)
 
@@ -111,6 +123,7 @@ def order_get(order_id: UUID, db=Depends(get_supabase), org=Depends(get_current_
     if not can_kitchen(org):
         return _deny()
     try:
+        _guard(db, org, order_id)
         return ok(data=orders.get_order(db, _org_id(org), order_id))
     except hosp.HospError as e:
         return _fail(e)
@@ -121,6 +134,7 @@ def line_new(order_id: UUID, body: LineNewIn, db=Depends(get_supabase), org=Depe
     if not can_order(org):
         return _deny()
     try:
+        _guard(db, org, order_id)
         return ok(data=orders.add_line(db, _org_id(org), _user_id(org), order_id, body.model_dump(mode="json")))
     except hosp.HospError as e:
         return _fail(e)
@@ -131,6 +145,7 @@ def line_qty(line_id: UUID, body: LineQtyIn, db=Depends(get_supabase), org=Depen
     if not can_order(org):
         return _deny()
     try:
+        _guard(db, org, line_id=line_id)
         return ok(data=orders.set_quantity(db, _org_id(org), _user_id(org), line_id, body.quantity))
     except hosp.HospError as e:
         return _fail(e)
@@ -141,6 +156,7 @@ def line_void(line_id: UUID, body: ReasonIn, db=Depends(get_supabase), org=Depen
     if not can_order(org):
         return _deny()
     try:
+        _guard(db, org, line_id=line_id)
         return ok(data=orders.void_line(db, _org_id(org), _user_id(org), line_id, body.reason))
     except hosp.HospError as e:
         return _fail(e)
@@ -151,6 +167,7 @@ def line_status(line_id: UUID, body: StatusIn, db=Depends(get_supabase), org=Dep
     if not can_kitchen(org):
         return _deny()
     try:
+        _guard(db, org, line_id=line_id)
         return ok(data=orders.set_line_status(db, _org_id(org), _user_id(org), line_id, body.status))
     except hosp.HospError as e:
         return _fail(e)
@@ -161,6 +178,7 @@ def order_send(order_id: UUID, db=Depends(get_supabase), org=Depends(get_current
     if not can_order(org):
         return _deny()
     try:
+        _guard(db, org, order_id)
         return ok(data=orders.send(db, _org_id(org), _user_id(org), order_id))
     except hosp.HospError as e:
         return _fail(e)
@@ -171,6 +189,7 @@ def order_settle(order_id: UUID, body: SettleIn, db=Depends(get_supabase), org=D
     if not can_order(org):
         return _deny()
     try:
+        _guard(db, org, order_id)
         return ok(data=orders.settle(db, _org_id(org), _user_id(org), order_id, body.model_dump(mode="json")))
     except hosp.HospError as e:
         return _fail(e)
@@ -181,6 +200,7 @@ def order_deliver(order_id: UUID, db=Depends(get_supabase), org=Depends(get_curr
     if not can_order(org):
         return _deny()
     try:
+        _guard(db, org, order_id)
         return ok(data=orders.deliver(db, _org_id(org), _user_id(org), order_id))
     except hosp.HospError as e:
         return _fail(e)
@@ -191,17 +211,19 @@ def order_void(order_id: UUID, body: ReasonIn, db=Depends(get_supabase), org=Dep
     if not can_order(org):
         return _deny()
     try:
+        _guard(db, org, order_id)
         return ok(data=orders.void_order(db, _org_id(org), _user_id(org), order_id, body.reason))
     except hosp.HospError as e:
         return _fail(e)
 
 
 @router.get("/hospitality/properties/{property_id}/kitchen")
-def kitchen(property_id: UUID, place: Literal["kitchen", "bar"] = Query("kitchen"), db=Depends(get_supabase), org=Depends(get_current_org)):
+def kitchen(property_id: UUID, place: Literal["kitchen", "bar"] = Query("kitchen"), point_id: Optional[UUID] = Query(None),
+            db=Depends(get_supabase), org=Depends(get_current_org)):
     if not can_kitchen(org):
         return _deny()
     try:
-        return ok(data=orders.kitchen(db, _org_id(org), property_id, place))
+        return ok(data=orders.kitchen(db, _org_id(org), property_id, place, point_id, sp.access(db, org, property_id)))
     except hosp.HospError as e:
         return _fail(e)
 
@@ -226,7 +248,7 @@ def guest_orders(property_id: UUID, db=Depends(get_supabase), org=Depends(get_cu
     if not can_order(org):
         return _deny()
     try:
-        return ok(data=roomorder.waiting(db, _org_id(org), property_id))
+        return ok(data=roomorder.waiting(db, _org_id(org), property_id, sp.access(db, org, property_id)))
     except hosp.HospError as e:
         return _fail(e)
 
@@ -236,6 +258,8 @@ def guest_order_confirm(order_id: UUID, db=Depends(get_supabase), org=Depends(ge
     if not can_order(org):
         return _deny()
     try:
+        o = roomorder._mine(db, _org_id(org), order_id)
+        roomorder.check_access(db, _org_id(org), order_id, sp.access(db, org, o["property_id"]))
         return ok(data=roomorder.confirm(db, _org_id(org), _user_id(org), order_id))
     except hosp.HospError as e:
         return _fail(e)
@@ -246,6 +270,8 @@ def guest_order_decline(order_id: UUID, body: DeclineIn, db=Depends(get_supabase
     if not can_order(org):
         return _deny()
     try:
+        o = roomorder._mine(db, _org_id(org), order_id)
+        roomorder.check_access(db, _org_id(org), order_id, sp.access(db, org, o["property_id"]))
         return ok(data=roomorder.decline(db, _org_id(org), _user_id(org), order_id, body.reason))
     except hosp.HospError as e:
         return _fail(e)

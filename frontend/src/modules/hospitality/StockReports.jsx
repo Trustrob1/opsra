@@ -8,7 +8,7 @@ import { ds } from '../../utils/ds'
 import { pill } from './tabPill'
 import { card, lab, inp, btnP, btnG, disabled, nairaShort } from '../inventory/stockUi'
 import {
-  getStockValue, getWastage, getStockTrail, getStocktakes, getReconciliation, startStocktake, getStocktake, saveStocktakeCounts, finishStocktake, cancelStocktake, hospError,
+  getStockValue, getWastage, getStockTrail, getStocktakes, getReconciliation, getSalesPoints, startStocktake, getStocktake, saveStocktakeCounts, finishStocktake, cancelStocktake, hospError,
 } from '../../services/hospitality.service'
 
 const tap = { minHeight: 44 }
@@ -42,7 +42,7 @@ function ValueTab({ property, setErr }) {
       </div>}
       {d.items.length === 0 ? <div style={{ ...card, color: ds.gray }}>No stock in the kitchen, bar or housekeeping store yet.</div>
         : <div style={card}><Table head={money ? ['Item', 'Where', 'In stock', 'Cost each', 'Worth'] : ['Item', 'Where', 'In stock']}
-          rows={d.items.map((r) => [r.label, KIND[r.kind], r.on_hand_label, ...(money ? [r.cost_each === null ? 'not set' : `₦${r.cost_each}`, r.value === null ? '—' : nairaShort(r.value)] : [])])} /></div>}
+          rows={d.items.map((r) => [r.label, r.place || KIND[r.kind], r.on_hand_label, ...(money ? [r.cost_each === null ? 'not set' : `₦${r.cost_each}`, r.value === null ? '—' : nairaShort(r.value)] : [])])} /></div>}
       {!money && <div style={{ color: ds.gray, fontSize: 13.5 }}>Values are shown to managers only.</div>}
     </div>
   )
@@ -122,7 +122,7 @@ function CountSheet({ property, id, setErr, onClose }) {
   return (
     <div style={{ ...card, display: 'grid', gap: 10 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-        <div><b style={{ color: ds.dark }}>{KIND[c.kind]} count</b> <span style={{ color: ds.gray, fontSize: 13.5 }}>· {open ? 'in progress' : c.status === 'finished' ? `finished ${when(c.finished_at)}` : 'cancelled'} · started {when(c.started_at)}{c.started_by_name ? ` by ${c.started_by_name}` : ''}</span></div>
+        <div><b style={{ color: ds.dark }}>{KIND[c.kind]} count{c.location_name ? ` · ${c.location_name}` : ''}</b> <span style={{ color: ds.gray, fontSize: 13.5 }}>· {open ? 'in progress' : c.status === 'finished' ? `finished ${when(c.finished_at)}` : 'cancelled'} · started {when(c.started_at)}{c.started_by_name ? ` by ${c.started_by_name}` : ''}</span></div>
         <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={onClose}>Back</button>
       </div>
       {open && <div style={{ color: ds.gray, fontSize: 13.5 }}>Count what is really on the shelf. Leave a line blank if you did not count it, and it stays as it is. Nothing changes until you finish the count.</div>}
@@ -166,9 +166,13 @@ function StocktakeTab({ property, setErr }) {
   const [list, setList] = useState(null)
   const [openId, setOpenId] = useState('')
   const [busy, setBusy] = useState(false)
+  const [own, setOwn] = useState([])                    // sales points that keep their own bar or kitchen stock
+  useEffect(() => { getSalesPoints(property.id).then((d) => setOwn((d?.points || []).flatMap((p) => [
+    ...(p.drinks_source === 'own' ? [['drink', p.id, `Count the ${p.name} bar`]] : []),
+    ...(p.food_source === 'own' ? [['ingredient', p.id, `Count the ${p.name} kitchen`]] : [])]))).catch(() => setOwn([])) }, [property.id])
   const load = useCallback(() => getStocktakes(property.id).then(setList).catch((e) => setErr(hospError(e))), [property.id, setErr])
   useEffect(() => { load() }, [load])
-  const begin = async (kind) => { setBusy(true); setErr(''); try { const c = await startStocktake(property.id, kind); setOpenId(c.id); load() } catch (e) { setErr(hospError(e)) } finally { setBusy(false) } }
+  const begin = async (kind, pointId) => { setBusy(true); setErr(''); try { const c = await startStocktake(property.id, kind, pointId); setOpenId(c.id); load() } catch (e) { setErr(hospError(e)) } finally { setBusy(false) } }
   if (openId) return <CountSheet key={openId} property={property} id={openId} setErr={setErr} onClose={() => { setOpenId(''); load() }} />
   if (!list) return <div style={{ color: ds.gray }}>Loading…</div>
   return (
@@ -176,7 +180,7 @@ function StocktakeTab({ property, setErr }) {
       <div style={{ ...card, display: 'grid', gap: 8 }}>
         <div style={lab}>Start a count</div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {[['drink', 'Count the bar'], ['ingredient', 'Count the kitchen'], ['consumable', 'Count the housekeeping store']].map(([k, l]) => <button key={k} type="button" style={disabled({ ...btnG, ...tap }, busy)} disabled={busy} onClick={() => begin(k)}>{l}</button>)}
+          {[['drink', null, own.length ? 'Count the main bar' : 'Count the bar'], ['ingredient', null, own.length ? 'Count the main kitchen' : 'Count the kitchen'], ['consumable', null, 'Count the housekeeping store'], ...own].map(([k, pid, l]) => <button key={`${k}${pid || ''}`} type="button" style={disabled({ ...btnG, ...tap }, busy)} disabled={busy} onClick={() => begin(k, pid)}>{l}</button>)}
         </div>
         <div style={{ color: ds.gray, fontSize: 13.5 }}>Each place is counted on its own. When you finish, the screen shows what was short or over, and what it cost.</div>
       </div>
@@ -184,7 +188,7 @@ function StocktakeTab({ property, setErr }) {
         <div style={card}><div style={lab}>Earlier counts</div>
           {list.items.map((r, i) => (
             <button key={r.id} type="button" onClick={() => setOpenId(r.id)} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, width: '100%', textAlign: 'left', background: 'none', border: 'none', borderTop: i ? `1px solid ${ds.border}` : 'none', padding: '10px 0', cursor: 'pointer', fontFamily: ds.fontDm, fontSize: 14, color: ds.dark, minHeight: 44 }}>
-              <span><b>{KIND[r.kind]}</b> · {when(r.started_at)}</span>
+              <span><b>{r.place || KIND[r.kind]}</b> · {when(r.started_at)}</span>
               <span style={{ color: ds.gray }}>{r.status === 'open' ? `in progress · ${r.counted_lines}/${r.total_lines} counted` : r.status === 'finished' ? `finished · ${r.adjusted || 0} corrected` : 'cancelled'}</span></button>))}</div>)}
     </div>
   )

@@ -39,6 +39,7 @@ from app.services import hospitality_stock_report_service as hsr
 from app.services import inventory_service as stock
 from app.services import plan_gate_service as plan_gate
 from app.services import restaurant_service as rest
+from app.services import sales_points_service as sp
 
 router = APIRouter(dependencies=[Depends(plan_gate.require("hospitality"))])
 
@@ -72,6 +73,7 @@ class ItemEditIn(_Strict):
 
 
 class ItemReceiveIn(_Strict):
+    point_id: Optional[UUID] = None             # into a sales point's own bar or kitchen
     product_id: UUID
     quantity: Num
     unit: Optional[Literal["pcs", "g", "kg", "ml", "l", "pack"]] = None
@@ -97,7 +99,26 @@ class MenuIn(_Strict):
     recipe: Optional[List[RecipeLineIn]] = Field(None, max_length=30)
 
 
+class RoomOrdersIn(_Strict):
+    food_point_id: Optional[UUID] = None
+    drinks_point_id: Optional[UUID] = None
+
+
+class MoveStockIn(_Strict):
+    point_id: UUID
+    product_id: UUID
+    quantity: Num
+    unit: Optional[Literal["pcs", "g", "kg", "ml", "l", "pack"]] = None
+    back: bool = False
+
+
 class SectionIn(_Strict):
+    drinks_source: Optional[Literal["main", "own"]] = None
+    food_source: Optional[Literal["main", "own"]] = None
+    bar_location_id: Optional[UUID] = None
+    kitchen_location_id: Optional[UUID] = None
+    staff_mode: Optional[Literal["all", "chosen"]] = None
+    staff_ids: Optional[List[UUID]] = Field(None, max_length=200)
     name: Optional[str] = Field(None, max_length=40)
     is_active: Optional[bool] = None
     position: Optional[int] = Field(None, ge=0, le=1000)
@@ -132,11 +153,11 @@ def _dump(model: BaseModel) -> dict:
 
 @router.get("/hospitality/properties/{property_id}/stock-items")
 def stock_items(property_id: UUID, kind: Optional[Literal["ingredient", "drink", "consumable"]] = Query(None),
-                archived: bool = Query(False), db=Depends(get_supabase), org=Depends(get_current_org)):
+                archived: bool = Query(False), point_id: Optional[UUID] = Query(None), db=Depends(get_supabase), org=Depends(get_current_org)):
     if not (can_stock(org) or _perms(org).get("kitchen") is True or _perms(org).get("pos_cashier") is True):
         return _deny()
     try:
-        return ok(data=hs.list_items(db, _org_id(org), property_id, kind, archived=archived))
+        return ok(data=hs.list_items(db, _org_id(org), property_id, kind, archived=archived, point_id=point_id))
     except hosp.HospError as e:
         return _fail(e)
 
@@ -329,6 +350,7 @@ def stock_batch_write_off(batch_id: UUID, db=Depends(get_supabase), org=Depends(
 
 # ── HOSP-5b: stock value, wastage, where it went, stocktakes ─────────────────────────────────────
 class StocktakeNewIn(_Strict):
+    point_id: Optional[UUID] = None
     kind: Literal["ingredient", "drink", "consumable"]
 
 
@@ -373,7 +395,7 @@ def stocktakes(property_id: UUID, db=Depends(get_supabase), org=Depends(get_curr
 
 @router.post("/hospitality/properties/{property_id}/stocktakes")
 def stocktake_new(property_id: UUID, body: StocktakeNewIn, db=Depends(get_supabase), org=Depends(get_current_org)):
-    return _guarded(hsr.stocktake_start, org, db, _org_id(org), _user_id(org), property_id, body.kind)
+    return _guarded(hsr.stocktake_start, org, db, _org_id(org), _user_id(org), property_id, body.kind, body.point_id)
 
 
 @router.get("/hospitality/properties/{property_id}/stocktakes/{count_id}")
@@ -400,3 +422,34 @@ def stocktake_cancel(property_id: UUID, count_id: UUID, db=Depends(get_supabase)
 @router.get("/hospitality/properties/{property_id}/reconciliation")
 def reconciliation(property_id: UUID, day: Optional[date] = Query(None), db=Depends(get_supabase), org=Depends(get_current_org)):
     return _guarded(recon.reconcile, org, db, _org_id(org), property_id, day, hosp.can_manage(org))
+
+
+# ---------------------------------------------------------------- POS-1: sales points
+@router.get("/hospitality/properties/{property_id}/sales-points")
+def sales_points(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not (hosp.hotel_staff(org) or can_stock(org) or _perms(org).get("pos_cashier") is True or _perms(org).get("kitchen") is True):
+        return _deny()
+    try:
+        return ok(data=sp.overview(db, org, property_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.put("/hospitality/properties/{property_id}/room-orders")
+def room_orders(property_id: UUID, body: RoomOrdersIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return _deny()
+    try:
+        return ok(data=sp.set_room_orders(db, org, property_id, _dump(body)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/properties/{property_id}/stock-moves")
+def stock_move(property_id: UUID, body: MoveStockIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_stock(org):
+        return _deny()
+    try:
+        return ok(data=sp.move_stock(db, _org_id(org), _user_id(org), property_id, body.point_id, body.product_id, body.quantity, body.unit, body.back))
+    except hosp.HospError as e:
+        return _fail(e)

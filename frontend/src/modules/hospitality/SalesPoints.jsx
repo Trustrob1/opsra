@@ -1,0 +1,164 @@
+/**
+ * frontend/src/modules/hospitality/SalesPoints.jsx
+ * POS-1 — Restaurant & Bar › Setup › Sales points: each place the hotel sells from, where its drinks and food are made
+ * (the main bar / kitchen, or its own with its own stock place), who may sell there, and where room orders are made.
+ */
+import { useCallback, useEffect, useState } from 'react'
+import { MapPin, Martini, CookingPot, Plus, Pencil, X } from 'lucide-react'
+import { ds } from '../../utils/ds'
+import { useIsMobile } from '../../hooks/useIsMobile'
+import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
+import { getSalesPoints, getMenu, createSection, updateSection, setRoomOrders, hospError, hospErrorField } from '../../services/hospitality.service'
+import { getLocations } from '../../services/inventory.service'
+import { HAIR, BLUE_INK, BLUE_SOFT } from './toolbarStyles'
+
+const tap = { minHeight: 44 }
+const EMPTY = { name: '', drinks_source: 'main', bar_location_id: '', food_source: 'main', kitchen_location_id: '', staff_mode: 'all', staff_ids: [] }
+const btnIcon = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }
+
+function Choice({ name, value, current, onPick, title, sub, off }) {
+  const on = value === current
+  return (
+    <label style={{ flex: 1, display: 'flex', gap: 9, alignItems: 'flex-start', padding: '10px 12px', border: `1.5px solid ${on ? ds.teal : ds.border}`, borderRadius: 10, background: on ? BLUE_SOFT : '#fff', cursor: off ? 'default' : 'pointer', fontSize: 14 }}>
+      <input type="radio" name={name} checked={on} disabled={off} onChange={() => onPick(value)} style={{ marginTop: 3 }} />
+      <span><b style={{ color: ds.dark }}>{title}</b>{sub && <span style={{ display: 'block', fontSize: 12.5, color: ds.gray }}>{sub}</span>}</span>
+    </label>)
+}
+
+function Editor({ property, point, staff, locations, priced, onClose, onSaved, onPrices }) {
+  const phone = useIsMobile()
+  const [f, setF] = useState(() => ({ ...EMPTY, ...(point ? { ...point, bar_location_id: point.bar_location_id || '', kitchen_location_id: point.kitchen_location_id || '' } : {}) }))
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [field, setField] = useState('')
+  const set = (patch) => { setF((x) => ({ ...x, ...patch })); setErr(''); setField('') }
+  const bad = (k) => (field === k ? { borderColor: '#C53030' } : {})
+  const toggle = (id) => set({ staff_ids: f.staff_ids.includes(id) ? f.staff_ids.filter((x) => x !== id) : [...f.staff_ids, id] })
+  const save = async (extra) => {
+    setBusy(true); setErr(''); setField('')
+    const body = extra || {
+      name: f.name.trim(), drinks_source: f.drinks_source, food_source: f.food_source, staff_mode: f.staff_mode, staff_ids: f.staff_ids,
+      bar_location_id: f.drinks_source === 'own' ? f.bar_location_id || null : null,
+      kitchen_location_id: f.food_source === 'own' ? f.kitchen_location_id || null : null,
+    }
+    try { if (point) await updateSection(point.id, body); else await createSection(property.id, body); onSaved() }
+    catch (e) { setErr(hospError(e)); setField(hospErrorField(e) || '') } finally { setBusy(false) }
+  }
+  const place = (idp, label, key) => (
+    <div><label style={lab} htmlFor={idp}>{label}</label>
+      <select id={idp} style={{ ...inp, ...tap, ...bad(key) }} value={f[key]} onChange={(e) => set({ [key]: e.target.value })}>
+        <option value="">Choose a stock place…</option>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select>
+      {locations.length < 2 && <div style={{ color: ds.gray, fontSize: 13, marginTop: 4 }}>Add another stock place under Inventory first.</div>}</div>)
+  return (
+    <div style={{ position: 'fixed', inset: 0, zIndex: ds.z.modal + 1, background: 'rgba(15,27,45,.45)', display: 'flex', justifyContent: 'flex-end', alignItems: phone ? 'flex-end' : 'stretch' }}>
+      <div role="dialog" aria-modal="true" aria-label={point ? `Edit ${point.name}` : 'New sales point'} onKeyDown={(e) => { if (e.key === 'Escape') onClose() }}
+        style={{ background: '#fff', width: phone ? '100%' : 460, maxHeight: phone ? '92dvh' : '100%', overflowY: 'auto', boxSizing: 'border-box', borderRadius: phone ? '18px 18px 0 0' : 0, padding: 20, display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+          <h2 style={{ margin: 0, fontSize: 19, color: ds.dark }}>{point ? point.name : 'New sales point'}</h2>
+          <button type="button" style={{ ...btnG, ...btnIcon, minWidth: 44, minHeight: 44, padding: 0 }} aria-label="Close" onClick={onClose}><X size={18} aria-hidden="true" /></button>
+        </div>
+        {err && <div style={errBox} role="alert">{err}</div>}
+        <div><label style={lab} htmlFor="sp-name">Name</label>
+          <input id="sp-name" style={{ ...inp, ...tap, ...bad('name') }} maxLength={40} placeholder="e.g. Lounge, Rooftop, Poolside" value={f.name} onChange={(e) => set({ name: e.target.value })} /></div>
+        <div><div style={{ ...lab, marginBottom: 4 }}>Drinks come from</div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <Choice name="sp-drinks" value="main" current={f.drinks_source} onPick={(v) => set({ drinks_source: v })} title="Main bar" sub="Shares its stock" />
+            <Choice name="sp-drinks" value="own" current={f.drinks_source} onPick={(v) => set({ drinks_source: v })} title="Its own bar" sub="Own stock and ticket screen" />
+          </div></div>
+        {f.drinks_source === 'own' && place('sp-bar', 'Drinks are kept at', 'bar_location_id')}
+        <div><div style={{ ...lab, marginBottom: 4 }}>Food comes from</div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <Choice name="sp-food" value="main" current={f.food_source} onPick={(v) => set({ food_source: v })} title="Main kitchen" sub="Shares its stock" />
+            <Choice name="sp-food" value="own" current={f.food_source} onPick={(v) => set({ food_source: v })} title="Its own kitchen" sub="Own stock and ticket screen" />
+          </div></div>
+        {f.food_source === 'own' && place('sp-kit', 'Ingredients are kept at', 'kitchen_location_id')}
+        <div><div style={{ ...lab, marginBottom: 4 }}>Who can sell here</div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <Choice name="sp-who" value="all" current={f.staff_mode} onPick={(v) => set({ staff_mode: v })} title="All staff" />
+            <Choice name="sp-who" value="chosen" current={f.staff_mode} onPick={(v) => set({ staff_mode: v })} title="Only chosen staff" />
+          </div></div>
+        {f.staff_mode === 'chosen' && (
+          <div style={{ border: `1px solid ${field === 'staff_ids' ? '#C53030' : ds.border}`, borderRadius: 10, padding: '4px 12px', maxHeight: 200, overflowY: 'auto' }}>
+            {staff.length === 0 && <div style={{ color: ds.gray, fontSize: 14, padding: '8px 0' }}>No staff with a front desk, cashier or kitchen role yet.</div>}
+            {staff.map((u) => (
+              <label key={u.id} style={{ display: 'flex', gap: 10, alignItems: 'center', minHeight: 40, fontSize: 14, color: ds.dark }}>
+                <input type="checkbox" checked={f.staff_ids.includes(u.id)} onChange={() => toggle(u.id)} />{u.name}</label>))}
+          </div>)}
+        {f.staff_mode === 'chosen' && <div style={{ color: ds.gray, fontSize: 13 }}>People you choose see only the sales points they are chosen for, and take no room orders. Managers see everything.</div>}
+        {point && <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+          <span style={{ fontSize: 14, color: ds.dark }}>{priced ? `${priced} item${priced === 1 ? '' : 's'} priced differently` : 'Uses the menu prices'}</span>
+          <button type="button" style={{ ...btnG, ...btnIcon, minHeight: 40 }} onClick={onPrices}><Pencil size={15} aria-hidden="true" />Change prices on the Menu tab</button></div>}
+        <div style={{ display: 'flex', gap: 8, marginTop: 'auto', flexWrap: 'wrap' }}>
+          <button type="button" style={disabled({ ...btnP, ...tap, flex: 1 }, busy || !f.name.trim())} disabled={busy || !f.name.trim()} onClick={() => save()}>{busy ? 'Saving…' : 'Save'}</button>
+          {point && <button type="button" style={{ ...btnG, ...tap }} disabled={busy} onClick={() => save({ is_active: !point.is_active })}>{point.is_active ? 'Hide' : 'Show'}</button>}
+          <button type="button" style={{ ...btnG, ...tap }} onClick={onClose}>Cancel</button>
+        </div>
+      </div>
+    </div>)
+}
+
+export default function SalesPoints({ property, setErr, onPrices }) {
+  const phone = useIsMobile()
+  const [data, setData] = useState(null)
+  const [locations, setLocations] = useState([])
+  const [menu, setMenu] = useState([])
+  const [edit, setEdit] = useState(null)          // null | 'new' | point
+  const load = useCallback(() => { getSalesPoints(property.id).then(setData).catch((e) => setErr(hospError(e))) }, [property.id, setErr])
+  useEffect(() => { load() }, [load])
+  useEffect(() => {
+    getLocations().then((r) => setLocations((r?.locations || []).filter((l) => l.is_active !== false))).catch(() => setLocations([]))
+    getMenu(property.id, true).then(setMenu).catch(() => setMenu([]))
+  }, [property.id])
+  if (!data) return <div style={{ color: ds.gray }}>Loading…</div>
+  const priced = (id) => menu.filter((m) => m.section_prices?.[id]).length
+  const placeName = (id) => locations.find((l) => l.id === id)?.name
+  const own = (p, key) => p[key] === 'own'
+  const source = (p, kind) => {
+    const isBar = kind === 'bar'
+    const Icon = isBar ? Martini : CookingPot
+    const mine = own(p, isBar ? 'drinks_source' : 'food_source')
+    return (
+      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13.5, color: ds.dark }}>
+        <Icon size={15} aria-hidden="true" color={mine ? BLUE_INK : ds.gray} />
+        {mine ? <><b style={{ color: BLUE_INK }}>{isBar ? 'Own bar' : 'Own kitchen'}</b><span style={{ color: ds.gray }}>{placeName(isBar ? p.bar_location_id : p.kitchen_location_id)}</span></> : `Main ${kind}`}
+      </span>)
+  }
+  const roomChoice = (key, column, label, place) => {
+    const options = data.points.filter((p) => p.is_active && p[column] === 'own')
+    return (
+      <div style={{ flex: 1, minWidth: 180 }}><label style={lab} htmlFor={`ro-${key}`}>{label}</label>
+        <select id={`ro-${key}`} style={{ ...inp, ...tap }} value={(key === 'food_point_id' ? data.room_food_point_id : data.room_drinks_point_id) || ''}
+          onChange={(e) => setRoomOrders(property.id, { food_point_id: data.room_food_point_id || null, drinks_point_id: data.room_drinks_point_id || null, [key]: e.target.value || null }).then(setData).catch((x) => setErr(hospError(x)))}>
+          <option value="">Main {place}</option>{options.map((p) => <option key={p.id} value={p.id}>{p.name} {place}</option>)}</select></div>)
+  }
+  return (
+    <div style={{ display: 'grid', gap: 12 }}>
+      <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center', flexWrap: 'wrap', padding: '14px 16px', borderBottom: `1px solid ${ds.border}` }}>
+          <div><b style={{ fontSize: 16, color: ds.dark }}>Sales points</b><div style={{ fontSize: 13, color: ds.gray }}>Each place you sell from, and where its orders are made.</div></div>
+          <button type="button" style={{ ...btnP, ...btnIcon, ...tap }} onClick={() => setEdit('new')}><Plus size={16} aria-hidden="true" />Add sales point</button>
+        </div>
+        {data.points.length === 0 && <p style={{ color: ds.gray, margin: 0, padding: 16 }}>No sales points yet. Add one for each place you sell from, such as the restaurant, the lounge or the rooftop. Without any, everything uses the menu prices and the main kitchen and bar.</p>}
+        {data.points.map((p) => (
+          <div key={p.id} style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', padding: '12px 16px', borderBottom: `1px solid ${HAIR}`, opacity: p.is_active ? 1 : 0.55 }}>
+            <MapPin size={18} aria-hidden="true" color={ds.gray} />
+            <div style={{ flex: '1 1 140px', minWidth: 0 }}><b style={{ color: ds.dark }}>{p.name}</b>
+              <div style={{ fontSize: 12.5, color: ds.gray }}>{p.tables} table{p.tables === 1 ? '' : 's'} · {p.staff_mode === 'chosen' ? `${p.staff_ids.length} chosen staff` : 'All staff'}{!p.is_active ? ' · Hidden' : ''}</div></div>
+            <div style={{ flex: phone ? '1 1 100%' : '0 0 200px' }}>{source(p, 'bar')}</div>
+            <div style={{ flex: phone ? '1 1 100%' : '0 0 200px' }}>{source(p, 'kitchen')}</div>
+            <button type="button" style={{ ...btnG, ...btnIcon, minHeight: 40 }} onClick={() => setEdit(p)} aria-label={`Edit ${p.name}`}><Pencil size={15} aria-hidden="true" />Edit</button>
+          </div>))}
+      </div>
+      {data.points.some((p) => p.drinks_source === 'own' || p.food_source === 'own') && (
+        <div style={{ ...card, padding: 14 }}>
+          <b style={{ color: ds.dark }}>Room orders</b>
+          <div style={{ fontSize: 13, color: ds.gray, margin: '2px 0 8px' }}>Orders taken for a guest&apos;s room are made here.</div>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            {roomChoice('food_point_id', 'food_source', 'Food comes from', 'kitchen')}
+            {roomChoice('drinks_point_id', 'drinks_source', 'Drinks come from', 'bar')}
+          </div>
+        </div>)}
+      {edit && <Editor key={edit.id || 'new'} property={property} point={edit === 'new' ? null : edit} staff={data.staff || []} locations={locations} priced={edit === 'new' ? 0 : priced(edit.id)}
+        onClose={() => setEdit(null)} onSaved={() => { setEdit(null); load() }} onPrices={onPrices} />}
+    </div>)
+}

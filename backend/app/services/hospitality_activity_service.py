@@ -23,6 +23,8 @@ from typing import Any, Optional
 from app.services import hospitality_service as hosp
 from app.services import orders_service as orders
 from app.services import reservation_service as rs
+from app.services import sales_points_service as sp
+from app.services import hospitality_roomorder_service as roomorder
 
 logger = logging.getLogger(__name__)
 MAX_HISTORY = 300
@@ -39,13 +41,13 @@ def _count(db, table: str, org_id: str, prop_id: str, **eq) -> int:
     return len(rs._rows(q.execute()))
 
 
-def _kitchen_counts(db, org_id: str, pid: str) -> dict:
+def _kitchen_counts(db, org_id: str, pid: str, acc: sp.Access = sp.ALL) -> dict:
     """Tickets with something not started or still being cooked, per kitchen and bar. Two light queries, no ticket building."""
     lines = rs._rows(db.table("pos_order_lines").select("order_id, outlet, status").eq("org_id", org_id).in_("status", ["sent", "preparing"]).execute())
     if not lines:
         return {"kitchen": 0, "bar": 0}
-    mine = {str(o["id"]) for o in rs._rows(db.table("pos_orders").select("id, status").eq("org_id", org_id).eq("property_id", pid)
-                                          .in_("id", sorted({str(ln["order_id"]) for ln in lines})).execute()) if o.get("status") != "void"}
+    mine = {str(o["id"]) for o in rs._rows(db.table("pos_orders").select("id, status, outlet, section_id").eq("org_id", org_id).eq("property_id", pid)
+                                          .in_("id", sorted({str(ln["order_id"]) for ln in lines})).execute()) if o.get("status") != "void" and sp.order_allowed(acc, o)}
     out = {"kitchen": set(), "bar": set()}
     for ln in lines:
         if str(ln["order_id"]) in mine:
@@ -53,17 +55,18 @@ def _kitchen_counts(db, org_id: str, pid: str) -> dict:
     return {k: len(v) for k, v in out.items()}
 
 
-def _compute(db, org_id: str, pid: str, orders_on: bool, kitchen_on: bool, desk_on: bool, hk_on: bool) -> dict:
+def _compute(db, org_id: str, pid: str, orders_on: bool, kitchen_on: bool, desk_on: bool, hk_on: bool, acc: sp.Access = sp.ALL) -> dict:
     out = {"guest_orders": 0, "table_calls": 0, "kitchen": 0, "bar": 0, "desk_requests": 0, "reception_calls": 0, "hk_requests": 0, "minibar_asks": 0,
            "discount_approvals": 0, "group_holds_ended": 0, "late_arrivals": 0}
     calls = None
     if orders_on or desk_on:                                  # one read of the open calls serves both counts
         calls = rs._rows(db.table("hotel_guest_calls").select("kind").eq("org_id", org_id).eq("property_id", pid).eq("status", "open").execute())
     if orders_on:
-        out["guest_orders"] = _count(db, "hotel_guest_orders", org_id, pid, status="waiting")
+        out["guest_orders"] = (_count(db, "hotel_guest_orders", org_id, pid, status="waiting") if acc.points is None
+                               else len(roomorder.waiting(db, org_id, pid, acc)))
         out["table_calls"] = len([c for c in calls if c["kind"] in ("waiter", "bill")])
     if kitchen_on:
-        out.update(_kitchen_counts(db, org_id, pid))
+        out.update(_kitchen_counts(db, org_id, pid, acc))
     if desk_on:
         out["reception_calls"] = len([c for c in calls if c["kind"] == "reception"])
     if desk_on or hk_on:                                      # one read of the open requests serves both counts
@@ -86,15 +89,15 @@ def _compute(db, org_id: str, pid: str, orders_on: bool, kitchen_on: bool, desk_
     return out
 
 
-def pending(db, org_id: str, property_id: Any, *, orders_on: bool, kitchen_on: bool, desk_on: bool, hk_on: bool) -> dict:
+def pending(db, org_id: str, property_id: Any, *, orders_on: bool, kitchen_on: bool, desk_on: bool, hk_on: bool, acc: sp.Access = sp.ALL) -> dict:
     prop = hosp._property(db, org_id, property_id)
     pid = str(prop["id"])
-    key = (org_id, pid, orders_on, kitchen_on, desk_on, hk_on)
+    key = (org_id, pid, orders_on, kitchen_on, desk_on, hk_on, acc)
     hit = _CACHE.get(key)
     now = time.monotonic()
     if hit and now - hit[0] < CACHE_SECONDS:
         return dict(hit[1])
-    out = _compute(db, org_id, pid, orders_on, kitchen_on, desk_on, hk_on)
+    out = _compute(db, org_id, pid, orders_on, kitchen_on, desk_on, hk_on, acc)
     if len(_CACHE) > 500:                                      # never grows without limit
         _CACHE.clear()
     _CACHE[key] = (now, out)
@@ -121,13 +124,14 @@ def _stage(order: dict, lines: list) -> str:
     return STAGE[min(sent)]
 
 
-def history(db, org_id: str, property_id: Any, status: str = "all", days: int = 7, q: str = "") -> list:
+def history(db, org_id: str, property_id: Any, status: str = "all", days: int = 7, q: str = "", acc: sp.Access = sp.ALL) -> list:
     prop = hosp._property(db, org_id, property_id)
     if status not in ("all", "open", "fulfilled", "cancelled"):
         raise orders._bad("Choose all, open, fulfilled or cancelled.", "status")
     days = max(1, min(int(days or 7), 90))
     since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
     rows = rs._rows(db.table("pos_orders").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"])).gt("opened_at", since).order("opened_at", desc=True).limit(MAX_HISTORY).execute())
+    rows = [r for r in rows if sp.order_allowed(acc, r)]
     rows.sort(key=lambda r: str(r.get("opened_at")), reverse=True)
     needle = (q or "").strip().lower()
     if needle:

@@ -6,7 +6,7 @@
  * orders; kitchen staff see tickets. Managers change the menu and tables; managers and the storekeeper add stock.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { Settings, UtensilsCrossed, LayoutGrid, Table2 } from 'lucide-react'
+import { Settings, UtensilsCrossed, MapPin, Table2, ShoppingBag, History, ChefHat, Package, BarChart3, ArrowRightLeft } from 'lucide-react'
 import { pill } from './tabPill'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -18,13 +18,14 @@ import GuestCalls from './GuestCalls'
 import OrderHistory from './OrderHistory'
 import usePending from './usePending'
 import SetupShell from './SetupShell'
+import SalesPoints from './SalesPoints'
 import { Badge } from './PendingBadge'
 import { ExpiryPanel, PackFields } from './StockExtras'
 import { StockReports, TrailPanel } from './StockReports'
 import { packBody, packFromItem, emptyPack } from './stockPack'
 import {
   getOverview, getProperties, uploadMenuPhoto, removeMenuPhoto, getStockItems, createStockItem, receiveStockItem, updateStockItem, archiveStockItem, restoreStockItem, getMenu, createMenuItem, updateMenuItem,
-  getTables, createTable, updateTable, getSections, createSection, updateSection, setSectionPrices, hospError, hospErrorField, toKobo, toNaira,
+  getTables, createTable, updateTable, getSections, setSectionPrices, getSalesPoints, moveStock, hospError, hospErrorField, toKobo, toNaira,
 } from '../../services/hospitality.service'
 
 const tap = { minHeight: 44 }
@@ -58,7 +59,12 @@ function StockTab({ property, canStock, setErr }) {
   const [edPk, setEdPk] = useState(emptyPack('g'))
   const [confirmId, setConfirmId] = useState('')
   const [trailFor, setTrailFor] = useState('')
-  const load = useCallback(() => { setItems(null); getStockItems(property.id, undefined, view === 'archived').then(setItems).catch((e) => setErr(hospError(e))) }, [property.id, setErr, view])
+  const [at, setAt] = useState('')                      // '' = main kitchen, bar and store; else a sales point with its own
+  const [ownPoints, setOwnPoints] = useState([])
+  const [moveFor, setMoveFor] = useState('')            // `${product_id}:to` | `${product_id}:back`
+  const [mv, setMv] = useState({ qty: '', unit: '' })
+  useEffect(() => { getSalesPoints(property.id).then((d) => setOwnPoints((d?.points || []).filter((p) => p.drinks_source === 'own' || p.food_source === 'own'))).catch(() => setOwnPoints([])) }, [property.id])
+  const load = useCallback(() => { setItems(null); getStockItems(property.id, undefined, view === 'archived', at || null).then(setItems).catch((e) => setErr(hospError(e))) }, [property.id, setErr, view, at])
   useEffect(() => { load() }, [load])
   const run = async (fn, done) => { setBusy(true); setErr(''); setMsg(''); try { await fn(); done(); setBump((n) => n + 1); load() } catch (e) { setErr(hospError(e)) } finally { setBusy(false) } }
   const setUnit = (unit) => { setF((x) => ({ ...x, unit, qtyUnit: UNIT_CHOICES[unit][0][0] })); setPk(emptyPack(unit)) }
@@ -67,12 +73,21 @@ function StockTab({ property, canStock, setErr }) {
   const shown = items.filter((i) => i.kind !== 'consumable' && (filter === 'all' || i.kind === filter))
   const missing = [...new Set(items.filter((i) => !i.place_set).map((i) => i.place))]
   const cu = UNIT_CHOICES[f.unit]
+  const point = ownPoints.find((p) => p.id === at)
+  const unitsFor = (i) => [...(i.pack_size ? [['pack', `${i.pack_name} of ${i.pack_size}`]] : []), ...UNIT_CHOICES[i.unit]]
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       <div style={{ color: ds.gray, fontSize: 14 }}>Ingredients are kept in the kitchen, drinks at the bar, supplies in the housekeeping store. Set those places in Home › Setup › Hotel settings. These items are never for sale.</div>
       {msg && <div role="status" style={{ color: ds.tealDark, fontSize: 14 }}>{msg}</div>}
-      {view === 'active' && <ExpiryPanel property={property} canStock={canStock} setErr={setErr} refreshKey={bump} onChanged={load} />}
-      {canStock && (
+      {ownPoints.length > 0 && (
+        <div role="group" aria-label="Where the stock is kept" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {[{ id: '', name: 'Main kitchen and bar' }, ...ownPoints].map((p) => (
+            <button key={p.id || 'main'} type="button" aria-pressed={at === p.id} style={{ ...pill(at === p.id), display: 'inline-flex', alignItems: 'center', gap: 6 }}
+              onClick={() => { setAt(p.id); setView('active'); setAddFor(''); setMoveFor(''); setEditId(''); setConfirmId(''); setTrailFor(''); setMsg('') }}><MapPin size={14} aria-hidden="true" />{p.name}</button>))}
+        </div>)}
+      {point && <div style={{ color: ds.gray, fontSize: 14 }}>What {point.name} keeps itself. Move stock here from the main bar or kitchen, or add a delivery straight to it.</div>}
+      {view === 'active' && !at && <ExpiryPanel property={property} canStock={canStock} setErr={setErr} refreshKey={bump} onChanged={load} />}
+      {canStock && !at && (
         <div style={{ ...card, padding: 14 }}>
           <div style={{ ...lab, marginBottom: 8 }}>New stock item</div>
           <Row>
@@ -104,7 +119,7 @@ function StockTab({ property, canStock, setErr }) {
           <button key={k} type="button" aria-pressed={filter === k} style={{ ...pill(filter === k) }} onClick={() => setFilter(k)}>{v}</button>))}
       </div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-        {[['active', 'In use'], ['archived', 'Archived']].map(([k, v]) => (
+        {!at && [['active', 'In use'], ['archived', 'Archived']].map(([k, v]) => (
           <button key={k} type="button" aria-pressed={view === k} style={{ ...pill(view === k) }} onClick={() => { setView(k); setEditId(''); setConfirmId('') }}>{v}</button>))}
       </div>
       {shown.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>{view === 'archived' ? 'No archived items.' : 'Nothing here yet.'}</p> : shown.map((i) => (
@@ -116,7 +131,7 @@ function StockTab({ property, canStock, setErr }) {
           {(i.pack_size || i.next_expiry) && <div style={{ color: ds.gray, fontSize: 13.5, marginTop: 4 }}>
             {i.pack_size && i.packs !== null && `${i.packs} ${i.pack_name}${i.packs === 1 || /s$/i.test(i.pack_name) ? '' : 's'}${i.loose ? ` + ${i.loose}` : ''} (${i.pack_size} each)`}
             {i.pack_size && i.next_expiry && ' · '}{i.next_expiry && `next expiry ${i.next_expiry}`}</div>}
-          {canStock && i.place_set && trailFor !== i.product_id && <div style={{ marginTop: 8 }}><button type="button" style={{ ...btnG, minHeight: 36, fontSize: 13 }} onClick={() => setTrailFor(i.product_id)}>Where it went</button></div>}
+          {canStock && !at && i.place_set && trailFor !== i.product_id && <div style={{ marginTop: 8 }}><button type="button" style={{ ...btnG, minHeight: 36, fontSize: 13 }} onClick={() => setTrailFor(i.product_id)}>Where it went</button></div>}
           {trailFor === i.product_id && <TrailPanel property={property} item={i} setErr={setErr} onClose={() => setTrailFor('')} />}
           {canStock && view === 'archived' && (
             <div style={{ marginTop: 10 }}><button type="button" style={{ ...btnG, minHeight: 40 }} disabled={busy}
@@ -158,14 +173,27 @@ function StockTab({ property, canStock, setErr }) {
               {i.track_expiry && <div style={{ width: 140 }}><label style={lab} htmlFor={`rb-${i.product_id}`}>Batch no. (optional)</label>
                 <input id={`rb-${i.product_id}`} style={{ ...inp, ...tap }} maxLength={60} value={a.ref} onChange={(e) => setA({ ...a, ref: e.target.value })} /></div>}
               <button type="button" style={disabled({ ...btnP, ...tap }, busy || !Number(a.qty) || (i.track_expiry && !a.expiry))} disabled={busy || !Number(a.qty) || (i.track_expiry && !a.expiry)}
-                onClick={() => run(() => receiveStockItem(property.id, { product_id: i.product_id, quantity: a.qty, unit: a.unit, ...(a.cost ? { unit_cost: a.cost, cost_unit: a.unit } : {}), ...(i.track_expiry ? { expiry_date: a.expiry, ...(a.ref.trim() ? { batch_ref: a.ref.trim() } : {}) } : {}) }),
+                onClick={() => run(() => receiveStockItem(property.id, { ...(at ? { point_id: at } : {}), product_id: i.product_id, quantity: a.qty, unit: a.unit, ...(a.cost ? { unit_cost: a.cost, cost_unit: a.unit } : {}), ...(i.track_expiry ? { expiry_date: a.expiry, ...(a.ref.trim() ? { batch_ref: a.ref.trim() } : {}) } : {}) }),
                   () => { setMsg(`Added ${a.qty} ${a.unit === 'pack' ? i.pack_name : a.unit} to ${i.label}.`); setAddFor('') })}>Add stock</button>
               <button type="button" style={{ ...btnG, ...tap }} onClick={() => setAddFor('')}>Cancel</button>
             </Row></div>
           ) : <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setAddFor(i.product_id); setA({ qty: '', unit: i.pack_size ? 'pack' : UNIT_CHOICES[i.unit][0][0], cost: '', expiry: '', ref: '' }) }}>Add stock</button>
-            <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setEditId(i.product_id); setEd({ name: i.label, kind: i.kind, unit: i.unit }); setEdPk(packFromItem(i, i.unit)); setConfirmId('') }}>Edit</button>
-            <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setConfirmId(i.product_id); setEditId('') }}>Archive</button></div>)}
+            {at ? ['to', 'back'].map((dir) => (
+              <button key={dir} type="button" style={{ ...btnG, minHeight: 40, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                onClick={() => { setMoveFor(`${i.product_id}:${dir}`); setMv({ qty: '', unit: unitsFor(i)[0][0] }) }}><ArrowRightLeft size={15} aria-hidden="true" />{dir === 'to' ? `Move from main ${i.kind === 'drink' ? 'bar' : 'kitchen'}` : 'Send back'}</button>)) : <>
+              <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setEditId(i.product_id); setEd({ name: i.label, kind: i.kind, unit: i.unit }); setEdPk(packFromItem(i, i.unit)); setConfirmId('') }}>Edit</button>
+              <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setConfirmId(i.product_id); setEditId('') }}>Archive</button></>}</div>)}
+          {at && canStock && moveFor.startsWith(`${i.product_id}:`) && (
+            <div style={{ marginTop: 10 }}><Row>
+              <div style={{ width: 140 }}><label style={lab} htmlFor={`mq-${i.product_id}`}>{moveFor.endsWith(':to') ? 'How many to move here' : 'How many to send back'}</label>
+                <input id={`mq-${i.product_id}`} inputMode="decimal" style={{ ...inp, ...tap }} value={mv.qty} onChange={(e) => setMv({ ...mv, qty: num(e.target.value, true) })} /></div>
+              <div style={{ width: 130 }}><label style={lab} htmlFor={`mu-${i.product_id}`}>Unit</label>
+                <select id={`mu-${i.product_id}`} style={{ ...inp, ...tap }} value={mv.unit} onChange={(e) => setMv({ ...mv, unit: e.target.value })}>{unitsFor(i).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
+              <button type="button" style={disabled({ ...btnP, ...tap }, busy || !Number(mv.qty))} disabled={busy || !Number(mv.qty)}
+                onClick={() => { const back = moveFor.endsWith(':back'); run(() => moveStock(property.id, { point_id: at, product_id: i.product_id, quantity: mv.qty, unit: mv.unit, back }), () => { setMsg(`Moved ${mv.qty} ${mv.unit === 'pack' ? i.pack_name : mv.unit} of ${i.label} ${back ? `back from ${point?.name}` : `to ${point?.name}`}.`); setMoveFor('') }) }}>Move</button>
+              <button type="button" style={{ ...btnG, ...tap }} onClick={() => setMoveFor('')}>Cancel</button>
+            </Row></div>)}
           {canStock && view === 'active' && !i.place_set && editId !== i.product_id && confirmId !== i.product_id && (
             <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setEditId(i.product_id); setEd({ name: i.label, kind: i.kind, unit: i.unit }); setEdPk(packFromItem(i, i.unit)); setConfirmId('') }}>Edit</button>
@@ -292,7 +320,7 @@ function MenuTab({ property, canManage, setErr }) {
                   {sections.length > 0 && <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => {
                     setPriceFor(priceFor === m.id ? '' : m.id)
                     setDraft(Object.fromEntries(sections.map((x) => { const o = m.section_prices?.[x.id]; return [x.id, { price: o && !o.not_sold && o.price_kobo != null ? String(toNaira(o.price_kobo)) : '', notSold: !!o?.not_sold }] })))
-                  }}>Section prices</button>}
+                  }}>Prices by sales point</button>}
                   <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => hide(m)}>{m.is_active ? 'Hide' : 'Show'}</button>
                   <label style={{ ...btnG, minHeight: 40, display: 'inline-flex', alignItems: 'center', position: 'relative', cursor: busy ? 'wait' : 'pointer' }}>
                     {m.photo ? 'Change photo' : 'Add photo'}
@@ -336,51 +364,6 @@ function MenuTab({ property, canManage, setErr }) {
   )
 }
 
-/* ------------------------------------------------------------------ sections */
-function SectionsTab({ property, canManage, setErr }) {
-  const [rows, setRows] = useState(null)
-  const [name, setName] = useState('')
-  const [editId, setEditId] = useState('')
-  const [editName, setEditName] = useState('')
-  const [busy, setBusy] = useState(false)
-  const load = useCallback(() => { getSections(property.id, true).then(setRows).catch((e) => setErr(hospError(e))) }, [property.id, setErr])
-  useEffect(() => { load() }, [load])
-  const run = async (fn, done) => { setBusy(true); setErr(''); try { await fn(); if (done) done(); load() } catch (e) { setErr(hospError(e)) } finally { setBusy(false) } }
-  if (!rows) return <div style={{ color: ds.gray }}>Loading…</div>
-  return (
-    <div style={{ display: 'grid', gap: 12 }}>
-      <div style={{ color: ds.gray, fontSize: 14 }}>A section is a place in the hotel where food and drinks are served, for example the lounge or the rooftop. Give a table a section and its orders use that section&apos;s prices. Set a price per section on each menu item (Menu › Section prices).</div>
-      {canManage && (
-        <div style={{ ...card, padding: 14 }}>
-          <div style={{ ...lab, marginBottom: 8 }}>New section</div>
-          <Row>
-            <div style={{ flex: 1, minWidth: 180 }}><label style={lab} htmlFor="sc-name">Name</label><input id="sc-name" style={{ ...inp, ...tap }} maxLength={40} placeholder="e.g. Lounge, Rooftop, Poolside" value={name} onChange={(e) => setName(e.target.value)} /></div>
-            <button type="button" style={disabled({ ...btnP, ...tap }, busy || !name.trim())} disabled={busy || !name.trim()}
-              onClick={() => run(() => createSection(property.id, { name: name.trim() }), () => setName(''))}>Add section</button>
-          </Row>
-        </div>)}
-      {rows.length === 0 && <p style={{ color: ds.gray, margin: 0 }}>No sections yet. Without sections everything uses the normal menu price.</p>}
-      {rows.map((x) => (
-        <div key={x.id} style={{ ...card, padding: 14, opacity: x.is_active ? 1 : 0.55 }}>
-          {editId === x.id ? (
-            <Row>
-              <div style={{ flex: 1, minWidth: 180 }}><label style={lab} htmlFor={`sn-${x.id}`}>Name</label><input id={`sn-${x.id}`} style={{ ...inp, ...tap }} maxLength={40} value={editName} onChange={(e) => setEditName(e.target.value)} /></div>
-              <button type="button" style={disabled({ ...btnP, ...tap }, busy || !editName.trim())} disabled={busy || !editName.trim()}
-                onClick={() => run(() => updateSection(x.id, { name: editName.trim() }), () => setEditId(''))}>Save</button>
-              <button type="button" style={{ ...btnG, ...tap }} onClick={() => setEditId('')}>Cancel</button>
-            </Row>
-          ) : (
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-              <strong style={{ color: ds.dark }}>{x.name}{!x.is_active && <span style={{ color: ds.gray, fontWeight: 400, fontSize: 13.5 }}> · Hidden</span>}</strong>
-              {canManage && <div style={{ display: 'flex', gap: 8 }}>
-                <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setEditId(x.id); setEditName(x.name) }}>Rename</button>
-                <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => run(() => updateSection(x.id, { is_active: !x.is_active }))}>{x.is_active ? 'Hide' : 'Show'}</button></div>}
-            </div>)}
-        </div>))}
-    </div>
-  )
-}
-
 /* ------------------------------------------------------------------ tables */
 function TablesTab({ property, canManage, setErr }) {
   const [rows, setRows] = useState(null)
@@ -400,7 +383,7 @@ function TablesTab({ property, canManage, setErr }) {
           <Row>
             <div style={{ width: 130 }}><label style={lab} htmlFor="tb-name">Name</label><input id="tb-name" style={{ ...inp, ...tap }} maxLength={40} placeholder="T1" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
             {sections.length > 0
-              ? <div style={{ flex: 1, minWidth: 140 }}><label style={lab} htmlFor="tb-section">Section (optional)</label>
+              ? <div style={{ flex: 1, minWidth: 140 }}><label style={lab} htmlFor="tb-section">Sales point (optional)</label>
                 <select id="tb-section" style={{ ...inp, ...tap }} value={f.section_id} onChange={(e) => setF({ ...f, section_id: e.target.value })}>
                   <option value="">None</option>{sections.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select></div>
               : <div style={{ flex: 1, minWidth: 140 }}><label style={lab} htmlFor="tb-area">Area (optional)</label><input id="tb-area" style={{ ...inp, ...tap }} maxLength={40} placeholder="Terrace, Bar" value={f.area} onChange={(e) => setF({ ...f, area: e.target.value })} /></div>}
@@ -414,14 +397,17 @@ function TablesTab({ property, canManage, setErr }) {
         <div key={t.id} style={{ ...card, padding: 14, opacity: t.is_active ? 1 : 0.55, display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <div><strong style={{ color: ds.dark }}>{t.name}</strong><span style={{ color: ds.gray, fontSize: 13.5 }}>{t.section_name ? ` · ${t.section_name}` : ''}{t.seats ? ` · ${t.seats} seats` : ''}{!t.is_active ? ' · Hidden' : ''}</span></div>
           {canManage && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            {sections.length > 0 && <select aria-label={`Section for ${t.name}`} style={{ ...inp, minHeight: 40, width: 'auto' }} value={t.section_id || ''} onChange={(e) => run(() => updateTable(t.id, { section_id: e.target.value || null }))}>
-              <option value="">No section</option>{sections.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
+            {sections.length > 0 && <select aria-label={`Sales point for ${t.name}`} style={{ ...inp, minHeight: 40, width: 'auto' }} value={t.section_id || ''} onChange={(e) => run(() => updateTable(t.id, { section_id: e.target.value || null }))}>
+              <option value="">No sales point</option>{sections.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
             <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => run(() => updateTable(t.id, { is_active: !t.is_active }))}>{t.is_active ? 'Hide' : 'Show'}</button></div>}
         </div>))}
       {canManage && rows.length > 0 && <TableCodes property={property} setErr={setErr} />}
     </div>
   )
 }
+
+const TAB_ICON = { orders: ShoppingBag, history: History, kitchen: ChefHat, menu: UtensilsCrossed, stock: Package, reports: BarChart3, tables: Table2 }
+function TabIcon({ id }) { const Icon = TAB_ICON[id]; return Icon ? <Icon size={15} aria-hidden="true" /> : null }
 
 export default function RestaurantModule() {
   const isMobile = useIsMobile()
@@ -431,7 +417,7 @@ export default function RestaurantModule() {
   const [propertyId, setPropertyId] = useState('')
   const [tab, setTab] = useState('')
   const [setup, setSetup] = useState(false)
-  const [setupTab, setSetupTab] = useState('menu')
+  const [setupTab, setSetupTab] = useState('points')
   const [err, setErr] = useState('')
   const counts = usePending(propertyId, ['guest_orders', 'table_calls', 'kitchen', 'bar'])
   useEffect(() => { Promise.all([getOverview(), getProperties()]).then(([o, p]) => { setOverview(o); setProperties(p); setPropertyId(p[0]?.id || '') }).catch((e) => setErr(hospError(e))) }, [])
@@ -445,9 +431,9 @@ export default function RestaurantModule() {
   const canKitchen = canOrder || has('kitchen')
   // UI-REDESIGN-3: for owners and managers the menu, sections and tables are one-off setup, so they sit behind a Setup button.
   // Everyone else keeps seeing them as tabs, exactly as before.
-  const setupGroups = [['Menu and seating', [['menu', 'Menu', UtensilsCrossed], ['sections', 'Sections', LayoutGrid], ['tables', 'Tables', Table2]]]]
-  const tabs = [...(canOrder ? [['orders', 'Orders'], ['history', 'Order history']] : []), ...(canKitchen ? [['kitchen', 'Kitchen']] : []),
-    ...(canManage ? [] : [['menu', 'Menu']]), ['stock', 'Stock'], ...(canStock ? [['reports', 'Stock reports']] : []), ...(canManage ? [] : [['tables', 'Tables'], ['sections', 'Sections']])]
+  const setupGroups = [['Menu and seating', [['points', 'Sales points', MapPin], ['menu', 'Menu', UtensilsCrossed], ['tables', 'Tables', Table2]]]]
+  const tabs = [...(canOrder ? [['orders', 'Orders'], ['history', 'All orders']] : []), ...(canKitchen ? [['kitchen', 'Kitchen & bar']] : []),
+    ...(canManage ? [] : [['menu', 'Menu']]), ['stock', 'Stock'], ...(canStock ? [['reports', 'Stock reports']] : []), ...(canManage ? [] : [['tables', 'Tables']])]
   const active = tab || tabs[0][0]
   const badge = { orders: (counts.guest_orders || 0) + (counts.table_calls || 0), kitchen: (counts.kitchen || 0) + (counts.bar || 0) }
   return (
@@ -466,15 +452,15 @@ export default function RestaurantModule() {
           {err && <div style={errBox} role="alert">{err}</div>}
           <SetupShell backLabel="Restaurant & Bar" groups={setupGroups} active={setupTab} onPick={(id) => { setSetupTab(id); setErr('') }} onBack={() => setSetup(false)}>
             {setupTab === 'menu' && <MenuTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
-            {setupTab === 'sections' && <SectionsTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
+            {setupTab === 'points' && <SalesPoints key={property.id} property={property} setErr={setErr} onPrices={() => setSetupTab('menu')} />}
             {setupTab === 'tables' && <TablesTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
           </SetupShell>
         </>
       ) : (
       <>
-      <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16 }}>
+      <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16, overflowX: 'auto' }}>
         {tabs.map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={active === id} onClick={() => { setTab(id); setErr('') }} style={{ ...pill(active === id), display: 'inline-flex', alignItems: 'center' }}>{label}<Badge n={badge[id]} /></button>))}
+          <button key={id} type="button" role="tab" aria-selected={active === id} onClick={() => { setTab(id); setErr('') }} style={{ ...pill(active === id), display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 40, flex: 'none' }}><TabIcon id={id} />{label}<Badge n={badge[id]} /></button>))}
       </div>
       {err && <div style={errBox} role="alert">{err}</div>}
       {canOrder && <div style={{ marginBottom: 16 }}><GuestCalls key={property.id} property={property} scope="restaurant" setErr={setErr} signal={counts.table_calls} /></div>}
@@ -484,7 +470,6 @@ export default function RestaurantModule() {
       {active === 'menu' && <MenuTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
       {active === 'stock' && <StockTab key={property.id} property={property} canStock={canStock} setErr={setErr} />}
       {active === 'reports' && canStock && <StockReports key={property.id} property={property} setErr={setErr} />}
-      {active === 'sections' && <SectionsTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
       {active === 'tables' && <TablesTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
       </>
       )}

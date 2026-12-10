@@ -32,6 +32,7 @@ from app.services import inventory_service as stock
 from app.services import invoice_payment_service as pay
 from app.services import reservation_service as rs
 from app.services import restaurant_service as rest
+from app.services import sales_points_service as sp
 
 logger = logging.getLogger(__name__)
 
@@ -186,13 +187,25 @@ def _take(db, org_id: str, user_id: Optional[str], property_id: Any, lines: list
     need = _need(db, org_id, todo)
     if need:
         items = {str(r["id"]): r for r in hs._rows_all(db, org_id)}
+        points = {str(r["id"]): r for r in sp.rows(db, org_id, property_id)} if any(ln.get("station_id") for ln in todo) else {}
+        totals_at: dict = {}                                                  # (stock place, item) -> quantity
+        for station in sorted({str(ln.get("station_id") or "") for ln in todo}):
+            group_lines = [ln for ln in todo if str(ln.get("station_id") or "") == station]
+            own = sp.station_places(points.get(station))
+            bar_lines = [ln for ln in group_lines if ln.get("outlet") == "bar"]
+            food_lines = [ln for ln in group_lines if ln.get("outlet") != "bar"]
+            for lines_here, own_kind in ((bar_lines, "drink"), (food_lines, "ingredient")):
+                for pid, qty in _need(db, org_id, lines_here).items():
+                    row = items.get(pid)
+                    if not row:
+                        raise _bad("A dish uses a stock item that is no longer in use. Fix its recipe on the Menu tab.", "stock")
+                    kind = hs.meta(row)["kind"]
+                    loc = own.get(kind) if kind == own_kind else None
+                    loc = loc or hs.require_place(db, org_id, property_id, kind)
+                    totals_at[(loc, pid)] = totals_at.get((loc, pid), 0) + qty
         by_place: dict = {}
-        for pid, qty in need.items():
-            row = items.get(pid)
-            if not row:
-                raise _bad("A dish uses a stock item that is no longer in use. Fix its recipe on the Menu tab.", "stock")
-            loc = hs.require_place(db, org_id, property_id, hs.meta(row)["kind"])
-            by_place.setdefault(loc, []).append((pid, qty, row))
+        for (loc, pid), qty in totals_at.items():
+            by_place.setdefault(loc, []).append((pid, qty, items[pid]))
         for loc, group in by_place.items():                                   # check everything before taking anything
             have = hs.available_map(db, org_id, loc, [pid for pid, _q, _r in group])
             for pid, qty, row in group:
@@ -211,9 +224,13 @@ def _take(db, org_id: str, user_id: Optional[str], property_id: Any, lines: list
         ln["stock_taken"] = True
 
 
-def _check_portions(db, org_id: str, menu_item_id: Any, wanted: int, name: str) -> None:
+def _point_row(db, org_id: str, property_id: Any, section_id: Any) -> Optional[dict]:
+    return next((r for r in sp.rows(db, org_id, property_id) if str(r["id"]) == str(section_id)), None) if section_id else None
+
+
+def _check_portions(db, org_id: str, menu_item_id: Any, wanted: int, name: str, point: Optional[dict] = None) -> None:
     """Refuse more portions than the stock allows (dishes with no recipe are not limited)."""
-    shaped = rest.get_item(db, org_id, menu_item_id)
+    shaped = rest.get_item(db, org_id, menu_item_id, point)
     p = shaped.get("portions")
     if p is None:
         return
@@ -286,13 +303,14 @@ def get_order(db, org_id: str, order_id: Any) -> dict:
     return out
 
 
-def list_orders(db, org_id: str, property_id: Any, which: str = "open") -> list:
+def list_orders(db, org_id: str, property_id: Any, which: str = "open", acc: sp.Access = sp.ALL) -> list:
     prop = hosp._property(db, org_id, property_id)
     q = db.table("pos_orders").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"]))
     if which == "open":
         rows = rs._rows(q.eq("status", "open").order("opened_at").limit(MAX_OPEN_LIST).execute())
     else:
         rows = rs._rows(q.in_("status", ["paid", "charged", "void"]).order("settled_at", desc=True).limit(MAX_CLOSED_LIST).execute())
+    rows = [r for r in rows if sp.order_allowed(acc, r)]
     if not rows:
         return []
     all_lines = rs._rows(db.table("pos_order_lines").select("*").eq("org_id", org_id).in_("order_id", [str(r["id"]) for r in rows]).execute())
@@ -303,7 +321,7 @@ def list_orders(db, org_id: str, property_id: Any, which: str = "open") -> list:
     out = []
     for r in rows:
         v = _view(db, org_id, r, by.get(str(r["id"]), []), s)
-        out.append({k: v[k] for k in ("id", "number", "outlet", "table_name", "guest_name", "status", "total_kobo", "unsent", "in_kitchen", "opened_at", "settled_at")}
+        out.append({k: v[k] for k in ("id", "number", "outlet", "room_number", "section_id", "table_name", "guest_name", "status", "total_kobo", "unsent", "in_kitchen", "opened_at", "settled_at")}
                    | {"section_name": v.get("section_name"), "item_count": sum(x["quantity"] for x in v["lines"] if x["status"] != "void")})
     return out
 
@@ -328,13 +346,14 @@ def add_line(db, org_id: str, user_id: Optional[str], order_id: Any, body: dict)
         raise _bad(f"An order can have up to {MAX_LINES} lines. Start a second order.", "menu_item_id")
     if (same["quantity"] if same else 0) + qty > 99:
         raise _bad("That is more than 99 of one dish.", "quantity")
-    _check_portions(db, org_id, item["id"], unsent_same + qty, item["name"])
+    station = sp.station_for(order, item["outlet"], sp.rows(db, org_id, order["property_id"]), hosp.get_settings(db, org_id, order["property_id"]))
+    _check_portions(db, org_id, item["id"], unsent_same + qty, item["name"], _point_row(db, org_id, order["property_id"], station))
     if same:
         db.table("pos_order_lines").update({"quantity": int(same["quantity"]) + qty}).eq("org_id", org_id).eq("id", same["id"]).execute()
     else:
         db.table("pos_order_lines").insert({"org_id": org_id, "order_id": order["id"], "menu_item_id": item["id"], "name": item["name"],
                                             "outlet": item["outlet"], "price_kobo": price, "quantity": qty, "note": note,
-                                            "status": "new", "created_at": _now()}).execute()
+                                            "station_id": station, "status": "new", "created_at": _now()}).execute()
     return _view(db, org_id, order)
 
 
@@ -347,7 +366,7 @@ def set_quantity(db, org_id: str, user_id: Optional[str], line_id: Any, quantity
     qty = hosp._int(quantity, "quantity", 1, 99)
     if ln.get("menu_item_id"):
         others = sum(int(x["quantity"]) for x in _lines(db, org_id, order["id"]) if x["id"] != ln["id"] and x["status"] == "new" and str(x.get("menu_item_id")) == str(ln["menu_item_id"]))
-        _check_portions(db, org_id, ln["menu_item_id"], others + qty, ln["name"])
+        _check_portions(db, org_id, ln["menu_item_id"], others + qty, ln["name"], _point_row(db, org_id, order["property_id"], ln.get("station_id")))
     db.table("pos_order_lines").update({"quantity": qty}).eq("org_id", org_id).eq("id", ln["id"]).execute()
     return _view(db, org_id, order)
 
@@ -417,26 +436,34 @@ def set_line_status(db, org_id: str, user_id: Optional[str], line_id: Any, statu
     return _line_view({**ln, **patch})
 
 
-def kitchen(db, org_id: str, property_id: Any, place: str = "kitchen") -> list:
-    """Tickets still being worked on, one per order, oldest first. place: kitchen (restaurant and room service) or bar."""
+def kitchen(db, org_id: str, property_id: Any, place: str = "kitchen", point_id: Any = None, acc: sp.Access = sp.ALL) -> list:
+    """Tickets still being worked on, one per order, oldest first. place: kitchen (restaurant and room service) or bar;
+    point_id: that sales point's own bar or kitchen, None = the main one."""
     prop = hosp._property(db, org_id, property_id)
     if place not in ("kitchen", "bar"):
         raise _bad("Choose kitchen or bar.", "place")
+    station = str(point_id) if point_id else ""
     live = [ln for ln in rs._rows(db.table("pos_order_lines").select("*").eq("org_id", org_id).in_("status", ["sent", "preparing", "ready"]).execute())
-            if _place_of(ln["outlet"]) == place]
+            if _place_of(ln["outlet"]) == place and str(ln.get("station_id") or "") == station]
     if not live:
         return []
     orders = {str(o["id"]): o for o in rs._rows(db.table("pos_orders").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"]))
-                                                 .in_("id", sorted({str(ln["order_id"]) for ln in live})).execute()) if o.get("status") != "void"}
+                                                 .in_("id", sorted({str(ln["order_id"]) for ln in live})).execute())
+              if o.get("status") != "void" and sp.order_allowed(acc, o)}
     lines = [ln for ln in live if str(ln["order_id"]) in orders]
     by: dict = {}
     for ln in lines:
         by.setdefault(str(ln["order_id"]), []).append(ln)
+    names = {}
+    if orders:
+        from app.services import invoice_service as inv
+        names = inv.staff_names(db, org_id, [o.get("opened_by") for o in orders.values()])
     out = []
     for oid, ls in by.items():
         o = orders[oid]
         ls.sort(key=lambda x: (str(x.get("sent_at") or ""), str(x.get("created_at") or "")))
         out.append({"order_id": oid, "number": o["number"], "outlet": o["outlet"], "table_name": o.get("table_name"), "room_number": o.get("room_number"), "guest_name": o.get("guest_name"),
+                    "section_name": o.get("section_name"), "taken_by": names.get(o.get("opened_by")),
                     "note": o.get("note"), "sent_at": ls[0].get("sent_at"), "lines": [_line_view(x) for x in ls]})
     out.sort(key=lambda t: str(t["sent_at"] or ""))
     return out

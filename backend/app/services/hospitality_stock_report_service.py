@@ -17,6 +17,7 @@ from typing import Any, Optional
 
 from app.services import hospitality_service as hosp
 from app.services import hospitality_stock_service as hs
+from app.services import sales_points_service as sp
 from app.services import inventory_service as stock
 from app.services import invoice_service as inv
 from app.services import reservation_service as rs
@@ -92,7 +93,12 @@ def _scope(db, org_id: str, property_id: Any) -> dict:
     sitems = _rows(db.table("stock_items").select("id, product_id, cost_price").eq("org_id", org_id).in_("product_id", list(products)).execute()) if products else []
     by_item = {str(i["id"]): i for i in sitems}
     places = {k: s.get(col) for k, col in hs.KIND_SETTING.items()}
-    return {"settings": s, "products": products, "items": by_item, "places": places}
+    # every place stock is kept: the three main ones, then each sales point's own bar or kitchen
+    all_places = [(k, str(loc), None) for k, loc in places.items() if loc]
+    for kind, loc, name, _point in sp.own_places(db, org_id, property_id):
+        if loc not in {x[1] for x in all_places}:
+            all_places.append((kind, loc, name))
+    return {"settings": s, "products": products, "items": by_item, "places": places, "all_places": all_places}
 
 
 def _unit(sc: dict, pid: Any) -> str:
@@ -120,9 +126,7 @@ def stock_value(db, org_id: str, property_id: Any, with_cost: bool = True) -> di
     sc = _scope(db, org_id, property_id)
     by_pid = {str(i["product_id"]): i for i in sc["items"].values()}
     rows, places = [], {}
-    for kind, loc in sc["places"].items():
-        if not loc:
-            continue
+    for kind, loc, place_name in sc["all_places"]:
         ids = [i["id"] for i in sc["items"].values() if _kind(sc, i["product_id"]) == kind]
         levels = _rows(db.table("stock_levels").select("item_id, on_hand").eq("org_id", org_id).eq("location_id", str(loc)).in_("item_id", ids).execute()) if ids else []
         for lv in levels:
@@ -134,7 +138,7 @@ def stock_value(db, org_id: str, property_id: Any, with_cost: bool = True) -> di
             unit = _unit(sc, pid)
             cost = it.get("cost_price")
             row = {"product_id": pid, "label": sc["products"][pid].get("title"), "kind": kind, "unit": unit, "on_hand": on_hand,
-                   "on_hand_label": _qty(on_hand, unit)}
+                   "on_hand_label": _qty(on_hand, unit), "place": place_name}
             if with_cost:
                 row["cost_each"] = None if cost is None else float(_money(cost))
                 row["value"] = None if cost is None else _round(_money(cost) * on_hand)
@@ -244,7 +248,7 @@ def trail(db, org_id: str, property_id: Any, product_id: Any, days: Any = 90) ->
     since = _since(days)
     moves = [m for m in _moves(db, org_id, ids, since, 1000) if _num(m.get("d_on_hand"))]
     now = 0
-    for loc in {v for v in sc["places"].values() if v}:
+    for loc in {x[1] for x in sc["all_places"]}:
         lv = _rows(db.table("stock_levels").select("on_hand").eq("org_id", org_id).eq("location_id", str(loc)).in_("item_id", ids).execute()) if ids else []
         now += sum(_num(x.get("on_hand")) for x in lv)
     sums: dict = {}
@@ -269,8 +273,8 @@ def _count_place(db, org_id: str, property_id: Any, count_id: Any) -> tuple:
     """The count must be at one of this property's stock places."""
     sc = _scope(db, org_id, property_id)
     c = counts._get(db, org_id, str(count_id))
-    for kind, loc in sc["places"].items():
-        if loc and str(loc) == str(c["location_id"]):
+    for kind, loc, _name in sc["all_places"]:
+        if loc == str(c["location_id"]):
             return sc, kind, c
     raise hosp.HospError("NOT_FOUND", "That count is not at this property's kitchen, bar or housekeeping store.", 404)
 
@@ -316,10 +320,15 @@ def _shape(db, org_id: str, sc: dict, kind: str, view: dict, with_cost: bool) ->
     return out
 
 
-def stocktake_start(db, org_id: str, user_id: Optional[str], property_id: Any, kind: str) -> dict:
+def stocktake_start(db, org_id: str, user_id: Optional[str], property_id: Any, kind: str, point_id: Any = None) -> dict:
     if kind not in hs.KINDS:
         raise hosp._bad("Choose kitchen, bar or housekeeping.", "kind")
-    loc = hs.require_place(db, org_id, property_id, kind)
+    if point_id:
+        loc = next((x for k, x, _n, p in sp.own_places(db, org_id, property_id) if k == kind and p == str(point_id)), None)
+        if not loc:
+            raise hosp._bad("That sales point does not keep this stock itself.", "point_id")
+    else:
+        loc = hs.require_place(db, org_id, property_id, kind)
     view = hs._stock_call(counts.start, db, org_id, user_id, loc)
     sc = _scope(db, org_id, property_id)
     return _shape(db, org_id, sc, kind, view, True)
@@ -327,9 +336,10 @@ def stocktake_start(db, org_id: str, user_id: Optional[str], property_id: Any, k
 
 def stocktake_list(db, org_id: str, property_id: Any) -> dict:
     sc = _scope(db, org_id, property_id)
-    place_kind = {str(v): k for k, v in sc["places"].items() if v}
+    place_kind = {loc: k for k, loc, _n in sc["all_places"]}
+    place_name = {loc: n for _k, loc, n in sc["all_places"]}
     rows = [r for r in counts.list_counts(db, org_id, 50)["items"] if str(r.get("location_id")) in place_kind]
-    return {"items": [{"id": r["id"], "kind": place_kind[str(r["location_id"])], "status": r.get("status"), "started_at": r.get("started_at"),
+    return {"items": [{"id": r["id"], "kind": place_kind[str(r["location_id"])], "place": place_name[str(r["location_id"])], "status": r.get("status"), "started_at": r.get("started_at"),
                        "finished_at": r.get("finished_at"), "started_by_name": r.get("started_by_name"), "total_lines": r.get("total_lines"),
                        "counted_lines": r.get("counted_lines"), "adjusted": r.get("adjusted")} for r in rows]}
 
