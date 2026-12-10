@@ -33,7 +33,7 @@ import {
   Users, Shield, GitBranch, Plug, Smartphone,
   Briefcase, Target, ClipboardList, FileText, BarChart2,
   Clock, AlarmClock, ArrowRightLeft, Leaf, Menu as MenuIcon,
-  Layers, Tag, UsersRound, AlertCircle, Building2,
+  Layers, Tag, AlertCircle, Building2,
   ShoppingCart, ShoppingBag, Store, Bot, TrendingUp,
   DollarSign, MessageSquare, CalendarDays, Zap, Package,
   ChevronLeft, ChevronRight, Settings, CreditCard, Radio,
@@ -53,7 +53,6 @@ import CustomerMenuConfig      from './CustomerMenuConfig'
 import PipelineConfig          from './PipelineConfig'
 import TicketCategoriesConfig  from './TicketCategoriesConfig'
 import KBCategoriesConfig      from './KBCategoriesConfig'
-import TeamsConfig                    from './TeamsConfig'
 import InternalIssueCategoriesConfig  from './InternalIssueCategoriesConfig'
 import DripBusinessTypesConfig from './DripBusinessTypesConfig'
 import SLABusinessHoursConfig  from './SLABusinessHoursConfig'
@@ -94,7 +93,6 @@ const TAB_GROUPS = [
     tabs: [
       { id: 'users',         label: 'Users',           Icon: Users },
       { id: 'roles',         label: 'Roles',           Icon: Shield },
-      { id: 'teams',         label: 'Teams',           Icon: UsersRound },
       { id: 'routing',       label: 'Routing Rules',   Icon: GitBranch },
       { id: 'integrations',  label: 'Integrations',    Icon: Plug },
     ],
@@ -513,7 +511,6 @@ export default function AdminModule({ user, waOnly = false, chatOnly = false }) 
           <LazyTab active={tab === 'pipeline'}         visited={visited['pipeline']}>         <PipelineConfig /></LazyTab>
           <LazyTab active={tab === 'categories'}       visited={visited['categories']}>       <TicketCategoriesConfig /></LazyTab>
           <LazyTab active={tab === 'kb_categories'}    visited={visited['kb_categories']}>    <KBCategoriesConfig /></LazyTab>
-          <LazyTab active={tab === 'teams'}            visited={visited['teams']}>            <TeamsConfig /></LazyTab>
           <LazyTab active={tab === 'internal_cats'}    visited={visited['internal_cats']}>    <InternalIssueCategoriesConfig /></LazyTab>
           <LazyTab active={tab === 'biz-types'}        visited={visited['biz-types']}>        <DripBusinessTypesConfig /></LazyTab>
           <LazyTab active={tab === 'messaging-limits'} visited={visited['messaging-limits']}> <MessagingLimitsConfig /></LazyTab>

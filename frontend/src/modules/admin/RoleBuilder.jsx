@@ -40,6 +40,9 @@ const HOTEL_KEYS = [
   { key: 'hk_supervisor',  label: 'Housekeeping supervisor', sub: 'Checks rooms and marks them clean' },
   { key: 'storekeeper',    label: 'Storekeeper',            sub: 'Stock and supplies' },
 ]
+const HR_KEYS = [
+  { key: 'hr_manage', label: 'Manage HR', sub: 'Staff records, departments, leaving and suspensions' },
+]
 const ACCOUNT_KEYS = [
   { key: 'expenses_record',   label: 'Record expenses',         sub: 'Sees only their own' },
   { key: 'expenses_view_all', label: 'See all expenses',        sub: '' },
@@ -415,6 +418,7 @@ function RoleModal({ mode, role, onSave, onClose }) {
         {/* ACCOUNTS-1: hotel work and Accounts */}
         {!isOwner && isHotel() && <TickGroup title="Hotel" keys={HOTEL_KEYS} perms={perms} onToggle={togglePerm} />}
         {!isOwner && <TickGroup title="Accounts" keys={ACCOUNT_KEYS} perms={perms} onToggle={togglePerm} />}
+        {!isOwner && <TickGroup title="HR" keys={HR_KEYS} perms={perms} onToggle={togglePerm} />}
 
         {/* Permissions */}
         {!isOwner ? (
