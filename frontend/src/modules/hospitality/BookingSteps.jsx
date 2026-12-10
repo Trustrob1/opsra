@@ -403,11 +403,12 @@ export function StepPayment({ b }) {
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
             {b.depositDue > 0 && <AmountChoice on={b.payKind === 'deposit'} tag="Recommended" title="Deposit" amount={money(Math.min(b.depositDue, b.effective))} text="Your deposit rule" onClick={() => b.setPayKind('deposit')} />}
             {b.payMode !== 'rest' && <AmountChoice on={b.payKind === 'full'} title="Pay in full" amount={money(b.effective)} text="Nothing left to pay" onClick={() => b.setPayKind('full')} />}
-            <AmountChoice on={b.payKind === 'other'} title="Other amount" amount="₦ …" text={`Any amount up to ${money(b.effective)}`} onClick={() => b.setPayKind('other')} />
+            <AmountChoice on={b.payKind === 'other'} title="Other amount" amount="₦ …" text={b.canAdvance ? `Part of it, or more than ${money(b.effective)} to spend during the stay` : `Any amount up to ${money(b.effective)}`} onClick={() => b.setPayKind('other')} />
             {b.payMode !== 'rest' && <AmountChoice on={b.payKind === 'later'} title="Pay later" amount="₦0" text="Take payment from the booking" onClick={() => b.setPayKind('later')} />}
           </div>
           {b.payKind === 'other' && <div style={{ marginTop: 14, width: 220 }}><label style={lab} htmlFor="pm-o">Amount (₦)</label>
             <input id="pm-o" style={inp} inputMode="decimal" value={p.other} onChange={(e) => b.setPay((x) => ({ ...x, other: e.target.value.replace(/[^0-9.]/g, '') }))} /></div>}
+          {b.extraKobo > 0 && <p role="status" style={note('info')}>This is {money(b.extraKobo)} more than the total. It is saved as an advance: what the guest spends comes off it, and what is not used goes back to them.</p>}
           {b.payKind !== 'later' && <div style={{ marginTop: 18 }}><MethodFields b={b} />
             {many && b.payKobo > 0 && <p style={{ ...note('info'), margin: '12px 0 0' }}>One payment for all {b.rooms.length} rooms. It is shared between the rooms in proportion to what each one owes.</p>}</div>}
           {b.payMode === 'rest' && <p style={{ margin: '12px 0 0', color: ds.gray, fontSize: 14 }}>The rest is collected before check-in. You can take it from the booking at any time.</p>}
@@ -461,7 +462,8 @@ export function StepReview({ b }) {
               <KV k="Guests pay" v={`${money(Math.max(0, b.effective - nowShare))} by ${b.holdText}`} />
               <KV k="Details sent by" v={(VIA.find(([k]) => k === b.via) || [])[1]} /></>)
               : (<><KV k="Paying now" v={b.payKobo > 0 ? `${money(b.payKobo)} by ${(METHODS.find(([k]) => k === b.pay.method) || [])[1]}` : '₦0'} />
-                <KV k="Left to pay" v={money(Math.max(0, b.effective - b.payKobo))} /></>)}</Block>
+                <KV k="Left to pay" v={money(Math.max(0, b.effective - b.payKobo))} />
+                {b.extraKobo > 0 && <KV k="Extra to spend (advance)" v={money(b.extraKobo)} />}</>)}</Block>
         </div>
       </div>
       {b.checkNow && (

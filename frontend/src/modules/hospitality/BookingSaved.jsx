@@ -48,6 +48,7 @@ export default function BookingSaved({ result, onOpen, onOpenGroup, onPay, onAno
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, color: ds.dark, marginTop: 4 }}><span>Total after discounts</span><strong>{money(totals.charges_kobo)}</strong></div>
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, color: ds.dark }}><span>Paid</span><strong>{money(totals.paid_kobo)}</strong></div>
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 16, color: ds.dark }}><span>Still to pay</span><strong>{money(owed)}</strong></div>
+        {!many && totals.paid_kobo > totals.charges_kobo && <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15, color: '#136B3A' }}><span>Extra to spend (advance)</span><strong>{money(totals.paid_kobo - totals.charges_kobo)}</strong></div>}
       </div>
 
       {held && <Line tone="warn" Icon={Clock}>The rooms are held until {until}. Each guest pays their own room. Send them their payment details from the group.</Line>}

@@ -154,6 +154,8 @@ export default function BookingForm({ property, prefill, onBooked }) {
   const payKobo = guestsPay ? (payNow !== null ? (shares[payNow] || 0) : 0)
     : payKind === 'deposit' ? Math.min(depositDue, effective) : payKind === 'full' ? effective : payKind === 'other' ? toKobo(pay.other) : 0
   const takingMoney = guestsPay ? payNow !== null : payKind !== 'later'
+  const canAdvance = !guestsPay && rooms.length === 1                       // LEDGER-3a: one room can take more than its price
+  const extraKobo = canAdvance && payKind === 'other' ? Math.max(0, payKobo - effective) : 0
   const bankAccts = accts.filter((a) => a.kind === 'bank')
   const [payTo, setPayTo] = useState('')                       // guests pay: the bank account the guests are told to pay into
   const guestAcct = bankAccts.length === 1 ? bankAccts[0].id : payTo
@@ -169,7 +171,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
   const needContact = guestsPay ? rooms.findIndex((x, i) => i !== payNow && !contactOk(x.s)) : -1
   const payIssue = guestsPay
     ? (holdIssue || (needContact >= 0 ? `Room ${rooms[needContact].u.number} needs a phone or email to send the details` : '') || (takingMoney && acctOpts.length && !acctId ? (acctKind === 'pos' ? 'Choose the POS terminal' : 'Choose the bank account') : ''))
-    : !takingMoney ? '' : payKobo <= 0 ? 'Enter the amount the guest is paying' : payKobo > effective ? 'That is more than the guest owes' : acctOpts.length && !acctId ? (acctKind === 'pos' ? 'Choose the POS terminal' : 'Choose the bank account') : ''
+    : !takingMoney ? '' : payKobo <= 0 ? 'Enter the amount the guest is paying' : payKobo > effective && !extraKobo ? 'That is more than the guest owes' : acctOpts.length && !acctId ? (acctKind === 'pos' ? 'Choose the POS terminal' : 'Choose the bank account') : ''
 
   useEffect(() => { if (!payTouched && depositDue > 0 && pay.kind === 'later') setPay((x) => ({ ...x, kind: 'deposit' })) }, [depositDue]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -239,7 +241,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
     today, ci, co, nights, av, err, step, mobile, totalText, setDates, mode, setMode, count, setCount, guest, setG, field,
     slots, setSlot, rooms, typeOf, unitOf, taken, setType, pickUnit, suggest, openSlot, setOpenSlot, sameNames, tooMany, canCheckInNow, checkNow,
     bookerHasContact, contactOk, opts, limit, allowed, disc, setDisc, discOk, discKobo, needsApproval, appliedNow, total, effective, depositDue,
-    bankAccts, payTo, setPayTo, guestAcct, cleared, payNote, arriveBy, setArriveBy, payMode: eff, setPayMode, payKind, setPayKind, pay, setPay, payKobo, acctKind, acctOpts, hold, setHold, holdText, via, setVia, payNow, setPayNow, shares,
+    bankAccts, payTo, setPayTo, guestAcct, cleared, payNote, arriveBy, setArriveBy, payMode: eff, setPayMode, payKind, setPayKind, pay, setPay, payKobo, canAdvance, extraKobo, acctKind, acctOpts, hold, setHold, holdText, via, setVia, payNow, setPayNow, shares,
     canNext, why, next, back, go, busy, saveLabel, submit,
   }
 
@@ -262,6 +264,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}><span style={{ color: ds.gray }}>Total</span><strong style={{ fontSize: 20, color: ds.dark }}>{money(effective)}</strong></div>
           {step >= 4 && payKobo > 0 && <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: ds.gray }}>Paying now</span><strong style={{ color: ds.dark }}>{money(payKobo)}</strong></div>}
           {step >= 4 && <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: ds.gray }}>{guestsPay ? 'To be paid by guests' : 'Left to pay'}</span><strong style={{ color: ds.dark }}>{money(Math.max(0, effective - payKobo))}</strong></div>}
+          {step >= 4 && extraKobo > 0 && <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: ds.gray }}>Extra to spend</span><strong style={{ color: '#136B3A' }}>{money(extraKobo)}</strong></div>}
           {step >= 4 && guestsPay && <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: ds.gray }}>Held until</span><strong style={{ color: ds.dark }}>{holdText}</strong></div>}
         </>) : <div style={{ color: ds.gray, fontSize: 14, borderTop: `1px solid ${ds.border}`, paddingTop: 12 }}>Rooms you choose will appear here.</div>}
       <div style={{ color: ds.gray, fontSize: 13.5, background: ds.light, borderRadius: 10, padding: '10px 12px' }}>Nothing is saved until the last step.</div>

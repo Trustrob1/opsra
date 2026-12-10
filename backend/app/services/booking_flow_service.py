@@ -606,8 +606,10 @@ def _plan_payment(db, org_id: str, user_id: Optional[str], pay_body: Optional[di
         if not pay_body.get("method"):
             raise rs._bad("Choose how the guest paid.", "method")
         if len(created) == 1:
+            # LEDGER-3a: an "other amount" above the bill is money paid ahead (one room only, so it has one place to go)
+            advance = kind == "other" and amount > max(0, views[0]["balance_kobo"])
             res = folio.record_payment(db, org_id, user_id, created[0]["id"], amount, pay_body["method"], pay_body.get("reference"),
-                                       None, pay_body.get("payment_account_id"))
+                                       None, pay_body.get("payment_account_id"), advance)
             return {"status": "paid", "amount_kobo": amount, "receipts": [res["receipt"]], "rooms": 1, "error": None}
         out = pay_reservations(db, org_id, user_id, created, amount, pay_body["method"], pay_body.get("reference"),
                                pay_body.get("payment_account_id"))

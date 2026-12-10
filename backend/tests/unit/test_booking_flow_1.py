@@ -124,8 +124,18 @@ def test_a_payment_that_fails_never_takes_the_booking_back(env):
     out = bf.create_booking(db, ORG, USER, body(env, [room(std)], payment={"kind": "full"}))              # no method
     assert out["payment"]["status"] == "failed" and out["payment"]["error"]["field"] == "method"
     assert len(db.t["reservations"]) == 1
-    too_much = bf.create_booking(db, ORG, USER, body(env, [room(std)], payment={"kind": "other", "amount_kobo": 9_999_999, "method": "cash"}))
+    too_much = bf.create_booking(db, ORG, USER, body(env, [room(std), room(std)], payment={"kind": "other", "amount_kobo": 9_999_999, "method": "cash"}))
     assert too_much["payment"]["status"] == "failed" and "more than the balance" in too_much["payment"]["error"]["message"]
+
+
+def test_one_room_can_take_more_than_its_price_as_an_advance(env):
+    db, _, std, *_ = env
+    out = bf.create_booking(db, ORG, USER, body(env, [room(std)], payment={"kind": "other", "amount_kobo": 5_000_000, "method": "cash"}))
+    assert out["payment"]["status"] == "paid" and out["totals"]["paid_kobo"] == 5_000_000
+    assert out["totals"]["balance_kobo"] == 0 and db.t["receipts"][-1]["description"].startswith("Advance")
+    assert "advance_taken" in [e["kind"] for e in db.t["reservation_events"]]
+    part = bf.create_booking(db, ORG, USER, body(env, [room(std)], payment={"kind": "other", "amount_kobo": 500_000, "method": "cash"}))
+    assert not db.t["receipts"][-1]["description"].startswith("Advance") and part["totals"]["balance_kobo"] > 0
 
 
 def test_pay_the_group_later_in_one_go(env):
