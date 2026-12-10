@@ -70,6 +70,8 @@ class ItemEditIn(_Strict):
     name: Optional[str] = Field(None, max_length=80)
     kind: Optional[Literal["ingredient", "drink", "consumable"]] = None
     unit: Optional[Literal["pcs", "g", "ml"]] = None
+    low_at: Optional[Num] = None                # warn at or below this; "" turns it off
+    low_unit: Optional[Literal["pcs", "g", "kg", "ml", "l"]] = None
 
 
 class ItemReceiveIn(_Strict):
@@ -157,7 +159,7 @@ def stock_items(property_id: UUID, kind: Optional[Literal["ingredient", "drink",
     if not (can_stock(org) or _perms(org).get("kitchen") is True or _perms(org).get("pos_cashier") is True):
         return _deny()
     try:
-        return ok(data=hs.list_items(db, _org_id(org), property_id, kind, archived=archived, point_id=point_id))
+        return ok(data=hs.list_items(db, _org_id(org), property_id, kind, archived=archived, point_id=point_id, with_cost=hosp.can_manage(org)))
     except hosp.HospError as e:
         return _fail(e)
 

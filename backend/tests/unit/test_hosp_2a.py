@@ -26,10 +26,12 @@ class Res:
 class Q:
     def __init__(self, db, name):
         self.db, self.name, self.op, self.payload, self.f = db, name, "select", None, []
+        self.span = None
 
     def select(self, *a, **k): return self
     def order(self, *a, **k): return self
     def limit(self, *a, **k): return self
+    def range(self, a, b): self.span = (a, b + 1); return self
     def eq(self, c, v): self.f.append(lambda r: str(r.get(c)) == str(v)); return self
     def in_(self, c, vs): vs = [str(v) for v in vs]; self.f.append(lambda r: str(r.get(c)) in vs); return self
     def gt(self, c, v): self.f.append(lambda r: str(r.get(c)) > str(v)); return self
@@ -49,7 +51,7 @@ class Q:
         rows = self.db.t.setdefault(self.name, [])
         hit = [r for r in rows if all(f(r) for f in self.f)]
         if self.op == "select":
-            return Res([dict(r) for r in hit])
+            return Res([dict(r) for r in (hit[slice(*self.span)] if self.span else hit)])
         if self.op == "insert" and isinstance(self.payload, list):
             made = [{"id": str(uuid.uuid4()), **p} for p in self.payload]
             rows.extend(made)

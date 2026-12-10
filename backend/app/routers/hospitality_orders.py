@@ -32,6 +32,7 @@ from app.routers.hospitality import _deny, _fail
 from app.routers.hospitality_reservations import _org_id, _perms, _user_id
 from app.services import hospitality_roomorder_service as roomorder
 from app.services import hospitality_service as hosp
+from app.services import order_pages_service as pages
 from app.services import orders_service as orders
 from app.services import sales_points_service as sp
 from app.services import plan_gate_service as plan_gate
@@ -97,10 +98,15 @@ def _guard(db, org: dict, order_id=None, line_id=None) -> None:
 
 
 @router.get("/hospitality/properties/{property_id}/orders")
-def order_list(property_id: UUID, which: Literal["open", "closed"] = Query("open"), db=Depends(get_supabase), org=Depends(get_current_org)):
+def order_list(property_id: UUID, which: Literal["open", "closed"] = Query("open"), page: Optional[int] = Query(None, ge=1),
+               page_size: int = Query(20, ge=1, le=100), point_id: Optional[UUID] = Query(None),
+               state: Literal["all", "ready", "pay", "new", "kitchen", "empty"] = Query("all"), q: Optional[str] = Query(None, max_length=60),
+               db=Depends(get_supabase), org=Depends(get_current_org)):
     if not can_kitchen(org):
         return _deny()
     try:
+        if page is not None:                                       # POS-2: open orders a page at a time
+            return ok(data=pages.open_page(db, _org_id(org), property_id, sp.access(db, org, property_id), point_id, state, q or "", page, page_size))
         return ok(data=orders.list_orders(db, _org_id(org), property_id, which, sp.access(db, org, property_id)))
     except hosp.HospError as e:
         return _fail(e)

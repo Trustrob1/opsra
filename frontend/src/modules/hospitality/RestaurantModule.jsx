@@ -6,8 +6,9 @@
  * orders; kitchen staff see tickets. Managers change the menu and tables; managers and the storekeeper add stock.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { Settings, UtensilsCrossed, MapPin, Table2, ShoppingBag, History, ChefHat, Package, BarChart3, ArrowRightLeft } from 'lucide-react'
-import { pill } from './tabPill'
+import { Settings, UtensilsCrossed, MapPin, Table2, ShoppingBag, History, ChefHat, Package, BarChart3 } from 'lucide-react'
+import StockTab from './StockTab'
+import { UNIT_CHOICES, num } from './stockUnits'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import useAuthStore from '../../store/authStore'
@@ -19,21 +20,15 @@ import OrderHistory from './OrderHistory'
 import usePending from './usePending'
 import SetupShell from './SetupShell'
 import SalesPoints from './SalesPoints'
-import { Badge } from './PendingBadge'
-import { ExpiryPanel, PackFields } from './StockExtras'
-import { StockReports, TrailPanel } from './StockReports'
-import { packBody, packFromItem, emptyPack } from './stockPack'
+import { StockReports } from './StockReports'
 import {
-  getOverview, getProperties, uploadMenuPhoto, removeMenuPhoto, getStockItems, createStockItem, receiveStockItem, updateStockItem, archiveStockItem, restoreStockItem, getMenu, createMenuItem, updateMenuItem,
-  getTables, createTable, updateTable, getSections, setSectionPrices, getSalesPoints, moveStock, hospError, hospErrorField, toKobo, toNaira,
+  getOverview, getProperties, uploadMenuPhoto, removeMenuPhoto, getStockItems, getMenu, createMenuItem, updateMenuItem,
+  getTables, createTable, updateTable, getSections, setSectionPrices, hospError, hospErrorField, toKobo, toNaira,
 } from '../../services/hospitality.service'
 
 const tap = { minHeight: 44 }
-const UNIT_CHOICES = { pcs: [['pcs', 'pieces']], g: [['kg', 'kg'], ['g', 'g']], ml: [['l', 'litres'], ['ml', 'ml']] }
-const KIND_LABEL = { ingredient: 'Ingredient', drink: 'Drink', consumable: 'Housekeeping supply' }
 const OUTLET_LABEL = { restaurant: 'Restaurant', bar: 'Bar', room_service: 'Room service' }
 const STATUS_STYLE = { ok: ['#2F9E5B', '#CDEFD8'], low: ['#C47A00', '#FFF3CC'], out: ['#9B2C2C', '#FADADA'], untracked: [ds.gray, '#EEF0F3'] }
-const num = (v, dec) => { const s = String(v).replace(dec ? /[^0-9.]/g : /[^0-9]/g, ''); const [a, ...r] = s.split('.'); return dec && r.length ? `${a}.${r.join('')}` : s }
 
 function Chip({ status, children }) {
   const [fg, bg] = STATUS_STYLE[status] || STATUS_STYLE.untracked
@@ -41,167 +36,6 @@ function Chip({ status, children }) {
 }
 
 function Row({ children }) { return <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'end' }}>{children}</div> }
-
-/* ------------------------------------------------------------------ stock */
-function StockTab({ property, canStock, setErr }) {
-  const [items, setItems] = useState(null)
-  const [filter, setFilter] = useState('all')
-  const [f, setF] = useState({ name: '', kind: 'ingredient', unit: 'g', qty: '', qtyUnit: 'kg', cost: '' })
-  const [pk, setPk] = useState(emptyPack('g'))
-  const [bump, setBump] = useState(0)
-  const [addFor, setAddFor] = useState('')
-  const [a, setA] = useState({ qty: '', unit: '', cost: '', expiry: '', ref: '' })
-  const [busy, setBusy] = useState(false)
-  const [msg, setMsg] = useState('')
-  const [view, setView] = useState('active')            // active | archived
-  const [editId, setEditId] = useState('')
-  const [ed, setEd] = useState({ name: '', kind: 'ingredient', unit: 'g' })
-  const [edPk, setEdPk] = useState(emptyPack('g'))
-  const [confirmId, setConfirmId] = useState('')
-  const [trailFor, setTrailFor] = useState('')
-  const [at, setAt] = useState('')                      // '' = main kitchen, bar and store; else a sales point with its own
-  const [ownPoints, setOwnPoints] = useState([])
-  const [moveFor, setMoveFor] = useState('')            // `${product_id}:to` | `${product_id}:back`
-  const [mv, setMv] = useState({ qty: '', unit: '' })
-  useEffect(() => { getSalesPoints(property.id).then((d) => setOwnPoints((d?.points || []).filter((p) => p.drinks_source === 'own' || p.food_source === 'own'))).catch(() => setOwnPoints([])) }, [property.id])
-  const load = useCallback(() => { setItems(null); getStockItems(property.id, undefined, view === 'archived', at || null).then(setItems).catch((e) => setErr(hospError(e))) }, [property.id, setErr, view, at])
-  useEffect(() => { load() }, [load])
-  const run = async (fn, done) => { setBusy(true); setErr(''); setMsg(''); try { await fn(); done(); setBump((n) => n + 1); load() } catch (e) { setErr(hospError(e)) } finally { setBusy(false) } }
-  const setUnit = (unit) => { setF((x) => ({ ...x, unit, qtyUnit: UNIT_CHOICES[unit][0][0] })); setPk(emptyPack(unit)) }
-  const setKind = (kind) => { setF((x) => ({ ...x, kind, ...(kind === 'drink' ? { unit: 'pcs', qtyUnit: 'pcs' } : {}) })); if (kind === 'drink') setPk(emptyPack('pcs')) }
-  if (!items) return <div style={{ color: ds.gray }}>Loading…</div>
-  const shown = items.filter((i) => i.kind !== 'consumable' && (filter === 'all' || i.kind === filter))
-  const missing = [...new Set(items.filter((i) => !i.place_set).map((i) => i.place))]
-  const cu = UNIT_CHOICES[f.unit]
-  const point = ownPoints.find((p) => p.id === at)
-  const unitsFor = (i) => [...(i.pack_size ? [['pack', `${i.pack_name} of ${i.pack_size}`]] : []), ...UNIT_CHOICES[i.unit]]
-  return (
-    <div style={{ display: 'grid', gap: 12 }}>
-      <div style={{ color: ds.gray, fontSize: 14 }}>Ingredients are kept in the kitchen, drinks at the bar, supplies in the housekeeping store. Set those places in Home › Setup › Hotel settings. These items are never for sale.</div>
-      {msg && <div role="status" style={{ color: ds.tealDark, fontSize: 14 }}>{msg}</div>}
-      {ownPoints.length > 0 && (
-        <div role="group" aria-label="Where the stock is kept" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          {[{ id: '', name: 'Main kitchen and bar' }, ...ownPoints].map((p) => (
-            <button key={p.id || 'main'} type="button" aria-pressed={at === p.id} style={{ ...pill(at === p.id), display: 'inline-flex', alignItems: 'center', gap: 6 }}
-              onClick={() => { setAt(p.id); setView('active'); setAddFor(''); setMoveFor(''); setEditId(''); setConfirmId(''); setTrailFor(''); setMsg('') }}><MapPin size={14} aria-hidden="true" />{p.name}</button>))}
-        </div>)}
-      {point && <div style={{ color: ds.gray, fontSize: 14 }}>What {point.name} keeps itself. Move stock here from the main bar or kitchen, or add a delivery straight to it.</div>}
-      {view === 'active' && !at && <ExpiryPanel property={property} canStock={canStock} setErr={setErr} refreshKey={bump} onChanged={load} />}
-      {canStock && !at && (
-        <div style={{ ...card, padding: 14 }}>
-          <div style={{ ...lab, marginBottom: 8 }}>New stock item</div>
-          <Row>
-            <div style={{ flex: 2, minWidth: 170 }}><label style={lab} htmlFor="si-name">Name</label>
-              <input id="si-name" style={{ ...inp, ...tap }} maxLength={80} placeholder="e.g. Rice, Star beer" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
-            <div style={{ minWidth: 150 }}><label style={lab} htmlFor="si-kind">Type</label>
-              <select id="si-kind" style={{ ...inp, ...tap }} value={f.kind} onChange={(e) => setKind(e.target.value)}>
-                <option value="ingredient">Ingredient (kitchen)</option><option value="drink">Drink (bar)</option></select></div>
-            <div style={{ minWidth: 150 }}><label style={lab} htmlFor="si-unit">Counted in</label>
-              <select id="si-unit" style={{ ...inp, ...tap }} value={f.unit} onChange={(e) => setUnit(e.target.value)}>
-                <option value="pcs">Pieces</option><option value="g">Weight (kg / g)</option><option value="ml">Volume (L / ml)</option></select></div>
-          </Row>
-          <PackFields idp="si" unit={f.unit} value={pk} onChange={setPk} />
-          <Row>
-            <div style={{ width: 130, marginTop: 8 }}><label style={lab} htmlFor="si-qty">Starting stock</label>
-              <input id="si-qty" inputMode="decimal" style={{ ...inp, ...tap }} placeholder="0" value={f.qty} onChange={(e) => setF({ ...f, qty: num(e.target.value, true) })} /></div>
-            <div style={{ width: 110, marginTop: 8 }}><label style={lab} htmlFor="si-qu">Unit</label>
-              <select id="si-qu" style={{ ...inp, ...tap }} value={f.qtyUnit} onChange={(e) => setF({ ...f, qtyUnit: e.target.value })}>{cu.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
-            <div style={{ width: 170, marginTop: 8 }}><label style={lab} htmlFor="si-cost">Cost each (₦ per {cu.find(([v]) => v === f.qtyUnit)?.[1] || 'piece'})</label>
-              <input id="si-cost" inputMode="decimal" style={{ ...inp, ...tap }} placeholder="optional" value={f.cost} onChange={(e) => setF({ ...f, cost: num(e.target.value, true) })} /></div>
-            <button type="button" style={disabled({ ...btnP, ...tap }, busy || !f.name.trim())} disabled={busy || !f.name.trim()}
-              onClick={() => run(() => createStockItem(property.id, { name: f.name.trim(), kind: f.kind, unit: f.unit, ...packBody(pk), ...(Number(f.qty) > 0 ? { quantity: f.qty, quantity_unit: f.qtyUnit } : {}), ...(f.cost ? { unit_cost: f.cost, cost_unit: f.qtyUnit } : {}) }),
-                () => { setMsg(`${f.name.trim()} added.`); setF({ ...f, name: '', qty: '', cost: '' }) })}>Add item</button>
-          </Row>
-        </div>)}
-      {missing.length > 0 && <div style={{ color: '#9A4B00', fontSize: 14 }}>Choose the {missing.join(' and ')} stock place in settings to see and add stock there.</div>}
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-        {[['all', 'All'], ['ingredient', 'Ingredients'], ['drink', 'Drinks']].map(([k, v]) => (
-          <button key={k} type="button" aria-pressed={filter === k} style={{ ...pill(filter === k) }} onClick={() => setFilter(k)}>{v}</button>))}
-      </div>
-      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-        {!at && [['active', 'In use'], ['archived', 'Archived']].map(([k, v]) => (
-          <button key={k} type="button" aria-pressed={view === k} style={{ ...pill(view === k) }} onClick={() => { setView(k); setEditId(''); setConfirmId('') }}>{v}</button>))}
-      </div>
-      {shown.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>{view === 'archived' ? 'No archived items.' : 'Nothing here yet.'}</p> : shown.map((i) => (
-        <div key={i.product_id} style={{ ...card, padding: 14 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-            <div><strong style={{ color: ds.dark }}>{i.label}</strong> <span style={{ color: ds.gray, fontSize: 13 }}>· {KIND_LABEL[i.kind]}</span></div>
-            <span style={{ color: ds.dark, fontWeight: 600 }}>{i.on_hand === null ? '—' : `${i.on_hand_label || 0}${i.unit === 'pcs' ? ' pcs' : ''}`}</span>
-          </div>
-          {(i.pack_size || i.next_expiry) && <div style={{ color: ds.gray, fontSize: 13.5, marginTop: 4 }}>
-            {i.pack_size && i.packs !== null && `${i.packs} ${i.pack_name}${i.packs === 1 || /s$/i.test(i.pack_name) ? '' : 's'}${i.loose ? ` + ${i.loose}` : ''} (${i.pack_size} each)`}
-            {i.pack_size && i.next_expiry && ' · '}{i.next_expiry && `next expiry ${i.next_expiry}`}</div>}
-          {canStock && !at && i.place_set && trailFor !== i.product_id && <div style={{ marginTop: 8 }}><button type="button" style={{ ...btnG, minHeight: 36, fontSize: 13 }} onClick={() => setTrailFor(i.product_id)}>Where it went</button></div>}
-          {trailFor === i.product_id && <TrailPanel property={property} item={i} setErr={setErr} onClose={() => setTrailFor('')} />}
-          {canStock && view === 'archived' && (
-            <div style={{ marginTop: 10 }}><button type="button" style={{ ...btnG, minHeight: 40 }} disabled={busy}
-              onClick={() => run(() => restoreStockItem(i.product_id), () => setMsg(`${i.label} is back in use.`))}>Restore</button></div>)}
-          {canStock && view === 'active' && editId === i.product_id && (
-            <div style={{ marginTop: 10 }}><Row>
-              <div style={{ flex: 2, minWidth: 170 }}><label style={lab} htmlFor={`en-${i.product_id}`}>Name</label>
-                <input id={`en-${i.product_id}`} style={{ ...inp, ...tap }} maxLength={80} value={ed.name} onChange={(e) => setEd({ ...ed, name: e.target.value })} /></div>
-              <div style={{ minWidth: 150 }}><label style={lab} htmlFor={`ek-${i.product_id}`}>Type</label>
-                <select id={`ek-${i.product_id}`} style={{ ...inp, ...tap }} value={ed.kind} onChange={(e) => setEd({ ...ed, kind: e.target.value })}>
-                  <option value="ingredient">Ingredient (kitchen)</option><option value="drink">Drink (bar)</option></select></div>
-              <div style={{ minWidth: 150 }}><label style={lab} htmlFor={`eu-${i.product_id}`}>Counted in</label>
-                <select id={`eu-${i.product_id}`} style={{ ...inp, ...tap }} value={ed.unit} onChange={(e) => setEd({ ...ed, unit: e.target.value })}>
-                  <option value="pcs">Pieces</option><option value="g">Weight (kg / g)</option><option value="ml">Volume (L / ml)</option></select></div>
-            </Row>
-            <PackFields idp={`e-${i.product_id}`} unit={ed.unit} value={edPk} onChange={setEdPk} />
-            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-              <button type="button" style={disabled({ ...btnP, ...tap }, busy || !ed.name.trim())} disabled={busy || !ed.name.trim()}
-                onClick={() => run(() => updateStockItem(i.product_id, { name: ed.name.trim(), kind: ed.kind, unit: ed.unit, ...packBody(edPk) }), () => { setMsg('Saved.'); setEditId('') })}>Save</button>
-              <button type="button" style={{ ...btnG, ...tap }} onClick={() => setEditId('')}>Cancel</button></div>
-            <div style={{ color: ds.gray, fontSize: 13, marginTop: 6 }}>You can always rename. The type and unit can change only until the item has had stock added or is used in a recipe.</div></div>)}
-          {canStock && view === 'active' && confirmId === i.product_id && (
-            <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-              <span style={{ color: ds.dark, fontSize: 14, flex: '1 1 240px' }}>Archive {i.label}? It leaves your lists and can't be used in recipes. Its stock history stays, and you can restore it later.</span>
-              <button type="button" style={{ ...btnG, minHeight: 40 }} disabled={busy}
-                onClick={() => run(() => archiveStockItem(i.product_id), () => { setMsg(`${i.label} was archived.`); setConfirmId('') })}>Archive</button>
-              <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => setConfirmId('')}>Keep</button>
-            </div>)}
-          {canStock && view === 'active' && i.place_set && editId !== i.product_id && confirmId !== i.product_id && (addFor === i.product_id ? (
-            <div style={{ marginTop: 10 }}><Row>
-              <div style={{ width: 130 }}><label style={lab} htmlFor={`ra-${i.product_id}`}>How many received</label>
-                <input id={`ra-${i.product_id}`} inputMode="decimal" style={{ ...inp, ...tap }} value={a.qty} onChange={(e) => setA({ ...a, qty: num(e.target.value, true) })} /></div>
-              <div style={{ width: 110 }}><label style={lab} htmlFor={`ru-${i.product_id}`}>Unit</label>
-                <select id={`ru-${i.product_id}`} style={{ ...inp, ...tap }} value={a.unit} onChange={(e) => setA({ ...a, unit: e.target.value })}>{[...(i.pack_size ? [['pack', `${i.pack_name} of ${i.pack_size}`]] : []), ...UNIT_CHOICES[i.unit]].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
-              <div style={{ width: 170 }}><label style={lab} htmlFor={`rc-${i.product_id}`}>Cost each (₦ per {a.unit === 'pack' ? i.pack_name : UNIT_CHOICES[i.unit].find(([v]) => v === a.unit)?.[1]})</label>
-                <input id={`rc-${i.product_id}`} inputMode="decimal" style={{ ...inp, ...tap }} placeholder="optional" value={a.cost} onChange={(e) => setA({ ...a, cost: num(e.target.value, true) })} /></div>
-              {i.track_expiry && <div style={{ width: 160 }}><label style={lab} htmlFor={`rx-${i.product_id}`}>Expiry date</label>
-                <input id={`rx-${i.product_id}`} type="date" style={{ ...inp, ...tap }} value={a.expiry} onChange={(e) => setA({ ...a, expiry: e.target.value })} /></div>}
-              {i.track_expiry && <div style={{ width: 140 }}><label style={lab} htmlFor={`rb-${i.product_id}`}>Batch no. (optional)</label>
-                <input id={`rb-${i.product_id}`} style={{ ...inp, ...tap }} maxLength={60} value={a.ref} onChange={(e) => setA({ ...a, ref: e.target.value })} /></div>}
-              <button type="button" style={disabled({ ...btnP, ...tap }, busy || !Number(a.qty) || (i.track_expiry && !a.expiry))} disabled={busy || !Number(a.qty) || (i.track_expiry && !a.expiry)}
-                onClick={() => run(() => receiveStockItem(property.id, { ...(at ? { point_id: at } : {}), product_id: i.product_id, quantity: a.qty, unit: a.unit, ...(a.cost ? { unit_cost: a.cost, cost_unit: a.unit } : {}), ...(i.track_expiry ? { expiry_date: a.expiry, ...(a.ref.trim() ? { batch_ref: a.ref.trim() } : {}) } : {}) }),
-                  () => { setMsg(`Added ${a.qty} ${a.unit === 'pack' ? i.pack_name : a.unit} to ${i.label}.`); setAddFor('') })}>Add stock</button>
-              <button type="button" style={{ ...btnG, ...tap }} onClick={() => setAddFor('')}>Cancel</button>
-            </Row></div>
-          ) : <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setAddFor(i.product_id); setA({ qty: '', unit: i.pack_size ? 'pack' : UNIT_CHOICES[i.unit][0][0], cost: '', expiry: '', ref: '' }) }}>Add stock</button>
-            {at ? ['to', 'back'].map((dir) => (
-              <button key={dir} type="button" style={{ ...btnG, minHeight: 40, display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                onClick={() => { setMoveFor(`${i.product_id}:${dir}`); setMv({ qty: '', unit: unitsFor(i)[0][0] }) }}><ArrowRightLeft size={15} aria-hidden="true" />{dir === 'to' ? `Move from main ${i.kind === 'drink' ? 'bar' : 'kitchen'}` : 'Send back'}</button>)) : <>
-              <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setEditId(i.product_id); setEd({ name: i.label, kind: i.kind, unit: i.unit }); setEdPk(packFromItem(i, i.unit)); setConfirmId('') }}>Edit</button>
-              <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setConfirmId(i.product_id); setEditId('') }}>Archive</button></>}</div>)}
-          {at && canStock && moveFor.startsWith(`${i.product_id}:`) && (
-            <div style={{ marginTop: 10 }}><Row>
-              <div style={{ width: 140 }}><label style={lab} htmlFor={`mq-${i.product_id}`}>{moveFor.endsWith(':to') ? 'How many to move here' : 'How many to send back'}</label>
-                <input id={`mq-${i.product_id}`} inputMode="decimal" style={{ ...inp, ...tap }} value={mv.qty} onChange={(e) => setMv({ ...mv, qty: num(e.target.value, true) })} /></div>
-              <div style={{ width: 130 }}><label style={lab} htmlFor={`mu-${i.product_id}`}>Unit</label>
-                <select id={`mu-${i.product_id}`} style={{ ...inp, ...tap }} value={mv.unit} onChange={(e) => setMv({ ...mv, unit: e.target.value })}>{unitsFor(i).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
-              <button type="button" style={disabled({ ...btnP, ...tap }, busy || !Number(mv.qty))} disabled={busy || !Number(mv.qty)}
-                onClick={() => { const back = moveFor.endsWith(':back'); run(() => moveStock(property.id, { point_id: at, product_id: i.product_id, quantity: mv.qty, unit: mv.unit, back }), () => { setMsg(`Moved ${mv.qty} ${mv.unit === 'pack' ? i.pack_name : mv.unit} of ${i.label} ${back ? `back from ${point?.name}` : `to ${point?.name}`}.`); setMoveFor('') }) }}>Move</button>
-              <button type="button" style={{ ...btnG, ...tap }} onClick={() => setMoveFor('')}>Cancel</button>
-            </Row></div>)}
-          {canStock && view === 'active' && !i.place_set && editId !== i.product_id && confirmId !== i.product_id && (
-            <div style={{ marginTop: 10, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setEditId(i.product_id); setEd({ name: i.label, kind: i.kind, unit: i.unit }); setEdPk(packFromItem(i, i.unit)); setConfirmId('') }}>Edit</button>
-              <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setConfirmId(i.product_id); setEditId('') }}>Archive</button></div>)}
-        </div>))}
-    </div>
-  )
-}
 
 /* ------------------------------------------------------------------ menu */
 function RecipeEditor({ lines, setLines, options }) {
@@ -436,16 +270,28 @@ export default function RestaurantModule() {
     ...(canManage ? [] : [['menu', 'Menu']]), ['stock', 'Stock'], ...(canStock ? [['reports', 'Stock reports']] : []), ...(canManage ? [] : [['tables', 'Tables']])]
   const active = tab || tabs[0][0]
   const badge = { orders: (counts.guest_orders || 0) + (counts.table_calls || 0), kitchen: (counts.kitchen || 0) + (counts.bar || 0) }
+  const quiet = { border: 0, background: 'none', cursor: 'pointer', fontFamily: ds.fontDm, display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44, whiteSpace: 'nowrap', padding: 0 }
+  const setupButton = canManage && !setup && <button type="button" style={{ ...quiet, color: ds.gray, fontSize: 13.5, fontWeight: 700 }} onClick={() => { setSetup(true); setErr('') }}><Settings size={15} aria-hidden="true" />Setup</button>
   return (
-    <div style={pad}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-        <h1 style={{ margin: 0, fontSize: 22, color: ds.dark }}>Restaurant &amp; Bar</h1>
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-          {properties.length > 1 && (
-            <select aria-label="Property" value={propertyId} onChange={(e) => setPropertyId(e.target.value)} style={{ minHeight: 42, borderRadius: 10, border: `1.5px solid ${ds.border}`, padding: '0 12px', fontSize: 14 }}>
-              {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
-          {canManage && !setup && <button type="button" style={btnG} onClick={() => { setSetup(true); setErr('') }}><Settings size={16} aria-hidden="true" />Setup</button>}
-        </div>
+    <div style={{ ...pad, paddingTop: isMobile ? 10 : 12 }}>
+      <div style={{ display: 'flex', alignItems: 'center', columnGap: 22, flexWrap: 'wrap', marginBottom: 14, borderBottom: setup ? 0 : `1px solid ${ds.border}` }}>
+        <h1 style={{ margin: 0, fontSize: 19, color: ds.dark, whiteSpace: 'nowrap', minHeight: 44, display: 'flex', alignItems: 'center', ...(isMobile ? { flex: 1 } : {}) }}>Restaurant &amp; Bar</h1>
+        {isMobile && setupButton}
+        {!setup && (
+          <div role="tablist" style={{ display: 'flex', gap: 20, overflowX: 'auto', overflowY: 'hidden', maxWidth: '100%', ...(isMobile ? { flex: '1 1 100%' } : {}) }}>
+            {tabs.map(([id, label]) => {
+              const on = active === id
+              return (
+                <button key={id} type="button" role="tab" aria-selected={on} onClick={() => { setTab(id); setErr('') }}
+                  style={{ ...quiet, flex: 'none', color: on ? ds.dark : ds.gray, fontSize: 14, fontWeight: on ? 800 : 600, borderBottom: `2px solid ${on ? ds.teal : 'transparent'}`, marginBottom: -1 }}>
+                  <TabIcon id={id} />{label}{badge[id] > 0 && <span aria-label={`${badge[id]} waiting`} style={{ fontSize: 12, color: '#B42318', fontWeight: 800 }}>{badge[id] > 99 ? '99+' : badge[id]}</span>}</button>)
+            })}
+          </div>)}
+        <span style={{ flex: 1 }} />
+        {properties.length > 1 && (
+          <select aria-label="Property" value={propertyId} onChange={(e) => setPropertyId(e.target.value)} style={{ minHeight: 36, borderRadius: 9, border: `1px solid ${ds.border}`, padding: '0 10px', fontSize: 13.5, background: '#fff' }}>
+            {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
+        {!isMobile && setupButton}
       </div>
       {setup && canManage ? (
         <>
@@ -458,12 +304,8 @@ export default function RestaurantModule() {
         </>
       ) : (
       <>
-      <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16, overflowX: 'auto' }}>
-        {tabs.map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={active === id} onClick={() => { setTab(id); setErr('') }} style={{ ...pill(active === id), display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 40, flex: 'none' }}><TabIcon id={id} />{label}<Badge n={badge[id]} /></button>))}
-      </div>
       {err && <div style={errBox} role="alert">{err}</div>}
-      {canOrder && <div style={{ marginBottom: 16 }}><GuestCalls key={property.id} property={property} scope="restaurant" setErr={setErr} signal={counts.table_calls} /></div>}
+      {canOrder && <GuestCalls key={`calls-${property.id}`} property={property} scope="restaurant" setErr={setErr} signal={counts.table_calls} style={{ marginBottom: 12 }} />}
       {active === 'orders' && <OrdersTab key={property.id} property={property} setErr={setErr} counts={counts} />}
       {active === 'history' && <OrderHistory key={property.id} property={property} setErr={setErr} />}
       {active === 'kitchen' && <KitchenTab key={property.id} property={property} setErr={setErr} counts={counts} />}

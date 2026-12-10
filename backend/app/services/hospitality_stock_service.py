@@ -85,7 +85,13 @@ def label_qty(n: Optional[int], base: str) -> str:
 
 def _rows_all(db, org_id: str, archived: bool = False) -> list:
     """The hotel's stock items: the active ones, or (archived=True) the archived ones."""
-    rows = rs._rows(db.table("products").select("id, title, variants, is_active, custom_fields").eq("org_id", org_id).execute())
+    rows, start = [], 0
+    while True:                      # read 1,000 at a time so a long product list is never cut off
+        part = rs._rows(db.table("products").select("id, title, variants, is_active, custom_fields").eq("org_id", org_id).order("id").range(start, start + 999).execute())
+        rows.extend(part)
+        if len(part) < 1000:
+            break
+        start += 1000
     return [r for r in rows if (r.get("custom_fields") or {}).get("internal_supply") and (r.get("is_active") is False) == archived]
 
 
@@ -141,17 +147,26 @@ def require_place(db, org_id: str, property_id: Any, kind: str) -> str:
     return loc
 
 
+def _stock_rows(db, org_id: str, columns: str, product_ids: list) -> list:
+    """stock_items rows for any number of products (asked for 150 at a time, so the request never gets too long)."""
+    ids, out = [str(p) for p in product_ids], []
+    for n in range(0, len(ids), 150):
+        out += rs._rows(db.table("stock_items").select(columns).eq("org_id", org_id).in_("product_id", ids[n:n + 150]).execute())
+    return out
+
+
 def available_map(db, org_id: str, location_id: Any, product_ids: list) -> dict:
     """product id -> units free to use at the stock place (on hand minus held / waiting for delivery). Two queries, any size."""
     if not location_id or not product_ids:
         return {}
-    items = rs._rows(db.table("stock_items").select("id, product_id, variant").eq("org_id", org_id).in_("product_id", [str(p) for p in product_ids]).execute())
-    items = [i for i in items if not i.get("variant")]
+    items = [i for i in _stock_rows(db, org_id, "id, product_id, variant", product_ids) if not i.get("variant")]
     if not items:
         return {}
     by_item = {i["id"]: str(i["product_id"]) for i in items}
-    lv = rs._rows(db.table("stock_levels").select("item_id, on_hand, held, sold_pending").eq("org_id", org_id)
-                  .eq("location_id", str(location_id)).in_("item_id", list(by_item)).execute())
+    ids, lv = list(by_item), []
+    for n in range(0, len(ids), 150):
+        lv += rs._rows(db.table("stock_levels").select("item_id, on_hand, held, sold_pending").eq("org_id", org_id)
+                       .eq("location_id", str(location_id)).in_("item_id", ids[n:n + 150]).execute())
     return {by_item[r["item_id"]]: max(0, int(r.get("on_hand") or 0) - int(r.get("held") or 0) - int(r.get("sold_pending") or 0))
             for r in lv if r.get("item_id") in by_item}
 
@@ -165,11 +180,13 @@ def _own(db, org_id: str, property_id: Any, point_id: Any) -> dict:
     return own
 
 
-def list_items(db, org_id: str, property_id: Any, kind: Optional[str] = None, archived: bool = False, point_id: Any = None) -> list:
+def list_items(db, org_id: str, property_id: Any, kind: Optional[str] = None, archived: bool = False, point_id: Any = None,
+               with_cost: bool = False) -> list:
     s = hosp.get_settings(db, org_id, property_id)
     own = _own(db, org_id, property_id, point_id) if point_id else None
     rows = _rows_all(db, org_id, archived)
     out, maps = [], {}
+    info = {str(i["product_id"]): i for i in _stock_rows(db, org_id, "product_id, variant, cost_price, reorder_level", [r["id"] for r in rows]) if not i.get("variant")}
     soon: dict = {}
     try:
         from app.services import hospitality_batch_service as hb
@@ -193,6 +210,14 @@ def list_items(db, org_id: str, property_id: Any, kind: Optional[str] = None, ar
                     "next_expiry": nx, "product_id": r["id"], "label": r.get("title"), "variant": "", "kind": m["kind"], "unit": m["unit"],
                     "on_hand": avail, "on_hand_label": label_qty(avail, m["unit"]), "place": KIND_PLACE[m["kind"]],
                     "place_set": loc is not None, "archived": archived})
+        extra = info.get(str(r["id"])) or {}
+        low_at = extra.get("reorder_level")
+        out[-1]["low_at"] = low_at
+        out[-1]["low"] = avail is not None and (avail <= 0 or (low_at is not None and avail <= int(low_at)))
+        if with_cost:
+            cost = None if extra.get("cost_price") in (None, "") else float(extra["cost_price"])
+            out[-1]["cost_each"] = cost
+            out[-1]["value"] = None if cost is None or avail is None else round(cost * avail, 2)
     out.sort(key=lambda r: (r["kind"], str(r["label"] or "").lower()))
     return out
 
@@ -370,8 +395,14 @@ def update_item(db, org_id: str, user_id: Optional[str], product_id: Any, body: 
             else:
                 patch_cf[k] = v
         patch["custom_fields"] = patch_cf
+    low_changed = False
+    if "low_at" in body:                  # POS-2: warn when the stock is at or below this; blank turns the warning off
+        raw = body.get("low_at")
+        level = None if raw in (None, "", 0, "0") else to_base(raw, body.get("low_unit") or new_unit, new_unit)
+        _stock_call(stock.update_item, db, org_id, {"product_id": prod["id"], "variant": "", "reorder_level": level})
+        low_changed = True
     if not patch:
-        return {"product_id": prod["id"], "label": prod.get("title"), "kind": m["kind"], "unit": m["unit"], "changed": False}
+        return {"product_id": prod["id"], "label": prod.get("title"), "kind": m["kind"], "unit": m["unit"], "changed": low_changed}
     patch["updated_at"] = rs._now()
     db.table("products").update(patch).eq("org_id", org_id).eq("id", prod["id"]).execute()
     return {"product_id": prod["id"], "label": patch.get("title", prod.get("title")), "kind": new_kind, "unit": new_unit, "changed": True}

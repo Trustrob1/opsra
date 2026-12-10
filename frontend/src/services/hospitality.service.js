@@ -122,7 +122,7 @@ export const createTable       = (id, body) => api.post(`${P(id)}/tables`, body)
 export const updateTable       = (tid, body) => api.patch(`/api/v1/hospitality/tables/${tid}`, body).then(d)
 
 // HOSP-6b: orders, kitchen and bar tickets, settling (backend: routers/hospitality_orders.py)
-export const getOrders         = (id, which = 'open') => api.get(`${P(id)}/orders`, { params: { which } }).then(d)
+export const getOpenOrders     = (id, params) => api.get(`${P(id)}/orders`, { params: { which: 'open', ...params } }).then(d)
 export const createOrder       = (id, body) => api.post(`${P(id)}/orders`, body).then(d)
 export const getOrder          = (oid) => api.get(`/api/v1/hospitality/orders/${oid}`).then(d)
 export const addOrderLine      = (oid, body) => api.post(`/api/v1/hospitality/orders/${oid}/lines`, body).then(d)

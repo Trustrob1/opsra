@@ -22,6 +22,7 @@ from app.routers.hospitality_orders import can_kitchen, can_order
 from app.routers.hospitality_reservations import _org_id, can_front_desk
 from app.services import hospitality_activity_service as act
 from app.services import hospitality_service as hosp
+from app.services import order_pages_service as pages
 from app.services import plan_gate_service as plan_gate
 from app.services import sales_points_service as sp
 
@@ -38,11 +39,16 @@ def pending(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current
 
 
 @router.get("/hospitality/properties/{property_id}/order-history")
-def order_history(property_id: UUID, status: Literal["all", "open", "fulfilled", "cancelled"] = Query("all"), days: int = Query(7, ge=1, le=90),
+def order_history(property_id: UUID, status: Literal["all", "open", "fulfilled", "paid", "room", "cancelled"] = Query("all"), days: int = Query(7, ge=0, le=3650),
+                  page: Optional[int] = Query(None, ge=1), page_size: int = Query(25, ge=1, le=100), point_id: Optional[UUID] = Query(None), export: bool = Query(False),
                   q: Optional[str] = Query(None, max_length=60), db=Depends(get_supabase), org=Depends(get_current_org)):
     if not can_order(org):
         return _deny()
     try:
+        if page is not None or export:                             # POS-2: a page at a time, with totals over everything that matches
+            return ok(data=pages.history_page(db, _org_id(org), property_id, sp.access(db, org, property_id), status, days, point_id, q or "", page or 1, page_size, export))
+        if not 1 <= days <= 90:                                    # the whole list at once only covers up to 90 days
+            return _fail(hosp.HospError("VALIDATION_ERROR", "Choose 1 to 90 days.", 422))
         return ok(data=act.history(db, _org_id(org), property_id, status, days, q or "", sp.access(db, org, property_id)))
     except hosp.HospError as e:
         return _fail(e)

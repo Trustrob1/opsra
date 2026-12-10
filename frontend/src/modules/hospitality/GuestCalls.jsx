@@ -10,7 +10,7 @@ import { getGuestCalls, doneGuestCall, hospError } from '../../services/hospital
 
 const ago = (iso) => { if (!iso) return ''; const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000)); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ago` }
 
-export default function GuestCalls({ property, scope, setErr, signal }) {
+export default function GuestCalls({ property, scope, setErr, signal, style }) {
   const [list, setList] = useState(null)
   const [busy, setBusy] = useState('')
   const load = useCallback(() => { getGuestCalls(property.id, scope).then(setList).catch(() => setList([])) }, [property.id, scope])
@@ -21,7 +21,7 @@ export default function GuestCalls({ property, scope, setErr, signal }) {
   }
   if (!list || list.length === 0) return null
   return (
-    <div style={{ ...card, padding: 14, borderColor: ds.accent }} aria-live="polite">
+    <div style={{ ...card, padding: 14, borderColor: ds.accent, ...style }} aria-live="polite">
       <div style={{ fontWeight: 800, marginBottom: 8 }}>{scope === 'reception' ? 'Guests asking reception' : 'Tables calling'} ({list.length})</div>
       <div style={{ display: 'grid', gap: 8 }}>
         {list.map((c) => (
