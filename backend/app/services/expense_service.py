@@ -113,7 +113,7 @@ def caps(org_ctx: dict, settings: Optional[dict] = None) -> dict:
     p = role.get("permissions") or {}
     if template == "affiliate_partner":
         return {k: False for k in ("record", "view_all", "approve", "settings", "pay", "cash", "cash_view", "bills_record",
-                                   "bills_pay", "bills_view")}
+                                   "bills_pay", "bills_view", "approve_own")}
     boss = template == "owner" or p.get("is_admin") is True
     manager = template == "ops_manager"
     approver = (settings or DEFAULT_SETTINGS).get("approver")
@@ -123,7 +123,8 @@ def caps(org_ctx: dict, settings: Optional[dict] = None) -> dict:
     cash = boss or manager or p.get("cash_handle") is True
     bills_record = boss or manager or p.get("bills_record") is True
     bills_pay = boss or manager or p.get("bills_pay") is True
-    return {"cash": cash, "cash_view": cash or view_all, "bills_record": bills_record, "bills_pay": bills_pay,
+    # approve_own: the owner has nobody above them, so their own entries wait in the queue and they may approve them
+    return {"approve_own": template == "owner", "cash": cash, "cash_view": cash or view_all, "bills_record": bills_record, "bills_pay": bills_pay,
             "bills_view": bills_record or bills_pay or view_all,
             "record": boss or manager or p.get("expenses_record") is True,
             "view_all": view_all, "approve": approve,
@@ -421,7 +422,7 @@ def _detail(db, org_ctx: dict, row: dict, c: dict) -> dict:
     if row.get("cancelled_at"):
         steps.append({"what": "Cancelled", "by": names.get(row.get("cancelled_by")), "at": row.get("cancelled_at"),
                       "reason": row.get("cancel_reason")})
-    mine = row.get("recorded_by") == me
+    mine = row.get("recorded_by") == me and not c["approve_own"]
     state = state_of(row)
     return {**_public(row, names), "note": row.get("note"), "steps": steps,
             "receipt_url": _signed(db, row["receipt_path"]) if row.get("receipt_path") else None,
@@ -588,7 +589,7 @@ def decide(db, org_ctx: dict, expense_id: str, approve: bool, reason: str = "") 
     if not c["approve"]:
         raise _forbidden("You can't approve expenses.")
     row = _load(db, org_ctx, expense_id, c)
-    if row.get("recorded_by") == me:
+    if row.get("recorded_by") == me and not c["approve_own"]:
         raise _forbidden("You can't approve or reject your own expense.")
     if row.get("status") != "waiting":
         raise _err("This expense is no longer waiting for approval.", None, "INVALID_TRANSITION", 409)

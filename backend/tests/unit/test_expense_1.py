@@ -146,11 +146,18 @@ def test_recorder_sees_only_their_own():
     err(lambda: ex.get_expense(db, OTHER, mine["id"]), "NOT_FOUND")
 
 
-def test_nobody_approves_their_own_even_the_owner():
+def test_the_owners_own_entry_waits_and_the_owner_may_approve_it():
     db = make()
     e = add(db, OWNER, amount=70000, paid_from=None, receipt_path=f"{ORG}/o1/a.jpg")
+    assert e["state"] == "waiting" and e["can"]["approve"] and not e["can"]["own_waiting"]
+    assert ex.decide(db, OWNER, e["id"], True)["state"] == "to_pay"
+
+
+def test_nobody_else_approves_their_own():
+    db = make()
+    e = add(db, MGR, amount=70000, paid_from=None, receipt_path=f"{ORG}/m1/a.jpg")
     assert e["state"] == "waiting" and e["can"]["own_waiting"] and not e["can"]["approve"]
-    err(lambda: ex.decide(db, OWNER, e["id"], True), "FORBIDDEN")
+    err(lambda: ex.decide(db, MGR, e["id"], True), "FORBIDDEN")
     assert ex.decide(db, APPROVER, e["id"], True)["state"] == "to_pay"
 
 

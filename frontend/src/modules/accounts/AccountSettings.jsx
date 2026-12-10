@@ -70,7 +70,7 @@ export default function AccountSettings({ setup, isMobile, onSaved, onCategories
                 <option value="owner_manager">Owner or manager</option><option value="owner">Owner only</option>
               </select>
             </Field>
-            <span style={{ fontSize: 12.5, color: ds.gray }}>Nobody can approve their own expense.</span>
+            <span style={{ fontSize: 12.5, color: ds.gray }}>Nobody approves their own, except the owner.</span>
           </Section>
           <Section title="Cash and receipts">
             <Check1 label="Staff can pay from the till" sub="It comes off the expected cash at day close" on={s.till_cash_on} onChange={set('till_cash_on')} />
@@ -111,7 +111,7 @@ export default function AccountSettings({ setup, isMobile, onSaved, onCategories
           </Section>
           <Section title="Supplier bills">
             <Check1 label="Large bills need approval before payment" off={!s.approval_on} on={s.approval_on && s.bill_approval_on} onChange={set('bill_approval_on')}
-              sub={s.approval_on ? 'Same limit and approvers as expenses. Nobody approves their own.' : 'Switch on expense approval first.'} />
+              sub={s.approval_on ? 'Same limit and approvers as expenses.' : 'Switch on expense approval first.'} />
             <Field label="Remind before a bill is due">
               <select style={inp} value={s.bill_remind_days} onChange={(e) => set('bill_remind_days')(Number(e.target.value))}>
                 {[...new Set([0, 1, 3, 5, 7, 14, s.bill_remind_days])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n === 0 ? 'On the day' : `${n} day${n === 1 ? '' : 's'} before`}</option>)}

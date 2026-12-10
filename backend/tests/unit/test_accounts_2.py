@@ -129,14 +129,18 @@ def test_same_invoice_number_twice_is_questioned():
     assert bill(db, bill_number="inv-1", amount=5, confirm_duplicate=True)["state"] == "unpaid"
 
 
-def test_large_bill_waits_and_nobody_approves_their_own():
+def test_large_bill_waits_and_only_the_owner_may_approve_their_own():
     db = world()
     b = bill(db, amount=180000)
     assert b["state"] == "waiting"
     err(lambda: pay(db, b, 100), "INVALID_TRANSITION")
     err(lambda: bills.decide(db, BUYER, b["id"], True), "FORBIDDEN")
-    mine = bill(db, APPROVER | {"roles": {"template": "owner", "permissions": {}}}, amount=70000)
-    err(lambda: bills.decide(db, APPROVER | {"roles": {"template": "owner", "permissions": {}}}, mine["id"], True), "FORBIDDEN")
+    theirs = bill(db, MGR, amount=70000)
+    assert theirs["can"]["own_waiting"]
+    err(lambda: bills.decide(db, MGR, theirs["id"], True), "FORBIDDEN")
+    mine = bill(db, OWNER, amount=90000)
+    assert mine["state"] == "waiting" and mine["can"]["approve"]
+    assert bills.decide(db, OWNER, mine["id"], True)["state"] == "unpaid"
     assert bills.decide(db, APPROVER, b["id"], True)["state"] == "unpaid"
 
 

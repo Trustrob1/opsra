@@ -10,7 +10,7 @@ A bill is either a STOCK PURCHASE (not an expense: it counts as a cost when the 
 category and department. A payment from till cash comes off that day's end of day; from petty cash, off the box.
 A wrong payment is cancelled with a reason, never deleted.
 
-Who (server-enforced): bills_record records, bills_pay records payments, expense approvers approve (never their own).
+Who (server-enforced): bills_record records, bills_pay records payments, expense approvers approve (never their own, except the owner).
 Owners, admins and operations managers have all of it.
 """
 from __future__ import annotations
@@ -209,7 +209,7 @@ def _detail(db, org_ctx: dict, b: dict, c: dict) -> dict:
                       "at": b.get("decided_at"), "reason": b.get("decision_reason")})
     if b.get("cancelled_at"):
         steps.append({"what": "Cancelled", "by": names.get(b.get("cancelled_by")), "at": b.get("cancelled_at"), "reason": b.get("cancel_reason")})
-    mine = b.get("created_by") == me
+    mine = b.get("created_by") == me and not c["approve_own"]
     s = b.get("status")
     nothing_paid = inv._money(b.get("paid_total")) == 0
     return {**out, "note": b.get("note") or b.get("paid_note"), "steps": steps,
@@ -319,7 +319,7 @@ def decide(db, org_ctx: dict, bill_id: str, approve: bool, reason: str = "") -> 
     if not c["approve"]:
         raise exp._forbidden("You can't approve bills.")
     b = _get(db, org_id, bill_id)
-    if b.get("created_by") == me:
+    if b.get("created_by") == me and not c["approve_own"]:
         raise exp._forbidden("You can't approve or reject a bill you recorded.")
     if b.get("status") != "waiting":
         raise exp._err("This bill is no longer waiting for approval.", None, "INVALID_TRANSITION", 409)
