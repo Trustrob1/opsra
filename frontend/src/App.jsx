@@ -68,6 +68,7 @@ import TermsOfService from './pages/TermsOfService'
 import { _supabase } from './services/api'
 import PublicCatalogShell from './catalog/PublicCatalogShell'
 import ReportsModule from './modules/reports/ReportsModule'
+import HotelReports from './modules/hospitality/HotelReports'   // REPORT-2
 import PerformanceModule from './modules/performance/PerformanceModule'
 import EventFunnelsModule from './modules/funnels/EventFunnelsModule'   // FUNNEL-1B
 import WaSignupPage from './pages/WaSignupPage'                      // WA-AUTO-5
@@ -128,7 +129,7 @@ const NAV = [
   { id: 'event-funnels', label: 'Event Funnels', icon: 'event-funnels', module: '13', active: true, group: 'sales_marketing' },   // FUNNEL-1B
   { id: 'sites', label: 'Sites', icon: 'sites', module: '14', active: true, group: 'sales_marketing' },   // SITE-1A
   { id: 'business-activities', label: 'Business Activities', icon: 'business-activities', module: '12', active: true, group: 'business_activities' },
-  { id: 'hospitality', label: 'Hotel & Shortlets', icon: 'hospitality', module: '20', active: true, group: 'hospitality' },   // HOSP-1
+  { id: 'hospitality', label: 'Home', icon: 'hospitality', module: '20', active: true, group: 'hospitality' },   // HOSP-1
   { id: 'hosp-res', label: 'Reservations', icon: 'hosp-res', module: '20', active: true, group: 'hospitality' },   // HOSP-2a
   { id: 'hosp-hk', label: 'Housekeeping', icon: 'hosp-hk', module: '20', active: true, group: 'hospitality' },   // HOSP-4a
   { id: 'hosp-rb', label: 'Restaurant & Bar', icon: 'hosp-rb', module: '20', active: true, group: 'hospitality' },   // HOSP-6a
@@ -861,7 +862,8 @@ function AppShell() {
     if (item.id === 'event-funnels' && !['owner', 'ops_manager', 'admin'].includes(_userTemplate)) return false
     // SITE-1A: Sites — owner / ops_manager (edit) and admin (read-only), same gate as Event Funnels
     if (item.id === 'sites' && (!isPlatformOrg || !['owner', 'ops_manager', 'admin'].includes(_userTemplate))) return false
-    if (item.id === 'reports' && !['owner', 'ops_manager'].includes(_userTemplate) && !_departmentId) return false
+    if (item.id === 'reports' && !['owner', 'ops_manager'].includes(_userTemplate) && !_departmentId
+      && !(isHospitality && (_userTemplate === 'admin' || useAuthStore.getState().hasPermission('manage_property_settings')))) return false   // REPORT-2: hotel report is for managers
     // Project Planner: owner + ops_manager only — a planning tool for leadership, not day-to-day staff
     if (item.id === 'project-planner' && !['owner', 'ops_manager'].includes(_userTemplate)) return false
     // Performance Hub: visible to all roles (each role sees their own scoped view)
@@ -1005,7 +1007,7 @@ function AppShell() {
   const openSetup = () => { setMoreOpen(false); window.dispatchEvent(new Event('opsra:open-setup')) }
   const goTo = (id) => { setMoreOpen(false); setActiveNav(id); setView(id); setSelectedLeadId(null) }
   useEffect(() => {          // WEBCHAT-RESULTS-1: other screens (Admin > Web chat) open a menu page without knowing about this component
-    const go = (e) => { const id = e?.detail; if (id === 'webchat' || id === 'conversations') goTo(id) }
+    const go = (e) => { const id = e?.detail; if (['webchat', 'conversations', 'hosp-res', 'hosp-rb', 'hosp-hk'].includes(id)) goTo(id) }
     window.addEventListener('opsra:goto', go)
     return () => window.removeEventListener('opsra:goto', go)
   }, [])
@@ -1336,7 +1338,7 @@ function AppShell() {
           <div style={{ animation: 'fadeIn 0.25s ease' }}><CommissionsModule user={user} /></div>
         )}
         {view === 'reports' && (
-          <div style={{ animation: 'fadeIn 0.25s ease' }}><ReportsModule user={user} /></div>
+          <div style={{ animation: 'fadeIn 0.25s ease' }}>{isHospitality ? <HotelReports user={user} /> : <ReportsModule user={user} />}</div>
         )}
         {view === 'project-planner' && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><ProjectPlannerModule /></div>

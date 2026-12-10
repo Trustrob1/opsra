@@ -69,7 +69,7 @@ function StockTab({ property, canStock, setErr }) {
   const cu = UNIT_CHOICES[f.unit]
   return (
     <div style={{ display: 'grid', gap: 12 }}>
-      <div style={{ color: ds.gray, fontSize: 14 }}>Ingredients are kept in the kitchen, drinks at the bar, supplies in the housekeeping store. Set those places in Hotel &amp; Shortlets › Settings. These items are never for sale.</div>
+      <div style={{ color: ds.gray, fontSize: 14 }}>Ingredients are kept in the kitchen, drinks at the bar, supplies in the housekeeping store. Set those places in Home › Setup › Hotel settings. These items are never for sale.</div>
       {msg && <div role="status" style={{ color: ds.tealDark, fontSize: 14 }}>{msg}</div>}
       {view === 'active' && <ExpiryPanel property={property} canStock={canStock} setErr={setErr} refreshKey={bump} onChanged={load} />}
       {canStock && (
@@ -437,7 +437,7 @@ export default function RestaurantModule() {
   useEffect(() => { Promise.all([getOverview(), getProperties()]).then(([o, p]) => { setOverview(o); setProperties(p); setPropertyId(p[0]?.id || '') }).catch((e) => setErr(hospError(e))) }, [])
   if (!overview) return <div style={{ ...pad, color: ds.gray }}>{err ? <div style={errBox} role="alert">{err}</div> : 'Loading…'}</div>
   const property = properties.find((p) => p.id === propertyId)
-  if (!property) return <div style={pad}><div style={card}>Set up your property first under Hotel &amp; Shortlets.</div></div>
+  if (!property) return <div style={pad}><div style={card}>Set up your property first under Home.</div></div>
   const has = (k) => useAuthStore.getState().hasPermission(k)
   const canManage = !!overview.can_manage
   const canStock = canManage || has('storekeeper')

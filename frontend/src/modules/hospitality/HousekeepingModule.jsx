@@ -265,7 +265,7 @@ function SuppliesTab({ property, setErr, onChanged }) {
     try { await fn(); done(); load(); if (onChanged) onChanged() } catch (e) { setErr(hospError(e)) } finally { setBusy(false) }
   }
   if (!data) return <div style={{ color: ds.gray }}>Loading…</div>
-  if (!data.location_id) return <div style={card}><p style={{ margin: 0, color: ds.dark }}>Choose where cleaning supplies are kept first: Hotel &amp; Shortlets › Settings › Housekeeping › Cleaning supplies come from.</p></div>
+  if (!data.location_id) return <div style={card}><p style={{ margin: 0, color: ds.dark }}>Choose where cleaning supplies are kept first: Home › Setup › Hotel settings › Housekeeping › Cleaning supplies come from.</p></div>
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       <div style={{ color: ds.gray, fontSize: 14 }}>Kept at {data.location_name}. These items are not for sale; they never show on the till, website or WhatsApp orders.</div>
@@ -362,7 +362,7 @@ export default function HousekeepingModule() {
 
   if (!overview) return <div style={{ ...pad, color: ds.gray }}>{err ? <div style={errBox} role="alert">{err}</div> : 'Loading…'}</div>
   const property = properties.find((p) => p.id === propertyId)
-  if (!property) return <div style={pad}><div style={card}>Set up your property first under Hotel &amp; Shortlets.</div></div>
+  if (!property) return <div style={pad}><div style={card}>Set up your property first under Home.</div></div>
 
   const has = (k) => useAuthStore.getState().hasPermission(k)
   const canManage = !!overview.can_manage

@@ -25,7 +25,7 @@ function SetupCard({ property, setup, onChanged, setErr }) {
   return (
     <div style={{ ...card, display: 'grid', gap: 10 }}>
       <div style={lab}>What every mini-bar holds</div>
-      {!setup.bar_set && <div style={{ color: '#9A4B00', fontSize: 14 }}>Choose the bar's stock place in Hotel &amp; Shortlets › Settings first, so restocking can take drinks out of the bar.</div>}
+      {!setup.bar_set && <div style={{ color: '#9A4B00', fontSize: 14 }}>Choose the bar's stock place in Home › Setup › Hotel settings first, so restocking can take drinks out of the bar.</div>}
       {setup.items.length === 0 && <div style={{ color: ds.gray, fontSize: 14 }}>Nothing yet. Add the drinks and snacks every room should have.</div>}
       {setup.items.map((i) => (
         <div key={i.product_id} style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', borderTop: `1px solid ${ds.border}`, paddingTop: 8 }}>

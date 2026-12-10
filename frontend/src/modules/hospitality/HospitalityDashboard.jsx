@@ -7,12 +7,13 @@ import { useCallback, useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { card, lab, nairaShort } from '../inventory/stockUi'
 import { getDashboard, hospError, toNaira } from '../../services/hospitality.service'
+import { sourceLabel } from './sources'
 
 const NAVY = '#0F1B2D'
 const money = (k) => nairaShort(toNaira(k))
 const PAY = { paid: ['#17714A', '#E3F5EC', 'Paid'], deposit: ['#8A5A00', '#FFF4DD', 'Deposit'], unpaid: ['#9B2A1E', '#FDE8E6', 'Unpaid'] }
 const ROOM_ROWS = [['occupied', 'Occupied', '#2467E3'], ['vacant_clean', 'Vacant and clean', '#1E8E5A'], ['dirty', 'Dirty, waiting for cleaning', '#D97706'], ['cleaning', 'Being cleaned or inspected', '#8B5CF6'], ['out_of_service', 'Out of service', '#C0392B']]
-const HINT = { owing: 'Rooms and guests › Owing money', stock: 'Restaurant & Bar › Stock reports › Reconciliation', no_recipe: 'Restaurant & Bar › Menu', minibar: 'Housekeeping › Mini-bar' }
+const HINT = { owing: 'Reservations › Rooms › Owing money', stock: 'Restaurant & Bar › Stock reports › Reconciliation', no_recipe: 'Restaurant & Bar › Menu', minibar: 'Housekeeping › Mini-bar' }
 
 function Tile({ label, value, note, go }) {
   const body = <div style={{ ...card, padding: 16, minWidth: 0, textAlign: 'left' }}><div style={{ color: ds.gray, fontSize: 13, fontWeight: 500 }}>{label}</div><div style={{ fontSize: 28, fontWeight: 700, color: ds.dark, marginTop: 4 }}>{value}</div>{note && <div style={{ color: ds.gray, fontSize: 13, marginTop: 2 }}>{note}</div>}</div>
@@ -51,7 +52,7 @@ export function HospitalityDashboard({ property, onGo }) {
     <div style={{ display: 'grid', gap: 14 }}>
       {err && <div role="alert" style={{ color: '#9B2C2C', fontSize: 14 }}>{err}</div>}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12 }}>
-        <Tile label="Occupancy" value={`${d.occupancy_pct}%`} note={`${d.rooms.occupied} of ${d.units} rooms`} go={onGo && (() => onGo('occupied'))} />
+        <Tile label="Occupancy" value={`${d.occupancy_pct}%`} note={`${d.rooms.occupied} of ${d.units} rooms now${d.forecast?.length ? ` · ${d.forecast[0].pct}% tonight` : ''}`} go={onGo && (() => onGo('occupied'))} />
         {rev && <Tile label="Revenue today" value={money(rev.total_kobo)} note="Before VAT and service charge" />}
         <Tile label="In-house guests" value={d.in_house} note={`${d.arrivals_count} arriving · ${d.departures_count} leaving today`} go={onGo && (() => onGo('all'))} />
         <Tile label="Stock alerts" value={d.stock.expiring + d.stock.out} note={`${d.stock.out} out of stock · ${d.stock.expiring} expiring this week`} />
@@ -84,7 +85,7 @@ export function HospitalityDashboard({ property, onGo }) {
             return (
               <div key={a.reservation_id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center', padding: '8px 0', borderTop: `1px solid ${ds.border}` }}>
                 <div style={{ minWidth: 0 }}><div style={{ color: ds.dark, fontWeight: 600, fontSize: 14 }}>{a.guest_name}</div>
-                  <div style={{ color: ds.gray, fontSize: 12.5 }}>{[a.room ? `Room ${a.room}` : a.unit_type, `${a.nights} night${a.nights === 1 ? '' : 's'}`, a.source].filter(Boolean).join(' · ')}</div></div>
+                  <div style={{ color: ds.gray, fontSize: 12.5 }}>{[a.room ? `Room ${a.room}` : a.unit_type, `${a.nights} night${a.nights === 1 ? '' : 's'}`, a.source && sourceLabel(a.source)].filter(Boolean).join(' · ')}</div></div>
                 <span style={{ fontSize: 12, fontWeight: 700, padding: '3px 10px', borderRadius: 999, background: bg, color: fg, whiteSpace: 'nowrap' }}>{t}</span>
               </div>)
           })}

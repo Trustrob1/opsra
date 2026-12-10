@@ -9,13 +9,13 @@ import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, nairaShort, errBox } from '../inventory/stockUi'
 import { getBoard, hospError, toNaira, niceDay } from '../../services/hospitality.service'
 import ReservationDetail from './ReservationDetail'
+import { sourceLabel } from './sources'
 
 const money = (k) => nairaShort(toNaira(k))
 const STATUS = {
   occupied: ['Occupied', '#E3EDFF', '#1B4FB8'], arriving: ['Arriving', '#E4F5EA', '#1F7A44'], leaving: ['Leaving', '#FFF1DC', '#8A5300'],
   vacant: ['Vacant', '#EEF1F5', '#3D4B5E'], dirty: ['Dirty', '#FDE8E8', '#9B2C2C'], cleaning: ['Being cleaned', '#F0EAFE', '#5B3FB3'], out_of_service: ['Out of service', '#EEF1F5', '#3D4B5E'],
 }
-const SOURCE = { walk_in: 'Walk-in', staff: 'Staff', phone: 'Phone call', online: 'Online' }
 const FILTERS = [['all', 'All rooms'], ['occupied', 'Occupied'], ['arriving', 'Arriving today'], ['leaving', 'Leaving today'], ['vacant', 'Vacant'], ['dirty', 'Dirty'], ['owing', 'Owing money']]
 
 const chip = (s) => { const [, bg, fg] = STATUS[s] || STATUS.vacant; return { borderRadius: 999, padding: '3px 10px', fontSize: 12, fontWeight: 700, background: bg, color: fg, whiteSpace: 'nowrap' } }
@@ -57,7 +57,7 @@ function Detail({ room, onOpen }) {
               <div key={a} style={{ background: '#F6F8FB', borderRadius: 12, padding: 10 }}><div style={{ color: ds.gray, fontSize: 12 }}>{a}</div><div style={{ fontWeight: 700, color: ds.dark }}>{b}</div></div>))}
           </div>
           <div style={{ borderTop: `1px solid ${ds.border}`, paddingTop: 10, display: 'grid', gap: 6 }}>
-            {row('Phone', g.phone || 'Not added')}{row('Booked via', SOURCE[g.source] || g.source)}{row('ID checked', g.id_checked ? 'Yes' : 'No')}
+            {row('Phone', g.phone || 'Not added')}{row('Booked via', sourceLabel(g.source))}{row('ID checked', g.id_checked ? 'Yes' : 'No')}
             {g.charges_kobo !== null && <>{row('Charges so far', money(g.charges_kobo))}{row('Paid', money(g.paid_kobo))}{row('Balance', <b style={{ color: g.balance_kobo > 0 ? '#9B2C2C' : '#1F7A44' }}>{money(g.balance_kobo)}</b>, true)}</>}
           </div>
           {g.notes && <div style={{ background: '#FFF7E6', border: '1px solid #F0D9A4', borderRadius: 12, padding: 10, fontSize: 13.5, color: '#6B4E00' }}>{g.notes}</div>}

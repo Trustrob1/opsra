@@ -18,7 +18,7 @@ import Ic from './BtnIcon'
 export const money = (kobo) => nairaShort(toNaira(kobo))
 export const timeOf = (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 export const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 14, alignItems: 'start' }
-export const SOURCES = [['walk_in', 'Walk-in'], ['phone', 'Phone or WhatsApp'], ['staff', 'Other']]
+export const SOURCES = [['walk_in', 'Walk-in'], ['phone', 'Phone'], ['whatsapp', 'WhatsApp'], ['staff', 'Other (booked by staff)']]
 export const METHODS = [['cash', 'Cash'], ['pos', 'POS'], ['bank_transfer', 'Bank transfer'], ['ussd', 'USSD'], ['other', 'Other']]
 export const bad = { borderColor: '#C53030' }
 export const sec = { fontWeight: 700, fontSize: 17, color: ds.dark, margin: '0 0 12px' }
@@ -137,7 +137,7 @@ export function StepRooms({ b }) {
         text={`Pick a type, then tap the room number the guest will have. Only rooms that are free for ${niceDay(b.ci)} to ${niceDay(b.co)} are shown.`} />
       {b.cleared && !b.slots.some((x) => x.unitId) && <div role="status" style={note('warn')}>You changed the dates, so the rooms you picked before were cleared. Rooms free on the new dates may be different. Choose them again.</div>}
       {!av && <p style={{ color: ds.gray }}>Loading the rooms…</p>}
-      {av && av.types.length === 0 && <p style={{ color: ds.gray }}>No room types yet. Add some under Hotel &amp; Shortlets › Rooms and prices.</p>}
+      {av && av.types.length === 0 && <p style={{ color: ds.gray }}>No room types yet. Add some under Home › Setup › Rooms and prices.</p>}
       {av && (
         <div style={{ display: 'grid', gap: 12 }}>
           {b.slots.map((s, i) => {

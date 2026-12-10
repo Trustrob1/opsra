@@ -30,7 +30,7 @@ from app.services import reservation_service as rs
 logger = logging.getLogger(__name__)
 MAX_DAYS = 92
 OUTLET = {"restaurant": "Restaurant", "bar": "Bar", "room_service": "Room service"}
-SOURCE = {"walk_in": "Walk-in", "staff": "Booked by staff", "phone": "Phone call", "online": "Online"}
+SOURCE = {"walk_in": "Walk-in", "phone": "Phone", "whatsapp": "WhatsApp", "staff": "Booked by staff", "online": "Website and links"}
 
 
 def _int(v: Any) -> int:

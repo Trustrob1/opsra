@@ -1,11 +1,11 @@
 /**
  * frontend/src/modules/hospitality/HospitalityModule.jsx
- * HOSP-1 — the home of a hotel / shortlet business: Overview, Rooms and prices, Settings.
+ * HOSP-1 — Home of a hotel / shortlet business: today's screen, with Setup (rooms and prices, settings) behind one button.
+ * REPORT-2: rooms and guests live under Reservations; the report lives under Reports.
  * A business with no property yet (and no finished set-up) is taken to the set-up wizard.
  */
 import { useCallback, useEffect, useState } from 'react'
 import { Settings, Hotel, Globe, CreditCard, SlidersHorizontal, ChevronLeft, Plus } from 'lucide-react'
-import { pill } from './tabPill'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { card, btnG, errBox } from '../inventory/stockUi'
@@ -15,13 +15,10 @@ import HospitalityRooms from './HospitalityRooms'
 import HospitalitySettings from './HospitalitySettings'
 import HospitalityAccounts from './HospitalityAccounts'   // HOSP-2c
 import { HospitalityDashboard } from './HospitalityDashboard'   // HOSP-7b
-import RoomsBoard from './RoomsBoard'   // HOSP-8a
-import HotelReport from './HotelReport'   // HOSP-7c
 import OnlineBooking from './OnlineBooking'
-import useAuthStore from '../../store/authStore'
+import { goHosp } from './hospNav'
 
-// UI-REDESIGN-3: daily work stays as tabs; everything that is set up once lives behind one Setup button.
-const TABS = [['overview', 'Overview'], ['guests', 'Rooms and guests'], ['report', 'Reports']]
+// UI-REDESIGN-3: everything that is set up once lives behind one Setup button.
 const SETUP_GROUPS = [
   ['Property', [['rooms', 'Rooms and prices', Hotel]]],
   ['Booking', [['online', 'Online booking', Globe]]],
@@ -32,12 +29,9 @@ export default function HospitalityModule() {
   const [overview, setOverview] = useState(null)
   const [properties, setProperties] = useState([])
   const [propertyId, setPropertyId] = useState('')
-  const [tab, setTab] = useState('overview')
   const [setup, setSetup] = useState(false)       // true = the Setup page is showing
   const [setupTab, setSetupTab] = useState('rooms')
   const [wizard, setWizard] = useState(false)
-  const [boardFilter, setBoardFilter] = useState('all')
-  const [boardUnit, setBoardUnit] = useState('')
   const [err, setErr] = useState('')
   const isMobile = useIsMobile()
   const pad = { padding: isMobile ? 16 : 28, fontFamily: ds.fontDm }
@@ -107,26 +101,17 @@ export default function HospitalityModule() {
         </div>
       ) : (
         <>
-          <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
-            {TABS.map(([id, label]) => (
-              (id !== 'report' || canManage) && <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => { setTab(id); if (id === 'guests') { setBoardFilter('all'); setBoardUnit('') } }}
-                style={{ ...pill(tab === id) }}>{label}</button>))}
-          </div>
-
           {!property && <div style={card}>No property yet. {canManage ? 'Use “Add a property” to start.' : ''}</div>}
 
-          {property && tab === 'overview' && (
+          {property && (
             <div style={{ display: 'grid', gap: 16 }}>
               <div style={card}>
                 <div style={{ color: ds.gray, fontSize: 13.5 }}>{property.kind === 'hotel' ? 'Hotel' : 'Shortlet'}{property.city ? ` · ${property.city}` : ''}</div>
                 <div style={{ color: ds.dark, marginTop: 4 }}>{property.address || 'No address added yet.'}</div>
               </div>
-              <HospitalityDashboard key={property.id} property={property} onGo={(f, unit) => { setBoardFilter(f); setBoardUnit(unit || ''); setTab('guests') }} />
+              <HospitalityDashboard key={property.id} property={property} onGo={(filter, unit) => goHosp('hosp-res', { tab: 'rooms', filter, unit: unit || '' })} />
             </div>
           )}
-          {property && tab === 'guests' && <RoomsBoard key={`${property.id}-${boardFilter}-${boardUnit}`} property={property} initialFilter={boardFilter} initialUnit={boardUnit}
-            canManage={canManage} canAct={canManage || useAuthStore.getState().hasPermission('front_desk')} />}
-          {property && tab === 'report' && canManage && <HotelReport key={property.id} property={property} />}
         </>
       )}
     </div>

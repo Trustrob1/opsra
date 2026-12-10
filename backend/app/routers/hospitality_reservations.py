@@ -53,7 +53,7 @@ class BookingIn(_Strict):
     guest_name: str = Field(..., max_length=120)
     guest_phone: Optional[str] = Field(None, max_length=40)
     guest_email: Optional[str] = Field(None, max_length=200)
-    source: Literal["walk_in", "staff", "phone"] = "staff"
+    source: Literal["walk_in", "staff", "phone", "whatsapp"] = "staff"
     notes: Optional[str] = Field(None, max_length=2000)
     check_in_now: bool = False
     id_type: Optional[str] = Field(None, max_length=40)

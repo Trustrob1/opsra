@@ -25,7 +25,7 @@ from app.services.hospitality_service import HospError
 logger = logging.getLogger(__name__)
 
 ACTIVE = ("held", "confirmed", "checked_in")
-SOURCES = ("walk_in", "staff", "phone")
+SOURCES = ("walk_in", "staff", "phone", "whatsapp")
 BLOCK_REASONS = ("maintenance", "owner_use", "other")
 MAX_NIGHTS = 90
 MAX_RANGE_DAYS = 62
