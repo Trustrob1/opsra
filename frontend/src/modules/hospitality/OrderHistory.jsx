@@ -146,7 +146,7 @@ export default function OrderHistory({ property, setErr }) {
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
               <button type="button" autoFocus aria-label="Close" onClick={close} style={{ ...outline(false), minWidth: 40, justifyContent: 'center' }}><X size={16} aria-hidden="true" /></button>
             </div>
-            <OrderScreen key={current} orderId={current} property={property} setErr={setErr} onMode={setAdding} inPanel />
+            <OrderScreen key={current} orderId={current} property={property} setErr={setErr} onMode={setAdding} onDeleted={close} inPanel />
           </div>
         </>)}
     </div>

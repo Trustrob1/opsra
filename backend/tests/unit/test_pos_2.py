@@ -124,3 +124,27 @@ def test_pages_over_http(client):
     hist = client.get(f"{base}/order-history?page=1&days=0&status=open").json()["data"]
     assert hist["total"] == 3 and hist["page_size"] == 25
     assert len(client.get(f"{base}/orders").json()["data"]) == 3                 # without a page: the old shape
+
+
+def test_only_an_order_with_nothing_on_it_can_be_deleted(client, taken):
+    db, prop, *_ = client.env
+    jollof, star, bread, t1 = kitchen_ready(db, prop)
+    empty = orders.open_order(db, ORG, USER, prop["id"], {"outlet": "restaurant", "table_id": t1["id"]})
+    base = "/api/v1/hospitality/orders"
+    client.state["org"] = _payload("sales_agent", {"kitchen": True})
+    assert client.delete(f"{base}/{empty['id']}").status_code == 403
+    client.state["org"] = _payload("sales_agent", {"pos_cashier": True})
+    assert client.delete(f"{base}/{empty['id']}").status_code == 200
+    assert not [o for o in db.t["pos_orders"] if o["id"] == empty["id"]]
+    assert db.t["audit_logs"][-1]["action"] == "pos_order.deleted"
+    full = order_with(db, prop, t1, [(jollof, 1)])                      # the table is free again
+    with pytest.raises(hosp.HospError):
+        orders.delete_order(db, ORG, USER, full["id"])
+    orders.send(db, ORG, USER, full["id"])
+    orders.void_order(db, ORG, USER, full["id"], "guest left")          # cancelled after sending: the record stays
+    with pytest.raises(hosp.HospError):
+        orders.delete_order(db, ORG, USER, full["id"])
+    paid = orders.open_order(db, ORG, USER, prop["id"], {"outlet": "restaurant"})
+    db.t["pos_orders"][-1]["status"] = "paid"
+    with pytest.raises(hosp.HospError):
+        orders.delete_order(db, ORG, USER, paid["id"])

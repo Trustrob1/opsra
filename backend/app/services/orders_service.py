@@ -565,6 +565,24 @@ def deliver(db, org_id: str, user_id: Optional[str], order_id: Any) -> dict:
     return get_order(db, org_id, done["id"])
 
 
+def delete_order(db, org_id: str, user_id: Optional[str], order_id: Any) -> dict:
+    """Remove an order that has nothing on it. Anything ever sent to the kitchen or bar leaves a line behind (even when voided), and
+    a paid or charged order is a money record: neither can be deleted. What was removed, and by whom, is kept in the audit log."""
+    order = _order(db, org_id, order_id)
+    if order.get("status") not in ("open", "void") or order.get("receipt_id") or order.get("folio_entry_id"):
+        raise _state("A paid or room-billed order can't be deleted.")
+    if _lines(db, org_id, order["id"]):
+        raise _state("Only an order with nothing on it can be deleted. Remove its items, or cancel it instead.")
+    db.table("pos_orders").delete().eq("org_id", org_id).eq("id", order["id"]).eq("status", order["status"]).execute()
+    try:
+        db.table("audit_logs").insert({"org_id": org_id, "user_id": user_id, "action": "pos_order.deleted", "resource_type": "pos_order", "resource_id": str(order["id"]),
+                                       "old_value": {k: order.get(k) for k in ("number", "property_id", "table_name", "room_number", "section_name", "guest_name", "status", "opened_by", "opened_at")},
+                                       "new_value": None}).execute()
+    except Exception:
+        logger.warning("audit write failed for deleted order %s", order["id"], exc_info=True)
+    return {"deleted": True, "number": order["number"]}
+
+
 def void_order(db, org_id: str, user_id: Optional[str], order_id: Any, reason: Any = None) -> dict:
     """Cancel a whole open order. Nothing sent: nothing happens to stock. Anything sent is wastage and needs a reason."""
     order = _order(db, org_id, order_id)

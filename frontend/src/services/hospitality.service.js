@@ -131,6 +131,7 @@ export const voidOrderLine     = (lid, reason) => api.post(`/api/v1/hospitality/
 export const sendOrder         = (oid) => api.post(`/api/v1/hospitality/orders/${oid}/send`).then(d)
 export const settleOrder       = (oid, body) => api.post(`/api/v1/hospitality/orders/${oid}/settle`, body).then(d)
 export const voidOrder         = (oid, reason) => api.post(`/api/v1/hospitality/orders/${oid}/void`, { reason: reason || null }).then(d)
+export const deleteOrder       = (oid) => api.delete(`/api/v1/hospitality/orders/${oid}`).then(d)
 export const getKitchen        = (id, place = 'kitchen', pointId = null) => api.get(`${P(id)}/kitchen`, { params: { place, ...(pointId ? { point_id: pointId } : {}) } }).then(d)
 // POS-1: sales points, where room orders are made, and moving stock to a point's own bar or kitchen
 export const getSalesPoints    = (id) => api.get(`${P(id)}/sales-points`).then(d)

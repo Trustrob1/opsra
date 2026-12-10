@@ -7,7 +7,7 @@
  * Managers, front desk and cashiers take and settle orders; kitchen staff only see tickets and move them on.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { MapPin, Martini, CookingPot, Search, Plus, Send, Banknote, BedDouble, Printer, Check, ChevronDown, ChevronLeft, Ban, X } from 'lucide-react'
+import { MapPin, Martini, CookingPot, Search, Plus, Send, Banknote, BedDouble, Printer, Check, ChevronDown, ChevronLeft, Ban, X, Trash2 } from 'lucide-react'
 import { pill } from './tabPill'
 import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, btnG, btnDanger, disabled, errBox, naira } from '../inventory/stockUi'
@@ -18,7 +18,7 @@ import { Dialog } from './BookingScreenParts'
 import { Dot, Pager, ListFrame, RowMenu } from './listUi'
 import { clip } from './listStyles'
 import {
-  getOpenOrders, createOrder, getOrder, addOrderLine, setOrderLineQty, voidOrderLine, sendOrder, settleOrder, deliverOrder, voidOrder,
+  getOpenOrders, createOrder, getOrder, addOrderLine, setOrderLineQty, voidOrderLine, sendOrder, settleOrder, deliverOrder, voidOrder, deleteOrder,
   getKitchen, setLineStatus, getInHouse, getMenu, getTables, getSalesPoints, getPaymentAccounts, hospError, toNaira,
 } from '../../services/hospitality.service'
 import { printBill, printSlip } from './printBill'
@@ -128,7 +128,7 @@ export function OrdersTab({ property, setErr, counts = {} }) {
   const pills = points.length > 1 || (points.length === 1 && !info?.restricted)
   const items = data?.items || []
   const detail = current && (
-    <OrderScreen key={current} orderId={current} property={property} onMode={setAdding} onChanged={load} tick={data} startAdding={fresh === current} {...(phone ? { onBack: back } : {})} />)
+    <OrderScreen key={current} orderId={current} property={property} onMode={setAdding} onChanged={load} onDeleted={back} tick={data} startAdding={fresh === current} {...(phone ? { onBack: back } : {})} />)
   if (phone && current) return detail
   const list = (
     <ListFrame height={phone ? null : '100%'}>
@@ -192,7 +192,7 @@ const orderState = (order) => {
 }
 const sum = { display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 13, color: ds.gray }
 
-export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChanged, tick, startAdding }) {
+export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChanged, onDeleted, tick, startAdding }) {
   const phone = useIsMobile()
   const [order, setOrder] = useState(null)
   const [menu, setMenu] = useState([])
@@ -202,7 +202,7 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
   const [fail, setFail] = useState('')
   const [adding, setAdding] = useState(!!startAdding)
   const [voiding, setVoiding] = useState(false)         // show the Void buttons on sent lines
-  const [panel, setPanel] = useState('')            // '' | pay | room | cancel
+  const [panel, setPanel] = useState('')            // '' | pay | room | cancel | delete
   const [voidId, setVoidId] = useState('')
   const [reason, setReason] = useState('')
   const [pay, setPay] = useState({ method: 'cash', account: '', reference: '' })
@@ -237,12 +237,18 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
   const next = !open ? null : order.unsent > 0 ? 'send' : canDeliver ? 'deliver' : readyLines.length > 0 ? 'serve' : live.length > 0 ? 'pay' : 'add'
   const voidable = live.some((l) => ['sent', 'preparing', 'ready', 'served'].includes(l.status))
   const togglePay = () => setPanel(panel === 'pay' ? '' : 'pay')
+  // nothing was ever put on it (anything sent stays on as a line, even voided), so it can simply be removed
+  const empty = order.lines.length === 0 && (open || order.status === 'void')
+  const remove = async () => {
+    setBusy(true); setFail('')
+    try { await deleteOrder(order.id); onDeleted?.() } catch (e) { setFail(hospError(e)); setBusy(false); reload() }
+  }
   const more = [
     ...(live.length > 0 ? [{ key: 'bill', label: 'Print bill', icon: <Printer size={15} />, run: () => printBill(order) }] : []),
     ...(order.in_kitchen > 0 ? [{ key: 'slip', label: 'Print slip', icon: <Printer size={15} />, run: () => printSlip(order) }] : []),
     ...(open && order.outlet !== 'room_service' && live.length > 0 ? [{ key: 'room', label: 'Charge to room', icon: <BedDouble size={15} />, run: openRoom }] : []),
     ...(open && voidable ? [{ key: 'void', label: voiding ? 'Stop voiding items' : 'Void an item', icon: <Ban size={15} />, run: () => { setVoiding((v) => !v); setVoidId('') } }] : []),
-    ...(open ? [{ key: 'cancel', label: 'Cancel order', icon: <X size={15} />, danger: true, run: () => setPanel('cancel') }] : []),
+    ...(open && !empty ? [{ key: 'cancel', label: 'Cancel order', icon: <X size={15} />, danger: true, run: () => setPanel('cancel') }] : []),
   ]
   const outlineBtn = { ...btnG, ...withIcon, minHeight: 42 }
   const primary = disabled({ ...btnP, ...withIcon, minHeight: 42, padding: '0 22px' }, busy)
@@ -314,6 +320,14 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
               <div><button type="button" style={disabled({ ...btnP, ...tap }, busy || !guest)} disabled={busy || !guest} onClick={() => act(() => settleOrder(order.id, { mode: 'room', reservation_id: guest }), () => setPanel(''))}>Charge {money(order.total_kobo)} to the room</button></div>
             </>}
         </div>)}
+      {empty && panel === 'delete' && (
+        <div style={section}>
+          <div style={{ color: ds.dark, fontSize: 14 }}>Delete order #{order.number}? It has nothing on it.</div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" style={disabled({ ...btnDanger, ...tap }, busy)} disabled={busy} onClick={remove}>Delete</button>
+            <button type="button" style={{ ...btnG, ...tap }} onClick={() => setPanel('')}>Keep it</button>
+          </div>
+        </div>)}
       {open && panel === 'cancel' && (
         <div style={section}>
           <div style={{ color: ds.dark, fontSize: 14 }}>{order.in_kitchen > 0 || order.lines.some((l) => l.status === 'served') ? 'Some of this was already sent. Say why it is cancelled; it is recorded as wastage.' : 'Nothing has been sent, so stock is not affected.'}</div>
@@ -335,6 +349,7 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
       {open && live.length > 0 && next !== 'pay' && <button type="button" style={outlineBtn} onClick={togglePay}><Banknote size={16} aria-hidden="true" />Take payment</button>}
       {!open && live.length > 0 && <button type="button" style={outlineBtn} onClick={() => printBill(order)}><Printer size={16} aria-hidden="true" />Print bill</button>}
       <span style={{ flex: 1 }} />
+      {empty && <button type="button" style={{ ...outlineBtn, color: '#B42318' }} onClick={() => setPanel(panel === 'delete' ? '' : 'delete')}><Trash2 size={16} aria-hidden="true" />Delete order</button>}
       {open && <RowMenu label="More actions" up items={more} buttonStyle={outlineBtn} button={<>More <ChevronDown size={14} aria-hidden="true" /></>} />}
     </div>)
 

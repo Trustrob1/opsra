@@ -212,6 +212,17 @@ def order_deliver(order_id: UUID, db=Depends(get_supabase), org=Depends(get_curr
         return _fail(e)
 
 
+@router.delete("/hospitality/orders/{order_id}")
+def order_delete(order_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_order(org):
+        return _deny()
+    try:
+        _guard(db, org, order_id)
+        return ok(data=orders.delete_order(db, _org_id(org), _user_id(org), order_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
 @router.post("/hospitality/orders/{order_id}/void")
 def order_void(order_id: UUID, body: ReasonIn, db=Depends(get_supabase), org=Depends(get_current_org)):
     if not can_order(org):
