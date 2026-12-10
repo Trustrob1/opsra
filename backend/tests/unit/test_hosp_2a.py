@@ -34,6 +34,7 @@ class Q:
     def in_(self, c, vs): vs = [str(v) for v in vs]; self.f.append(lambda r: str(r.get(c)) in vs); return self
     def gt(self, c, v): self.f.append(lambda r: str(r.get(c)) > str(v)); return self
     def lt(self, c, v): self.f.append(lambda r: str(r.get(c)) < str(v)); return self
+    def gte(self, c, v): self.f.append(lambda r: str(r.get(c)) >= str(v)); return self
     def insert(self, p): self.op, self.payload = "insert", p; return self
     def update(self, p): self.op, self.payload = "update", p; return self
     def delete(self): self.op = "delete"; return self

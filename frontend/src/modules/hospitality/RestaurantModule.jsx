@@ -18,7 +18,7 @@ import GuestCalls from './GuestCalls'
 import OrderHistory from './OrderHistory'
 import usePending from './usePending'
 import SetupShell from './SetupShell'
-import { Badge, SoundToggle } from './PendingBadge'
+import { Badge } from './PendingBadge'
 import { ExpiryPanel, PackFields } from './StockExtras'
 import { StockReports, TrailPanel } from './StockReports'
 import { packBody, packFromItem, emptyPack } from './stockPack'
@@ -475,7 +475,6 @@ export default function RestaurantModule() {
       <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16 }}>
         {tabs.map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={active === id} onClick={() => { setTab(id); setErr('') }} style={{ ...pill(active === id), display: 'inline-flex', alignItems: 'center' }}>{label}<Badge n={badge[id]} /></button>))}
-        <span style={{ marginLeft: 'auto' }}><SoundToggle /></span>
       </div>
       {err && <div style={errBox} role="alert">{err}</div>}
       {canOrder && <div style={{ marginBottom: 16 }}><GuestCalls key={property.id} property={property} scope="restaurant" setErr={setErr} signal={counts.table_calls} /></div>}

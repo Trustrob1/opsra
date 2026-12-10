@@ -6,6 +6,7 @@
  * name. Late guests and blocked rooms come first.
  */
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { ArrowLeftRight, Banknote, CalendarDays, ChevronDown, ChevronRight, ChevronUp, ExternalLink, LogIn, LogOut, Plus, UserX, Users, XCircle } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -205,9 +206,9 @@ function Column({ title, count, note, noteTone = 'plain', filters, active, onFil
     </section>)
 }
 
-export default function TodayBoard({ board: b, canAct, canManage, lateIds, onOpen, onOpenGroup, onChanged, onShowLate, onCalendar }) {
+export default function TodayBoard({ board: b, canAct, canManage, lateIds, onOpen, onOpenGroup, onChanged, onShowLate, toolSlot }) {
   const phone = useIsMobile(1180)
-  const surface = { background: '#fff', border: `1px solid ${ds.border}`, borderRadius: 14, overflow: 'hidden' }
+  const surface = { background: '#fff' }
   const [openKey, setOpenKey] = useState('')
   const [floor, setFloor] = useState('')
   const [filters, setFilters] = useState({ leaving: 'all', arriving: 'all', staying: '' })
@@ -281,24 +282,20 @@ export default function TodayBoard({ board: b, canAct, canManage, lateIds, onOpe
   }
 
   return (
-    <div style={{ display: 'grid', gap: 10, fontFamily: ds.fontDm }}>
+    <div style={{ fontFamily: ds.fontDm }}>
       <style>{rowCss}</style>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-        <button type="button" onClick={onCalendar} title="Open the calendar" style={{ background: 'none', border: 0, padding: 0, minHeight: 36, cursor: 'pointer', fontFamily: ds.fontDm, fontSize: 13.5, color: ds.gray }}>
-          {b.in_house} of {b.units} rooms in use</button>
-        {floors.length > 1 && (
-          <select aria-label="Floor" value={pickedFloor} onChange={(e) => { setFloor(e.target.value); setOpenKey('') }} style={{ minHeight: 36, border: 0, background: 'transparent', color: ds.gray, fontSize: 13.5, fontWeight: 600, fontFamily: ds.fontDm, cursor: 'pointer' }}>
-            <option value="">All floors</option>{floors.map((f) => <option key={f} value={f}>{f}</option>)}</select>)}
-      </div>
-      {note && <div role="status" style={{ display: 'flex', gap: 10, alignItems: 'center', background: note.ok ? '#DDF3E6' : '#FBE4E4', color: note.ok ? '#136B3A' : OWES, borderRadius: 10, padding: '8px 14px', fontSize: 14, fontWeight: 600 }}>
+      {toolSlot && floors.length > 1 && createPortal(       // TOOLBAR-1: the floor choice sits in the toolbar with the search
+        <select aria-label="Floor" value={pickedFloor} onChange={(e) => { setFloor(e.target.value); setOpenKey('') }} style={{ minHeight: 42, borderRadius: 10, border: `1px solid ${ds.border}`, padding: '0 10px', background: '#fff', color: ds.dark, fontSize: 14, fontWeight: 600, fontFamily: ds.fontDm, cursor: 'pointer' }}>
+          <option value="">All floors</option>{floors.map((f) => <option key={f} value={f}>{f}</option>)}</select>, toolSlot)}
+      {note && <div role="status" style={{ display: 'flex', gap: 10, alignItems: 'center', background: note.ok ? '#DDF3E6' : '#FBE4E4', color: note.ok ? '#136B3A' : OWES, borderRadius: 10, padding: '8px 14px', margin: '8px 10px', fontSize: 14, fontWeight: 600 }}>
         <span style={{ flex: 1 }}>{note.text}</span><button type="button" style={{ ...btnG, minHeight: 34 }} onClick={() => setNote(null)}>OK</button></div>}
       {phone ? (<>
-        <div role="tablist" aria-label="Lists" style={{ display: 'flex', background: '#E7E9EF', borderRadius: 10, padding: 3 }}>
+        <div role="tablist" aria-label="Lists" style={{ display: 'flex', borderBottom: `1px solid ${ds.border}` }}>
           {[['leaving', 'Leaving', L.count], ['arriving', 'Arriving', A.count], ['staying', 'Staying', S.count]].map(([id, label, n]) => <button key={id} type="button" role="tab" aria-selected={list === id} onClick={() => { setList(id); setOpenKey('') }}
-            style={{ flex: 1, minHeight: 44, border: 0, borderRadius: 8, cursor: 'pointer', background: list === id ? '#fff' : 'transparent', color: list === id ? ds.dark : ds.gray, fontFamily: ds.fontDm, fontSize: 14, fontWeight: 700 }}>{label} {n}</button>)}
+            style={{ flex: 1, minHeight: 46, border: 0, borderBottom: `3px solid ${list === id ? ds.teal : 'transparent'}`, cursor: 'pointer', background: 'none', color: list === id ? ds.dark : ds.gray, fontFamily: ds.fontDm, fontSize: 14, fontWeight: 700 }}>{label} {n}</button>)}
         </div>
-        <div style={surface}>{columns[list]}</div>
-      </>) : <div style={{ ...surface, display: 'flex', alignItems: 'flex-start' }}>{columns.leaving}{columns.arriving}{columns.staying}</div>}
+        <div style={{ ...surface, borderRadius: '0 0 13px 13px', overflow: 'hidden' }}>{columns[list]}</div>
+      </>) : <div style={{ ...surface, display: 'flex', alignItems: 'flex-start', borderRadius: '0 0 13px 13px', overflow: 'hidden' }}>{columns.leaving}{columns.arriving}{columns.staying}</div>}
       {group && (
         <Dialog title={`Check in ${plural(group.ready.length, 'room')}?`} subtitle={group.name} phone={phone} width={520} onClose={() => !working && setGroup(null)}>
           <p style={{ margin: '0 0 10px', color: ds.dark, fontSize: 14.5 }}>Only do this once these guests are here. Rooms: {group.ready.map((r) => r.unit_number).join(', ')}.</p>

@@ -155,11 +155,12 @@ def today(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_o
 @router.get("/hospitality/properties/{property_id}/reservations")
 def list_reservations(property_id: UUID, start: str = Query(..., max_length=10), end: str = Query(..., max_length=10),
                       status: Optional[str] = Query(None, max_length=20), q: Optional[str] = Query(None, max_length=60),
+                      by: str = Query("stay", max_length=10), bill: bool = Query(False),
                       db=Depends(get_supabase), org=Depends(get_current_org)):
     if not can_front_desk(org):
         return _deny()
     try:
-        return ok(data=rs.list_reservations(db, _org_id(org), property_id, start, end, status, q, can_view_id(org)))
+        return ok(data=rs.list_reservations(db, _org_id(org), property_id, start, end, status, q, can_view_id(org), by, bill))
     except hosp.HospError as e:
         return _fail(e)
 

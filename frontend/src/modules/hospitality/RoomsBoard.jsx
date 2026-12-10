@@ -4,9 +4,12 @@
  * Reads GET /hospitality/properties/{id}/board. A guest still checked in after the departure date is marked overdue.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { pill } from './tabPill'
+import { createPortal } from 'react-dom'
+import { QuietTabs } from './toolbarUi'
+import { HAIR } from './toolbarStyles'
+import { useIsMobile } from '../../hooks/useIsMobile'
 import { ds } from '../../utils/ds'
-import { card, lab, btnP, nairaShort, errBox } from '../inventory/stockUi'
+import { lab, btnP, nairaShort, errBox } from '../inventory/stockUi'
 import { getBoard, hospError, toNaira, niceDay } from '../../services/hospitality.service'
 import ReservationDetail from './ReservationDetail'
 import { sourceLabel } from './sources'
@@ -34,25 +37,21 @@ function useBoard(property) {
   return { b, err, load }
 }
 
-function Filters({ f, setF, counts }) {
-  return (
-    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-      {FILTERS.map(([k, l]) => <button key={k} type="button" aria-pressed={f === k} style={pill(f === k)} onClick={() => setF(k)}>{l}{counts[k] !== undefined ? ` · ${counts[k]}` : ''}</button>)}
-    </div>
-  )
-}
+// TOOLBAR-1: what a balance means in words, so money the hotel holds never reads as a minus figure
+const balance = (k) => (k > 0 ? ['Owes', money(k), '#9B1C1C'] : k < 0 ? ['Money left', money(-k), '#136B3A'] : ['Balance', 'Paid', ds.gray])
 
-function Detail({ room, onOpen }) {
+function Detail({ room, onOpen, inline }) {
   const g = room.guest
   const row = (a, b, c) => <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 14, color: ds.dark, fontWeight: c ? 700 : 400 }}><span style={{ color: c ? ds.dark : ds.gray }}>{a}</span><span>{b}</span></div>
   return (
-    <aside style={{ ...card, display: 'grid', gap: 12, alignContent: 'start' }}>
+    <aside style={{ display: 'grid', gap: 12, alignContent: 'start', padding: 16, ...(inline ? { background: '#F5F7FB', borderBottom: `1px solid ${HAIR}` } : {}) }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
         <div><div style={lab}>Room {room.number}{room.type ? ` · ${room.type}` : ''}</div>
           <div style={{ fontSize: 22, fontWeight: 700, color: ds.dark }}>{g ? g.name : STATUS[room.status][0]}</div>
           {g && <div style={{ color: ds.gray, fontSize: 14 }}>{partyText(g)}</div>}</div>
         <span style={{ ...chip(shown(room)), alignSelf: 'flex-start' }}>{STATUS[shown(room)][0]}</span>
       </div>
+      {g && <button type="button" style={{ ...btnP, justifyContent: 'center' }} onClick={() => onOpen(g.reservation_id)}>Open booking and bill</button>}
       {g ? (
         <>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
@@ -62,10 +61,9 @@ function Detail({ room, onOpen }) {
           <div style={{ borderTop: `1px solid ${ds.border}`, paddingTop: 10, display: 'grid', gap: 6 }}>
             {g.overdue && <div role="status" style={{ color: '#9B2C2C', fontWeight: 700, fontSize: 14 }}>Overdue: was due to leave {niceDay(g.check_out)}</div>}
             {row('Phone', g.phone || 'Not added')}{row('Booked via', sourceLabel(g.source))}{row('ID checked', g.id_checked ? 'Yes' : 'No')}
-            {g.charges_kobo !== null && <>{row('Charges so far', money(g.charges_kobo))}{row('Paid', money(g.paid_kobo))}{row('Balance', <b style={{ color: g.balance_kobo > 0 ? '#9B2C2C' : '#1F7A44' }}>{money(g.balance_kobo)}</b>, true)}</>}
+            {g.charges_kobo !== null && <>{row('Charges so far', money(g.charges_kobo))}{row('Paid', money(g.paid_kobo))}{row(balance(g.balance_kobo)[0], <b style={{ color: balance(g.balance_kobo)[2] }}>{balance(g.balance_kobo)[1]}</b>, true)}</>}
           </div>
           {g.notes && <div style={{ background: '#FFF7E6', border: '1px solid #F0D9A4', borderRadius: 12, padding: 10, fontSize: 13.5, color: '#6B4E00' }}>{g.notes}</div>}
-          <button type="button" style={btnP} onClick={() => onOpen(g.reservation_id)}>Open booking and bill</button>
         </>
       ) : <div style={{ color: ds.gray, fontSize: 14 }}>{room.status === 'vacant' ? 'Clean and ready.' : 'Nobody is in this room.'}</div>}
       {room.next && <div style={{ color: ds.gray, fontSize: 13.5 }}>Next: <b style={{ color: ds.dark }}>{room.next.name}</b>, {niceDay(room.next.check_in)} for {room.next.nights} night{room.next.nights === 1 ? '' : 's'}.</div>}
@@ -73,23 +71,45 @@ function Detail({ room, onOpen }) {
   )
 }
 
-export default function RoomsBoard({ property, canAct, canManage, initialFilter = 'all', initialUnit = '' }) {
+export default function RoomsBoard({ property, canAct, canManage, initialFilter = 'all', initialUnit = '', toolSlot, onUsage }) {
+  const phone = useIsMobile()
   const { b, err, load } = useBoard(property)
   const [f, setF] = useState(initialFilter)
   const [sel, setSel] = useState(initialUnit)
   const [openId, setOpenId] = useState(null)
-  if (err && !b) return <div style={errBox} role="alert">{err}</div>
-  if (!b) return <div style={{ color: ds.gray }}>Loading…</div>
+  useEffect(() => { if (b) onUsage?.(b.rooms.filter(inRoom).length, b.rooms.length) }, [b, onUsage])
+  if (err && !b) return <div style={{ padding: 14 }}><div style={errBox} role="alert">{err}</div></div>
+  if (!b) return <div style={{ padding: 18, color: ds.gray }}>Loading…</div>
   const counts = { ...b.counts, occupied: b.rooms.filter(inRoom).length, owing: b.owing.count }
   const rooms = b.rooms.filter((r) => keep(r, f))
-  const chosen = b.rooms.find((r) => r.unit_id === sel) || rooms[0] || b.rooms[0]
+  const chosen = b.rooms.find((r) => r.unit_id === sel) || (phone ? null : rooms[0] || b.rooms[0])     // a phone opens a room only when tapped
+  const tabs = FILTERS.map(([k, l]) => [k, l, counts[k]])
   return (
-    <div style={{ display: 'grid', gap: 14 }}>
-      {err && <div role="alert" style={{ color: '#9B2C2C', fontSize: 14 }}>{err}</div>}
-      <Filters f={f} setF={setF} counts={counts} />
-      {rooms.length === 0 ? <div style={{ ...card, color: ds.gray }}>No rooms match this filter right now.</div> : (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-start' }}>
-          <section style={{ flex: '999 1 480px', minWidth: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: 12 }}>
+    <div>
+      {err && <div role="alert" style={{ color: '#9B2C2C', fontSize: 14, padding: '8px 14px' }}>{err}</div>}
+      {toolSlot && createPortal(<QuietTabs label="Show rooms" items={tabs} value={f} onChange={setF} />, toolSlot)}
+      {rooms.length === 0 ? <div style={{ padding: 18, color: ds.gray }}>No rooms match this filter right now.</div> : phone ? (
+        <div>
+          {rooms.map((r) => {
+            const g = r.guest
+            const on = sel === r.unit_id
+            const [word, sum, colour] = g && g.balance_kobo !== null ? balance(g.balance_kobo) : ['', '', ds.gray]
+            return (
+              <div key={r.unit_id}>
+                <button type="button" aria-expanded={on} onClick={() => setSel(on ? '' : r.unit_id)} style={{ display: 'flex', gap: 12, alignItems: 'center', width: '100%', minHeight: 72, padding: '10px 12px', border: 0, borderBottom: `1px solid ${HAIR}`, background: on ? '#F5F7FB' : 'none', cursor: 'pointer', fontFamily: ds.fontDm, textAlign: 'left', color: ds.dark }}>
+                  <span aria-hidden="true" style={{ width: 52, height: 52, flex: 'none', borderRadius: 10, background: r.photo ? `#EEF1F5 url(${r.photo}) center / cover no-repeat` : 'linear-gradient(135deg, #EEF1F5, #DCE3EE)' }} />
+                  <span style={{ flex: 1, minWidth: 0 }}>
+                    <b style={{ display: 'block', fontSize: 15 }}>{r.number} · {g ? g.name : 'No guest'}</b>
+                    <span style={{ display: 'block', fontSize: 13, color: g?.overdue ? '#9B1C1C' : ds.gray }}>{g?.overdue ? `Was due ${niceDay(g.check_out)}` : word === 'Money left' ? `Money left ${sum}` : r.type}</span>
+                  </span>
+                  <span style={{ display: 'grid', justifyItems: 'end', gap: 4 }}><span style={chip(shown(r))}>{STATUS[shown(r)][0]}</span>{word === 'Owes' && <b style={{ fontSize: 13, color: colour }}>{sum}</b>}</span>
+                </button>
+                {on && <Detail inline room={r} onOpen={setOpenId} />}
+              </div>)
+          })}
+        </div>) : (
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'stretch' }}>
+          <section style={{ flex: '999 1 480px', minWidth: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 12, padding: 14, alignContent: 'start' }}>
             {rooms.map((r) => {
               const on = chosen && chosen.unit_id === r.unit_id
               const g = r.guest
@@ -105,12 +125,12 @@ export default function RoomsBoard({ property, canAct, canManage, initialFilter 
                     <span style={{ fontWeight: 700, color: ds.dark, fontSize: 15, minHeight: 20 }}>{g ? g.name : 'No guest'}</span>
                     {g && g.status === 'checked_in' && g.nights > 0 && <span aria-hidden="true" style={{ display: 'block', height: 6, borderRadius: 3, background: '#EEF1F5', overflow: 'hidden' }}><span style={{ display: 'block', height: '100%', width: `${Math.min(100, Math.round(100 * g.night_no / g.nights))}%`, background: '#2467E3' }} /></span>}
                     <span style={{ fontSize: 13, color: g?.overdue ? '#9B2C2C' : ds.gray, fontWeight: g?.overdue ? 700 : 400, minHeight: 18 }}>{g ? (g.overdue ? `Overdue: was due ${niceDay(g.check_out)}` : g.status === 'checked_in' ? `Night ${g.night_no} of ${g.nights}` : `${niceDay(g.check_in)} to ${niceDay(g.check_out)}`) : r.next ? `Next: ${niceDay(r.next.check_in)}` : ''}</span>
-                    {g && g.balance_kobo !== null && <span style={{ fontSize: 13, display: 'flex', justifyContent: 'space-between', width: '100%' }}><span style={{ color: ds.gray }}>Balance</span><b style={{ color: g.balance_kobo > 0 ? '#9B2C2C' : '#1F7A44' }}>{money(g.balance_kobo)}</b></span>}
+                    {g && g.balance_kobo !== null && <span style={{ fontSize: 13, display: 'flex', justifyContent: 'space-between', width: '100%' }}><span style={{ color: ds.gray }}>{balance(g.balance_kobo)[0]}</span><b style={{ color: balance(g.balance_kobo)[2] }}>{balance(g.balance_kobo)[1]}</b></span>}
                   </span>
                 </button>)
             })}
           </section>
-          <div style={{ flex: '1 1 320px', maxWidth: 440, minWidth: 280 }}>{chosen && <Detail room={chosen} onOpen={setOpenId} />}</div>
+          <div style={{ flex: '1 1 300px', maxWidth: 380, minWidth: 280, borderLeft: `1px solid ${ds.border}` }}>{chosen && <Detail room={chosen} onOpen={setOpenId} />}</div>
         </div>)}
       {openId && <ReservationDetail key={openId} id={openId} canAct={canAct} canManage={canManage} onClose={() => setOpenId(null)} onChanged={load} />}
     </div>

@@ -2,7 +2,7 @@
  * frontend/src/utils/sound.js
  * HOSP-9d - the chimes Opsra plays when something needs attention (a guest order, a call, a new kitchen ticket, any new notification).
  * Web Audio only, no audio files. The browser allows sound only after the person has tapped or clicked the page once, so unlockAudio()
- * runs on the first tap. Staff can switch sound off with the bell button (stored on this device). Every failure is swallowed: sound is never critical.
+ * runs on the first tap. Staff can switch sound off in the notifications drawer (stored on this device). Every failure is swallowed: sound is never critical.
  */
 let ctx = null
 

@@ -20,7 +20,7 @@ import SupervisorBoard from './SupervisorBoard'
 import GuestRequests from './GuestRequests'
 import usePending from './usePending'
 import SetupShell from './SetupShell'
-import { Badge as PendingBadge, SoundToggle } from './PendingBadge'
+import { Badge as PendingBadge } from './PendingBadge'
 import {
   getOverview, getProperties, getHousekeeping, getIssues, markRoomDirty, startCleaning, tickChecklist, finishCleaning,
   approveRoom, sendRoomBack, markRoomClean, returnToService, getHkStaff, assignRoom, getSupplies, createSupply, receiveSupply, updateStockItem, archiveStockItem, reportIssue, resolveIssue, hospError, hospErrorField, isoToday, addDays, niceDay,
@@ -418,7 +418,6 @@ export default function HousekeepingModule() {
         {properties.length > 1 && (
           <select aria-label="Property" value={propertyId} onChange={(e) => { setPropertyId(e.target.value); setBoard(null) }} style={{ minHeight: 42, borderRadius: 10, border: `1.5px solid ${ds.border}`, padding: '0 12px', fontSize: 14 }}>
             {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
-        {!setup && <SoundToggle icon />}
         {perms.canSign && !setup && (
           <button type="button" aria-label="Setup" title="Setup" style={{ ...btnG, width: 42, height: 42, padding: 0, justifyContent: 'center' }} onClick={() => { setSetup(true); setErr('') }}><Settings size={18} aria-hidden="true" /></button>)}
       </div>

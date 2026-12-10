@@ -16,6 +16,7 @@
  */
 import { useState, useEffect, useCallback } from 'react'
 import { ds } from '../../utils/ds'
+import { playAlert, setSoundOn, soundOn, unlockAudio } from '../../utils/sound'
 import * as notifSvc from '../../services/notifications.service'
 
 // Notification type → icon mapping
@@ -44,6 +45,24 @@ function _timeAgo(iso) {
   if (hrs < 24)  return `${hrs}h ago`
   const days = Math.floor(hrs / 24)
   return `${days}d ago`
+}
+
+/** TOOLBAR-1: one place to switch the chimes on or off for this device (guest orders, calls, new notifications). */
+function SoundSwitch() {
+  const [on, setOn] = useState(soundOn)
+  const flip = () => { const next = !on; setSoundOn(next); setOn(next); if (next) { unlockAudio(); playAlert('chime') } }
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 20px', borderTop: '1px solid #E1E5EC', background: '#F6F7FA', flexShrink: 0 }}>
+      <div style={{ flex: 1, fontFamily: ds.fontDm }}>
+        <div id="sound-switch-label" style={{ fontSize: 14, fontWeight: 600, color: '#1B1F28' }}>Play a sound on this device</div>
+        <div style={{ fontSize: 12.5, color: '#5B6270' }}>Rings for guest orders, calls and new notifications</div>
+      </div>
+      <button type="button" role="switch" aria-checked={on} aria-labelledby="sound-switch-label" onClick={flip}
+        style={{ width: 44, height: 26, flexShrink: 0, border: 0, borderRadius: 999, padding: 0, position: 'relative', cursor: 'pointer', background: on ? ds.teal : '#C3C9D4' }}>
+        <span style={{ position: 'absolute', top: 3, left: on ? 21 : 3, width: 20, height: 20, borderRadius: 999, background: '#fff', transition: 'left 0.15s' }} />
+      </button>
+    </div>
+  )
 }
 
 export default function NotificationsDrawer({ onClose, onUnreadChange }) {
@@ -138,7 +157,7 @@ export default function NotificationsDrawer({ onClose, onUnreadChange }) {
         top:        0,
         right:      0,
         bottom:     0,
-        width:      400,
+        width:      'min(400px, 100%)',
         background: 'white',
         zIndex:     1101,
         display:    'flex',
@@ -310,6 +329,7 @@ export default function NotificationsDrawer({ onClose, onUnreadChange }) {
             </div>
           )}
         </div>
+        <SoundSwitch />
       </div>
     </>
   )

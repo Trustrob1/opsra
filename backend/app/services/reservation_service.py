@@ -307,20 +307,46 @@ def _readable_events(db, org_id: str, events: list, units: Any) -> list:
 
 
 def list_reservations(db, org_id: str, property_id: Any, start: Any, end: Any, status: Optional[str] = None,
-                      q: Optional[str] = None, can_view_id: bool = False) -> list:
+                      q: Optional[str] = None, can_view_id: bool = False, by: str = "stay", with_bill: bool = False) -> list:
+    """by="stay": bookings whose nights touch [start, end). by="booked": bookings MADE on those days (property time).
+    with_bill adds what is still owed (balance_kobo, below zero = money left) and what was paid (BOOKINGS-FILTER-1)."""
     prop = _property(db, org_id, property_id)
     s, e = _date(start, "start"), _date(end, "end")
     if e <= s or (e - s).days > 366:
         raise _bad("Choose a period of up to a year.", "end")
-    rows = _rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", prop["id"])
-                 .gt("check_out", s.isoformat()).lt("check_in", e.isoformat()).execute())
+    if by not in ("stay", "booked"):
+        raise _bad("Choose stay dates or date booked.", "by")
+    query = db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", prop["id"])
+    if by == "booked":
+        tz = _zone(prop)
+        first, after = (datetime(x.year, x.month, x.day, tzinfo=tz).astimezone(timezone.utc).isoformat() for x in (s, e))
+        query = query.gte("created_at", first).lt("created_at", after)
+    else:
+        query = query.gt("check_out", s.isoformat()).lt("check_in", e.isoformat())
+    rows = _rows(query.execute())
     if status:
         rows = [r for r in rows if r.get("status") == status]
     if q:
         needle = " ".join(str(q).lower().split())[:60]
         rows = [r for r in rows if needle in str(r.get("guest_name") or "").lower() or needle in str(r.get("guest_phone") or "")]
     rows.sort(key=lambda r: (str(r.get("check_in")), str(r.get("guest_name") or "").lower()))
-    return _decorate(rows[:500], _all_units(db, org_id, prop["id"]), hosp.list_unit_types(db, org_id, prop["id"]), can_view_id)
+    out = _decorate(rows[:500], _all_units(db, org_id, prop["id"]), hosp.list_unit_types(db, org_id, prop["id"]), can_view_id)
+    if with_bill:
+        from app.services import folio_service as folio       # imported here: the bill service imports this one
+        bills = folio.views(db, org_id, out)
+        for r in out:
+            bill = bills.get(str(r["id"]))                    # a bill that could not be read stays unknown, never "paid"
+            r["balance_kobo"] = bill["balance_kobo"] if bill else None
+            r["paid_kobo"] = bill["net_paid_kobo"] if bill else None
+    return out
+
+
+def _zone(prop: dict):
+    try:
+        from zoneinfo import ZoneInfo
+        return ZoneInfo(prop.get("timezone") or "Africa/Lagos")
+    except Exception:
+        return timezone(timedelta(hours=1))
 
 
 def calendar(db, org_id: str, property_id: Any, start: Any, days: int = 14) -> dict:

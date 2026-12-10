@@ -7,8 +7,9 @@ import { useCallback, useEffect, useState } from 'react'
 import GuestRequests from './GuestRequests'
 import GuestCalls from './GuestCalls'
 import usePending from './usePending'
-import { Badge, SoundToggle } from './PendingBadge'
-import { pill } from './tabPill'
+import { Badge } from './PendingBadge'
+import { Segmented } from './toolbarUi'     // TOOLBAR-1
+import { bar } from './toolbarStyles'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import useAuthStore from '../../store/authStore'
@@ -33,7 +34,6 @@ import RoomsBoard from './RoomsBoard'   // HOSP-8a
 import BookingsTab from './BookingsTab'   // DASH-2
 import { peekNav, clearNav } from './hospNav'
 
-const TABS = [['today', 'Today'], ['rooms', 'Rooms'], ['bookings', 'Bookings']]
 const STATUS = { confirmed: 'Booked', held: 'Held', checked_in: 'In house', checked_out: 'Checked out', cancelled: 'Cancelled', no_show: 'No-show' }
 
 function Row({ r, onOpen, onOpenGroup }) {
@@ -45,18 +45,21 @@ function Row({ r, onOpen, onOpenGroup }) {
   )
 }
 
-function TodayTab({ property, refreshKey, onOpen, onOpenGroup, onReviewHolds, counts, canAct, canManage, onChanged, goTab }) {
+function TodayTab({ property, refreshKey, onOpen, onOpenGroup, onReviewHolds, counts, canAct, canManage, onChanged, toolSlot, onUsage }) {
   const [b, setB] = useState(null)
   const [err, setErr] = useState('')
   const [lateIds, setLateIds] = useState([])      // guests on the late list are counted there, not under Arriving
   const [showLate, setShowLate] = useState(false)
   const phone = useIsMobile()
   useEffect(() => { getToday(property.id).then((x) => { setB(x); setErr('') }).catch((e) => setErr(hospError(e))) }, [property.id, refreshKey])
+  useEffect(() => { if (b) onUsage(b.in_house, b.units) }, [b, onUsage])
   useEffect(() => { getLateArrivals(property.id).then((x) => setLateIds((x.rows || []).map((r) => r.id))).catch(() => setLateIds([])) }, [property.id, refreshKey])
-  if (err) return <div style={errBox} role="alert">{err}</div>
-  if (!b) return <div style={{ color: ds.gray }}>Loading…</div>
+  if (err) return <div style={{ padding: 14 }}><div style={errBox} role="alert">{err}</div></div>
+  if (!b) return <div style={{ padding: 18, color: ds.gray }}>Loading…</div>
   return (
-    <div style={{ display: 'grid', gap: 12 }}>
+    <div>
+      <style>{'.rs-alerts{display:grid;gap:12px;padding:12px;border-bottom:1px solid ' + ds.border + '}.rs-alerts:empty{display:none}'}</style>
+      <div className="rs-alerts">
       {counts?.group_holds_ended > 0 && (
         <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', background: '#FBE4E4', border: '1px solid #F2B8B8', borderRadius: 12, padding: '12px 16px', fontFamily: ds.fontDm }}>
           <Chip tone="bad">Needs action</Chip>
@@ -66,8 +69,9 @@ function TodayTab({ property, refreshKey, onOpen, onOpenGroup, onReviewHolds, co
       {canManage && <DiscountApprovals property={property} signal={counts?.discount_approvals} onChanged={onChanged} />}
       <GuestCalls property={property} scope="reception" setErr={setErr} signal={counts?.reception_calls} />
       <GuestRequests property={property} scope="desk" setErr={setErr} signal={counts?.desk_requests} />
+      </div>
       <TodayBoard board={b} canAct={canAct} canManage={canManage} lateIds={lateIds} onOpen={onOpen} onOpenGroup={onOpenGroup} onChanged={onChanged}
-        onShowLate={() => setShowLate(true)} onCalendar={() => goTab('calendar')} />
+        onShowLate={() => setShowLate(true)} toolSlot={toolSlot} />
       {showLate && (
         <Dialog title="Late arrivals" phone={phone} width={760} onClose={() => setShowLate(false)}>
           <LateArrivals property={property} canAct={canAct} refreshKey={refreshKey} onOpen={(id) => { setShowLate(false); onOpen(id) }} onChanged={onChanged} />
@@ -141,6 +145,11 @@ export default function ReservationsModule() {
   const [groupsView, setGroupsView] = useState('open')
   const [bump, setBump] = useState(0)
   const [err, setErr] = useState('')
+  const [query, setQuery] = useState('')                    // the words typed while the Bookings list is on screen
+  const [usage, setUsage] = useState(null)                  // [rooms in use, rooms]
+  const [floorSlot, setFloorSlot] = useState(null)
+  const [roomsSlot, setRoomsSlot] = useState(null)
+  const onUsage = useCallback((a, n) => setUsage((u) => (u && u[0] === a && u[1] === n ? u : [a, n])), [])
 
   useEffect(() => {
     Promise.all([getOverview(), getProperties()]).then(([o, p]) => { setOverview(o); setProperties(p); setPropertyId(p[0]?.id || '') }).catch((e) => setErr(hospError(e)))
@@ -154,62 +163,64 @@ export default function ReservationsModule() {
   const canManage = !!overview.can_manage
   const canAct = canManage || useAuthStore.getState().hasPermission('front_desk')
   const changed = () => setBump((n) => n + 1)
-  const goTab = (id) => { if (id === 'calendar') { setRoomsMode('calendar'); setTab('rooms') } else setTab(id) }
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
   // late arrivals and ended holds show on Today and on the tabs' red numbers; only people waiting now follow you around
   const waiting = [counts.desk_requests > 0 && plural(counts.desk_requests, 'guest request waiting', 'guest requests waiting'),
     counts.reception_calls > 0 && plural(counts.reception_calls, 'guest asking for reception', 'guests asking for reception'),
     canManage && counts.discount_approvals > 0 && plural(counts.discount_approvals, 'discount to approve', 'discounts to approve')].filter(Boolean)
+  const filtering = tab === 'bookings' && view !== 'waiting' && view !== 'groups'
+  const openTab = (id) => { setNav(null); setTab(id); setPrefill(null); setQuery(''); if (id === 'rooms') setRoomsMode('now'); if (id === 'bookings') { setView('all'); setGroupsView('open') } }
   const openBooking = (id, mode = '') => { setOpenMode(typeof mode === 'string' ? mode : ''); setOpenId(id) }
 
   return (
     <div style={pad}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-        <div>
-          <h1 style={{ margin: 0, fontSize: 22, color: ds.dark }}>Reservations</h1>
-          <div style={{ color: ds.gray, fontSize: 14, marginTop: 2 }}>{niceDay(isoToday())} · {property.name}</div>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', flex: '1 1 320px', justifyContent: 'flex-end' }}>
-          {properties.length > 1 && (
-            <select aria-label="Property" value={propertyId} onChange={(e) => setPropertyId(e.target.value)} style={{ minHeight: 44, borderRadius: 10, border: `1.5px solid ${ds.border}`, padding: '0 12px', fontSize: 14 }}>
-              {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
-          <ReservationSearch key={property.id} property={property} canAct={canAct} refreshKey={bump} onOpen={openBooking} />
-          {canAct && tab !== 'new' && <button type="button" style={{ ...btnP, minHeight: 44 }} onClick={() => { setPrefill(null); setSaved(null); setTab('new') }}><Plus size={18} aria-hidden="true" />New booking</button>}
-        </div>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: '4px 12px', flexWrap: 'wrap', marginBottom: isMobile ? 12 : 16 }}>
+        <h1 style={{ margin: 0, fontSize: 22, color: ds.dark }}>Reservations</h1>
+        <span style={{ color: ds.gray, fontSize: 14 }}>{niceDay(isoToday())} · {property.name}{usage && !isMobile ? ` · ${usage[0]} of ${usage[1]} rooms in use` : ''}</span>
+        {properties.length > 1 && (
+          <select aria-label="Property" value={propertyId} onChange={(e) => { setPropertyId(e.target.value); setUsage(null) }} style={{ marginLeft: 'auto', minHeight: 40, borderRadius: 10, border: `1.5px solid ${ds.border}`, padding: '0 12px', fontSize: 14 }}>
+            {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
       </div>
       {tab === 'new' && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 16, flexWrap: 'wrap' }}>
           <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setTab('today'); setPrefill(null); setSaved(null) }}><ArrowLeft size={16} aria-hidden="true" />Today</button>
           <h2 style={{ margin: 0, fontSize: 20, color: ds.dark }}>New booking</h2>
         </div>)}
-      {tab !== 'new' && <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 16, flexWrap: 'wrap' }}>
-        {TABS.map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => { setNav(null); setTab(id); setPrefill(null); if (id === 'rooms') setRoomsMode('now'); if (id === 'bookings') { setView('all'); setGroupsView('open') } }} style={{ ...pill(tab === id), display: 'inline-flex', alignItems: 'center' }}>{label}{id === 'today' && <Badge n={(counts.desk_requests || 0) + (counts.reception_calls || 0) + (counts.late_arrivals || 0)} />}{id === 'bookings' && <Badge n={counts.group_holds_ended || 0} />}</button>))}
-        <span style={{ marginLeft: 'auto' }}><SoundToggle /></span>
-      </div>}
       {tab !== 'today' && tab !== 'new' && waiting.length > 0 && (
-        <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', background: '#FFF1D6', border: '1px solid #F0D9A0', borderRadius: 12, padding: '10px 16px', marginBottom: 16, fontFamily: ds.fontDm }}>
+        <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', background: '#FFF1D6', border: '1px solid #F0D9A0', borderRadius: 12, padding: '10px 16px', marginBottom: 12, fontFamily: ds.fontDm }}>
           <Chip tone="warn">Needs you now</Chip>
           <span style={{ fontWeight: 600, fontSize: 15, color: '#5E3C00' }}>{waiting.join(' · ')}</span>
           <button type="button" style={{ ...btnG, minHeight: 40, marginLeft: 'auto' }} onClick={() => { setTab('today'); setPrefill(null) }}>Go to Today</button>
         </div>)}
 
-      {tab === 'today' && <TodayTab key={property.id} property={property} refreshKey={bump} onOpen={openBooking} counts={counts} canAct={canAct} canManage={canManage} onChanged={changed} goTab={goTab} onOpenGroup={setGroupId} onReviewHolds={() => { setGroupsView('ended'); setView('groups'); setTab('bookings') }} />}
-      {tab === 'rooms' && roomsMode !== 'block' && (
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 14 }}>
-          <div role="group" aria-label="Show rooms" style={{ display: 'flex', gap: 2, padding: 2, border: `1.5px solid ${ds.border}`, borderRadius: 12, background: '#fff' }}>
-            {[['now', 'Now'], ['calendar', 'Calendar']].map(([k, l]) => <button key={k} type="button" aria-pressed={roomsMode === k} onClick={() => setRoomsMode(k)}
-              style={{ border: 0, borderRadius: 9, minHeight: 36, padding: '0 16px', cursor: 'pointer', fontFamily: ds.fontDm, fontSize: 14, fontWeight: 700, background: roomsMode === k ? ds.teal : 'transparent', color: roomsMode === k ? '#fff' : ds.gray }}>{l}</button>)}
+      {tab !== 'new' && (
+        <div style={{ background: '#fff', border: `1px solid ${ds.border}`, borderRadius: 14 }}>
+          {/* TOOLBAR-1: the tabs, the search and New booking sit on the list itself and stay put from tab to tab */}
+          <div style={bar(isMobile)}>
+            <Segmented tabs label="Reservations" grow={isMobile} value={tab} onChange={openTab}
+              items={[['today', 'Today', <Badge key="n" n={(counts.desk_requests || 0) + (counts.reception_calls || 0) + (counts.late_arrivals || 0)} />], ['rooms', 'Rooms'], ['bookings', 'Bookings', <Badge key="n" n={counts.group_holds_ended || 0} />]]} />
+            <ReservationSearch key={property.id} property={property} canAct={canAct} refreshKey={bump} onOpen={openBooking}
+              filtering={filtering} value={filtering ? query : undefined} onType={filtering ? setQuery : undefined} placeholder={isMobile ? 'Search guest or room' : undefined} />
+            {tab === 'today' && <span ref={setFloorSlot} style={{ display: 'contents' }} />}
+            {canAct && <button type="button" aria-label="New booking" style={{ ...btnP, minHeight: 42, ...(isMobile ? { width: 44, padding: 0, justifyContent: 'center' } : {}) }} onClick={() => { setPrefill(null); setSaved(null); setTab('new') }}><Plus size={18} aria-hidden="true" />{!isMobile && 'New booking'}</button>}
           </div>
-          <button type="button" style={{ ...btnG, minHeight: 40, marginLeft: 'auto' }} onClick={() => setRoomsMode('block')}>Block a room</button>
+
+          {tab === 'today' && <TodayTab key={property.id} property={property} refreshKey={bump} onOpen={openBooking} counts={counts} canAct={canAct} canManage={canManage} onChanged={changed} toolSlot={floorSlot} onUsage={onUsage} onOpenGroup={setGroupId} onReviewHolds={() => { setGroupsView('ended'); setView('groups'); setTab('bookings') }} />}
+          {tab === 'rooms' && roomsMode !== 'block' && (
+            <div style={bar(isMobile)}>
+              <Segmented label="Show rooms" items={[['now', 'Now'], ['calendar', 'Calendar']]} value={roomsMode} onChange={setRoomsMode} />
+              <span ref={setRoomsSlot} style={{ display: 'flex', flex: '1 0 auto', minWidth: isMobile ? '100%' : 0, maxWidth: '100%', order: isMobile ? 2 : 0 }} />
+              <button type="button" style={{ ...btnG, minHeight: 36, marginLeft: 'auto' }} onClick={() => setRoomsMode('block')}>Block a room</button>
+            </div>)}
+          {tab === 'rooms' && roomsMode === 'now' && <RoomsBoard key={`${property.id}-${nav?.filter || ''}`} property={property} initialFilter={nav?.filter || 'all'} canManage={canManage} canAct={canAct} toolSlot={roomsSlot} onUsage={onUsage} />}
+          {tab === 'rooms' && roomsMode === 'calendar' && <div style={{ padding: isMobile ? 10 : 14 }}><ReservationCalendar key={property.id} property={property} refreshKey={bump} onOpen={openBooking}
+            onBookFrom={(day, unit) => { if (!canAct || day < isoToday()) return; setPrefill({ check_in: day, check_out: addDays(day, 1), unit }); setTab('new') }} /></div>}
+          {tab === 'rooms' && roomsMode === 'block' && <div style={{ display: 'grid', gap: 12, padding: isMobile ? 10 : 14 }}>
+            <div><button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => setRoomsMode('now')}><ArrowLeft size={16} aria-hidden="true" />Rooms</button></div>
+            <BlocksTab key={property.id} property={property} canManage={canManage} />
+          </div>}
+          {tab === 'bookings' && <BookingsTab key={property.id} property={property} view={view} setView={setView} initial={nav} groupsView={groupsView} holdsEnded={counts.group_holds_ended} canAct={canAct} refreshKey={bump} q={query} onClearSearch={() => setQuery('')} onOpen={openBooking} onOpenGroup={setGroupId} onChanged={changed} />}
         </div>)}
-      {tab === 'rooms' && roomsMode === 'now' && <RoomsBoard key={`${property.id}-${nav?.filter || ''}`} property={property} initialFilter={nav?.filter || 'all'} canManage={canManage} canAct={canAct} />}
-      {tab === 'rooms' && roomsMode === 'calendar' && <ReservationCalendar key={property.id} property={property} refreshKey={bump} onOpen={openBooking}
-        onBookFrom={(day, unit) => { if (!canAct || day < isoToday()) return; setPrefill({ check_in: day, check_out: addDays(day, 1), unit }); setTab('new') }} />}
-      {tab === 'rooms' && roomsMode === 'block' && <div style={{ display: 'grid', gap: 12 }}>
-        <div><button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => setRoomsMode('now')}><ArrowLeft size={16} aria-hidden="true" />Rooms</button></div>
-        <BlocksTab key={property.id} property={property} canManage={canManage} />
-      </div>}
       {tab === 'new' && canAct && !saved && <BookingForm key={`${property.id}-${prefill?.check_in || ''}-${prefill?.unit?.id || ''}`} property={property} prefill={prefill}
         onBooked={(r) => { changed(); setPrefill(null); setSaved(r); window.scrollTo({ top: 0 }) }} />}
       {tab === 'new' && canAct && saved && <BookingSaved result={saved}
@@ -217,7 +228,6 @@ export default function ReservationsModule() {
         onOpenGroup={() => { const g = saved.group; setSaved(null); setTab('today'); setGroupId(g?.id || null) }}
         onPay={() => { const r = saved; setSaved(null); setTab('today'); if (r.group) setGroupId(r.group.id); else openBooking(r.reservations[0].id) }}
         onAnother={() => setSaved(null)} onToday={() => { setSaved(null); setTab('today') }} />}
-      {tab === 'bookings' && <BookingsTab key={property.id} property={property} view={view} setView={setView} initial={nav} groupsView={groupsView} holdsEnded={counts.group_holds_ended} canAct={canAct} refreshKey={bump} onOpen={openBooking} onOpenGroup={setGroupId} onChanged={changed} />}
 
       {openId && <ReservationDetail key={`${openId}-${openMode}`} id={openId} initialMode={openMode} canAct={canAct} canManage={canManage} onClose={() => setOpenId(null)} onChanged={changed}
         onOpenGroup={(gid) => { setOpenId(null); setGroupId(gid) }} />}
