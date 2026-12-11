@@ -76,7 +76,7 @@ def ask(db, org, first, last, name="Annual leave", **extra):
 def test_who_may_see_and_change_a_roster(db):
     ids = ready(db)
     assert t.me(db, BOSS)["head_of"] == ["d-bar"] and t.me(db, BOSS)["manage"] is False
-    assert t.me(db, KEMI) == {"staff_id": ids["u-kemi"], "my_work": True, "manage": False, "head_of": []}
+    assert t.me(db, KEMI) == {"staff_id": ids["u-kemi"], "my_work": True, "manage": False, "head_of": [], "advances": False}
     assert [d["id"] for d in t.team(db, BOSS)["departments"]] == ["d-bar"]
     refused(lambda: t.roster(db, KEMI, "d-bar"), 403)
     refused(lambda: put(db, ids["u-femi"], MON, org=KEMI), 403)

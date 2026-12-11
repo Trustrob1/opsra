@@ -10,8 +10,9 @@ import { box, dayLong, shortTime, dutyTag, stats } from './hrLogic'
 import { Face, Tag, Row, Empty, Section, Stat } from './hrUi'
 import MarkPanel from './MarkPanel'
 import CodeScreen from './CodeScreen'
+import { FixList, FixReview } from './TimeFix'
 
-const GO = { request: 'Review', short: 'Fix', document: 'Open', not_in: 'Mark in', no_out: 'Add time', handover: 'Open' }
+const GO = { time_fix: 'Review', request: 'Review', short: 'Fix', document: 'Open', not_in: 'Mark in', no_out: 'Add time', handover: 'Open' }
 
 export default function TodayTab({ onGo }) {
   const isMobile = useIsMobile()
@@ -20,6 +21,7 @@ export default function TodayTab({ onGo }) {
   const [open, setOpen] = useState({})
   const [mark, setMark] = useState(null)
   const [code, setCode] = useState(false)
+  const [fix, setFix] = useState(null)         // id of the time fix being looked at
   const [err, setErr] = useState('')
   const load = useCallback(() => Promise.all([getHrToday(), getOnDuty()]).then(([a, b]) => { setData(a); setDuty(b); setErr('') })
     .catch((e) => setErr(hrError(e, 'Could not load today.'))), [])
@@ -29,7 +31,8 @@ export default function TodayTab({ onGo }) {
 
   const people = duty.departments.flatMap((d) => d.people)
   const act = (a) => {
-    if (a.kind === 'not_in' || a.kind === 'no_out') {
+    if (a.kind === 'time_fix') setFix(a.fix_id)
+    else if (a.kind === 'not_in' || a.kind === 'no_out') {
       const p = people.find((x) => x.id === a.staff_id)
       setMark({ staff_id: a.staff_id, name: p?.name || a.title.replace(/ (is not clocked in|did not clock out)$/, ''), day: a.day,
         time_in: p?.day === a.day ? p.in : null, time_out: null })
@@ -37,7 +40,8 @@ export default function TodayTab({ onGo }) {
     else if (a.kind === 'request') onGo('timeoff')
     else onGo(a.kind === 'short' ? 'roster' : 'staff', a)
   }
-  const attention = [...duty.attention, ...data.attention]
+  const fixes = duty.attention.filter((a) => a.kind === 'time_fix')
+  const attention = [...duty.attention.filter((a) => !(isMobile && a.kind === 'time_fix')), ...data.attention]
   const shown = duty.departments.filter((d) => d.people.length || d.on_leave.length || data.departments.find((x) => x.id === d.id)?.people)
 
   return (
@@ -49,6 +53,8 @@ export default function TodayTab({ onGo }) {
         <Stat label="Waiting for you" value={data.waiting} sub="requests to answer" warn={data.waiting > 0} />
       </div>
       <ErrorBox>{err}</ErrorBox>
+      {isMobile && fixes.length > 0 && <FixList key={fixes.map((f) => f.fix_id).join()} onDone={load} />}
+      {fix && <FixReview first={fix} onClose={() => setFix(null)} onDone={load} />}
       <div style={{ display: 'grid', gap: 14, gridTemplateColumns: isMobile ? 'minmax(0,1fr)' : 'minmax(0,1.7fr) minmax(0,1fr)', alignItems: 'start' }}>
         <Section title={`${dayLong(duty.today)} · who is on`} action={<button type="button" style={{ ...btnG, minHeight: 34 }} onClick={() => setCode(true)}><QrCode size={15} />Show today’s code</button>}>
           {shown.map((d, i) => {

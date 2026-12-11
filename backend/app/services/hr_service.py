@@ -604,6 +604,9 @@ def _drop_future(db, org_id: str, s: dict) -> None:
         db.table("hr_roster").delete().eq("org_id", org_id).eq("staff_id", s["id"]).gt("day", s.get("leaving_on") or _today().isoformat()).execute()
         db.table("hr_requests").update({"status": "cancelled", "decided_at": _now()}).eq("org_id", org_id).eq("staff_id", s["id"]).in_(
             "status", ["waiting", "asked_colleague"]).execute()
+        # HR-4: an advance not yet paid out is dropped; money already owed stays on the books
+        db.table("hr_advances").update({"status": "cancelled"}).eq("org_id", org_id).eq("staff_id", s["id"]).in_(
+            "status", ["waiting", "approved"]).execute()
     except Exception as exc:  # S14: leaving must still be recorded
         logger.warning("hr leaving cleanup failed staff=%s: %s", s.get("id"), exc)
 

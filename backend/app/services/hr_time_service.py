@@ -185,7 +185,8 @@ def me(db, org: dict) -> dict:
     ctx = _context(db, org)
     s = ctx["me"]
     return {"staff_id": s["id"] if s else None, "my_work": bool(s and s.get("status") == "active" and hr._template(org) != "owner"),
-            "manage": ctx["manage"], "head_of": ctx["headed"]}
+            "manage": ctx["manage"], "head_of": ctx["headed"],
+            "advances": hr._template(org) in ("owner", "ops_manager") or hr._perms(org).get("is_admin") is True}
 
 
 def team(db, org: dict) -> dict:

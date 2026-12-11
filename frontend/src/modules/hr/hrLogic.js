@@ -110,3 +110,25 @@ export const dutyTag = (p) => ({
   on: ['On duty', 'ok'], late: [`Late ${p.late_min} min`, 'warn'], not_in: ['Not clocked in', 'warn'], due: ['Not started', 'off'], absent: ['Absent', 'bad'],
   out: [`Out ${shortTime(p.out)}`, 'off'], no_out: ['No clock out', 'warn'],
 }[p.state] || ['', 'off'])
+
+// ── HR-4: salary advances ─────────────────────────────────────────────────
+/** '2026-12' -> 'December' */
+export const monthWord = (m) => at(`${String(m).slice(0, 7)}-01`).toLocaleDateString('en-GB', { month: 'long' })
+/** The salary months a new advance would be taken from. */
+export const monthsFrom = (first, n) => Array.from({ length: n }, (_, i) => addMonths(first, i))
+export const listWords = (words) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words[words.length - 1]}`)
+/** Whole-naira instalments, the last one takes what is left (same rule as the server). */
+export const instalment = (amount, months) => Math.floor(amount / months) || amount
+/** What a typed amount means: '₦60,000' -> 60000, nonsense -> 0 */
+export const amountOf = (text) => { const v = Number(String(text || '').replace(/[,\s₦]/g, '')); return Number.isFinite(v) && v > 0 ? v : 0 }
+/** [words, tone] for an advance, as the owner sees it */
+export const advanceTag = (a, month) => {
+  if (a.status === 'waiting') return ['Waiting', 'warn']
+  if (a.status === 'approved') return ['Not paid yet', 'warn']
+  if (a.status === 'finished') return ['Finished', 'off']
+  if (a.status === 'declined') return ['Declined', 'bad']
+  if (a.leaving) return ['Leaving, still owes', 'bad']
+  if (a.skipped) return [`${a.skipped} skipped`, 'warn']
+  if (a.first_month > month && !a.paid_back) return [`Starts ${monthWord(a.first_month)}`, 'off']
+  return ['Running', 'ok']
+}

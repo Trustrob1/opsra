@@ -10,6 +10,8 @@ import { STATUS, requestTitle, requestSub, addDays, span, dayLong, box, stats, b
 import { Tag, Section, Row, Empty, Stat } from './hrUi'
 import RequestForm from './RequestForm'
 import ClockCard from './ClockCard'
+import { MyTimeFixes } from './TimeFix'
+import MyAdvances from './MyAdvances'
 
 const PAGE = 5
 
@@ -57,6 +59,7 @@ export default function MyWork() {
       </div>
       <ErrorBox>{err}</ErrorBox>
       {data.staff.status === 'active' && <ClockCard />}
+      {data.staff.status === 'active' && <MyTimeFixes />}
       {data.asked_me.map((r) => (
         <div key={r.id} style={{ ...card, borderColor: ds.teal, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <span style={{ flex: '1 1 220px' }}><b>{r.name} asks to swap with you</b><span style={{ display: 'block', fontSize: 13, color: ds.gray }}>
@@ -65,6 +68,7 @@ export default function MyWork() {
           <button type="button" style={{ ...btnP, minWidth: 90 }} onClick={() => act(answerSwap(r.id, true))}>Yes</button>
         </div>
       ))}
+      {isMobile && <MyAdvances />}
       <div style={stats(isMobile)}>
         <Stat label="Today" value={label || '—'} sub={[hours, data.now.cell?.area].filter(Boolean).join(' · ') || (label ? '' : 'No shift set')} />
         <Stat label="Next off day" value={data.next_off ? dayLong(data.next_off) : '—'} />
@@ -94,6 +98,7 @@ export default function MyWork() {
             {!data.requests.length && <Empty>You have not asked for anything yet.</Empty>}
             {data.requests.length > PAGE && <Pager offset={offset} size={PAGE} total={data.requests.length} onPage={setOffset} />}
           </Section>
+          {!isMobile && <MyAdvances />}
           <Section title="My time off">
             {data.balances.map((b) => <Row key={b.type_id}><b>{b.name}</b><span style={{ color: ds.gray }}>{b.left === null ? `${b.used} taken this year` : `${b.left} of ${b.allowed} days left`}{b.from ? ' · not yet' : ''}</span></Row>)}
           </Section>

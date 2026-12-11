@@ -555,7 +555,10 @@ def today(db, org: dict) -> dict:
             attention.append({"kind": "handover", "title": f"{mine[h['department_id']]} handover not received",
                               "sub": f"{h.get('shift_name') or 'Shift'} shift, left {_hm(h['updated_at'])}",
                               "department_id": h["department_id"], "day": str(h["day"])[:10]})
-    order = {"not_in": 0, "no_out": 1, "handover": 2}
+    for f in waiting_fixes(db, org, ctx):
+        attention.append({"kind": "time_fix", "title": f"{f['name']} asks to fix a time", "sub": f"{ht._short(ht._d(f['day']))} · {f['reason']}",
+                          "fix_id": f["id"]})
+    order = {"time_fix": 0, "not_in": 1, "no_out": 2, "handover": 3}
     return {"today": day.isoformat(), "now": f"{now:%H:%M}", "departments": departments, "totals": totals,
             "attention": sorted(attention, key=lambda a: order[a["kind"]])[:10]}
 
@@ -601,6 +604,120 @@ def mark(db, org: dict, data: dict) -> dict:
     _mark_started(db, org_id, cfg, now.date())
     hr._audit(db, org_id, org.get("id"), "hr.attendance_marked", s["id"], {"day": day.isoformat(), **change})
     return {"saved": True}
+
+
+# ───────────────────────────── fixing a missed clock-in or clock-out (HR-4) ─────────────────────────────
+
+FIX_DAYS = 14
+
+
+def _fixes(db, org_id: str, **eq) -> list:
+    q = db.table("hr_time_fixes").select("*").eq("org_id", org_id)
+    for k, v in eq.items():
+        q = q.eq(k, v)
+    return hr._rows(q.limit(1000).execute())
+
+
+def _fix_view(f: dict) -> dict:
+    return {"id": f["id"], "staff_id": f["staff_id"], "day": str(f["day"])[:10], "time_in": f["time_in"], "time_out": f.get("time_out"),
+            "was_in": f.get("was_in"), "was_out": f.get("was_out"), "reason": f.get("reason"), "status": f["status"],
+            "decided_name": f.get("decided_name"), "decide_note": f.get("decide_note")}
+
+
+def my_fixes(db, org: dict) -> dict:
+    """The days I could put right, and what I have already asked."""
+    ctx = ht._context(db, org)
+    s = ctx["me"]
+    if not s or s.get("status") != "active":
+        return {"staff": None}
+    org_id = ctx["org_id"]
+    cfg = _cfg(db, org_id)
+    now = _clock()
+    first = now.date() - timedelta(days=FIX_DAYS)
+    asked = sorted(_fixes(db, org_id, staff_id=s["id"]), key=lambda f: str(f.get("asked_at")), reverse=True)
+    waiting = {str(f["day"])[:10] for f in asked if f["status"] == "waiting"}
+    records = _records(db, org_id, first, now.date(), [s["id"]])
+    days = []
+    for i in range(FIX_DAYS + 1):
+        x = now.date() - timedelta(days=i)
+        r = records.get((s["id"], x.isoformat()))
+        days.append({"day": x.isoformat(), "in": _hm((r or {}).get("clock_in")), "out": _hm((r or {}).get("clock_out"))})
+    problems = [{"day": d["day"], "kind": "no_out" if d["no_out"] else "absent"}
+                for d in _tally(db, org_id, cfg, [s["id"]], first, now.date(), now)[s["id"]]["days"]
+                if (d["no_out"] or d["absent"]) and d["day"] not in waiting]
+    return {"staff": {"id": s["id"]}, "days": days, "problems": problems[:3], "items": [_fix_view(f) for f in asked[:10]]}
+
+
+def ask_fix(db, org: dict, data: dict) -> dict:
+    ctx, s = _me(db, org)
+    org_id = ctx["org_id"]
+    now = _clock()
+    day = ht._d(data["day"])
+    if day > now.date() or (now.date() - day).days > FIX_DAYS:
+        raise hr._err(f"You can fix days in the last {FIX_DAYS} days.", "day")
+    reason = " ".join(str(data.get("reason") or "").split())[:150]
+    if not reason:
+        raise hr._err("Say what happened.", "reason")
+    came = _at(day, data["time_in"])
+    left = _at(day, data["time_out"]) if data.get("time_out") else None
+    if left and left <= came:
+        left += timedelta(days=1)
+    if came > now or (left and left > now):
+        raise hr._err("That time has not happened yet.", "time_in" if came > now else "time_out")
+    if any(str(f["day"])[:10] == day.isoformat() for f in _fixes(db, org_id, staff_id=s["id"], status="waiting")):
+        raise hr._err("You have already asked about that day.", None, "CONFLICT", 409)
+    old = _records(db, org_id, day, day, [s["id"]]).get((s["id"], day.isoformat()))
+    row = {"id": str(uuid.uuid4()), "org_id": org_id, "staff_id": s["id"], "day": day.isoformat(), "time_in": data["time_in"],
+           "time_out": data.get("time_out"), "was_in": _hm((old or {}).get("clock_in")), "was_out": _hm((old or {}).get("clock_out")),
+           "reason": reason, "status": "waiting", "asked_at": now.isoformat()}
+    db.table("hr_time_fixes").insert(row).execute()
+    ids, name = ht._approvers(db, ctx, s)
+    ht._tell(db, org_id, [i for i in ids if i != org.get("id")], f"{s['full_name']} asks to fix a time", f"{ht._short(day)}: {reason}",
+             "hr_time_fix", row["id"])
+    return {"id": row["id"], "goes_to": name}
+
+
+def waiting_fixes(db, org: dict, ctx: Optional[dict] = None) -> list:
+    ctx = ctx or ht._context(db, org)
+    _need_run(ctx)
+    org_id = ctx["org_id"]
+    rows = _fixes(db, org_id, status="waiting")
+    if not rows:
+        return []
+    staff = {s["id"]: s for s in hr._staff_rows(db, org_id)}
+    out = []
+    for f in sorted(rows, key=lambda f: str(f.get("asked_at"))):
+        s = staff.get(f["staff_id"])
+        if s and ht._may_decide(ctx, org, s):
+            out.append({**_fix_view(f), "name": s["full_name"], "job_title": s.get("job_title")})
+    return out
+
+
+def decide_fix(db, org: dict, fix_id: str, data: dict) -> dict:
+    ctx = ht._context(db, org)
+    org_id = ctx["org_id"]
+    rows = hr._rows(db.table("hr_time_fixes").select("*").eq("org_id", org_id).eq("id", fix_id).limit(1).execute())
+    if not rows:
+        raise hr._err("That request was not found.", None, "NOT_FOUND", 404)
+    f = rows[0]
+    s = hr._one_staff(db, org_id, f["staff_id"])
+    if not ht._may_decide(ctx, org, s):
+        raise hr._err("Someone else has to answer this one.", None, "FORBIDDEN", 403)
+    if f["status"] != "waiting":
+        raise hr._err("This one has already been answered.", None, "CONFLICT", 409)
+    by = (ctx["me"] or {}).get("full_name") or next((u.get("full_name") for u in hr._users(db, org_id) if u["id"] == org.get("id")), "HR")
+    approve = bool(data.get("approve"))
+    if approve:
+        mark(db, org, {"staff_id": s["id"], "day": str(f["day"])[:10], "time_in": data.get("time_in") or f["time_in"],
+                       "time_out": data.get("time_out") if data.get("time_in") else f.get("time_out"),
+                       "reason": f"Asked by {s['full_name']}: {f['reason']}"})
+    db.table("hr_time_fixes").update({"status": "approved" if approve else "declined", "decided_name": by,
+                                      "decided_at": _clock().isoformat(),
+                                      "decide_note": " ".join(str(data.get("note") or "").split())[:200] or None}
+                                     ).eq("id", fix_id).eq("org_id", org_id).eq("status", "waiting").execute()
+    ht._tell(db, org_id, [s.get("user_id")], f"Your time fix was {'approved' if approve else 'declined'}",
+             f"{ht._short(ht._d(f['day']))}", "hr_time_fix", fix_id)
+    return {"status": "approved" if approve else "declined"}
 
 
 # ───────────────────────────── the month ─────────────────────────────

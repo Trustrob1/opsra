@@ -5,7 +5,7 @@
  * (Departments & Teams moved here from Admin.)
  */
 import { useCallback, useEffect, useState } from 'react'
-import { ArrowLeftRight, Boxes, CalendarDays, Clock, House, Sun, UsersRound, Users } from 'lucide-react'
+import { ArrowLeftRight, Banknote, Boxes, CalendarDays, Clock, House, Sun, UsersRound, Users } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { card } from '../invoices/invoiceUi'
@@ -20,6 +20,7 @@ import RosterTab from './RosterTab'
 import TimeOffTab from './TimeOffTab'
 import AttendanceTab from './AttendanceTab'
 import HandoverTab from './HandoverTab'
+import AdvancesTab from './AdvancesTab'
 
 export default function HrModule() {
   const isMobile = useIsMobile()
@@ -50,6 +51,7 @@ export default function HrModule() {
   if (!team || (who.manage && !setup)) return loading
 
   const tabs = [['today', 'Today', House], ...(who.manage ? [['staff', 'Staff', Users]] : []), ['roster', 'Roster', CalendarDays], ['timeoff', 'Time off', Sun], ['attendance', 'Attendance', Clock], ['handover', 'Handover', ArrowLeftRight],
+    ...(who.advances ? [['advances', 'Advances', Banknote]] : []),
     ...(who.manage ? [['departments', 'Departments', Boxes]] : []), ...(setup?.me.teams_setup ? [['teams', 'Teams', UsersRound]] : [])]
   const pick = (id) => { setTab(id); setOpenId(null); setRosterStart(null); setHandoverStart(null); if (id !== 'teams') load(who.manage) }
   const go = (to, from) => {
@@ -84,6 +86,7 @@ export default function HrModule() {
       {tab === 'timeoff' && <TimeOffTab team={team} />}
       {tab === 'attendance' && <AttendanceTab team={team} />}
       {tab === 'handover' && <HandoverTab team={team} start={handoverStart} />}
+      {tab === 'advances' && who.advances && <AdvancesTab team={team} />}
       {tab === 'departments' && who.manage && <Departments setup={setup} onChanged={() => load(true)} onSeePeople={(id) => { setFilters({ view: 'all', q: '', department_id: id, offset: 0 }); pick('staff') }} />}
       {tab === 'teams' && <TeamsConfig />}
     </>,

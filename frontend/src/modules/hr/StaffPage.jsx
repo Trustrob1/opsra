@@ -8,6 +8,8 @@ import { Panel, Field, ErrorBox } from '../accounts/accountsUi'
 import { getStaff, getStaffTime, reactivateStaff, removeStaff, addStaffRecord, returnItem, removeRecord, getRecordFile, uploadHrFile, hrError } from '../../services/hr.service'
 import { TYPES, day, standing, loginText, box, dayLong, requestTitle, requestSub, STATUS, two } from './hrLogic'
 import { Tag, Face, Section, Row, Fact, Empty } from './hrUi'
+import { OWED } from '../accounts/accountsUi'
+import { nairaShort } from '../invoices/invoiceUi'
 import StaffForm from './StaffForm'
 import LeaveForm from './LeaveForm'
 
@@ -146,6 +148,12 @@ export default function StaffPage({ setup, staffId, onBack, onChanged }) {
               {time.attendance && <Row><span style={{ color: ds.gray }}>Late or absent, last 30 days</span><b>{time.attendance.late} late · {time.attendance.absent} absent</b></Row>}
               {time.balances.map((b) => <Row key={b.type_id}><b>{b.name}</b><span style={{ color: ds.gray }}>{b.left === null ? `${b.used} taken this year` : `${b.left} of ${b.allowed} days left`}</span></Row>)}
               {time.requests.map((r) => <Row key={r.id}><span><b>{requestTitle(r)}</b><span style={{ display: 'block', fontSize: 12.5, color: ds.gray }}>{requestSub(r)}</span></span><Tag tone={STATUS[r.status][1]}>{STATUS[r.status][0]}</Tag></Row>)}
+            </Section>
+          )}
+          {time?.owes > 0 && (
+            <Section title="Salary advance">
+              <Row><span style={{ color: ds.gray }}>Still to pay back</span><b style={{ color: OWED }}>{nairaShort(time.owes)}</b></Row>
+              {(p.status === 'left' || p.leaving_on) && <Row><span style={{ color: OWED, fontWeight: 700 }}>This person is leaving and still owes. Settle it under Advances.</span></Row>}
             </Section>
           )}
           <Section title="Items issued" action={link('Add', 'item')}>

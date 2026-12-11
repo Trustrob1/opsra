@@ -199,7 +199,7 @@ def end_of_day(db, org_ctx: dict, day: Any = None) -> dict:
         note, tone, stats = "", "", []
         if m == "cash" and cash:
             stats = [["Cash received", K(round(cash["received"] * 100))], ["Paid out of the till", K(round(cash["paid_out"] * 100))],
-                     ["Taken to bank or petty cash", K(round(cash["moved"] * 100))], ["Should be in the till", K(round(cash["expected"] * 100))]]
+                     ["Moved (bank, petty cash, advances)", K(round(cash["moved"] * 100))], ["Should be in the till", K(round(cash["expected"] * 100))]]
         line = counted.get(m)
         if line:
             diff = round(float(line.get("difference") or 0) * 100)
@@ -399,7 +399,7 @@ def money(db, org_ctx: dict, first: Any = None, last: Any = None, department: st
                               _table("Out of the till", ["What", "Recorded by", "Amount"],
                                      [[x["what"], x["by"] or "", K(x["kobo"])] for x in out_by.get(d, [])],
                                      [["Cash received", K(round(close["received"] * 100))], ["Handed back", K(round(close["refunded"] * 100))],
-                                      ["Paid out", K(spent)], ["Taken to bank or petty cash", K(moved)]]), ident=d))
+                                      ["Paid out", K(spent)], ["Moved (bank, petty cash, advances)", K(moved)]]), ident=d))
 
     held, owing, bills = p.held(), p.owing(), p.bills_owed()
     if department:

@@ -9,6 +9,7 @@ import { getAttendance, getPersonMonth, exportAttendance, saveAttendanceRules, h
 import { addMonths, monthName, dayLong, shortTime, clock, two } from './hrLogic'
 import { Face, Empty, Row } from './hrUi'
 import MarkPanel from './MarkPanel'
+import { FixBanner } from './TimeFix'
 
 const PAGE = 25
 const DAYS = 5
@@ -123,6 +124,7 @@ export default function AttendanceTab({ team }) {
         {data?.manage && <button type="button" style={{ ...square, flex: isMobile ? 1 : 'none' }} onClick={() => setRules(true)}><SlidersHorizontal size={15} />Rules</button>}
       </div>
       <ErrorBox>{err}</ErrorBox>
+      <FixBanner onDone={again} />
       {data && !data.counting_from && <div style={{ background: ds.mint, color: ds.tealDark, borderRadius: 10, padding: '9px 12px', fontSize: 13.5, fontWeight: 600 }}>Nobody has clocked in yet. Absences are counted from the day after the first clock-in.</div>}
       <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
         <div style={{ display: 'flex', padding: '8px 14px', borderBottom: `1px solid ${ds.border}` }}>

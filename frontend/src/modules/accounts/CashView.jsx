@@ -78,6 +78,7 @@ export default function CashView({ setup, isMobile, segment }) {
           <div style={{ fontSize: 12.5, color: ds.gray, fontWeight: 700 }}>Should be in the petty cash box</div>
           <div style={{ fontSize: 28, fontWeight: 800, color: stats.low ? OWED : ds.dark }}>{money(stats.balance)}</div>
           {last && <div style={{ fontSize: 12.5, fontWeight: 700, color: last.difference < 0 ? OWED : ds.gray }}>Last count {lastText.toLowerCase()}, {shortDay(last.on)}</div>}
+          {stats.advances?.owed > 0 && <div style={{ fontSize: 12.5, fontWeight: 700, color: OWED }}>Staff owe you {money(stats.advances.owed)} in advances</div>}
         </div>
       )}
       {stats && !isMobile && (
@@ -86,6 +87,8 @@ export default function CashView({ setup, isMobile, segment }) {
           {boxOn && <Stat label="Spent from the box this month" value={money(stats.spent.amount)} sub={`${stats.spent.count} payment${stats.spent.count === 1 ? '' : 's'}`} />}
           {boxOn && <Stat label="Last count" value={lastText} color={last?.difference < 0 ? OWED : undefined} sub={last ? [shortDay(last.on), last.by].filter(Boolean).join(' · ') : 'Count the box to set the opening amount'} />}
           <Stat label="Taken to the bank this month" value={money(stats.banked.amount)} sub={`${stats.banked.count} deposit${stats.banked.count === 1 ? '' : 's'}`} />
+          {stats.advances && <Stat label="Staff advances out this month" value={money(stats.advances.out)} sub="Comes back. Not counted as spending." />}
+          {stats.advances && <Stat label="Staff owe you" value={money(stats.advances.owed)} color={stats.advances.owed > 0 ? OWED : undefined} sub="All salary advances" />}
         </div>
       )}
       {me.cash && isMobile && boxOn && (
@@ -110,7 +113,7 @@ export default function CashView({ setup, isMobile, segment }) {
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '8px 14px', borderBottom: `1px solid ${ds.border}` }}>
           <Chips label="Show" value={sub} onPick={pickSub} full={isMobile} counts={data ? { box: data.box_total, bank: data.deposit_total } : {}}
             options={[...(boxOn ? [['box', 'Petty cash box']] : []), ['bank', 'Bank deposits']]} />
-          {sub === 'box' && select('Entries', kind, setKind, [['', 'All entries'], ['spend', 'Spent'], ['topup', 'Top ups'], ['count', 'Counts'], ['deposit', 'To the bank']])}
+          {sub === 'box' && select('Entries', kind, setKind, [['', 'All entries'], ['spend', 'Spent'], ['topup', 'Top ups'], ['count', 'Counts'], ['deposit', 'To the bank'], ['advance', 'Staff advances']])}
           {sub === 'bank' && select('Account', account, setAccount, [['', 'All accounts'], ...(got?.sub === 'bank' ? data.accounts : []).map((a) => [a, a])])}
           {select('When', month, setMonth, [['this', 'This month'], ['last', 'Last month'], ['all', 'All time']])}
         </div>

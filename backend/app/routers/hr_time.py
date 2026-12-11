@@ -26,6 +26,7 @@ from pydantic import Field
 from app.database import get_supabase
 from app.dependencies import get_current_org
 from app.routers.hr import _Strict, _run
+from app.services import hr_advance_service as advances
 from app.services import hr_attendance_service as attendance
 from app.services import hr_service as hr
 from app.services import hr_time_service as svc
@@ -227,4 +228,5 @@ def delete_holiday(holiday_id: UUID, org: dict = Depends(get_current_org), db=De
 @router.get("/hr/staff/{staff_id}/time")
 def get_staff_time(staff_id: UUID, org: dict = Depends(get_current_org), db=Depends(get_supabase)):
     # staff_time checks HR access first; attendance (HR-3) is added only after it passes
-    return _run(lambda: {**svc.staff_time(db, org, str(staff_id)), "attendance": attendance.recent(db, org["org_id"], str(staff_id))})
+    return _run(lambda: {**svc.staff_time(db, org, str(staff_id)), "attendance": attendance.recent(db, org["org_id"], str(staff_id)),
+                         "owes": advances.owed_by(db, org["org_id"], str(staff_id)) if advances.is_boss(org) else None})

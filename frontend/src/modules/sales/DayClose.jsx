@@ -53,13 +53,14 @@ export default function DayClose() {
   const waiting = closed ? (closed.summary.waiting || data.waiting) : data.waiting
   const paidOut = (closed ? closed.summary.paid_out : data.paid_out) || []   // ACCOUNTS-1
   const moved = (closed ? closed.summary.moved : data.moved) || []            // ACCOUNTS-2: to the bank or petty cash, not spent
-  const hasMoved = view.some((l) => l.moved > 0)
+  const hasMoved = view.some((l) => l.moved !== 0 && l.moved != null)
+  const movedText = (v) => (v < 0 ? `${money(-v)} back in` : money(v))   // HR-4: an advance paid back into the till
   const moneyList = (title, rows) => (
     <div style={{ border: `1.5px solid ${ds.border}`, borderRadius: 12, padding: '10px 16px', flex: '1 1 300px', maxWidth: 620, minWidth: 0 }}>
       <div style={{ ...lab }}>{title}</div>
       {rows.map((p) => (
         <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 14, padding: '7px 0', borderTop: '1px solid #EEF0F4', fontSize: 14 }}>
-          <span style={{ color: ds.gray, minWidth: 0 }}>{p.what}{p.who ? ` · ${p.who}` : ''}{p.waiting ? ' · waiting for approval' : ''}</span><b style={{ whiteSpace: 'nowrap' }}>{money(p.amount)}</b>
+          <span style={{ color: ds.gray, minWidth: 0 }}>{p.what}{p.who ? ` · ${p.who}` : ''}{p.waiting ? ' · waiting for approval' : ''}</span><b style={{ whiteSpace: 'nowrap' }}>{p.amount < 0 ? movedText(p.amount) : money(p.amount)}</b>
         </div>
       ))}
     </div>
@@ -106,7 +107,7 @@ export default function DayClose() {
               {pair('Received', money(l.received))}
               {l.refunded > 0 && pair('Refunded', money(l.refunded))}
               {l.paid_out > 0 && pair('Paid out', <b style={{ background: '#FFF8EC', borderRadius: 6, padding: '2px 6px' }}>{money(l.paid_out)}</b>)}
-              {l.moved > 0 && pair('Moved', <b style={{ background: '#FFF8EC', borderRadius: 6, padding: '2px 6px' }}>{money(l.moved)}</b>)}
+              {!!l.moved && pair('Moved', <b style={{ background: '#FFF8EC', borderRadius: 6, padding: '2px 6px' }}>{movedText(l.moved)}</b>)}
               {pair('Expected', <b>{signed(l.expected)}</b>)}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, fontSize: 14 }}><span style={{ color: ds.gray }}>Counted</span>{closed ? <span>{signed(l.counted)}</span> : countedBox(l, 150)}</div>
               {pair('Difference', l.diff == null ? <span style={{ color: ds.gray }}>—</span> : diffText(l.diff))}
@@ -123,7 +124,7 @@ export default function DayClose() {
                     <div style={col}>{money(l.received)}</div>
                     <div style={col}>{money(l.refunded)}</div>
                     <div style={col}>{l.paid_out > 0 ? <b style={{ background: '#FFF8EC', borderRadius: 6, padding: '3px 6px' }}>{money(l.paid_out)}</b> : money(0)}</div>
-                    {hasMoved && <div style={col}>{l.moved > 0 ? <b style={{ background: '#FFF8EC', borderRadius: 6, padding: '3px 6px' }}>{money(l.moved)}</b> : money(0)}</div>}
+                    {hasMoved && <div style={col}>{l.moved ? <b style={{ background: '#FFF8EC', borderRadius: 6, padding: '3px 6px' }}>{movedText(l.moved)}</b> : money(0)}</div>}
                     <div style={col}><b>{signed(l.expected)}</b></div>
                     <div style={{ width: 120, textAlign: 'right' }}>
                       {closed ? signed(l.counted) : countedBox(l, 116)}

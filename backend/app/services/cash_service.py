@@ -79,6 +79,9 @@ def _ledger(db, org_id: str, moves: Optional[list] = None) -> list:
             note = f"“{m['note']}”" if m.get("note") else None
             out.append({**base, "type": "count", "what": word, "detail": " · ".join(x for x in (f"Counted {exp.naira(counted)}", note) if x),
                         "change": amount, "can_cancel": False})
+        elif kind in ("advance", "advance_back") and source == "petty_cash":        # HR-4: salary advances
+            out.append({**base, "type": "advance", "what": "Salary advance" if kind == "advance" else "Advance paid back",
+                        "detail": m.get("note") or "", "change": -amount if kind == "advance" else amount, "can_cancel": False})
         elif kind == "deposit" and source == "petty_cash":
             out.append({**base, "type": "deposit", "what": "Taken to the bank", "detail": m.get("account_name") or "",
                         "change": -amount, "can_cancel": True})
@@ -171,8 +174,24 @@ def list_box(db, org_ctx: dict, month: str = "this", kind: str = "", q: str = ""
     items = [{"id": r["id"], "on": r["on"], "type": r["type"], "what": r["what"], "detail": r["detail"], "by": names.get(r["by_id"]),
               "change": _f(r["change"]), "left": _f(r["left"]), "can_cancel": r["can_cancel"] and c["cash"]} for r in page]
     deposits = sum(1 for m in moves if m.get("kind") == "deposit" and not m.get("cancelled_at") and start <= str(m.get("entry_on"))[:10] < end)
+    stats = _stats(db, org_id, ledger, moves, settings)
+    stats["advances"] = _advance_stats(db, org_ctx, moves)
     return {"items": items, "total": total, "box_total": sum(1 for r in ledger if start <= r["on"] < end), "deposit_total": deposits,
-            "stats": _stats(db, org_id, ledger, moves, settings)}
+            "stats": stats}
+
+
+def _advance_stats(db, org_ctx: dict, moves: list) -> Optional[dict]:
+    """HR-4: only for the owner and managers, and only once the business has paid an advance."""
+    from app.services import hr_advance_service as advances
+    if not advances.is_boss(org_ctx):
+        return None
+    totals = advances.totals_for_cash(db, org_ctx["org_id"])
+    if not totals["any"]:
+        return None
+    start, _ = _since("this")
+    out = sum((inv._money(m.get("amount")) for m in moves if m.get("kind") == "advance" and not m.get("cancelled_at")
+               and str(m.get("entry_on"))[:10] >= start), Decimal("0"))
+    return {"out": _f(out), "owed": totals["owed"]}
 
 
 def list_deposits(db, org_ctx: dict, month: str = "this", account: str = "", q: str = "", limit: int = 25, offset: int = 0) -> dict:
@@ -286,6 +305,8 @@ def cancel(db, org_ctx: dict, move_id: str, reason: str) -> dict:
     m = rows[0]
     if m.get("cancelled_at"):
         raise exp._err("That entry is already cancelled.", None, "INVALID_TRANSITION", 409)
+    if m.get("kind") in ("advance", "advance_back"):
+        raise exp._err("This is a salary advance. Change it under HR > Advances.", None, "INVALID_TRANSITION", 409)
     if m.get("kind") == "count":
         raise exp._err("A count can't be cancelled. Count the box again instead.", None, "INVALID_TRANSITION", 409)
     why = exp._text(reason, 300, "reason", "Say why you are cancelling it.")
@@ -303,5 +324,13 @@ def till_moves(db, org_id: str, day: str, region: str = "") -> list:
         q = q.eq("region", region)
     rows = [m for m in exp._rows(q.order("created_at").limit(1000).execute()) if not m.get("cancelled_at")]
     names = inv.staff_names(db, org_id, [m.get("done_by") or m.get("created_by") for m in rows])
-    return [{"id": m["id"], "what": f"Taken to {m.get('account_name') or 'the bank'}" if m.get("kind") == "deposit" else "Top up petty cash",
-             "who": names.get(m.get("done_by") or m.get("created_by")), "amount": float(inv._money(m.get("amount")))} for m in rows]
+
+    def what(m):
+        if m.get("kind") == "advance":
+            return f"Salary advance · {m.get('note') or ''}"
+        if m.get("kind") == "advance_back":
+            return f"Advance paid back · {m.get('note') or ''}"
+        return f"Taken to {m.get('account_name') or 'the bank'}" if m.get("kind") == "deposit" else "Top up petty cash"
+    # money paid back INTO the till is a minus here, so the till is expected to hold more
+    return [{"id": m["id"], "what": what(m), "who": names.get(m.get("done_by") or m.get("created_by")),
+             "amount": float(-inv._money(m.get("amount")) if m.get("kind") == "advance_back" else inv._money(m.get("amount")))} for m in rows]

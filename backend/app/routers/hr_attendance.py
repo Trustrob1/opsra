@@ -7,6 +7,7 @@ HR-3 - clock in and out, attendance and shift handover. Prefix /api/v1.
   GET  /hr/code                                  the code to show at work (HR and department heads)
   GET  /hr/attendance/today · GET /hr/attendance?month=&department_id=&q=&view=&limit=&offset=
   GET  /hr/attendance/export · GET /hr/attendance/{staff_id}?month= · POST /hr/attendance/mark · PUT /hr/attendance-rules
+  GET  /hr/my/time-fixes · POST /hr/my/time-fixes · GET /hr/time-fixes · POST /hr/time-fixes/{id}/decide        (HR-4)
   GET  /hr/handovers?department_id=&day= · PUT /hr/handover-checklist · POST /hr/issues · POST /hr/issues/{id}/done
 
 S1/S2: org_id only from get_current_org. Who may do what is decided in hr_attendance_service.
@@ -160,3 +161,39 @@ def add_issue(body: IssueIn, org=Depends(get_current_org), db=Depends(get_supaba
 @router.post("/hr/issues/{issue_id}/done")
 def done_issue(issue_id: UUID, org=Depends(get_current_org), db=Depends(get_supabase)):
     return _run(lambda: svc.done_issue(db, org, str(issue_id)))
+
+
+# ── HR-4: fixing a missed clock-in or clock-out ──
+
+class FixIn(_Strict):
+    day: Date
+    time_in: str = Field(pattern=HHMM)
+    time_out: Optional[str] = Field(None, pattern=HHMM)
+    reason: str = Field(max_length=150)
+
+
+class FixDecide(_Strict):
+    approve: bool
+    time_in: Optional[str] = Field(None, pattern=HHMM)
+    time_out: Optional[str] = Field(None, pattern=HHMM)
+    note: Optional[str] = Field(None, max_length=200)
+
+
+@router.get("/hr/my/time-fixes")
+def my_fixes(org=Depends(get_current_org), db=Depends(get_supabase)):
+    return _run(lambda: svc.my_fixes(db, org))
+
+
+@router.post("/hr/my/time-fixes")
+def ask_fix(body: FixIn, org=Depends(get_current_org), db=Depends(get_supabase)):
+    return _run(lambda: svc.ask_fix(db, org, body.model_dump(mode="json")))
+
+
+@router.get("/hr/time-fixes")
+def waiting_fixes(org=Depends(get_current_org), db=Depends(get_supabase)):
+    return _run(lambda: svc.waiting_fixes(db, org))
+
+
+@router.post("/hr/time-fixes/{fix_id}/decide")
+def decide_fix(fix_id: UUID, body: FixDecide, org=Depends(get_current_org), db=Depends(get_supabase)):
+    return _run(lambda: svc.decide_fix(db, org, str(fix_id), body.model_dump()))
