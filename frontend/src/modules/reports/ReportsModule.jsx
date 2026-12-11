@@ -1299,7 +1299,7 @@ export default function ReportsModule({ user }) {
             fontFamily: ds.fontSyne, fontWeight: 800, fontSize: 14, color: 'white', flexShrink: 0 }}><ClipboardList size={20} color="white" strokeWidth={2} /></div>
           <div>
             <h1 style={{ fontFamily: ds.fontSyne, fontWeight: 700, fontSize: 18, color: 'white', margin: 0 }}>
-              Management Reports
+              Analytics
             </h1>
             <p style={{ fontSize: 12, color: '#5B6270', margin: '2px 0 0' }}>
               {meta ? `${meta.period_label} · ${meta.compare_mode?.replace(/_/g,' ')}` : 'Filterable, downloadable business reports'}

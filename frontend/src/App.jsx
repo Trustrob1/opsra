@@ -149,7 +149,7 @@ const NAV = [
   { id: 'tasks',    label: 'Tasks Board',            icon: 'tasks', module: '08', active: true, group: 'operations' },
   { id: 'commissions', label: 'Commissions',        icon: 'commissions', module: '09',  active: true, group: 'operations' },
   { id: 'performance', label: 'Performance Hub',    icon: 'performance', module: '07',  active: true, group: 'insights' },
-  { id: 'reports',     label: 'Reports', icon: 'reports', module: '10',  active: true, group: 'insights' },
+  { id: 'reports',     label: 'Analytics', icon: 'reports', module: '10',  active: true, group: 'insights' },
   { id: 'project-planner', label: 'Project Planner', icon: 'project-planner', module: '11', active: true, group: 'insights' },
 ]
 
@@ -872,7 +872,7 @@ function AppShell() {
     // HOSP-1: the hotel menu belongs to hospitality businesses; they see it instead of the sales-and-marketing items
     if (item.id === 'hospitality' && !hotelManager) return false   // DASH-2: Home is the owner's and manager's dashboard
     if (item.group === 'hospitality') return isHospitality && _userTemplate !== 'affiliate_partner' && _userTemplate !== 'inventory_manager'
-    if (isHospitality && !['conversations', 'sales', 'accounts', 'hr', 'mywork', 'invoices', 'inventory', 'tasks', 'reports'].includes(item.id)) return false   // everything else is for other kinds of business
+    if (isHospitality && !['conversations', 'sales', 'accounts', 'hr', 'mywork', 'invoices', 'inventory', 'reports'].includes(item.id)) return false   // everything else is for other kinds of business
     // STOCK-4: the Inventory Manager sees Inventory and nothing else (the server answers 403 everywhere else)
     if (_userTemplate === 'inventory_manager') return item.id === 'inventory' || item.id === 'deliveries'
     // SCOPE-1: everyone but affiliates; reps see only their own sales there
@@ -1107,8 +1107,9 @@ function AppShell() {
 
   // Mobile bottom tabs: the same modules the drawer showed, in the same role rules, with the rest under More.
   const TAB_ORDER = ['leads', 'conversations', 'tasks', 'support']
-  const TAB_SHORT = { conversations: 'Chats', tasks: 'Tasks', support: 'Support', knowledge: 'Knowledge' }
-  const tabItems = (isNoCrm ? visibleNav : TAB_ORDER.map(id => visibleNav.find(n => n.id === id))).filter(Boolean).slice(0, 4)
+  const HOSP_TAB_ORDER = ['hospitality', 'hosp-res', 'hosp-rb', 'conversations', 'hosp-hk', 'mywork']
+  const TAB_SHORT = { conversations: 'Chats', tasks: 'Tasks', support: 'Support', knowledge: 'Knowledge', 'hosp-res': 'Bookings', 'hosp-rb': 'Restaurant', 'hosp-hk': 'Rooms' }
+  const tabItems = (isNoCrm ? visibleNav : (isHospitality ? HOSP_TAB_ORDER : TAB_ORDER).map(id => visibleNav.find(n => n.id === id))).filter(Boolean).slice(0, 4)
   const tabIds = tabItems.map(n => n.id)
   const moreActive = !tabIds.includes(activeNav)
   const tile = (key, label, Icon, onClick, tone) => (
