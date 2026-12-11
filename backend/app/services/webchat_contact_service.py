@@ -28,6 +28,7 @@ from app.services import webchat_service as wc
 logger = logging.getLogger(__name__)
 
 MAX_TRIES = 2
+MAX_DEFLECTS = 3      # QUESTIONS-WHILE-ASKED-1: real questions typed while we ask for details are answered this many times before one counts as a failed try
 _YES = {"yes", "y", "yeah", "yep", "yup", "ok", "okay", "sure", "fine", "alright", "please", "go ahead", "yes please", "of course", "i agree", "agreed"}
 _NO = {"no", "n", "nope", "nah", "no thanks", "no thank you", "dont", "do not", "not now"}
 
@@ -49,6 +50,7 @@ DEFAULT_INTRO = ("", "")
 # TEAM-ASK-1
 TEAM_NAME_Q = "Thanks! And what's your name, so they know who they're messaging?"
 TEAM_PHONE_AGAIN = "That number doesn't look complete. Could you check it? For example: 0803 123 4567"
+TEAM_PHONE_NONE = "I just need your WhatsApp number so the team can reply, for example: 0803 123 4567. Or tap Menu to carry on without it."
 TEAM_REFUSED = ("No problem. Just so you know, without a number the team can't reach you once you leave this page. "
                 "If you'd like a reply, type your WhatsApp number here anytime.")
 _PHONE_IN_TEXT = re.compile(r"\+?\d[\d\s().-]{8,}\d")
@@ -215,10 +217,10 @@ def drops_quietly(s: dict, text: str) -> bool:
 
 def can_deflect(s: dict, text: str) -> bool:
     """The REQUIRED ask is open (a person was asked for details so the team can help) and the visitor typed a real question instead of
-    an answer: it deserves an answer first, then the ask once more. Only once per ask; after that a wrong reply counts as a failed try."""
+    an answer: it deserves an answer first, then the ask once more. Up to MAX_DEFLECTS times per ask; after that a wrong reply counts as a failed try."""
     st = s.get("state") or {}
     cur = step_of(s)
-    if not cur or st.get("contact_optional") or int(st.get("contact_deflected") or 0) >= 1:
+    if not cur or st.get("contact_optional") or int(st.get("contact_deflected") or 0) >= MAX_DEFLECTS:
         return False
     if cur == "name":
         return _clean_name(text) is None and looks_like_question(text)
@@ -236,7 +238,8 @@ def reask(db, s: dict, cfg: dict) -> Optional[dict]:
     cur = step_of(s)
     if not cur:
         return None
-    wc.set_state(db, s, contact_deflected=1, contact_tries=0)
+    n = int((s.get("state") or {}).get("contact_deflected") or 0) + 1
+    wc.set_state(db, s, contact_deflected=n, contact_tries=0)
     if cur == "name":
         q = "Now, " + NAME_Q[0].lower() + NAME_Q[1:]
     elif cur == "phone" and is_team(s):
@@ -324,7 +327,7 @@ def _team_step(db, s, cfg, t, cur, tmp, tries, finish, say, reply, fail):
             wc.set_state(db, s, contact_tmp=tmp)
             say(f"Thanks, {_first(name)}! What's your WhatsApp number, so the team can message you there?")
             return reply()
-        return fail(TEAM_PHONE_AGAIN)
+        return fail(TEAM_PHONE_AGAIN if re.search(r"\d", t) else TEAM_PHONE_NONE)
     # cur == "name"
     if name:
         tmp["name"] = name

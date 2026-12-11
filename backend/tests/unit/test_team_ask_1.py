@@ -101,6 +101,13 @@ def test_bad_number_is_asked_again_with_an_example():
     assert r["contact_step"] == "phone" and r["messages"][-1]["text"] == c.TEAM_PHONE_AGAIN
 
 
+def test_a_reply_with_no_digits_gets_a_gentler_number_prompt():
+    db = _db()
+    s, cfg, _ = _team(db)
+    r = _say(db, s, cfg, "ok")
+    assert r["contact_step"] == "phone" and r["messages"][-1]["text"] == c.TEAM_PHONE_NONE
+
+
 def test_refusing_is_asked_once_more_then_left_alone():
     db = _db()
     s, cfg, _ = _team(db)

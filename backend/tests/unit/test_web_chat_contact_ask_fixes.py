@@ -88,10 +88,15 @@ def test_a_real_question_during_the_required_ask_is_answered_then_the_ask_is_rep
     assert texts[0] == "what are your opening hours?" and "We open 9 to 6." in texts[1]       # answered first
     assert texts[-1].startswith("Now, so the team knows") and r["contact_step"] == "name"      # then asked again
     assert len([m for m in s["history"] if m["role"] == "visitor"]) == 1                        # the question was stored once
-    # a second question is not deflected again: it counts as a failed try, then the form
+    # QUESTIONS-WHILE-ASKED-1: further questions are answered too (up to MAX_DEFLECTS), then the ask is repeated each time
     r = f.handle_message(db, s, cfg, kind="text", text="and where are you located?")
-    assert "did not catch a first name" in r["messages"][-1]["text"]
+    assert r["contact_step"] == "name" and r["messages"][-1]["text"].startswith("Now, so the team knows")
     r = f.handle_message(db, s, cfg, kind="text", text="and what about prices?")
+    assert r["contact_step"] == "name" and not r["ask_contact"]
+    # after MAX_DEFLECTS the next question counts as a failed try, then the form
+    r = f.handle_message(db, s, cfg, kind="text", text="and do you deliver to Lagos?")
+    assert "did not catch a first name" in r["messages"][-1]["text"]
+    r = f.handle_message(db, s, cfg, kind="text", text="and what about the warranty?")
     assert r["ask_contact"] is True
 
 
@@ -122,5 +127,7 @@ def test_can_deflect_rules():
     assert c.can_deflect(s, "what are your prices?") is True
     assert c.can_deflect(s, "Ada") is False
     assert c.can_deflect(s, "hello") is False                    # a stray word is a failed try, not a question
-    wc.set_state(db, s, contact_deflected=1)
-    assert c.can_deflect(s, "what are your prices?") is False    # only once
+    wc.set_state(db, s, contact_deflected=c.MAX_DEFLECTS - 1)
+    assert c.can_deflect(s, "what are your prices?") is True
+    wc.set_state(db, s, contact_deflected=c.MAX_DEFLECTS)
+    assert c.can_deflect(s, "what are your prices?") is False    # capped

@@ -236,7 +236,7 @@ def viewing(db, s: dict, cfg: dict, product_id) -> dict:
         shop_on = bool(cfg.get("shop_enabled"))
         out_of_stock = p.get("available") is False
         wc.set_state(db, s, viewing=pid, viewing_title=card["title"])
-        text = f"Asking about {card['title']}?"
+        text = f"You are looking at {card['title']}."
         if out_of_stock:
             text += " It is out of stock right now. Ask me and I can suggest something similar."
         elif shop_on:
