@@ -65,7 +65,7 @@ function SoundSwitch() {
   )
 }
 
-export default function NotificationsDrawer({ onClose, onUnreadChange }) {
+export default function NotificationsDrawer({ onClose, onUnreadChange, onOpen }) {
   const [items, setItems]         = useState([])
   const [unread, setUnread]       = useState(0)
   const [page, setPage]           = useState(1)
@@ -103,6 +103,7 @@ export default function NotificationsDrawer({ onClose, onUnreadChange }) {
   }
 
   const handleMarkRead = async (notif) => {
+    onOpen?.(notif)   // MENU-1: tapping an alert opens its screen
     if (notif.is_read) return
     try {
       await notifSvc.markRead(notif.id)

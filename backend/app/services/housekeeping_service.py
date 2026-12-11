@@ -264,7 +264,7 @@ def _notify_cleaner(db, org_id: str, user_id: str, rooms: list, property_id: Any
         }).execute()
         try:
             from app.routers.push_notifications import send_push_notification
-            send_push_notification(db=db, user_id=user_id, title=title, body=body)
+            send_push_notification(db=db, user_id=user_id, title=title, body=body, url="/?open=housekeeping")
         except Exception:
             logger.warning("housekeeping: push to cleaner failed", exc_info=True)
     except Exception:

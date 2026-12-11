@@ -1,0 +1,65 @@
+// MENU-1: in a hotel, each job sees only its own screens. The server enforces the same
+// rules (backend/app/services/hotel_access.py), so hiding here is never the only protection.
+
+const permsOf = (user) => user?.roles?.permissions || {}
+const templateOf = (user) => (user?.roles?.template || '').toLowerCase()
+
+// Owners, managers and admins keep the whole menu.
+export function isHotelManager(user) {
+  const p = permsOf(user)
+  return ['owner', 'ops_manager', 'admin'].includes(templateOf(user)) || p.is_admin === true || p.manage_property_settings === true
+}
+
+export function canSeeAdmin(user) {
+  const p = permsOf(user)
+  return isHotelManager(user) || p.manage_users === true || p.manage_roles === true
+}
+
+const SCREENS_BY_JOB = {
+  front_desk: ['hosp-res', 'conversations', 'hosp-hk', 'hosp-rb', 'sales', 'invoices'],
+  pos_cashier: ['hosp-rb', 'sales', 'invoices'],
+  order_taker: ['hosp-rb'],
+  kitchen: ['hosp-rb'],
+  housekeeping: ['hosp-hk'],
+  hk_supervisor: ['hosp-hk'],
+  storekeeper: ['hosp-rb', 'inventory'],
+}
+const SCREENS_BY_TEMPLATE = { inventory_manager: ['inventory'], finance: ['invoices'] }
+
+// Everyone has My work. Team, Accounts and Analytics keep their own permissions.
+export function hotelScreens(user, { canHr = false, canAccounts = false, hasDepartment = false } = {}) {
+  const p = permsOf(user)
+  const out = new Set(['mywork', ...(SCREENS_BY_TEMPLATE[templateOf(user)] || [])])
+  Object.entries(SCREENS_BY_JOB).forEach(([job, screens]) => { if (p[job] === true) screens.forEach((s) => out.add(s)) })
+  if (canHr) out.add('hr')
+  if (canAccounts) out.add('accounts')
+  if (hasDepartment) out.add('reports')
+  return out
+}
+
+// The screen a staff member opens on.
+export function hotelHome(screens) {
+  return ['hosp-res', 'hosp-hk', 'hosp-rb', 'inventory'].find((s) => screens.has(s)) || 'mywork'
+}
+
+// Bottom bar before More: the three most used, then My work.
+export function hotelTabs(screens) {
+  const first = ['hosp-res', 'conversations', 'hosp-hk', 'hosp-rb', 'sales', 'inventory', 'hr'].filter((s) => screens.has(s)).slice(0, 3)
+  return [...first, 'mywork']
+}
+
+export const HOTEL_TAB_SHORT = { sales: 'Sales', inventory: 'Inventory', mywork: 'My work', hr: 'Team' }
+
+// Which screen a tapped alert opens, or null to stay where you are.
+export function screenForAlert(alert, { hotel = false, canHr = false } = {}) {
+  const kind = alert?.resource_type || ''
+  if (['hosp-res', 'hosp-rb', 'hosp-hk', 'conversations'].includes(kind)) return kind
+  if (kind === 'housekeeping') return 'hosp-hk'
+  if (kind === 'hr') {
+    const title = alert?.title || ''
+    const forTheBoss = (title.includes(' asks ') && !title.includes('with you')) || title.includes('want to swap') || title.includes('found a problem')
+    return canHr && forTheBoss ? 'hr' : 'mywork'
+  }
+  if (hotel && ['customer', 'lead', 'ticket'].includes(kind)) return 'conversations'
+  return null
+}

@@ -24,6 +24,7 @@ from typing import Optional
 
 import anthropic
 
+from app.services import hotel_alerts
 from app.config import settings
 
 logger = logging.getLogger(__name__)
@@ -836,6 +837,7 @@ def _notify_managers(
             )
     except Exception as exc:
         logger.warning("_notify_managers failed: %s", exc)
+    hotel_alerts.guest_needs_reply(db, org_id, title, body, resource_id, exclude_user_id)   # MENU-1: a hotel's front desk answers guests
 
 
 # ---------------------------------------------------------------------------

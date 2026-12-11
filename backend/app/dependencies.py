@@ -143,6 +143,7 @@ async def get_current_user(
 # STOCK-4: the Inventory Manager sees only Inventory. Every other staff API answers 403 for that role.
 INVENTORY_ONLY_PREFIXES = (
     "/api/v1/inventory", "/api/v1/auth", "/api/v1/notifications", "/api/v1/platform/status",
+    "/api/v1/hr",        # MENU-1: My work (clock in, shifts, time off) - they are staff too
 )
 
 
@@ -167,6 +168,14 @@ async def get_current_org(
             status_code=403,
             detail={"success": False, "data": None,
                     "error": {"code": "FORBIDDEN", "message": "Your role can only use Inventory.", "field": None}},
+        )
+    # MENU-1: in a hotel, a screen that is not part of this person's job is refused here too, not just hidden
+    from app.services import hotel_access
+    if hotel_access.blocked(supabase, db_user, path, getattr(request, "method", "GET") if request is not None else "GET"):
+        raise HTTPException(
+            status_code=403,
+            detail={"success": False, "data": None,
+                    "error": {"code": "FORBIDDEN", "message": "This is not part of your job here.", "field": None}},
         )
     return db_user
 

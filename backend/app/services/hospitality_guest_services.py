@@ -9,6 +9,7 @@ import secrets
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+from app.services import hotel_alerts as alerts
 from app.services import folio_service as folio
 from app.services import hospitality_guest_calls as gcalls
 from app.services import hospitality_roomorder_service as ro
@@ -33,14 +34,10 @@ def _hash(v: str) -> str:
     return hashlib.sha256(str(v).encode("utf-8")).hexdigest()
 
 
-def _tell(db, org_id: str, text: str, ref_id: Any = None) -> None:
-    try:
-        from app.services import demo_service as ds
-        mgr = ds._get_manager_id(db, org_id)
-        if mgr:
-            ds._insert_notification(db, org_id, mgr, "hotel_guest_request", "A guest needs something", text, ref_id)
-    except Exception:
-        logger.warning("guest request notify failed", exc_info=True)
+def _tell(db, org_id: str, text: str, ref_id: Any = None, kind: str = "service") -> None:
+    """MENU-1: housekeeping asks go to housekeeping, the rest to the front desk; the manager still hears too."""
+    jobs, screen = (("housekeeping", "hk_supervisor"), "hosp-hk") if kind == "housekeeping" else (("front_desk",), "hosp-res")
+    alerts.tell(db, org_id, jobs, "A guest needs something", text, "hotel_guest_request", screen, ref_id, with_manager=True)
 
 
 # ------------------------------------------------------------------ the hotel's list of services (manager)
@@ -246,7 +243,7 @@ def place(db, token: str, body: dict) -> dict:
     made = rs._rows(db.table("hotel_guest_requests").insert(row).execute())
     if not made:
         raise hosp.HospError("INTEGRATION_ERROR", "We couldn't send your request. Please try again.", 503)
-    _tell(db, org_id, f"Room {unit.get('number')} asked for: {req['title']}.", made[0]["id"])
+    _tell(db, org_id, f"Room {unit.get('number')} asked for: {req['title']}.", made[0]["id"], req.get("kind") or "service")
     return {"token": tok, "status": "waiting", "total_kobo": req["total_kobo"]}
 
 

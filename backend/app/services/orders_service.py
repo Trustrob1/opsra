@@ -33,6 +33,7 @@ from app.services import invoice_payment_service as pay
 from app.services import reservation_service as rs
 from app.services import restaurant_service as rest
 from app.services import sales_points_service as sp
+from app.services import hotel_alerts as alerts
 
 logger = logging.getLogger(__name__)
 
@@ -438,6 +439,7 @@ def _send_new(db, org_id: str, user_id: Optional[str], order: dict) -> int:
     due = [ln for ln in new if _deduct_mode(s, ln["outlet"]) == "sent"]
     _take(db, org_id, user_id, order["property_id"], due, "other", f"Restaurant order #{order['number']}" + (f", {order['table_name']}" if order.get("table_name") else ""))
     _patch_lines(db, org_id, [ln["id"] for ln in new], {"status": "sent", "sent_at": _now()})
+    alerts.new_for_kitchen(db, org_id, order, new, user_id)          # MENU-1: the kitchen's phones
     return len(new)
 
 
@@ -460,6 +462,11 @@ def set_line_status(db, org_id: str, user_id: Optional[str], line_id: Any, statu
         patch["served_by"] = user_id
         patch.setdefault("ready_at", ln.get("ready_at") or _now())
     _patch_lines(db, org_id, [ln["id"]], patch)
+    if status == "ready":                                            # MENU-1: tell whoever took the order
+        try:
+            alerts.ready_to_carry(db, org_id, _order(db, org_id, ln["order_id"]), _lines(db, org_id, ln["order_id"]), user_id)
+        except Exception:
+            logger.warning("ready alert failed org=%s", org_id, exc_info=True)
     return _line_view({**ln, **patch})
 
 

@@ -12,6 +12,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+from app.services import hotel_alerts as alerts
 from app.services import folio_service as folio
 from app.services import hospitality_online_service as online
 from app.services import hospitality_service as hosp
@@ -169,13 +170,18 @@ def place(db, token: str, body: dict) -> dict:
     return out
 
 
+def _may_confirm(db, org_id: str, o: dict):
+    """Only the cashiers of the sales point the order came from (the front desk too)."""
+    def can(user: dict) -> bool:
+        return allowed(db, org_id, o, sp.access(db, user, o.get("property_id")))
+    return can
+
+
 def _tell(db, org_id: str, o: dict) -> None:
     try:
-        from app.services import demo_service as ds
-        mgr = ds._get_manager_id(db, org_id)
-        if mgr:
-            ds._insert_notification(db, org_id, mgr, "hotel_room_order", f"Room {o.get('room_number')} wants to order",
-                                    f"{o.get('guest_name') or 'A guest'} in room {o.get('room_number')} ordered room service ({folio._money(int(o['total_kobo']))}). Confirm it to send it to the kitchen.", o.get("id"))
+        alerts.tell(db, org_id, ("front_desk", "pos_cashier"), f"Room {o.get('room_number')} wants to order",
+                    f"{o.get('guest_name') or 'A guest'} in room {o.get('room_number')} ordered room service ({folio._money(int(o['total_kobo']))}). Confirm it to send it to the kitchen.",
+                    "hotel_room_order", "hosp-rb", o.get("id"), with_manager=True, allow=_may_confirm(db, org_id, o))
     except Exception:
         logger.warning("room order notify failed", exc_info=True)
 
@@ -405,11 +411,9 @@ def place_table(db, token: str, body: dict) -> dict:
 
 def _tell_table(db, org_id: str, o: dict, who: Optional[str]) -> None:
     try:
-        from app.services import demo_service as ds
-        mgr = ds._get_manager_id(db, org_id)
-        if mgr:
-            ds._insert_notification(db, org_id, mgr, "hotel_table_order", f"{o.get('table_name')} wants to order",
-                                    f"{who or 'A guest'} at {o.get('table_name')} ordered ({folio._money(int(o['total_kobo']))}). Confirm it to send it to the kitchen or bar.", o.get("id"))
+        alerts.tell(db, org_id, ("front_desk", "pos_cashier"), f"{o.get('table_name')} wants to order",
+                    f"{who or 'A guest'} at {o.get('table_name')} ordered ({folio._money(int(o['total_kobo']))}). Confirm it to send it to the kitchen or bar.",
+                    "hotel_table_order", "hosp-rb", o.get("id"), with_manager=True, allow=_may_confirm(db, org_id, o))
     except Exception:
         logger.warning("table order notify failed", exc_info=True)
 

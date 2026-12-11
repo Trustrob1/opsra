@@ -54,6 +54,20 @@ const ACCOUNT_KEYS = [
 ]
 const isHotel = () => { try { return window.localStorage.getItem('opsra_vertical') === 'hospitality' } catch { return false } }
 
+// MENU-1: one ready-made role per hotel job. Each role ticks only its own job.
+const HOTEL_ROLES = [
+  { name: 'Front desk', template: 'customer_success', jobs: ['front_desk'] },
+  { name: 'Cashier', template: 'support_agent', jobs: ['pos_cashier'] },
+  { name: 'Waiter', template: 'support_agent', jobs: ['order_taker'] },
+  { name: 'Kitchen', template: 'support_agent', jobs: ['kitchen'] },
+  { name: 'Cleaner', template: 'support_agent', jobs: ['housekeeping'] },
+  { name: 'Housekeeping supervisor', template: 'support_agent', jobs: ['hk_supervisor', 'housekeeping'] },
+  { name: 'Storekeeper', template: 'support_agent', jobs: ['storekeeper'] },
+]
+// A job is missing when no role has exactly that name and no role already ticks it as its main job.
+const missingHotelRoles = (roles) => HOTEL_ROLES.filter((h) => !roles.some((r) => r.template !== 'owner'
+  && (String(r.name).trim().toLowerCase() === h.name.toLowerCase() || r.permissions?.[h.jobs[0]] === true)))
+
 function TickGroup({ title, keys, perms, onToggle }) {
   return (
     <div style={{ marginTop: 16 }}>
@@ -133,25 +147,48 @@ export default function RoleBuilder() {
 
   useEffect(() => { load() }, [load])
 
+  const [adding, setAdding] = useState(false)
+  const missing = isHotel() ? missingHotelRoles(roles) : []
+  const addHotelRoles = async () => {
+    if (!window.confirm(`Add these roles?\n\n${missing.map((m) => m.name).join('\n')}\n\nThen give each staff member their role under Users.`)) return
+    setAdding(true)
+    let failed = ''
+    for (const m of missing) {
+      try {
+        await adminSvc.createRole({ name: m.name, template: m.template, permissions: Object.fromEntries(m.jobs.map((j) => [j, true])) })
+      } catch (e) { failed = e?.response?.data?.detail?.message || `Could not add ${m.name}.` ; break }
+    }
+    setAdding(false)
+    await load()
+    if (failed) window.alert(failed)
+  }
+
   if (loading) return <div style={{ padding: 32, color: '#5B6270', fontSize: 14 }}>Loading roles…</div>
   if (error)   return <div style={{ padding: 32, color: '#DC2626', fontSize: 14 }}>⚠ {error}</div>
 
   return (
     <div>
       {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 22 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 22 }}>
         <div>
           <h2 style={{ fontFamily: ds.fontSyne, fontWeight: 700, fontSize: 18, color: '#1B1F28', margin: 0 }}>Roles</h2>
           <p style={{ fontSize: 13, color: '#5B6270', margin: '4px 0 0' }}>
             {roles.length} role{roles.length !== 1 ? 's' : ''} · Click a card to manage permissions and overrides
           </p>
         </div>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+        {missing.length > 0 && (
+          <button type="button" onClick={addHotelRoles} disabled={adding} style={{ ...GHOST, padding: '9px 16px', fontSize: 13.5, fontWeight: 600, minHeight: 40 }}>
+            {adding ? 'Adding…' : 'Add hotel staff roles'}
+          </button>
+        )}
         <button
           onClick={() => setShowCreate(true)}
           style={{ background: ds.teal, color: 'white', border: 'none', borderRadius: 8, padding: '9px 18px', fontSize: 13.5, fontWeight: 600, fontFamily: ds.fontSyne, cursor: 'pointer' }}
         >
           + New Role
         </button>
+        </div>
       </div>
 
       {/* Role cards */}

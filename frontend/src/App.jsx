@@ -48,6 +48,7 @@ import ProjectPlannerModule from './modules/projectplanner/ProjectPlannerModule'
 import TaskBoard     from './modules/tasks/TaskBoard'
 import AdminModule   from './modules/admin/AdminModule'
 import NotificationsDrawer from './modules/notifications/NotificationsDrawer'
+import { isHotelManager, canSeeAdmin, hotelScreens, hotelHome, hotelTabs, HOTEL_TAB_SHORT, screenForAlert } from './utils/hotelJobs'   // MENU-1
 import CommissionsModule   from './modules/commissions/CommissionsModule'
 import DemoQueue from './modules/leads/DemoQueue'
 import AriaButton from './modules/assistant/AriaButton'
@@ -868,13 +869,18 @@ function AppShell() {
   // HR-1: the owner, operations manager, admins and roles ticked "Manage HR" (the server decides again)
   const canHr = _userTemplate !== 'affiliate_partner' && (['owner', 'ops_manager'].includes(_userTemplate)
     || ['is_admin', 'hr_manage'].some((k) => user?.roles?.permissions?.[k] === true) || (hrMe?.head_of?.length || 0) > 0)   // HR-2: department heads
+  // MENU-1: in a hotel, staff who are not managers see only the screens of their job.
+  const hotelStaff = isHospitality && _userTemplate !== 'affiliate_partner' && !isHotelManager(user)
+  const staffScreens = hotelStaff ? hotelScreens(user, { canHr, canAccounts, hasDepartment: !!_departmentId }) : null
+  const showAdmin = !hotelStaff || canSeeAdmin(user)
   const visibleNav = NAV.filter(item => {
+    if (hotelStaff) return staffScreens.has(item.id)
     // HOSP-1: the hotel menu belongs to hospitality businesses; they see it instead of the sales-and-marketing items
     if (item.id === 'hospitality' && !hotelManager) return false   // DASH-2: Home is the owner's and manager's dashboard
     if (item.group === 'hospitality') return isHospitality && _userTemplate !== 'affiliate_partner' && _userTemplate !== 'inventory_manager'
     if (isHospitality && !['conversations', 'sales', 'accounts', 'hr', 'mywork', 'invoices', 'inventory', 'reports'].includes(item.id)) return false   // everything else is for other kinds of business
     // STOCK-4: the Inventory Manager sees Inventory and nothing else (the server answers 403 everywhere else)
-    if (_userTemplate === 'inventory_manager') return item.id === 'inventory' || item.id === 'deliveries'
+    if (_userTemplate === 'inventory_manager') return item.id === 'inventory' || item.id === 'deliveries' || (item.id === 'mywork' && !!hrMe?.my_work) || (item.id === 'hr' && canHr)
     // SCOPE-1: everyone but affiliates; reps see only their own sales there
     if (item.id === 'deliveries') return _userTemplate !== 'affiliate_partner'
     // WEBCHAT-RESULTS-1: Web chat results for the owner, operations manager and admin of a business whose website chat is switched on
@@ -906,28 +912,44 @@ function AppShell() {
         || useAuthStore.getState().hasPermission('is_admin')
     }
     return true
-  })
+  }).map(item => (hotelStaff && item.id === 'hr' ? { ...item, label: 'Team' } : item))
 
   const [view, setView]                     = useState('leads')
   // STOCK-4: the Inventory Manager always lands on (and stays on) Inventory.
   useEffect(() => {
-    if (_userTemplate === 'inventory_manager' && !['inventory', 'deliveries'].includes(view)) { setView('inventory'); setActiveNav('inventory') }
+    if (_userTemplate === 'inventory_manager' && !['inventory', 'deliveries', 'mywork', 'hr'].includes(view)) { setView('inventory'); setActiveNav('inventory') }
   }, [_userTemplate, view])
+  // MENU-1: hotel staff open on, and stay on, the screens of their job.
+  const staffScreenKey = staffScreens ? [...staffScreens, ...(showAdmin ? ['admin'] : [])].join(' ') : ''
+  useEffect(() => {
+    if (!staffScreenKey) return
+    const allowed = new Set(staffScreenKey.split(' '))
+    if (!allowed.has(view)) { const home = hotelHome(allowed); setView(home); setActiveNav(home) }
+  }, [staffScreenKey, view])
   // HOSP-1 / DASH-2: owners and managers open on Home; everyone else opens on the screen for their work.
   useEffect(() => {
-    if (!isHospitality || !(view === 'leads' || (view === 'hospitality' && !hotelManager))) return
+    if (!isHospitality || hotelStaff || !(view === 'leads' || (view === 'hospitality' && !hotelManager))) return
     const p = user?.roles?.permissions || {}
     let home = 'hosp-res'
     if (hotelManager) home = 'hospitality'
     else if (!p.front_desk && (p.hk_supervisor || p.housekeeping)) home = 'hosp-hk'     // HK-CLEAN-1: cleaners start on their rooms
     else if (!p.front_desk && (p.pos_cashier || p.order_taker || p.kitchen || p.storekeeper)) home = 'hosp-rb'
     setView(home); setActiveNav(home)
-  }, [isHospitality, view, user, hotelManager])
+  }, [isHospitality, view, user, hotelManager, hotelStaff])
   // WA-AUTO-1: keep wa_automation orgs on screens they own (WEB-ONLY-1b: and web_chat orgs).
   useEffect(() => {
     if (!isNoCrm) return
     if (!['conversations', 'knowledge', 'billing', 'admin', 'webchat', 'invoices', 'inventory', 'deliveries', 'sales', 'accounts', 'hr', 'mywork'].includes(view)) { setView('conversations'); setActiveNav('conversations') }
   }, [isNoCrm, view])
+  // MENU-1: a tapped phone alert arrives as /?open=<screen>; go there once the menu is ready.
+  const [alertOpen, setAlertOpen] = useState(() => new URLSearchParams(window.location.search).get('open'))
+  const alertTarget = alertOpen ? screenForAlert({ resource_type: alertOpen }, { hotel: isHospitality }) : null
+  const alertReady = !!alertTarget && visibleNav.some(n => n.id === alertTarget)
+  useEffect(() => {
+    if (!alertReady) return
+    setView(alertTarget); setActiveNav(alertTarget); setAlertOpen(null)
+    window.history.replaceState({}, '', window.location.pathname)
+  }, [alertReady, alertTarget])
   const [selectedLeadId, setSelectedLeadId] = useState(null)
   const [showNotif, setShowNotif]           = useState(false)
   const [unreadCount, setUnreadCount]       = useState(0)
@@ -953,12 +975,14 @@ function AppShell() {
     const token = useAuthStore.getState().token
     if (!token) return
     if (useAuthStore.getState().getRoleTemplate() === 'inventory_manager') return   // STOCK-4: no briefing for this role
+    if (isHospitality && !isHotelManager(useAuthStore.getState().user)) return     // MENU-1: no briefing for hotel staff
     getBriefing().then(result => {
       if (result?.show && result?.content) {
         setAriaBriefing(result.content)
         setAriaBadge(true)
       }
     }).catch(() => {})
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   useEffect(() => {
@@ -1086,11 +1110,11 @@ function AppShell() {
             </div>
           )
         })}
-        {!collapsed && groupLabel('Admin')}
+        {!collapsed && (canBilling || showAdmin) && groupLabel('Admin')}
         {collapsed && <div style={{ height: 1, background: DARK ? DARK.line : ds.border, margin: '14px 12px 4px' }} />}
         {canBilling && navRow('billing', 'Billing', CreditCard, activeNav === 'billing', () => goTo('billing'))}
-        {navRow('admin', 'Admin Dashboard', Settings, activeNav === 'admin', () => goTo('admin'))}
-        {setupAvailable && navRow('setup', 'Setup checklist', CheckSquare, false, openSetup)}
+        {showAdmin && navRow('admin', 'Admin Dashboard', Settings, activeNav === 'admin', () => goTo('admin'))}
+        {setupAvailable && !hotelStaff && navRow('setup', 'Setup checklist', CheckSquare, false, openSetup)}
       </div>
       <div style={{ marginTop: 'auto', padding: 12 }}>
         <button
@@ -1109,7 +1133,8 @@ function AppShell() {
   const TAB_ORDER = ['leads', 'conversations', 'tasks', 'support']
   const HOSP_TAB_ORDER = ['hospitality', 'hosp-res', 'hosp-rb', 'conversations', 'hosp-hk', 'mywork']
   const TAB_SHORT = { conversations: 'Chats', tasks: 'Tasks', support: 'Support', knowledge: 'Knowledge', 'hosp-res': 'Bookings', 'hosp-rb': 'Restaurant', 'hosp-hk': 'Rooms' }
-  const tabItems = (isNoCrm ? visibleNav : (isHospitality ? HOSP_TAB_ORDER : TAB_ORDER).map(id => visibleNav.find(n => n.id === id))).filter(Boolean).slice(0, 4)
+  const tabOrder = hotelStaff ? hotelTabs(staffScreens) : (isHospitality ? HOSP_TAB_ORDER : TAB_ORDER)
+  const tabItems = (isNoCrm && !hotelStaff ? visibleNav : tabOrder.map(id => visibleNav.find(n => n.id === id))).filter(Boolean).slice(0, 4)
   const tabIds = tabItems.map(n => n.id)
   const moreActive = !tabIds.includes(activeNav)
   const tile = (key, label, Icon, onClick, tone) => (
@@ -1221,7 +1246,7 @@ function AppShell() {
                 <button key={item.id} type="button" onClick={() => goTo(item.id)} aria-current={on ? 'page' : undefined}
                   style={{ flex: 1, minWidth: 0, minHeight: 56, border: 'none', background: 'transparent', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3, fontFamily: ds.fontDm, fontSize: 12, fontWeight: on ? 700 : 600, color: on ? ds.tealDark : ds.gray }}>
                   <span style={{ width: 56, height: 30, borderRadius: 999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: on ? ds.mint : 'transparent' }}>{Icon && <Icon size={22} strokeWidth={on ? 2.2 : 1.8} />}</span>
-                  {TAB_SHORT[item.id] ?? item.label}
+                  {TAB_SHORT[item.id] ?? (hotelStaff ? HOTEL_TAB_SHORT[item.id] : null) ?? item.label}
                 </button>
               )
             })}
@@ -1245,11 +1270,11 @@ function AppShell() {
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '14px 6px' }}>
                   {visibleNav.map(item => tile(item.id, item.label, NAV_ICONS[item.id] ?? Settings, () => { if (item.active) goTo(item.id) }))}
                 </div>
-                <div style={{ fontSize: 11.5, fontWeight: 600, color: ds.gray, textTransform: 'uppercase', letterSpacing: '0.06em', margin: '18px 0 8px' }}>Admin</div>
+                <div style={{ fontSize: 11.5, fontWeight: 600, color: ds.gray, textTransform: 'uppercase', letterSpacing: '0.06em', margin: '18px 0 8px', display: canBilling || showAdmin ? 'block' : 'none' }}>Admin</div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '14px 6px' }}>
                   {canBilling && tile('billing', 'Billing', CreditCard, () => goTo('billing'), 'admin')}
-                  {tile('admin', 'Admin Dashboard', Settings, () => goTo('admin'), 'admin')}
-                  {setupAvailable && tile('setup', 'Setup checklist', CheckSquare, openSetup, 'admin')}
+                  {showAdmin && tile('admin', 'Admin Dashboard', Settings, () => goTo('admin'), 'admin')}
+                  {setupAvailable && !hotelStaff && tile('setup', 'Setup checklist', CheckSquare, openSetup, 'admin')}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 18, paddingTop: 14, borderTop: `1px solid ${ds.border}` }}>
                   <div style={{ position: 'relative', flexShrink: 0 }}>
@@ -1288,7 +1313,7 @@ function AppShell() {
       }}>
         <BillingBanner role={_userTemplate} onOpen={() => { setActiveNav('billing'); setView('billing') }} />
         <PlanNotice role={_userTemplate} onOpenBilling={() => { setActiveNav('billing'); setView('billing') }} />
-        {view === 'leads' && (
+        {view === 'leads' && !isHospitality && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}>
             <LeadsPipeline onOpenLead={openLeadProfile} onOpenDemoQueue={openDemoQueue} />
           </div>
@@ -1371,7 +1396,7 @@ function AppShell() {
           <div style={{ animation: 'fadeIn 0.25s ease' }}>
             {isWaOnly && waWizard === 'show'
               ? <WaSetupWizard onDone={() => setWaWizard('hide')} onSkip={() => setWaWizard('hide')} onOpenBilling={() => { setWaWizard('hide'); setActiveNav('billing'); setView('billing') }} />
-              : <ConversationsModule user={user} simple={isNoCrm} onOpenBilling={() => { setActiveNav('billing'); setView('billing') }} onOpenAria={() => setAriaOpen(true)} />}
+              : <ConversationsModule user={user} simple={isNoCrm} onOpenBilling={() => { setActiveNav('billing'); setView('billing') }} onOpenAria={hotelStaff ? undefined : () => setAriaOpen(true)} />}
           </div>
         )}
         {view === 'webchat' && webchatOn && (
@@ -1399,12 +1424,16 @@ function AppShell() {
 
       {/* Notifications drawer */}
       {showNotif && (
-        <NotificationsDrawer onClose={() => setShowNotif(false)} onUnreadChange={setUnreadCount} />
+        <NotificationsDrawer onClose={() => setShowNotif(false)} onUnreadChange={setUnreadCount}
+          onOpen={(alert) => {
+            const target = screenForAlert(alert, { hotel: isHospitality, canHr })
+            if (target && visibleNav.some(n => n.id === target)) { setShowNotif(false); goTo(target) }
+          }} />
       )}
 
       {/* Aria AI Assistant (M01-10b) */}
       {/* Floating Aria button removed (UI-REDESIGN-1). Aria opens from the conversation header's Ask Aria. */}
-      {!isNoCrm && <AriaPanel open={ariaOpen} onClose={() => setAriaOpen(false)} briefing={ariaBriefing} onBadgeClear={() => { setAriaBadge(false); setAriaBriefing(null) }} />}
+      {!isNoCrm && !hotelStaff && <AriaPanel open={ariaOpen} onClose={() => setAriaOpen(false)} briefing={ariaBriefing} onBadgeClear={() => { setAriaBadge(false); setAriaBriefing(null) }} />}
 
       {/* Onboarding Checklist (ORG-ONBOARDING-B) */}
       <IOSInstallBanner />

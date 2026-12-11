@@ -33,6 +33,8 @@ import logging
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 
+from app.services import hotel_alerts
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -1691,6 +1693,7 @@ def _notify_managers(
                 )
     except Exception as exc:
         logger.warning("_notify_managers failed org=%s: %s", org_id, exc)
+    hotel_alerts.guest_needs_reply(db, org_id, title, body, resource_id)                   # MENU-1: a hotel's front desk answers guests
 
 
 # ── SM-1 / COMM-1 functions ───────────────────────────────────────────────────

@@ -34,6 +34,10 @@ def is_scoped_role(org: dict) -> bool:
     Returns True when the user should only see their own assigned records.
     Applies to: sales_agent, affiliate_partner.
     """
+    # MENU-1: a hotel's front desk answers every guest, not only chats assigned to them (front_desk is a hotel-only permission)
+    roles = org.get("roles") or {}
+    if get_role_template(org) == "sales_agent" and isinstance(roles, dict) and (roles.get("permissions") or {}).get("front_desk") is True:
+        return False
     return get_role_template(org) in SCOPED_ROLES
 
 

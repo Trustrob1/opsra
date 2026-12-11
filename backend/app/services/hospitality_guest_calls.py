@@ -12,6 +12,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Optional
 
+from app.services import hotel_alerts as alerts
 from app.services import hospitality_roomorder_service as ro
 from app.services import hospitality_service as hosp
 from app.services import reservation_service as rs
@@ -27,14 +28,10 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _tell(db, org_id: str, title: str, text: str, ref_id: Any = None) -> None:
-    try:
-        from app.services import demo_service as ds
-        mgr = ds._get_manager_id(db, org_id)
-        if mgr:
-            ds._insert_notification(db, org_id, mgr, "hotel_guest_call", title, text, ref_id)
-    except Exception:
-        logger.warning("guest call notify failed", exc_info=True)
+def _tell(db, org_id: str, title: str, text: str, ref_id: Any = None, kind: str = "waiter") -> None:
+    """MENU-1: reception calls go to the front desk, table calls to waiters and cashiers; the manager still hears too."""
+    jobs, screen = (("front_desk",), "hosp-res") if kind == "reception" else (("order_taker", "pos_cashier"), "hosp-rb")
+    alerts.tell(db, org_id, jobs, title, text, "hotel_guest_call", screen, ref_id, with_manager=True)
 
 
 # ------------------------------------------------------------------ hotel info
@@ -102,7 +99,7 @@ def call_waiter(db, token: str, body: dict) -> dict:
     made = rs._rows(db.table("hotel_guest_calls").insert({
         "org_id": org_id, "property_id": str(prop["id"]), "kind": kind, "table_id": str(tbl["id"]), "table_name": tbl.get("name"),
         "guest_name": who, "message": None, "status": "open", "created_at": _now()}).execute())
-    _tell(db, org_id, f"{tbl.get('name')} needs you", f"{tbl.get('name')}: {KINDS[kind].lower()}.", made[0]["id"] if made else None)
+    _tell(db, org_id, f"{tbl.get('name')} needs you", f"{tbl.get('name')}: {KINDS[kind].lower()}.", made[0]["id"] if made else None, kind)
     return {"called": True, "already": False}
 
 
@@ -115,7 +112,7 @@ def call_reception(db, token: str, body: dict) -> dict:
     made = rs._rows(db.table("hotel_guest_calls").insert({
         "org_id": org_id, "property_id": str(prop["id"]), "kind": "reception", "unit_id": str(unit["id"]), "room_number": unit.get("number"),
         "guest_name": res.get("guest_name"), "message": msg, "status": "open", "created_at": _now()}).execute())
-    _tell(db, org_id, f"Room {unit.get('number')} wants reception", f"Room {unit.get('number')} ({res.get('guest_name') or 'guest'}) asked reception to get in touch." + (f" {msg}" if msg else ""), made[0]["id"] if made else None)
+    _tell(db, org_id, f"Room {unit.get('number')} wants reception", f"Room {unit.get('number')} ({res.get('guest_name') or 'guest'}) asked reception to get in touch." + (f" {msg}" if msg else ""), made[0]["id"] if made else None, "reception")
     return {"called": True, "already": False}
 
 

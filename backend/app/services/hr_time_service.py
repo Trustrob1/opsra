@@ -159,7 +159,7 @@ def _tell(db, org_id: str, user_ids: list, title: str, body: str, kind: str, res
                 "id": str(uuid.uuid4()), "org_id": org_id, "user_id": uid, "type": kind, "title": title[:200], "body": body[:1000],
                 "resource_type": "hr", "resource_id": resource_id, "is_read": False, "created_at": hr._now()}).execute()
             from app.routers.push_notifications import send_push_notification
-            send_push_notification(db=db, user_id=uid, title=title, body=body)
+            send_push_notification(db=db, user_id=uid, title=title, body=body, url="/?open=hr")
         except Exception as exc:
             logger.warning("hr notify failed user=%s: %s", uid, exc)
 
