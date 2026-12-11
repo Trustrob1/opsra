@@ -9,6 +9,7 @@ import { getMyWork, answerSwap, cancelRequest, hrError } from '../../services/hr
 import { STATUS, requestTitle, requestSub, addDays, span, dayLong, box, stats, boxColours } from './hrLogic'
 import { Tag, Section, Row, Empty, Stat } from './hrUi'
 import RequestForm from './RequestForm'
+import ClockCard from './ClockCard'
 
 const PAGE = 5
 
@@ -55,6 +56,7 @@ export default function MyWork() {
         <button type="button" style={btnP} onClick={() => setAdding(true)}><Plus size={16} />New request</button>
       </div>
       <ErrorBox>{err}</ErrorBox>
+      {data.staff.status === 'active' && <ClockCard />}
       {data.asked_me.map((r) => (
         <div key={r.id} style={{ ...card, borderColor: ds.teal, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <span style={{ flex: '1 1 220px' }}><b>{r.name} asks to swap with you</b><span style={{ display: 'block', fontSize: 13, color: ds.gray }}>

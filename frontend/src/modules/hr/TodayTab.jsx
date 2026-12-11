@@ -1,62 +1,90 @@
-/** HR-2 — who is rostered today, who is away, and what is waiting. */
-import { useEffect, useState } from 'react'
-import { ChevronDown, ChevronRight, Phone } from 'lucide-react'
+/** HR — who is on duty, who is late or missing, and what needs a look. */
+import { useCallback, useEffect, useState } from 'react'
+import { ChevronDown, ChevronRight, Phone, QrCode } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { card, btnG } from '../invoices/invoiceUi'
 import { ErrorBox } from '../accounts/accountsUi'
-import { getHrToday, hrError } from '../../services/hr.service'
-import { box, dayLong, stats } from './hrLogic'
+import { getHrToday, getOnDuty, hrError } from '../../services/hr.service'
+import { box, dayLong, shortTime, dutyTag, stats } from './hrLogic'
 import { Face, Tag, Row, Empty, Section, Stat } from './hrUi'
+import MarkPanel from './MarkPanel'
+import CodeScreen from './CodeScreen'
+
+const GO = { request: 'Review', short: 'Fix', document: 'Open', not_in: 'Mark in', no_out: 'Add time', handover: 'Open' }
 
 export default function TodayTab({ onGo }) {
   const isMobile = useIsMobile()
   const [data, setData] = useState(null)
+  const [duty, setDuty] = useState(null)
   const [open, setOpen] = useState({})
+  const [mark, setMark] = useState(null)
+  const [code, setCode] = useState(false)
   const [err, setErr] = useState('')
-  useEffect(() => { getHrToday().then(setData).catch((e) => setErr(hrError(e, 'Could not load today.'))) }, [])
-  if (!data) return <>{<ErrorBox>{err}</ErrorBox>}{!err && <div style={{ color: ds.gray }}>Loading…</div>}</>
+  const load = useCallback(() => Promise.all([getHrToday(), getOnDuty()]).then(([a, b]) => { setData(a); setDuty(b); setErr('') })
+    .catch((e) => setErr(hrError(e, 'Could not load today.'))), [])
+  useEffect(() => { load() }, [load])
+  const closeCode = useCallback(() => setCode(false), [])
+  if (!data || !duty) return <><ErrorBox>{err}</ErrorBox>{!err && <div style={{ color: ds.gray }}>Loading…</div>}</>
 
-  const act = (a) => (a.kind === 'request' ? onGo('timeoff') : a.kind === 'short' ? onGo('roster', a) : onGo('staff', a))
-  const shown = data.departments.filter((d) => d.people > 0)
+  const people = duty.departments.flatMap((d) => d.people)
+  const act = (a) => {
+    if (a.kind === 'not_in' || a.kind === 'no_out') {
+      const p = people.find((x) => x.id === a.staff_id)
+      setMark({ staff_id: a.staff_id, name: p?.name || a.title.replace(/ (is not clocked in|did not clock out)$/, ''), day: a.day,
+        time_in: p?.day === a.day ? p.in : null, time_out: null })
+    } else if (a.kind === 'handover') onGo('handover', a)
+    else if (a.kind === 'request') onGo('timeoff')
+    else onGo(a.kind === 'short' ? 'roster' : 'staff', a)
+  }
+  const attention = [...duty.attention, ...data.attention]
+  const shown = duty.departments.filter((d) => d.people.length || d.on_leave.length || data.departments.find((x) => x.id === d.id)?.people)
 
   return (
     <>
       <div style={stats(isMobile)}>
-        <Stat label="Working today" value={data.totals.rostered} sub="on the published roster" />
-        <Stat label="Off today" value={data.totals.off} sub="planned off days" />
-        <Stat label="On leave" value={data.totals.leave} sub="today" />
+        <Stat label="On duty now" value={duty.totals.on_duty} sub={`of ${duty.totals.rostered} rostered`} />
+        <Stat label="Late today" value={duty.totals.late} sub="after the grace time" warn={duty.totals.late > 0} />
+        <Stat label="Not in yet" value={duty.totals.not_in} sub="rostered but not clocked in" warn={duty.totals.not_in > 0} />
         <Stat label="Waiting for you" value={data.waiting} sub="requests to answer" warn={data.waiting > 0} />
       </div>
+      <ErrorBox>{err}</ErrorBox>
       <div style={{ display: 'grid', gap: 14, gridTemplateColumns: isMobile ? 'minmax(0,1fr)' : 'minmax(0,1.7fr) minmax(0,1fr)', alignItems: 'start' }}>
-        <Section title={`${dayLong(data.today)} · who is working`}>
+        <Section title={`${dayLong(duty.today)} · who is on`} action={<button type="button" style={{ ...btnG, minHeight: 34 }} onClick={() => setCode(true)}><QrCode size={15} />Show today’s code</button>}>
           {shown.map((d, i) => {
             const isOpen = open[d.id] ?? i === 0
             const Chevron = isOpen ? ChevronDown : ChevronRight
+            const here = d.people.filter((p) => ['on', 'late'].includes(p.state)).length
+            const missing = d.people.filter((p) => ['not_in', 'absent'].includes(p.state)).length
+            const published = data.departments.find((x) => x.id === d.id)?.roster_out
             return (
               <div key={d.id}>
                 <button type="button" aria-expanded={isOpen} onClick={() => setOpen((o) => ({ ...o, [d.id]: !isOpen }))}
                   style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, padding: '0 16px', border: 0, borderBottom: `1px solid ${ds.border}`, background: '#F8F9FB', cursor: 'pointer', fontFamily: ds.fontDm, color: ds.dark, textAlign: 'left' }}>
                   <Chevron size={16} /><b style={{ flex: 1 }}>{d.name}</b>
-                  <span style={{ fontSize: 13, fontWeight: 700, color: ds.gray }}>{d.roster_out ? `${d.working.length} of ${d.people}` : 'No roster yet'}</span>
+                  <span style={{ fontSize: 13, fontWeight: 700, color: missing ? '#9A4D00' : ds.gray }}>{d.people.length ? `${here} on${missing ? ` · ${missing} not in` : ''}` : published ? 'Nobody now' : 'No roster yet'}</span>
                 </button>
                 {isOpen && <>
-                  {d.working.map((w) => {
-                    const [label, hours, tone] = box({ ...w, name: w.shift })
+                  {d.people.map((p) => {
+                    const [label, tone] = dutyTag(p)
+                    const [shift, hours] = p.shift ? box({ ...p.shift, kind: 'shift' }) : ['Not rostered', '']
                     return (
-                      <Row key={w.id}>
-                        <span style={{ display: 'flex', gap: 10, alignItems: 'center', minWidth: 0 }}><Face name={w.name} size={30} />
-                          <span style={{ minWidth: 0 }}><b style={{ display: 'block' }}>{w.name}</b><span style={{ display: 'block', fontSize: 12.5, color: ds.gray }}>{[w.job_title, w.area, isMobile && hours].filter(Boolean).join(' · ')}</span></span></span>
-                        <span style={{ display: 'flex', gap: 10, alignItems: 'center', whiteSpace: 'nowrap' }}>
-                          {!isMobile && <span style={{ color: ds.gray }}>{hours}</span>}
-                          <Tag tone={tone === 'day' ? 'ok' : 'off'}>{label}</Tag>
-                          {w.phone && <a aria-label={`Call ${w.name}`} href={`tel:${w.phone.replace(/\s/g, '')}`} style={{ color: ds.teal, display: 'inline-flex', padding: 4 }}><Phone size={15} /></a>}
+                      <Row key={p.id}>
+                        <span style={{ display: 'flex', gap: 10, alignItems: 'center', minWidth: 0 }}><Face name={p.name} size={30} />
+                          <span style={{ minWidth: 0 }}><b style={{ display: 'block' }}>{p.name}</b>
+                            <span style={{ display: 'block', fontSize: 12.5, color: ds.gray }}>{[shift, !isMobile && hours, p.shift?.area, p.in && `in ${shortTime(p.in)}`, !p.has_login && 'no login'].filter(Boolean).join(' · ')}</span></span></span>
+                        <span style={{ display: 'flex', gap: 8, alignItems: 'center', whiteSpace: 'nowrap' }}>
+                          {['not_in', 'absent'].includes(p.state) && p.can_mark
+                            ? <button type="button" style={{ ...btnG, minHeight: 36 }} onClick={() => setMark({ staff_id: p.id, name: p.name, day: p.day })}>Mark in</button>
+                            : <Tag tone={tone}>{label}</Tag>}
+                          {p.phone && !isMobile && <a aria-label={`Call ${p.name}`} href={`tel:${p.phone.replace(/\s/g, '')}`} style={{ color: ds.teal, display: 'inline-flex', padding: 4 }}><Phone size={15} /></a>}
+                          {p.phone && isMobile && p.state === 'not_in' && <a aria-label={`Call ${p.name}`} href={`tel:${p.phone.replace(/\s/g, '')}`} style={{ color: ds.teal, display: 'inline-flex', padding: 8 }}><Phone size={17} /></a>}
                         </span>
                       </Row>
                     )
                   })}
                   {d.on_leave.map((p) => <Row key={p.id}><b>{p.name}</b><Tag tone="warn">On leave</Tag></Row>)}
-                  {!d.working.length && !d.on_leave.length && <Empty>{d.roster_out ? 'Nobody is rostered today.' : 'Publish this department’s roster to see who is working.'}</Empty>}
+                  {!d.people.length && !d.on_leave.length && <Empty>{published ? 'Nobody is rostered right now.' : 'Publish this department’s roster to see who should be working.'}</Empty>}
                 </>}
               </div>
             )
@@ -64,15 +92,17 @@ export default function TodayTab({ onGo }) {
           {!shown.length && <Empty>Put people into departments, then build their roster.</Empty>}
         </Section>
         <Section title="Needs your attention">
-          {data.attention.map((a, i) => (
+          {attention.map((a, i) => (
             <Row key={i}>
               <span style={{ minWidth: 0 }}><b>{a.title}</b><span style={{ display: 'block', fontSize: 12.5, color: ds.gray }}>{a.sub}</span></span>
-              {(a.kind !== 'document' || data.departments.length > 0) && <button type="button" style={{ ...btnG, minHeight: 32, fontSize: 13, flex: 'none' }} onClick={() => act(a)}>{a.kind === 'request' ? 'Review' : a.kind === 'short' ? 'Fix' : 'Open'}</button>}
+              <button type="button" style={{ ...btnG, minHeight: 32, fontSize: 13, flex: 'none' }} onClick={() => act(a)}>{GO[a.kind]}</button>
             </Row>
           ))}
-          {!data.attention.length && <div style={{ ...card, border: 0, color: ds.gray, fontSize: 13.5 }}>Nothing is waiting.</div>}
+          {!attention.length && <div style={{ ...card, border: 0, color: ds.gray, fontSize: 13.5 }}>Nothing is waiting.</div>}
         </Section>
       </div>
+      {mark && <MarkPanel target={mark} onClose={() => setMark(null)} onSaved={() => { setMark(null); load() }} />}
+      {code && <CodeScreen onClose={closeCode} />}
     </>
   )
 }

@@ -205,6 +205,7 @@ from app.routers import accounts as accounts_router  # ACCOUNTS-2
 from app.routers import accounts_reports as accounts_reports_router  # REPORTS-4a
 from app.routers import hr as hr_router  # HR-1
 from app.routers import hr_time as hr_time_router  # HR-2
+from app.routers import hr_attendance as hr_attendance_router  # HR-3
 from app.routers import hospitality_comp as hospitality_comp_router  # REPORTS-4a
 from app.routers import inventory as inventory_router  # STOCK-1
 from app.routers import hospitality as hospitality_router  # HOSP-1
@@ -336,6 +337,7 @@ app.include_router(accounts_router.router,                    prefix="/api/v1", 
 app.include_router(accounts_reports_router.router,            prefix="/api/v1",    tags=["accounts"])  # REPORTS-4a - End of day, Sales, Money, Customers
 app.include_router(hr_router.router,                          prefix="/api/v1",    tags=["hr"])  # HR-1 - departments and staff records; all product modes
 app.include_router(hr_time_router.router,                          prefix="/api/v1",    tags=["hr"])  # HR-2 - roster, time off, requests
+app.include_router(hr_attendance_router.router,                prefix="/api/v1",    tags=["hr"])  # HR-3 - clock in, attendance, handover
 app.include_router(hospitality_comp_router.router,            prefix="/api/v1",    tags=["hospitality"])  # REPORTS-4a - complimentary food, drinks and rooms
 app.include_router(invoices_router.router,                    prefix="/api/v1",    tags=["invoices"])  # INV-1 — quotes/invoices; all product modes (no crm_only), plan feature invoices
 app.include_router(hospitality_reservations_router.router,        prefix="/api/v1",    tags=["hospitality_reservations"])  # HOSP-2a - reservations, availability, calendar, check-in/out, blocks; plan feature hospitality

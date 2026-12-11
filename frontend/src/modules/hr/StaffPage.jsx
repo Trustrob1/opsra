@@ -143,6 +143,7 @@ export default function StaffPage({ setup, staffId, onBack, onChanged }) {
           )}
           {time && (
             <Section title="Time off">
+              {time.attendance && <Row><span style={{ color: ds.gray }}>Late or absent, last 30 days</span><b>{time.attendance.late} late · {time.attendance.absent} absent</b></Row>}
               {time.balances.map((b) => <Row key={b.type_id}><b>{b.name}</b><span style={{ color: ds.gray }}>{b.left === null ? `${b.used} taken this year` : `${b.left} of ${b.allowed} days left`}</span></Row>)}
               {time.requests.map((r) => <Row key={r.id}><span><b>{requestTitle(r)}</b><span style={{ display: 'block', fontSize: 12.5, color: ds.gray }}>{requestSub(r)}</span></span><Tag tone={STATUS[r.status][1]}>{STATUS[r.status][0]}</Tag></Row>)}
             </Section>

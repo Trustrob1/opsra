@@ -40,3 +40,11 @@ test('roster boxes and the text that gets shared', () => {
   const text = rosterText('Bar', { days: ['2026-12-14', 0, 0, 0, 0, 0, '2026-12-20'], people: [{ name: 'Kemi', cells: [{ day: '2026-12-14', cell: { kind: 'off' } }] }] })
   assert.match(text, /Bar roster, 14 – 20 Dec\n\nKemi: Mon 14 Off/)
 })
+
+import { dutyTag, shortTime } from './hrLogic.js'
+
+test('attendance labels', () => {
+  assert.equal(shortTime('19:04'), '7:04pm')
+  assert.equal(shortTime(null), '—')
+  assert.deepEqual(dutyTag({ state: 'late', late_min: 24 }), ['Late 24 min', 'warn'])
+})

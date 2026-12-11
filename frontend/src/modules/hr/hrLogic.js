@@ -101,3 +101,12 @@ export const boxColours = (tone) => BOXES[tone] || BOXES.none
 
 /** the row of summary cards */
 export const stats = (isMobile) => ({ display: 'grid', gap: 10, gridTemplateColumns: isMobile ? 'repeat(2, minmax(0,1fr))' : 'repeat(4, minmax(0,1fr))' })
+
+// ── HR-3: attendance ──────────────────────────────────────────────────────
+/** '07:24' -> '7:24am', nothing -> a dash */
+export const shortTime = (v) => clock(v) || '—'
+/** [text, tone] for a person on today's list */
+export const dutyTag = (p) => ({
+  on: ['On duty', 'ok'], late: [`Late ${p.late_min} min`, 'warn'], not_in: ['Not clocked in', 'warn'], due: ['Not started', 'off'], absent: ['Absent', 'bad'],
+  out: [`Out ${shortTime(p.out)}`, 'off'], no_out: ['No clock out', 'warn'],
+}[p.state] || ['', 'off'])
