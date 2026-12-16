@@ -6,7 +6,7 @@
  * mark clean, take a room out of sale and resolve reports. The server decides; the buttons just follow it.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { Settings, Boxes } from 'lucide-react'
+import { Settings, Boxes, BedDouble } from 'lucide-react'
 import { pill } from './tabPill'
 import { MinibarTab } from './MinibarTab'
 import ProblemsTab from './ProblemsTab'
@@ -19,6 +19,9 @@ import useAuthStore from '../../store/authStore'
 import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
 import SupplyLines from './SupplyLines'
 import { CleanerRooms, CleanerJob } from './CleanerPhone'
+import StayoverDecline from './StayoverDecline'
+import StayoverSetup from './StayoverSetup'
+import { jobOf, JOB_WORD, canDecline, stayText } from './stayoverLogic'
 import { MinibarAsks } from './MinibarCheck'
 import SupervisorBoard from './SupervisorBoard'
 import GuestRequests from './GuestRequests'
@@ -92,6 +95,7 @@ function RoomCard({ unit, perms, reload, setErr, setup, staff, meId }) {
   const used = unit.task?.supplies || []   // recorded the first time, if the room was sent back
   const [supplies, setSupplies] = useState(() => (used.length ? [] : setup?.defaults || []).map((x) => ({ product_id: x.product_id, variant: x.variant || '', quantity: String(x.quantity), label: x.label })))
   const [busy, setBusy] = useState(false)
+  const [declining, setDeclining] = useState(false)      // STAYOVER-1
   const t = unit.task
   const run = async (fn, after) => {
     setBusy(true); setErr('')
@@ -108,11 +112,12 @@ function RoomCard({ unit, perms, reload, setErr, setup, staff, meId }) {
           <strong style={{ fontSize: 18, color: ds.dark }}>{unit.number}</strong>
           <span style={{ color: ds.gray, fontSize: 13.5 }}> · {unit.type_name}</span>
         </div>
-        <Badge s={unit.hk_status} />
+        <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>{jobOf(unit) && <span style={{ background: jobOf(unit) === 'stayover' ? '#FFF3CC' : '#E8EFFD', color: jobOf(unit) === 'stayover' ? '#855200' : '#1B43B8', fontWeight: 700, fontSize: 12.5, padding: '3px 10px', borderRadius: 999 }}>{JOB_WORD[jobOf(unit)]}</span>}<Badge s={unit.hk_status} /></span>
       </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 6, fontSize: 13, color: ds.gray }}>
         {unit.arrival_today && <span style={{ color: '#9A4B00', fontWeight: 700 }}>Guest arriving today</span>}
-        {unit.occupied && <span>Guest in room{unit.due_out_today ? ' (leaving today)' : ''}</span>}
+        {unit.occupied && <span>{stayText(unit) || 'Guest in room'}{unit.due_out_today ? ' (leaving today)' : ''}</span>}
+        {unit.declined_today && <span>Guest declined service today</span>}
         {unit.open_issues > 0 && <span style={{ color: '#9B2C2C' }}>{unit.open_issues} open problem{unit.open_issues === 1 ? '' : 's'}</span>}
         {t?.assigned_name && <span style={{ color: t.assigned_to === meId ? '#1F6F43' : ds.gray, fontWeight: t.assigned_to === meId ? 700 : 400 }}>{t.assigned_to === meId ? 'Assigned to you' : `Assigned to ${t.assigned_name}`}</span>}
         {t?.cleaner && t.cleaner !== t.assigned_name && <span>Cleaning: {t.cleaner}</span>}
@@ -126,6 +131,10 @@ function RoomCard({ unit, perms, reload, setErr, setup, staff, meId }) {
             onChange={(e) => run(() => assignRoom(unit.id, e.target.value || null))}>
             <option value="">Nobody yet</option>{staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
         </div>)}
+
+      {unit.hk_status === 'dirty' && canClean && mode === '' && canDecline(unit) && (
+        <div style={{ marginTop: 10 }}><button type="button" style={{ ...btnG, ...tap }} disabled={busy} onClick={() => setDeclining(true)}>Guest declined service</button></div>)}
+      {declining && <StayoverDecline unit={unit} onClose={() => setDeclining(false)} onDone={() => { setDeclining(false); reload() }} />}
 
       {unit.hk_status === 'dirty' && canClean && mode === '' && (
         <div style={{ marginTop: 10 }}>
@@ -297,6 +306,7 @@ export default function HousekeepingModule() {
   const [propertyId, setPropertyId] = useState('')
   const [tab, setTab] = useState('rooms')
   const [setup, setSetup] = useState(false)       // UI-REDESIGN-3: the supply list is set up once, so it lives behind Setup
+  const [setupTab, setSetupTab] = useState('')      // STAYOVER-2: Setup has Stay-over cleaning (managers) and Cleaning supplies
   const counts = usePending(propertyId, ['hk_requests', 'minibar_asks'])
   const [filter, setFilter] = useState('all')
   const [board, setBoard] = useState(null)
@@ -381,8 +391,10 @@ export default function HousekeepingModule() {
       {setup && perms.canSign ? (
         <>
           {err && <div style={errBox} role="alert">{err}</div>}
-          <SetupShell backLabel="Housekeeping" groups={[['Operations', [['supplies', 'Cleaning supplies', Boxes]]]]} active="supplies" onPick={() => {}} onBack={() => setSetup(false)}>
-            <SuppliesTab key={property.id} property={property} setErr={setErr} onChanged={reload} />
+          <SetupShell backLabel="Housekeeping" groups={[['Housekeeping', [...(canManage ? [['stayover', 'Stay-over cleaning', BedDouble]] : []), ['supplies', 'Cleaning supplies', Boxes]]]]}
+            active={setupTab || (canManage ? 'stayover' : 'supplies')} onPick={(id) => { setSetupTab(id); setErr('') }} onBack={() => { setSetup(false); setSetupTab('') }}>
+            {(setupTab || (canManage ? 'stayover' : 'supplies')) === 'stayover' && canManage && <StayoverSetup key={property.id} property={property} canManage={canManage} setErr={setErr} />}
+            {(setupTab || (canManage ? 'stayover' : 'supplies')) === 'supplies' && <SuppliesTab key={property.id} property={property} setErr={setErr} onChanged={reload} />}
           </SetupShell>
         </>
       ) : (

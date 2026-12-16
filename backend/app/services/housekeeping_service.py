@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Optional
 
 from app.services import booking_service as booking
@@ -87,6 +87,8 @@ def on_check_out(db, org_id: str, unit_id: Any, reservation_id: Any) -> None:
     try:
         unit = _unit(db, org_id, unit_id)
         task = ensure_task(db, org_id, unit, "checkout", reservation_id)
+        if task.get("source") == "stayover":                       # STAYOVER-1: the guest left before it was cleaned: it is the check-out clean now
+            _patch_task(db, org_id, task["id"], {"source": "checkout"})
         # the room may already have a job from while the guest was in it: the room and the job must agree, or nobody can act on it
         if task["status"] == "cleaning":
             _set_unit(db, org_id, unit["id"], "cleaning")
@@ -95,6 +97,20 @@ def on_check_out(db, org_id: str, unit_id: Any, reservation_id: Any) -> None:
                                                  "finished_by": None, "finished_at": None})
     except Exception:
         logger.warning("housekeeping: could not make the cleaning job unit=%s", unit_id, exc_info=True)
+
+
+def _local_day_of(iso: Any, prop: dict) -> Optional[date]:
+    """The hotel's own calendar day of a timestamp."""
+    try:
+        from zoneinfo import ZoneInfo
+        zone = ZoneInfo(prop.get("timezone") or "Africa/Lagos")
+    except Exception:
+        zone = timezone.utc
+    try:
+        d = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).astimezone(zone).date()
 
 
 def _needs_inspection(db, org_id: str, property_id: str) -> bool:
@@ -117,6 +133,14 @@ def board(db, org_id: str, property_id: Any) -> dict:
     arrivals = {str(r["unit_id"]) for r in res if r["status"] != "checked_in" and str(r["check_in"]) == today.isoformat()}
     occupied = {str(r["unit_id"]) for r in res if r["status"] == "checked_in"}
     due_out = {str(r["unit_id"]) for r in res if r["status"] == "checked_in" and str(r["check_out"]) == today.isoformat()}
+    stays = {str(r["unit_id"]): r for r in res if r["status"] == "checked_in" and r.get("unit_id")}              # STAYOVER-1
+    declined = set()
+    try:
+        declined = {str(t["unit_id"]) for t in rs._rows(db.table("hk_tasks").select("unit_id, status, source, finished_at").eq("org_id", org_id).eq("property_id", str(prop["id"]))
+                                                         .eq("source", "stayover").eq("status", "cancelled").execute())
+                    if str(t.get("finished_at") or "")[:10] and _local_day_of(t.get("finished_at"), prop) == today}
+    except Exception:
+        logger.warning("housekeeping: today's declined rooms could not be read", exc_info=True)
     names = inv.staff_names(db, org_id, [t.get(k) for t in tasks.values() for k in ("started_by", "assigned_to", "finished_by")])
     out, counts = [], {"dirty": 0, "cleaning": 0, "inspect": 0, "clean": 0, "out_of_service": 0}
     for u in units:
@@ -126,6 +150,8 @@ def board(db, org_id: str, property_id: Any) -> dict:
         out.append({
             "id": u["id"], "number": u["number"], "floor": u.get("floor"), "type_name": types.get(u.get("unit_type_id"), ""),
             "hk_status": st, "arrival_today": uid in arrivals, "occupied": uid in occupied, "due_out_today": uid in due_out,
+            "stay": ({"guest_name": stays[uid].get("guest_name"), "night": max(1, (today - date.fromisoformat(str(stays[uid]["check_in"])[:10])).days + 1)} if uid in stays else None),
+            "declined_today": uid in declined,
             "open_issues": sum(1 for i in issues if str(i["unit_id"]) == uid),
             "blocking_issue": any(str(i["unit_id"]) == uid and i.get("blocks_room") for i in issues),
             "task": ({"id": t["id"], "status": t["status"], "source": t["source"], "checklist": t.get("checklist") or [],

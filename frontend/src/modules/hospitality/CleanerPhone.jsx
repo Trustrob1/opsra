@@ -8,6 +8,8 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
 import SupplyLines from './SupplyLines'
+import StayoverDecline from './StayoverDecline'
+import { jobOf, canDecline, stayText, cleanerGroups } from './stayoverLogic'
 import { startCleaning, tickChecklist, finishCleaning, reportIssue, getIssues, hospError, hospErrorField, addDays, isoToday } from '../../services/hospitality.service'
 
 const BIG = { minHeight: 52, fontSize: 17, justifyContent: 'center', width: '100%' }
@@ -19,6 +21,8 @@ function chipFor(u) {
   if (sentBack(u)) return ['Sent back', '#8A4B00', '#FFF1D1']
   if (u.hk_status === 'cleaning') return ['Being cleaned', '#1B43B8', '#DCE8FF']
   if (u.hk_status === 'inspect') return ['Waiting for check', '#553C9A', '#EDE4FF']
+  if (jobOf(u) === 'stayover') return ['Stay-over', '#855200', '#FFF3CC']
+  if (jobOf(u) === 'checkout') return ['Check-out', '#1B43B8', '#E8EFFD']
   return [u.occupied && !u.due_out_today ? 'Stayover' : 'Needs cleaning', '#855200', '#FFF3CC']
 }
 
@@ -29,6 +33,7 @@ function Chip({ u }) {
 
 export function CleanerRooms({ units, onOpen, reload, setErr }) {
   const [busy, setBusy] = useState('')
+  const [declining, setDeclining] = useState(null)
   const start = async (u) => {
     setBusy(u.id); setErr('')
     try { await startCleaning(u.id); reload(); onOpen(u.id) } catch (e) { setErr(hospError(e)) } finally { setBusy('') }
@@ -36,14 +41,12 @@ export function CleanerRooms({ units, onOpen, reload, setErr }) {
   if (units.length === 0) {
     return <div style={{ ...card, padding: 20, color: ds.gray }}>No rooms for you right now. When a supervisor gives you one, it shows here.</div>
   }
-  return (
-    <div style={{ display: 'grid', gap: 12 }}>
-      {units.map((u) => {
+  const room = (u) => {
         const t = u.task
         const done = t.checklist.filter((x) => x.done).length
         const info = [
           u.arrival_today && <strong key="a" style={{ color: '#855200' }}>Guest arriving today</strong>,
-          u.occupied && <span key="o">Guest in room{u.due_out_today ? ' (leaving today)' : ''}</span>,
+          u.occupied && <span key="o">{stayText(u) || 'Guest in room'}{u.due_out_today ? ' (leaving today)' : ''}</span>,
           u.hk_status === 'cleaning' && !sentBack(u) && <span key="c">{done} of {t.checklist.length} ticked</span>,
           sentBack(u) && <span key="s">{sentBack(u)}</span>,
         ].filter(Boolean)
@@ -56,10 +59,22 @@ export function CleanerRooms({ units, onOpen, reload, setErr }) {
               <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Chip u={u} /><ChevronRight size={18} color={ds.gray} aria-hidden="true" /></span>
             </button>
             {info.length > 0 && <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 12px', fontSize: 14, color: ds.gray }}>{info}</div>}
-            {u.hk_status === 'dirty' && <button type="button" style={disabled({ ...btnG, ...BIG }, busy === u.id)} disabled={!!busy} onClick={() => start(u)}>Start cleaning</button>}
+            {u.hk_status === 'dirty' && (
+              <div style={{ display: 'flex', gap: 8 }}>
+                {canDecline(u) && <button type="button" style={{ ...btnG, ...BIG, width: 'auto', flex: 1 }} disabled={!!busy} onClick={() => setDeclining(u)}>Guest declined</button>}
+                <button type="button" style={disabled({ ...btnG, ...BIG, ...(canDecline(u) ? { width: 'auto', flex: 1 } : {}) }, busy === u.id)} disabled={!!busy} onClick={() => start(u)}>Start cleaning</button>
+              </div>)}
             {going && <button type="button" style={{ ...btnP, ...BIG }} onClick={() => onOpen(u.id)}>{sentBack(u) ? 'Redo and finish' : 'Continue cleaning'}</button>}
           </div>)
-      })}
+  }
+  return (
+    <div style={{ display: 'grid', gap: 12 }}>
+      {cleanerGroups(units).map(([title, list]) => (
+        <section key={title || 'all'} aria-label={title || 'Rooms'} style={{ display: 'grid', gap: 12 }}>
+          {title && <h2 style={{ margin: '4px 0 0', fontSize: 15, color: ds.gray }}>{title} ({list.length})</h2>}
+          {list.map(room)}
+        </section>))}
+      {declining && <StayoverDecline unit={declining} onClose={() => setDeclining(null)} onDone={() => { setDeclining(null); reload() }} />}
     </div>
   )
 }

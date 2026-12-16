@@ -97,6 +97,9 @@ class SettingsIn(_Strict):
     kitchen_stock_location_id: Optional[UUID] = None
     bar_stock_location_id: Optional[UUID] = None
     store_stock_location_id: Optional[UUID] = None
+    stayover_enabled: Optional[bool] = None                          # STAYOVER-1
+    stayover_every_days: Optional[int] = Field(None, ge=1, le=7)
+    stayover_time: Optional[str] = Field(None, pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
     late_minutes_kitchen: Optional[int] = Field(None, ge=1, le=240)   # LIVE-1
     late_minutes_bar: Optional[int] = Field(None, ge=1, le=240)
     hk_default_supplies: Optional[List[SupplyLine]] = Field(None, max_length=30)

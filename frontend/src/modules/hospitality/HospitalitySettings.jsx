@@ -198,7 +198,7 @@ export default function HospitalitySettings({ property, canManage }) {
 
       <section style={card} aria-label="Late orders">
         <h3 style={h}>Late orders</h3>
-        <p style={note}>On Live orders, an order turns red when something in it has waited this many minutes since it was sent.</p>
+        <p style={note}>On Kitchen & bar, an order turns red when something in it has waited this many minutes since it was sent.</p>
         <div style={grid}>
           <div><label style={lab} htmlFor="hs-late-k">Kitchen: late after (minutes)</label>
             <input id="hs-late-k" style={inp} type="number" min="1" max="240" disabled={off} value={f.late_minutes_kitchen} onChange={(e) => set('late_minutes_kitchen', e.target.value)} /></div>

@@ -16,6 +16,7 @@ Plan feature: `hospitality` (whole router).
   POST /hospitality/units/{id}/checklist                   {index, done}
   POST /hospitality/units/{id}/issues                      {kind, title, details?, blocks_room?, back_on?}
   POST /hospitality/issues/{id}/resolve                    {note?}
+  POST /hospitality/units/{id}/declined                    STAYOVER-1: the guest declined today's stay-over clean {note?}
   POST /hospitality/housekeeping/assign-many               {items: [{unit_id, user_id?}]}
   GET  /hospitality/reservations/{id}/minibar-check        where the mini-bar count for this stay stands
   POST /hospitality/reservations/{id}/minibar-check        front desk asks for a count before check-out
@@ -40,6 +41,7 @@ from app.routers.hospitality_reservations import _org_id, _perms, _user_id, can_
 from app.services import hospitality_service as hosp
 from app.services import hospitality_minibar_service as mb
 from app.services import housekeeping_service as hk
+from app.services import housekeeping_stayover_service as stayover
 from app.services import plan_gate_service as plan_gate
 
 router = APIRouter(dependencies=[Depends(plan_gate.require("hospitality"))])
@@ -145,6 +147,21 @@ def dirty(unit_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org))
         return _deny()
     try:
         return ok(data=hk.mark_dirty(db, _org_id(org), _user_id(org), unit_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+class DeclinedIn(_Strict):
+    note: Optional[str] = Field(None, max_length=200)
+
+
+@router.post("/hospitality/units/{unit_id}/declined")
+def declined(unit_id: UUID, body: DeclinedIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    """STAYOVER-1: the guest does not want the room cleaned today. The stay-over job is cancelled and the room goes back to clean."""
+    if not can_clean(org):
+        return _deny()
+    try:
+        return ok(data=stayover.declined(db, _org_id(org), _user_id(org), unit_id, body.note))
     except hosp.HospError as e:
         return _fail(e)
 

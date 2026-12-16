@@ -8,9 +8,11 @@ import { useEffect, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronLeft, ChevronRight, List, Map as MapIcon, Search, Wrench, X } from 'lucide-react'
 import { ds } from '../../utils/ds'
+import { pill } from './tabPill'
 import { card, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
 import { approveRoom, assignRooms, hospError } from '../../services/hospitality.service'
 import { BUCKETS, inBucket, assignable, unassigned, byFloor, shareEvenly } from './supervisorLogic'
+import { jobOf, JOB_WORD, JOB_FILTERS, byJob, stayText } from './stayoverLogic'
 
 const TONE = {
   bad: ['#9B1C1C', '#FBE4E4'], warn: ['#7A4E00', '#FFF1D1'], info: ['#1B43B8', '#E0EAFF'], insp: ['#55329E', '#EDE4FF'], ok: ['#136B3A', '#DDF3E6'],
@@ -27,7 +29,8 @@ function note(u) {
   const out = []
   if (u.arrival_today) out.push('Guest arriving today')
   if (u.due_out_today) out.push('Leaving today')
-  else if (u.occupied) out.push('Guest in room')
+  else if (u.occupied) out.push(stayText(u) || 'Guest in room')
+  if (u.declined_today) out.push('Guest declined service today')
   if (u.hk_status === 'dirty' && t?.source === 'checkout' && t.created_at) out.push(`Left ${clock(t.created_at)}`)
   if (u.hk_status === 'cleaning' && t) out.push(`${t.checklist.filter((x) => x.done).length} of ${t.checklist.length} ticked`)
   if (u.hk_status === 'inspect' && t?.finished_name) out.push(`Cleaned by ${t.finished_name}${t.finished_at ? ` at ${clock(t.finished_at)}` : ''}`)
@@ -75,6 +78,7 @@ export default function SupervisorBoard({ board, staff, isMobile, slot, reload, 
   const [bucket, setBucket] = useState(() => (units.some((u) => u.hk_status === 'inspect') ? 'inspect' : 'toclean'))
   const [mapBucket, setMapBucket] = useState('')
   const [onlyWork, setOnlyWork] = useState(false)
+  const [job, setJob] = useState('all')                // STAYOVER-1: all, check-out, stay-over, declined
   const [onlyFree, setOnlyFree] = useState(false)
   const [q, setQ] = useState('')
   const [person, setPerson] = useState('')
@@ -107,10 +111,10 @@ export default function SupervisorBoard({ board, staff, isMobile, slot, reload, 
   const floors = board.floors || []
   const term = q.trim().toLowerCase()
   const matches = (u) => String(u.number).toLowerCase().includes(term) || String(u.task?.assigned_name || '').toLowerCase().includes(term)
-  const queue = units.filter((u) => (term ? matches(u) : person ? u.task?.assigned_to === person : inBucket(bucket, u)))
+  const queue = byJob(job === 'declined' && !term && !person ? units : units.filter((u) => (term ? matches(u) : person ? u.task?.assigned_to === person : inBucket(bucket, u))), job)
   const noCleaner = queue.filter(unassigned).length
   const listUnits = onlyFree && noCleaner ? queue.filter(unassigned) : queue
-  const heading = term ? `Search: ${q.trim()}` : person ? `Rooms for ${names[person] || 'this person'}` : BUCKETS.find(([k]) => k === bucket)[1]
+  const heading = term ? `Search: ${q.trim()}` : person ? `Rooms for ${names[person] || 'this person'}` : job === 'declined' ? 'Guest declined service today' : BUCKETS.find(([k]) => k === bucket)[1]
 
   const flip = (ids, on) => setPicked((s) => { const n = new Set(s); ids.forEach((id) => (on ? n.add(id) : n.delete(id))); return n })
   const choose = (key) => { setBucket(key); setPerson(''); setQ(''); setOnlyFree(false) }
@@ -213,7 +217,7 @@ export default function SupervisorBoard({ board, staff, isMobile, slot, reload, 
                 </button>
                 <span style={{ flex: isMobile ? '1 1 100%' : '1 1 150px', order: isMobile ? 1 : 0, minWidth: 0, fontSize: 13.5, color: u.arrival_today ? '#8A4B00' : '#3F4656' }}>{note(u)}</span>
                 <span style={{ width: isMobile ? 'auto' : 110, order: isMobile ? 2 : 0, fontSize: 13.5, color: unassigned(u) ? '#8A5A00' : ds.dark, fontWeight: unassigned(u) ? 700 : 400 }}>{unassigned(u) ? 'No one yet' : u.task?.assigned_name || ''}</span>
-                <span style={{ width: isMobile ? 'auto' : 108, marginLeft: isMobile ? 'auto' : 0 }}><Chip tone={STATUS[u.hk_status]?.[1] || 'info'}>{STATUS[u.hk_status]?.[0] || u.hk_status}</Chip></span>
+                <span style={{ width: isMobile ? 'auto' : 108, marginLeft: isMobile ? 'auto' : 0, display: 'inline-flex', flexDirection: 'column', gap: 4, alignItems: 'flex-start' }}>{jobOf(u) && <Chip tone={jobOf(u) === 'stayover' ? 'warn' : 'info'}>{JOB_WORD[jobOf(u)]}</Chip>}<Chip tone={STATUS[u.hk_status]?.[1] || 'info'}>{STATUS[u.hk_status]?.[0] || u.hk_status}</Chip></span>
                 {u.hk_status === 'inspect'
                   ? <button type="button" style={disabled({ ...btnP, minHeight: 36, width: 90, justifyContent: 'center' }, busy)} disabled={busy} onClick={() => approve(u)}>Approve</button>
                   : <button type="button" style={{ ...small, width: 90, justifyContent: 'center' }} onClick={() => setOpenId(u.id)}>Open</button>}
@@ -305,6 +309,12 @@ export default function SupervisorBoard({ board, staff, isMobile, slot, reload, 
           <button type="button" aria-pressed={selecting} style={{ ...btnP, minHeight: 36, padding: '0 14px', fontSize: 13.5 }} onClick={() => (selecting ? stopSelecting() : setSelecting(true))}>{selecting ? 'Done selecting' : 'Select rooms'}</button>
         </div>
       )}
+
+      {view === 'list' && (
+        <div role="group" aria-label="Kind of clean" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+          {JOB_FILTERS.map(([k, label]) => <button key={k} type="button" aria-pressed={job === k} onClick={() => setJob(k)} style={{ ...pill(job === k), minHeight: 38 }}>{label}</button>)}
+          <span style={{ color: ds.gray, fontSize: 13 }}>Stay-over rooms turn dirty by themselves each morning when the hotel has it on.</span>
+        </div>)}
 
       {msg && <div role="status" style={{ color: ds.tealDark, fontSize: 14 }}>{msg}</div>}
 

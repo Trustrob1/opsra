@@ -40,6 +40,7 @@ SETTING_DEFAULTS: dict = {
     "hk_stock_location_id": None, "hk_default_supplies": [],
     "kitchen_stock_location_id": None, "bar_stock_location_id": None,
     "store_stock_location_id": None,          # STOREREQ-1: the main store, where deliveries arrive first
+    "stayover_enabled": False, "stayover_every_days": 1, "stayover_time": "07:00", "stayover_last_run": None,   # STAYOVER-1
     "late_minutes_kitchen": 15, "late_minutes_bar": 15,   # LIVE-1: an order waiting longer than this turns red on Live orders
 }
 _TIME = re.compile(r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
@@ -261,6 +262,14 @@ def _clean_settings(body: dict) -> dict:
         out["deposit_type"] = body["deposit_type"]
     if body.get("deposit_value") is not None:
         out["deposit_value"] = _int(body["deposit_value"], "deposit_value", 0, 100_000_000_000)
+    if body.get("stayover_enabled") is not None:                              # STAYOVER-1
+        out["stayover_enabled"] = bool(body["stayover_enabled"])
+    if body.get("stayover_every_days") is not None:
+        out["stayover_every_days"] = _int(body["stayover_every_days"], "stayover_every_days", 1, 7)
+    if body.get("stayover_time") is not None:
+        if not _TIME.match(str(body["stayover_time"])):
+            raise _bad("Use a time like 07:00.", "stayover_time")
+        out["stayover_time"] = str(body["stayover_time"])
     for key in ("late_minutes_kitchen", "late_minutes_bar"):                  # LIVE-1
         if body.get(key) is not None:
             out[key] = _int(body[key], key, 1, 240)
