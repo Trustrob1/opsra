@@ -83,6 +83,7 @@ export default function MinibarItems({ property, setup, phone, onChanged, onClos
             <div style={{ width: 140 }}><label style={lab} htmlFor="mb-price">Guest pays (₦)</label><input id="mb-price" inputMode="decimal" style={{ ...inp, ...tap }} value={f.price} onChange={(e) => setF({ ...f, price: amount(e.target.value) })} /></div>
             <button type="button" style={disabled({ ...btnP, ...tap }, busy || !ok)} disabled={busy || !ok} onClick={() => save(f.product_id, f.par, f.price)}>Add item</button>
           </div>)}
+        {(setup.not_in_pieces || []).length > 0 && <div role="note" style={{ color: ds.gray, fontSize: 13, marginTop: 12 }}>Not in the list: {setup.not_in_pieces.join(', ')}. {setup.not_in_pieces.length === 1 ? 'It is' : 'These are'} counted in ml or grams, and a mini-bar counts whole items. To add {setup.not_in_pieces.length === 1 ? 'it' : 'them'}, change the unit to pieces on Restaurant &amp; Bar › Stock.</div>}
         {setup.options.length === 0 && setup.items.length > 0 && <div style={{ color: ds.gray, fontSize: 13, marginTop: 12 }}>Only drinks and snacks counted in pieces can go in a mini-bar. Add more on Restaurant &amp; Bar › Stock.</div>}
       </div>
     </div>

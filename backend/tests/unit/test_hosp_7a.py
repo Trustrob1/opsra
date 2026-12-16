@@ -34,6 +34,7 @@ def test_the_list_only_takes_bar_drinks_counted_in_pieces_and_is_capped(env, tak
     stock_item(db, RICE, "Rice", "ingredient", "g", 500, KITCHEN)
     stock_item(db, OIL, "Juice", "drink", "ml", 500, BAR)
     assert [o["label"] for o in mb.list_setup(db, ORG, prop["id"])["options"]] == ["Star beer"]          # not rice, not millilitres
+    assert mb.list_setup(db, ORG, prop["id"])["not_in_pieces"] == ["Juice"]                                 # named so the screen can say why it is missing
     for bad in ({"product_id": RICE, "par": 2, "price_kobo": 100}, {"product_id": OIL, "par": 2, "price_kobo": 100}, {"product_id": BEER, "par": 0, "price_kobo": 100},
                 {"product_id": BEER, "par": 2, "price_kobo": 0}):
         with pytest.raises(hosp.HospError):

@@ -67,7 +67,9 @@ def list_setup(db, org_id: str, property_id: Any) -> dict:
     options = [{"product_id": str(r["id"]), "label": r.get("title")} for r in hs._rows_all(db, org_id)
                if hs.meta(r)["kind"] == "drink" and hs.meta(r)["unit"] == "pcs" and str(r["id"]) not in used]
     options.sort(key=lambda x: str(x["label"] or "").lower())
-    return {"items": items, "options": options, "bar_set": bar is not None}
+    # Drinks and snacks that cannot go in a mini-bar because they are counted by volume or weight (e.g. wine in ml), so the screen can say why.
+    not_in_pieces = sorted({str(r.get("title") or "") for r in hs._rows_all(db, org_id) if hs.meta(r)["kind"] == "drink" and hs.meta(r)["unit"] != "pcs" and str(r["id"]) not in used and r.get("title")}, key=str.lower)
+    return {"items": items, "options": options, "bar_set": bar is not None, "not_in_pieces": not_in_pieces[:20]}
 
 
 def save_item(db, org_id: str, property_id: Any, body: dict) -> dict:
