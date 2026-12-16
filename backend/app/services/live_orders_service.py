@@ -55,7 +55,8 @@ def live(db, org_id: str, property_id: Any, place: str = "all", acc: sp.Access =
     by_station = place != "all" and point_id not in (None, "")
     late = {"kitchen": int(s.get("late_minutes_kitchen") or 15), "bar": int(s.get("late_minutes_bar") or 15)}
     empty = {"orders": [], "counts": {"live": 0, "in_kitchen": 0, "preparing": 0, "ready": 0, "late": 0, "average_wait": 0}, "late_minutes": late, "now": now.isoformat()}
-    live_lines = rs._rows(db.table("pos_order_lines").select("order_id, outlet, status").eq("org_id", org_id).in_("status", list(LIVE)).execute())
+    live_lines = rs._rows(db.table("pos_order_lines").select("order_id, outlet, status, needs_prep").eq("org_id", org_id).in_("status", list(LIVE)).execute())
+    live_lines = [ln for ln in live_lines if ln.get("needs_prep") is not False]      # PREP-3: bottled and canned drinks never show here
     if not live_lines:
         return empty
     heads = {str(o["id"]): o for o in rs._rows(db.table("pos_orders").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"]))
@@ -72,13 +73,14 @@ def live(db, org_id: str, property_id: Any, place: str = "all", acc: sp.Access =
     out = []
     for oid, o in heads.items():
         lines = by.get(oid, [])
-        open_ = [ln for ln in lines if ln["status"] in LIVE and (place == "all" or orders._place_of(ln.get("outlet")) == place)
+        open_ = [ln for ln in lines if ln["status"] in LIVE and ln.get("needs_prep") is not False and (place == "all" or orders._place_of(ln.get("outlet")) == place)
                  and (not by_station or sp.station_for(o, ln.get("outlet"), points, s) == want)]
         if not open_:
             continue
         sent = [(_ts(ln.get("sent_at")), ln) for ln in open_]
         oldest = min((t for t, _ in sent if t), default=None)
         is_late = any(t and _mins(t, now) >= late[orders._place_of(ln.get("outlet"))] for t, ln in sent)
+        lines = [ln for ln in lines if ln.get("needs_prep") is not False]        # PREP-3: bottled and canned drinks are not on this board
         lines.sort(key=lambda x: (str(x.get("sent_at") or ""), str(x.get("created_at") or "")))
         out.append({"order_id": oid, "number": o["number"], "outlet": o["outlet"], "table_name": o.get("table_name"), "room_number": o.get("room_number"),
                     "guest_name": o.get("guest_name"), "section_name": o.get("section_name"), "note": o.get("note"), "taken_by": names.get(o.get("opened_by")),

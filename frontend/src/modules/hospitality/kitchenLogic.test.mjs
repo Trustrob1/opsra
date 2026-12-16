@@ -65,3 +65,15 @@ test('PREP-2: history filters', () => {
   assert.deepEqual(historyShown(rows, 'thrown', '').map((r) => r.action), ['thrown'])
   assert.equal(historyShown(rows, 'all', 'ngozi').length, 1)
 })
+
+import { suggestNeedsPrep } from './kitchenLogic.js'
+test('PREP-3: only a drink counted in pieces starts as ready at once', () => {
+  assert.equal(suggestNeedsPrep([{ kind: 'drink', base: 'pcs' }]), false)
+  assert.equal(suggestNeedsPrep([{ kind: 'drink', base: 'ml' }]), true)
+  assert.equal(suggestNeedsPrep([{ kind: 'drink', base: 'pcs' }, { kind: 'ingredient', base: 'g' }]), true)
+  assert.equal(suggestNeedsPrep([]), true)
+})
+test('PREP-3: the Ready at once filter finds items that need nothing made', () => {
+  const menu = [{ name: 'Star beer', recipe: [1], needs_prep: false }, { name: 'Chapman', recipe: [1], needs_prep: true }]
+  assert.deepEqual(menuShown(menu, 'ready', '', '').map((m) => m.name), ['Star beer'])
+})

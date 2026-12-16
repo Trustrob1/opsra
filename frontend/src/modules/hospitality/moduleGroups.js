@@ -1,11 +1,11 @@
 /**
  * frontend/src/modules/hospitality/moduleGroups.js
  * PREP-2: Restaurant & Bar has two groups of tabs so the row stays short. "Orders" is everything about service (orders, tickets,
- * live board, menu and tables for those who see them as tabs); "Stock & prep" is the back of house (prep, requests, stock, reports).
+ * the Kitchen & bar board, order history, tables); "Kitchen setup" is what the kitchen sells and works from (menu, prep, requests, stock, reports).
  * People who only have tabs in one group see no switch at all.
  */
-export const STOCK_TABS = ['prep', 'requests', 'asked', 'stock', 'reports']
-export const GROUP_LABEL = { orders: 'Orders', stock: 'Stock & prep' }
+export const STOCK_TABS = ['prep', 'menu', 'requests', 'asked', 'stock', 'reports']
+export const GROUP_LABEL = { orders: 'Orders', stock: 'Kitchen setup' }
 
 export const groupOf = (tabId) => (STOCK_TABS.includes(tabId) ? 'stock' : 'orders')
 

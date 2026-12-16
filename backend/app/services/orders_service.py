@@ -438,9 +438,23 @@ def _send_new(db, org_id: str, user_id: Optional[str], order: dict) -> int:
     s = hosp.get_settings(db, org_id, order["property_id"])
     due = [ln for ln in new if _deduct_mode(s, ln["outlet"]) == "sent"]
     _take(db, org_id, user_id, order["property_id"], due, "other", f"Restaurant order #{order['number']}" + (f", {order['table_name']}" if order.get("table_name") else ""))
-    _patch_lines(db, org_id, [ln["id"] for ln in new], {"status": "sent", "sent_at": _now()})
-    alerts.new_for_kitchen(db, org_id, order, new, user_id)          # MENU-1: the kitchen's phones
+    ready, make = _split_by_prep(db, org_id, new)
+    now = _now()
+    if make:
+        _patch_lines(db, org_id, [ln["id"] for ln in make], {"status": "sent", "sent_at": now, "needs_prep": True})
+    if ready:                                                       # PREP-3: bottled or canned, nothing to make, ready to carry at once
+        _patch_lines(db, org_id, [ln["id"] for ln in ready], {"status": "ready", "sent_at": now, "ready_at": now, "needs_prep": False})
+    if make:
+        alerts.new_for_kitchen(db, org_id, order, make, user_id)     # MENU-1: the kitchen's phones (only for what has to be made)
     return len(new)
+
+
+def _split_by_prep(db, org_id: str, lines: list) -> tuple:
+    """(ready at once, to make). A line with no menu item (a custom line) is always made."""
+    ids = sorted({str(ln["menu_item_id"]) for ln in lines if ln.get("menu_item_id")})
+    flags = {str(r["id"]): r.get("needs_prep") for r in rs._rows(db.table("menu_items").select("id, needs_prep").eq("org_id", org_id).in_("id", ids).execute())} if ids else {}
+    ready = [ln for ln in lines if flags.get(str(ln.get("menu_item_id"))) is False]
+    return ready, [ln for ln in lines if ln not in ready]
 
 
 # ───────────────────────────── kitchen and bar tickets ─────────────────────────────

@@ -109,16 +109,16 @@ export default function RestaurantModule() {
   const canAsk = !canStock && (has('kitchen') || has('pos_cashier'))     // STOREREQ-1: the kitchen and bar ask the store; managers and the storekeeper answer
   // UI-REDESIGN-3: for owners and managers the menu, sections and tables are one-off setup, so they sit behind a Setup button.
   // Everyone else keeps seeing them as tabs, exactly as before.
-  const setupGroups = [['Menu and seating', [['points', 'Sales points', MapPin], ['menu', 'Menu', UtensilsCrossed], ['tables', 'Tables', Table2]]]]
+  const setupGroups = [['Seating', [['points', 'Sales points', MapPin], ['tables', 'Tables', Table2]]]]      // PREP-3: Menu moved out to the Kitchen setup group
   const takerOnly = taker && !has('kitchen') && !has('storekeeper')
   // KITCHEN-MERGE-1: Kitchen & bar is the one board for everything not served yet (it took over Live orders); All orders is now Order history
   const canWork = has('kitchen') && !canManage                       // only kitchen and bar staff press Start and Ready; everyone else sees the board read only
   const tabs = takerOnly ? [['take', 'Take orders'], ['kitchen', 'Kitchen & bar']] : [...(canMoney ? [['orders', 'Orders']] : []), ...(taker ? [['take', 'Take orders']] : []), ...(canKitchen || taker ? [['kitchen', 'Kitchen & bar']] : []),
     ...(canMoney ? [['history', 'Order history']] : []),
-    ...(canStock || has('kitchen') ? [['prep', 'Prep']] : []),
-    ...(canManage ? [] : [['menu', 'Menu']]), ...(canStock ? [['requests', 'Requests']] : []), ...(canAsk ? [['asked', 'My requests']] : []), ['stock', 'Stock'], ...(canStock ? [['reports', 'Stock reports']] : []), ...(canManage ? [] : [['tables', 'Tables']])]
+    ['stock', 'Stock'], ...(canStock || has('kitchen') ? [['prep', 'Prep']] : []), ['menu', 'Menu'],
+    ...(canStock ? [['requests', 'Requests']] : []), ...(canAsk ? [['asked', 'My requests']] : []), ...(canStock ? [['reports', 'Stock reports']] : []), ...(canManage ? [] : [['tables', 'Tables']])]
   const active = tab || tabs[0][0]
-  // PREP-2: two groups of tabs (Orders, Stock & prep) so the row stays short; one group only means no switch
+  // PREP-2: two groups of tabs (Orders, Kitchen setup) so the row stays short; one group only means no switch
   const { groups, byGroup } = splitTabs(tabs)
   const group = groupOf(active)
   const shownTabs = groups.length > 1 ? byGroup[group] || tabs : tabs
@@ -157,8 +157,7 @@ export default function RestaurantModule() {
         <>
           {err && <div style={errBox} role="alert">{err}</div>}
           <SetupShell backLabel="Restaurant & Bar" groups={setupGroups} active={setupTab} onPick={(id) => { setSetupTab(id); setErr('') }} onBack={() => setSetup(false)}>
-            {setupTab === 'menu' && <MenuTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
-            {setupTab === 'points' && <SalesPoints key={property.id} property={property} setErr={setErr} onPrices={() => setSetupTab('menu')} />}
+            {setupTab === 'points' && <SalesPoints key={property.id} property={property} setErr={setErr} onPrices={() => { setSetup(false); pick('menu') }} />}
             {setupTab === 'tables' && <TablesTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
           </SetupShell>
         </>
@@ -170,7 +169,7 @@ export default function RestaurantModule() {
       {active === 'history' && <OrderHistory key={property.id} property={property} setErr={setErr} />}
       {active === 'take' && <TakeOrders key={property.id} property={property} setErr={setErr} />}
       {active === 'kitchen' && <LiveOrders key={property.id} property={property} setErr={setErr} canOpen={canMoney} canWork={canWork} />}
-      {active === 'prep' && <PrepTab key={property.id} property={property} canManage={canManage} setErr={setErr} onGoStock={() => pick('stock')} onOpenMenu={canManage ? () => { setSetupTab('menu'); setSetup(true); setErr('') } : null} />}
+      {active === 'prep' && <PrepTab key={property.id} property={property} canManage={canManage} setErr={setErr} onGoStock={() => pick('stock')} onOpenMenu={canManage ? () => pick('menu') : null} />}
       {active === 'menu' && <MenuTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
       {active === 'requests' && canStock && <StoreRequestsTab key={property.id} property={property} setErr={setErr} onCount={setWaitingStore} />}
       {active === 'asked' && canAsk && <AskedTab key={property.id} property={property} setErr={setErr} place={has('kitchen') ? 'kitchen' : 'bar'} canBoth={has('kitchen') && has('pos_cashier')} />}

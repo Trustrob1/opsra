@@ -100,6 +100,7 @@ class MenuIn(_Strict):
     outlet: Optional[Literal["restaurant", "bar", "room_service"]] = None
     price_kobo: Optional[int] = Field(None, ge=0, le=1_000_000_000)
     is_active: Optional[bool] = None
+    needs_prep: Optional[bool] = None                        # PREP-3: false = bottled or canned, ready to carry the moment it is sent
     recipe: Optional[List[RecipeLineIn]] = Field(None, max_length=30)
 
 

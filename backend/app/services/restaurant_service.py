@@ -243,7 +243,17 @@ def _fields(body: dict, partial: bool) -> dict:
         out["price_kobo"] = hosp._int(body["price_kobo"], "price_kobo", 0, MAX_PRICE)
     if body.get("is_active") is not None:
         out["is_active"] = bool(body["is_active"])
+    if body.get("needs_prep") is not None:                          # PREP-3: false = bottled or canned, nothing to make
+        out["needs_prep"] = bool(body["needs_prep"])
     return out
+
+
+def _auto_needs_prep(db, org_id: str, lines: list) -> bool:
+    """Starting value when nobody chose: a drink counted in pieces (a bottle, a can) needs nothing made; everything else does."""
+    if not lines:
+        return True
+    items = {str(r["id"]): hs.meta(r) for r in hs._rows_all(db, org_id)}
+    return not all((items.get(str(l["product_id"])) or {}).get("kind") == "drink" and (items.get(str(l["product_id"])) or {}).get("unit") == "pcs" for l in lines)
 
 
 def _save_lines(db, org_id: str, menu_item_id: str, lines: list) -> None:
@@ -261,6 +271,7 @@ def create_item(db, org_id: str, property_id: Any, body: dict) -> dict:
         raise hosp._bad("That is the most menu items one property can have.", "name")
     lines = _clean_lines(db, org_id, body.get("recipe"))
     now = rs._now()
+    f.setdefault("needs_prep", _auto_needs_prep(db, org_id, lines))
     row = {"org_id": org_id, "property_id": str(prop["id"]), "price_kobo": 0, "is_active": True, "created_at": now, "updated_at": now, **f}
     made = rs._rows(db.table("menu_items").insert(row).execute())[0]
     _save_lines(db, org_id, made["id"], lines)
@@ -356,6 +367,7 @@ def _shape(row: dict, lines: list, names: dict, units: dict, avail: dict) -> dic
     status = "untracked" if not lines or portions is None else "out" if portions <= 0 else "low" if portions <= LOW_PORTIONS else "ok"
     return {"id": row["id"], "property_id": row["property_id"], "name": row["name"], "category": row.get("category"), "outlet": row["outlet"],
             "price_kobo": int(row.get("price_kobo") or 0), "is_active": row.get("is_active", True), "photo": row.get("photo_url"), "recipe": rec,
+            "needs_prep": row.get("needs_prep") is not False,
             "portions": portions, "stock_status": status, "limited_by": short if status in ("out", "low") else None}
 
 

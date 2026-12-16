@@ -92,7 +92,8 @@ def test_send_takes_the_recipe_out_of_each_place_exactly(env, taken):
     assert v["unsent"] == 3 and v["subtotal_kobo"] == 2 * 350000 + 3 * 120000 + 100000
     assert taken == [] and level(db, RICE, KITCHEN) == 2500                       # adding takes nothing out
     v = orders.send(db, ORG, USER, o["id"])
-    assert v["unsent"] == 0 and v["in_kitchen"] == 3 and {ln["status"] for ln in v["lines"]} == {"sent"}
+    assert v["unsent"] == 0 and v["in_kitchen"] == 3 and {ln["name"]: ln["status"] for ln in v["lines"]}.get(star["name"]) == "ready"      # PREP-3: a bottled beer is ready at once
+    assert {ln["status"] for ln in v["lines"] if ln["name"] != star["name"]} == {"sent"}
     by_loc = {c["location_id"]: {ln["product_id"]: ln["quantity"] for ln in c["lines"]} for c in taken}
     assert by_loc == {KITCHEN: {RICE: 300, OIL: 40}, BAR: {BEER: 3}}              # two portions of jollof, three beers, bread has no recipe
     assert level(db, RICE, KITCHEN) == 2200 and level(db, OIL, KITCHEN) == 960 and level(db, BEER, BAR) == 21
@@ -243,7 +244,7 @@ def test_pay_makes_a_receipt_freezes_the_bill_and_sends_what_was_unsent(env, tak
     assert done["receipt_number"] == "R-1" and done["method"] == "cash" and level(db, BEER, BAR) == 22
     r = receipts[0]
     assert r["amount"] == 2580.0 and r["pos_order_id"] == o["id"] and r["customer_name"] == "Walk-in" and "order #1" in r["description"]
-    assert {ln["status"] for ln in done["lines"]} == {"sent"}
+    assert {ln["status"] for ln in done["lines"]} == {"ready"}                                  # PREP-3: bottled beer, ready at once
     hosp.update_settings(db, ORG, prop["id"], {"charge_lines": []})                         # a later tax change never rewrites a paid bill
     assert orders.get_order(db, ORG, o["id"])["total_kobo"] == 258000
     with pytest.raises(hosp.HospError) as e:

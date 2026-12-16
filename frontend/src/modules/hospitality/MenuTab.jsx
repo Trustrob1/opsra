@@ -12,7 +12,7 @@ import { card, lab, inp, btnP, btnG, disabled, naira } from '../inventory/stockU
 import { QuietTabs, Drop, Radios } from './toolbarUi'
 import { Pager, ListFrame } from './listUi'
 import { headRow, bodyRow, clip } from './listStyles'
-import { MENU_CHIPS, amount, dishSums, listed, menuShown } from './kitchenLogic'
+import { MENU_CHIPS, amount, dishSums, listed, menuShown, suggestNeedsPrep } from './kitchenLogic'
 import {
   uploadMenuPhoto, removeMenuPhoto, getStockItems, getMenu, createMenuItem, updateMenuItem,
   getSections, setSectionPrices, hospError, hospErrorField, toKobo, toNaira,
@@ -33,7 +33,7 @@ function RecipeEditor({ lines, setLines, options }) {
   const add = () => {
     const o = options.find((x) => x.product_id === pick)
     if (!o) return
-    setLines([...lines, { product_id: o.product_id, label: o.label, base: o.unit, prepared: o.prepared, quantity: '', unit: UNIT_CHOICES[o.unit][0][0] }])
+    setLines([...lines, { product_id: o.product_id, label: o.label, kind: o.kind, base: o.unit, prepared: o.prepared, quantity: '', unit: UNIT_CHOICES[o.unit][0][0] }])
     setPick('')
   }
   const units = (l) => (l.base === 'pcs' && l.prepared ? [['pcs', 'portions']] : UNIT_CHOICES[l.base])
@@ -60,13 +60,16 @@ function RecipeEditor({ lines, setLines, options }) {
 function MenuForm({ property, item, options, onDone, onCancel, setErr }) {
   const [f, setF] = useState(() => ({
     name: item?.name || '', category: item?.category || '', outlet: item?.outlet || 'restaurant', price: item ? String(toNaira(item.price_kobo)) : '',
+    prep: item ? item.needs_prep !== false : null,                  // PREP-3: null = not chosen yet, so it follows the recipe
     lines: (item?.recipe || []).map((r) => ({ product_id: r.product_id, label: r.label, base: r.unit, prepared: r.prepared, quantity: r.unit === 'pcs' ? String(r.quantity) : String(r.quantity / (r.quantity >= 1000 ? 1000 : 1)), unit: r.unit === 'pcs' ? 'pcs' : r.quantity >= 1000 ? (r.unit === 'g' ? 'kg' : 'l') : r.unit })),
   }))
   const [field, setField] = useState('')
   const [busy, setBusy] = useState(false)
+  const auto = suggestNeedsPrep(f.lines)
+  const needsPrep = f.prep === null ? auto : f.prep
   const save = async () => {
     setBusy(true); setErr(''); setField('')
-    const body = { name: f.name.trim(), category: f.category.trim() || null, outlet: f.outlet, price_kobo: toKobo(f.price),
+    const body = { name: f.name.trim(), category: f.category.trim() || null, outlet: f.outlet, price_kobo: toKobo(f.price), ...(f.prep === null ? {} : { needs_prep: f.prep }),
       recipe: f.lines.filter((l) => Number(l.quantity) > 0).map((l) => ({ product_id: l.product_id, quantity: l.quantity, unit: l.unit })) }
     try { if (item) await updateMenuItem(item.id, body); else await createMenuItem(property.id, body); onDone() } catch (e) { setErr(hospError(e)); setField(hospErrorField(e) || '') } finally { setBusy(false) }
   }
@@ -85,6 +88,18 @@ function MenuForm({ property, item, options, onDone, onCancel, setErr }) {
         <div style={{ width: 160 }}><label style={lab} htmlFor="mi-price">Price (₦)</label>
           <input id="mi-price" inputMode="decimal" style={{ ...inp, ...tap }} value={f.price} onChange={(e) => setF({ ...f, price: num(e.target.value, true) })} /></div>
       </Row>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 14, border: `1px solid ${ds.border}`, borderRadius: 12, padding: '12px 14px', background: '#fff' }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div id="mi-prep-l" style={{ fontSize: 15, fontWeight: 800, color: ds.dark }}>Needs preparing</div>
+          <div style={{ fontSize: 13, color: ds.gray, lineHeight: 1.45, marginTop: 2 }}>{needsPrep
+            ? 'The bar or kitchen makes it before it is served. It shows on Kitchen & bar, where Start and Ready are pressed.'
+            : 'Nothing to make. It goes to the waiter as ready the moment the order is sent. Right for bottled and canned drinks.'}</div>
+        </div>
+        <button type="button" role="switch" aria-checked={needsPrep} aria-labelledby="mi-prep-l" onClick={() => setF({ ...f, prep: !needsPrep })}
+          style={{ flex: 'none', width: 46, height: 28, borderRadius: 999, border: 0, padding: 0, cursor: 'pointer', position: 'relative', background: needsPrep ? ds.teal : '#C9CFDA' }}>
+          <span style={{ position: 'absolute', top: 3, [needsPrep ? 'right' : 'left']: 3, width: 22, height: 22, borderRadius: '50%', background: '#fff', boxShadow: '0 1px 3px rgba(0,0,0,.3)' }} /></button>
+      </div>
+      {f.prep === null && f.lines.length > 0 && !needsPrep && <div style={{ fontSize: 13, color: ds.gray, marginTop: -4 }}>Set automatically because this drink is counted in pieces. Change it if the bar pours or mixes it.</div>}
       <div><div style={{ ...lab, marginBottom: 6 }}>What one portion uses</div>
         <RecipeEditor lines={f.lines} setLines={(lines) => setF({ ...f, lines })} options={options} /></div>
       <Row>
@@ -142,7 +157,7 @@ export default function MenuTab({ property, canManage, setErr }) {
   }
   const sub = (m) => {
     const s = stockLine(m)
-    return <>{m.category || OUTLET_LABEL[m.outlet]}{m.category && m.outlet !== 'restaurant' ? ` · ${OUTLET_LABEL[m.outlet]}` : ''} · <span style={{ color: s.color }}>{s.text}</span>{!m.is_active ? ' · Hidden' : ''}</>
+    return <>{m.category || OUTLET_LABEL[m.outlet]}{m.category && m.outlet !== 'restaurant' ? ` · ${OUTLET_LABEL[m.outlet]}` : ''} · <span style={{ color: s.color }}>{s.text}</span>{m.needs_prep === false ? ' · Ready at once' : ''}{!m.is_active ? ' · Hidden' : ''}</>
   }
   const thumb = (m) => (m.photo ? <img src={m.photo} alt="" loading="lazy" style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 8, flex: 'none' }} /> : null)
 
@@ -228,6 +243,9 @@ export default function MenuTab({ property, canManage, setErr }) {
             {chip !== 'norecipe' && <button type="button" onClick={() => { setChip('norecipe'); setPage(1) }} style={{ border: 0, background: 'none', padding: 0, color: '#7A5300', fontWeight: 800, textDecoration: 'underline', cursor: 'pointer', font: 'inherit' }}>Show them</button>}
           </div>) : null
       })()}
+      {money && menu.some((m) => m.needs_prep === false) && chip === 'all' && !q && (
+        <div role="note" style={{ background: '#F5F8FE', borderRadius: 10, padding: '10px 12px', fontSize: 13.5, lineHeight: 1.45, color: '#1F3C88' }}>
+          {menu.filter((m) => m.needs_prep === false).length} items are <b>Ready at once</b>: they go straight to the waiter and never show on Kitchen &amp; bar. Open <b>Edit dish and recipe</b> and turn on <b>Needs preparing</b> for anything the bar pours or mixes.</div>)}
       {money && <QuietTabs label="Filter" items={MENU_CHIPS.map(([id, label]) => [id, label, menuShown(menu, id, '', '').length])} value={chip} onChange={change(setChip)} phone={phone} />}
       <ListFrame height={phone ? null : 'max(420px, calc(100dvh - 330px))'}>
         {!phone && <div style={headRow(grid)}><span>Dish</span><span>Price</span>{money && <><span>Food cost</span><span>You make</span><span>Cost of price</span></>}<span /></div>}
