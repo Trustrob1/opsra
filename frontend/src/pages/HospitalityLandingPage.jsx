@@ -306,7 +306,6 @@ export default function HospitalityLandingPage() {
 
         <section className="hl-strip" aria-label="Who Opsra is built for">
           <div className="hl-wrap hl-strip-row">
-            <p className="hl-eyebrow">Built for</p>
             <div className="hl-aud">
               {STRIP.map((s, i) => <span key={s}><svg className="hl-aud-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={STRIP_ICONS[i]} /></svg>{s}</span>)}
             </div>
