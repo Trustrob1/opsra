@@ -216,6 +216,7 @@ from app.routers import hospitality_folio as hospitality_folio_router  # HOSP-2b
 from app.routers import hospitality_booking_flow as hospitality_booking_flow_router  # BOOKING-FLOW-1
 from app.routers import hospitality_housekeeping as hospitality_housekeeping_router  # HOSP-4a
 from app.routers import hospitality_restaurant as hospitality_restaurant_router  # HOSP-6a
+from app.routers import hospitality_store as hospitality_store_router  # STOREREQ-1
 from app.routers import hospitality_orders as hospitality_orders_router  # HOSP-6b
 from app.routers import hospitality_guest_services as hospitality_guest_services_router  # HOSP-9b
 from app.routers import hospitality_guest_calls as hospitality_guest_calls_router  # HOSP-9c
@@ -347,6 +348,7 @@ app.include_router(hospitality_folio_router.router,              prefix="/api/v1
 app.include_router(hospitality_booking_flow_router.router,       prefix="/api/v1",    tags=["hospitality_booking_flow"])  # BOOKING-FLOW-1 - several rooms, payment, discount limit and manager approval; plan feature hospitality
 app.include_router(hospitality_housekeeping_router.router,         prefix="/api/v1",    tags=["hospitality_housekeeping"])  # HOSP-4a - housekeeping board, cleaning jobs, room problem reports; plan feature hospitality
 app.include_router(hospitality_restaurant_router.router,            prefix="/api/v1",    tags=["hospitality_restaurant"])  # HOSP-6a - stock items, menu and recipes, tables; plan feature hospitality
+app.include_router(hospitality_store_router.router,                 prefix="/api/v1",    tags=["hospitality_store"])  # STOREREQ-1 - the kitchen and bar ask the store; plan feature hospitality
 app.include_router(hospitality_orders_router.router,                prefix="/api/v1",    tags=["hospitality_orders"])  # HOSP-6b - orders, kitchen tickets, pay or charge to room; plan feature hospitality
 app.include_router(hospitality_guest_services_router.router,      prefix="/api/v1",    tags=["hospitality_guest_services"])  # HOSP-9b - laundry, car wash, guest requests; plan feature hospitality
 app.include_router(hospitality_guest_calls_router.router,         prefix="/api/v1",    tags=["hospitality_guest_calls"])  # HOSP-9c - hotel info page, waiter and reception calls; plan feature hospitality

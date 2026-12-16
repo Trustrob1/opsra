@@ -25,14 +25,14 @@ def _has(user: dict, jobs: tuple) -> bool:
     return any(perms.get(j) is True for j in jobs)
 
 
-def _first_manager(people: list) -> Optional[dict]:
-    return next((u for u in people if ((u.get("roles") or {}).get("template") or "").lower() in MANAGERS), None)
+def _managers(people: list) -> list:
+    return [u for u in people if ((u.get("roles") or {}).get("template") or "").lower() in MANAGERS]
 
 
 def tell(db, org_id: str, jobs: tuple, title: str, body: str, kind: str, screen: str, ref_id: Any = None,
          exclude: Optional[str] = None, with_manager: bool = False, only: Optional[list] = None, allow=None) -> int:
     """
-    jobs: permission keys; everyone active who has one is told. with_manager: also the first manager (as before).
+    jobs: permission keys; everyone active who has one is told. with_manager: also every manager.
     only: send to these user ids instead of looking at jobs. allow(user) -> bool narrows by sales point.
     Returns how many were told.
     """
@@ -46,9 +46,9 @@ def tell(db, org_id: str, jobs: tuple, title: str, body: str, kind: str, screen:
             if allow is not None:
                 chosen = [u for u in chosen if allow(u)]
             if with_manager:
-                boss = _first_manager(people)
-                if boss and all(str(u["id"]) != str(boss["id"]) for u in chosen):
-                    chosen.append(boss)
+                for boss in _managers(people):            # every manager, not just the first one
+                    if all(str(u["id"]) != str(boss["id"]) for u in chosen):
+                        chosen.append(boss)
     except Exception:
         logger.warning("hotel alert: could not list staff org=%s", org_id, exc_info=True)
         return 0

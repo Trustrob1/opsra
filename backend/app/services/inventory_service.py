@@ -91,10 +91,15 @@ def is_inventory_manager(org_ctx: Optional[dict]) -> bool:
     return ((org_ctx or {}).get("roles") or {}).get("template") == "inventory_manager"
 
 
+def is_storekeeper(org_ctx: Optional[dict]) -> bool:
+    """MENU-1 fix: the hotel storekeeper job works the stock like the Inventory Manager does."""
+    return (((org_ctx or {}).get("roles") or {}).get("permissions") or {}).get("storekeeper") is True
+
+
 def can_handle(org_ctx: Optional[dict]) -> bool:
-    """STOCK-4: who works the stock day to day (receive, adjust, move, deliver): managers and the Inventory Manager.
-    Settings and locations stay with managers."""
-    return is_manager(org_ctx) or is_inventory_manager(org_ctx)
+    """STOCK-4: who works the stock day to day (receive, adjust, move, deliver): managers, the Inventory Manager and the
+    hotel storekeeper. Settings and locations stay with managers."""
+    return is_manager(org_ctx) or is_inventory_manager(org_ctx) or is_storekeeper(org_ctx)
 
 
 def _qty(value: Any, field: str = "quantity", allow_zero: bool = False) -> int:

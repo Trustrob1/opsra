@@ -8,6 +8,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Settings, UtensilsCrossed, MapPin, Table2, ShoppingBag, History, ChefHat, Package, BarChart3, CookingPot } from 'lucide-react'
 import StockTab from './StockTab'
+import { StoreRequestsTab, AskedTab } from './StoreRequests'
+import useStoreWaiting from './useStoreWaiting'
 import MenuTab from './MenuTab'
 import PrepTab from './PrepTab'
 import { num } from './stockUnits'
@@ -74,7 +76,7 @@ function TablesTab({ property, canManage, setErr }) {
   )
 }
 
-const TAB_ICON = { take: ShoppingBag, orders: ShoppingBag, history: History, kitchen: ChefHat, menu: UtensilsCrossed, prep: CookingPot, stock: Package, reports: BarChart3, tables: Table2 }
+const TAB_ICON = { take: ShoppingBag, orders: ShoppingBag, history: History, kitchen: ChefHat, menu: UtensilsCrossed, prep: CookingPot, stock: Package, reports: BarChart3, tables: Table2, requests: Package, asked: Package }
 function TabIcon({ id }) { const Icon = TAB_ICON[id]; return Icon ? <Icon size={15} aria-hidden="true" /> : null }
 
 export default function RestaurantModule() {
@@ -88,6 +90,7 @@ export default function RestaurantModule() {
   const [setupTab, setSetupTab] = useState('points')
   const [err, setErr] = useState('')
   const counts = usePending(propertyId, ['guest_orders', 'table_calls', 'kitchen', 'bar'])
+  const [waitingStore, setWaitingStore] = useStoreWaiting(propertyId, !!overview && (!!overview.can_manage || useAuthStore.getState().hasPermission('storekeeper')))   // STOREREQ-1: requests waiting for the store
   useEffect(() => { Promise.all([getOverview(), getProperties()]).then(([o, p]) => { setOverview(o); setProperties(p); setPropertyId(p[0]?.id || '') }).catch((e) => setErr(hospError(e))) }, [])
   if (!overview) return <div style={{ ...pad, color: ds.gray }}>{err ? <div style={errBox} role="alert">{err}</div> : 'Loading…'}</div>
   const property = properties.find((p) => p.id === propertyId)
@@ -98,15 +101,16 @@ export default function RestaurantModule() {
   const canMoney = canManage || has('front_desk') || has('pos_cashier')
   const taker = !canMoney && has('order_taker')                       // waiters and housekeepers: take and carry, no money
   const canKitchen = canMoney || has('kitchen')
+  const canAsk = !canStock && (has('kitchen') || has('pos_cashier'))     // STOREREQ-1: the kitchen and bar ask the store; managers and the storekeeper answer
   // UI-REDESIGN-3: for owners and managers the menu, sections and tables are one-off setup, so they sit behind a Setup button.
   // Everyone else keeps seeing them as tabs, exactly as before.
   const setupGroups = [['Menu and seating', [['points', 'Sales points', MapPin], ['menu', 'Menu', UtensilsCrossed], ['tables', 'Tables', Table2]]]]
   const takerOnly = taker && !has('kitchen') && !has('storekeeper')
   const tabs = takerOnly ? [['take', 'Take orders']] : [...(canMoney ? [['orders', 'Orders'], ['history', 'All orders']] : []), ...(taker ? [['take', 'Take orders']] : []), ...(canKitchen ? [['kitchen', 'Kitchen & bar']] : []),
     ...(canStock || has('kitchen') ? [['prep', 'Prep']] : []),
-    ...(canManage ? [] : [['menu', 'Menu']]), ['stock', 'Stock'], ...(canStock ? [['reports', 'Stock reports']] : []), ...(canManage ? [] : [['tables', 'Tables']])]
+    ...(canManage ? [] : [['menu', 'Menu']]), ...(canStock ? [['requests', 'Requests']] : []), ...(canAsk ? [['asked', 'My requests']] : []), ['stock', 'Stock'], ...(canStock ? [['reports', 'Stock reports']] : []), ...(canManage ? [] : [['tables', 'Tables']])]
   const active = tab || tabs[0][0]
-  const badge = { orders: (counts.guest_orders || 0) + (counts.table_calls || 0), kitchen: (counts.kitchen || 0) + (counts.bar || 0) }
+  const badge = { orders: (counts.guest_orders || 0) + (counts.table_calls || 0), kitchen: (counts.kitchen || 0) + (counts.bar || 0), requests: waitingStore }
   const quiet = { border: 0, background: 'none', cursor: 'pointer', fontFamily: ds.fontDm, display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44, whiteSpace: 'nowrap', padding: 0 }
   const setupButton = canManage && !setup && <button type="button" style={{ ...quiet, color: ds.gray, fontSize: 13.5, fontWeight: 700 }} onClick={() => { setSetup(true); setErr('') }}><Settings size={15} aria-hidden="true" />Setup</button>
   return (
@@ -149,7 +153,9 @@ export default function RestaurantModule() {
       {active === 'kitchen' && <KitchenTab key={property.id} property={property} setErr={setErr} counts={counts} />}
       {active === 'prep' && <PrepTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
       {active === 'menu' && <MenuTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
-      {active === 'stock' && <StockTab key={property.id} property={property} canStock={canStock} setErr={setErr} />}
+      {active === 'requests' && canStock && <StoreRequestsTab key={property.id} property={property} setErr={setErr} onCount={setWaitingStore} />}
+      {active === 'asked' && canAsk && <AskedTab key={property.id} property={property} setErr={setErr} place={has('kitchen') ? 'kitchen' : 'bar'} canBoth={has('kitchen') && has('pos_cashier')} />}
+      {active === 'stock' && <StockTab key={property.id} property={property} canStock={canStock} canAsk={canAsk} setErr={setErr} />}
       {active === 'reports' && canStock && <StockReports key={property.id} property={property} setErr={setErr} />}
       {active === 'tables' && <TablesTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
       </>

@@ -39,6 +39,7 @@ SETTING_DEFAULTS: dict = {
     "staff_discount_limit_pct": 0,
     "hk_stock_location_id": None, "hk_default_supplies": [],
     "kitchen_stock_location_id": None, "bar_stock_location_id": None,
+    "store_stock_location_id": None,          # STOREREQ-1: the main store, where deliveries arrive first
 }
 _TIME = re.compile(r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
 _DEPOSIT_TYPES = ("percent", "fixed", "first_night")
@@ -274,7 +275,7 @@ def _clean_settings(body: dict) -> dict:
         if not isinstance(sd, dict) or any(k not in _OUTLETS or v not in ("sent", "paid") for k, v in sd.items()):
             raise _bad("For the kitchen and the bar, choose sent or paid.", "stock_deduct_on")
         out["stock_deduct_on"] = {**SETTING_DEFAULTS["stock_deduct_on"], **sd}
-    for key in ("hk_stock_location_id", "kitchen_stock_location_id", "bar_stock_location_id"):
+    for key in ("hk_stock_location_id", "kitchen_stock_location_id", "bar_stock_location_id", "store_stock_location_id"):
         if key in body:
             out[key] = str(body[key]) if body[key] else None
     if body.get("hk_default_supplies") is not None:
@@ -334,7 +335,7 @@ def update_settings(db, org_id: str, property_id: Any, body: dict) -> dict:
     current = ensure_settings(db, org_id, property_id)
     patch = _clean_settings(body)
     final = {**SETTING_DEFAULTS, **current, **patch}
-    for key in ("hk_stock_location_id", "kitchen_stock_location_id", "bar_stock_location_id"):
+    for key in ("hk_stock_location_id", "kitchen_stock_location_id", "bar_stock_location_id", "store_stock_location_id"):
         if final.get(key) and key in patch:
             try:
                 stock._location(db, org_id, final[key])

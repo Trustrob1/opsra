@@ -74,6 +74,7 @@ export default function HospitalitySettings({ property, canManage }) {
         hk_stock_location_id: f.hk_stock_location_id || null,
         kitchen_stock_location_id: f.kitchen_stock_location_id || null,
         bar_stock_location_id: f.bar_stock_location_id || null,
+        store_stock_location_id: f.store_stock_location_id || null,
         hk_default_supplies: (f.hk_default_supplies || []).filter((s) => Number(s.quantity) > 0).map((s) => ({ product_id: s.product_id, variant: s.variant || '', quantity: Number(s.quantity) })),
       }
       const keep = {}
@@ -184,6 +185,9 @@ export default function HospitalitySettings({ property, canManage }) {
               <option value="">Not set</option>{locs.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></div>
           <div><label style={lab} htmlFor="hs-bar">Bar stock comes from</label>
             <select id="hs-bar" style={inp} disabled={off} value={f.bar_stock_location_id || ''} onChange={(e) => set('bar_stock_location_id', e.target.value || null)}>
+              <option value="">Not set</option>{locs.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></div>
+          <div><label style={lab} htmlFor="hs-store">Main store (deliveries arrive here first)</label>
+            <select id="hs-store" style={inp} disabled={off} value={f.store_stock_location_id || ''} onChange={(e) => set('store_stock_location_id', e.target.value || null)}>
               <option value="">Not set</option>{locs.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></div>
         </div>
       </section>

@@ -77,6 +77,7 @@ class ItemEditIn(_Strict):
 
 class ItemReceiveIn(_Strict):
     point_id: Optional[UUID] = None             # into a sales point's own bar or kitchen
+    to_store: bool = False                      # STOREREQ-1: into the main store
     product_id: UUID
     quantity: Num
     unit: Optional[Literal["pcs", "g", "kg", "ml", "l", "pack"]] = None

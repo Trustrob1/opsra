@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { pill } from './tabPill'
+import { StoreReport } from './StoreRequests'
 import { card, lab, inp, btnP, btnG, disabled, nairaShort } from '../inventory/stockUi'
 import {
   getStockValue, getWastage, getStockTrail, getStocktakes, getReconciliation, getSalesPoints, startStocktake, getStocktake, saveStocktakeCounts, finishStocktake, cancelStocktake, hospError,
@@ -199,12 +200,13 @@ export function StockReports({ property, setErr }) {
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       <div role="tablist" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-        {[['value', 'Stock value'], ['wastage', 'Wastage'], ['recon', 'Reconciliation'], ['count', 'Stocktake']].map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={t === k} style={pill(t === k)} onClick={() => { setT(k); setErr('') }}>{l}</button>)}
+        {[['value', 'Stock value'], ['wastage', 'Wastage'], ['recon', 'Reconciliation'], ['count', 'Stocktake'], ['store', 'Store to kitchen']].map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={t === k} style={pill(t === k)} onClick={() => { setT(k); setErr('') }}>{l}</button>)}
       </div>
       {t === 'value' && <ValueTab key={property.id} property={property} setErr={setErr} />}
       {t === 'wastage' && <WastageTab key={property.id} property={property} setErr={setErr} />}
       {t === 'recon' && <ReconTab key={property.id} property={property} setErr={setErr} />}
       {t === 'count' && <StocktakeTab key={property.id} property={property} setErr={setErr} />}
+      {t === 'store' && <StoreReport key={property.id} property={property} setErr={setErr} />}
     </div>
   )
 }

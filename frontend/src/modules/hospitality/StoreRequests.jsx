@@ -1,0 +1,308 @@
+/**
+ * frontend/src/modules/hospitality/StoreRequests.jsx
+ * STOREREQ-1 - the kitchen and the bar ask the storekeeper for stock.
+ *   AskDialog       ask for items (kitchen: ingredients, bar: drinks)
+ *   MyRequests      what I asked for and what the store answered
+ *   StoreRequestsTab  the storekeeper's list: give all, give part, or decline with a reason
+ *   StoreReport     what was asked, given and declined (with Excel)
+ * Phone: cards and a bottom sheet. Laptop: tables and a side panel. Giving moves the stock at once; nobody approves.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { X, Download, Search } from 'lucide-react'
+import { ds } from '../../utils/ds'
+import { useIsMobile } from '../../hooks/useIsMobile'
+import { lab, inp, btnP, btnG, disabled, errBox, card } from '../inventory/stockUi'
+import { Dialog } from './BookingScreenParts'
+import { pill } from './tabPill'
+import { num } from './stockUnits'
+import { STATUS, unitsFor, natural, answerText, byRequest, giveMost, when } from './storeLogic'
+import {
+  getStoreStock, askStore, getStoreRequests, giveStoreLine, declineStoreLine, getStoreReport, getStoreReportFile, hospError,
+} from '../../services/hospitality.service'
+
+const tap = { minHeight: 44 }
+const small = { ...btnG, minHeight: 36, padding: '0 12px', fontSize: 13.5, display: 'inline-flex', alignItems: 'center', gap: 5 }
+const PLACE = { kitchen: 'Kitchen', bar: 'Bar' }
+const REASONS = ['Out of stock', 'Not today', 'Ask the manager']
+
+function Chip({ status }) {
+  const [text, bg, fg] = STATUS[status] || STATUS.waiting
+  return <span style={{ background: bg, color: fg, fontSize: 12.5, fontWeight: 700, borderRadius: 999, padding: '2px 10px', whiteSpace: 'nowrap' }}>{text}</span>
+}
+
+function Fail({ text }) { return text ? <div style={errBox} role="alert">{text}</div> : null }
+
+/* ------------------------------------------------------------------ ask */
+export function AskDialog({ property, place: first, canBoth, preset, onClose, onDone }) {
+  const phone = useIsMobile()
+  const [place, setPlace] = useState(first)
+  const [items, setItems] = useState(null)
+  const blank = (key, product) => ({ key, product_id: product?.product_id || '', qty: '', unit: product ? unitsFor(product)[0][0] : '' })
+  const [rows, setRows] = useState([])
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [fail, setFail] = useState('')
+  const next = useRef(2)
+  const kind = place === 'bar' ? 'drink' : 'ingredient'
+  useEffect(() => {
+    getStoreStock(property.id).then((all) => {
+      setItems(all)
+      const hit = preset ? all.find((i) => i.product_id === preset) : null
+      setRows([blank(1, hit)])
+    }).catch((e) => setFail(hospError(e)))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [property.id])
+  const choices = (items || []).filter((i) => i.kind === kind)
+  const find = (id) => items?.find((i) => i.product_id === id)
+  const change = (key, patch) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)))
+  const pick = (key, id) => { const it = find(id); change(key, { product_id: id, unit: it ? unitsFor(it)[0][0] : '' }) }
+  const switchPlace = (p) => { setPlace(p); setRows([blank(next.current++)]) }
+  const lines = rows.filter((r) => r.product_id && Number(r.qty) > 0).map((r) => ({ product_id: r.product_id, quantity: r.qty, unit: r.unit }))
+  const send = async () => {
+    setBusy(true); setFail('')
+    try { await askStore(property.id, { place, ...(note.trim() ? { note: note.trim() } : {}), lines }); onDone('Sent to the store. You will be told when they answer.') } catch (e) { setFail(hospError(e)); setBusy(false) }
+  }
+  return (
+    <Dialog title="Ask the store" onClose={onClose} phone={phone} width={560}>
+      <Fail text={fail} />
+      {canBoth && <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
+        {['kitchen', 'bar'].map((p) => <button key={p} type="button" role="tab" aria-selected={place === p} style={pill(place === p)} onClick={() => switchPlace(p)}>{PLACE[p]}</button>)}</div>}
+      {!items && !fail ? <div style={{ color: ds.gray }}>Loading…</div> : (
+        <div style={{ display: 'grid', gap: 10 }}>
+          {rows.map((r, n) => {
+            const it = find(r.product_id)
+            return (
+              <div key={r.key} style={{ border: `1px solid ${ds.border}`, borderRadius: 12, padding: 10, display: 'grid', gap: 8 }}>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <select aria-label={`Item ${n + 1}`} style={{ ...inp, ...tap, flex: 1, minWidth: 0 }} value={r.product_id} onChange={(e) => pick(r.key, e.target.value)}>
+                    <option value="">Choose an item</option>{choices.map((i) => <option key={i.product_id} value={i.product_id}>{i.label}</option>)}</select>
+                  {rows.length > 1 && <button type="button" aria-label={`Remove item ${n + 1}`} style={{ ...btnG, minWidth: 44, minHeight: 44, padding: 0 }} onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}><X size={16} /></button>}
+                </div>
+                {it && <>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input aria-label={`How many of item ${n + 1}`} inputMode="decimal" placeholder="How many" style={{ ...inp, ...tap, width: 120, boxSizing: 'border-box' }} value={r.qty} onChange={(e) => change(r.key, { qty: num(e.target.value, true) })} />
+                    <select aria-label={`Unit for item ${n + 1}`} style={{ ...inp, ...tap, width: 130 }} value={r.unit} onChange={(e) => change(r.key, { unit: e.target.value })}>
+                      {unitsFor(it).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+                  </div>
+                  <div style={{ fontSize: 13, color: ds.gray }}>{PLACE[place]} has {it.on_hand_label ?? 0}{it.unit === 'pcs' ? ' pcs' : ''}{it.store_label ? ` · Main store has ${it.store_label}` : ''}</div>
+                </>}
+              </div>)
+          })}
+          <button type="button" style={{ border: 0, background: 'none', color: ds.teal, fontWeight: 800, fontSize: 14, cursor: 'pointer', textAlign: 'left', minHeight: 40, fontFamily: ds.fontDm }} onClick={() => setRows((rs) => [...rs, blank(next.current++)])}>+ Add another item</button>
+          <div><label style={lab} htmlFor="ask-note">Note (optional)</label>
+            <input id="ask-note" style={{ ...inp, ...tap, width: '100%', boxSizing: 'border-box' }} maxLength={300} placeholder="e.g. For Saturday wedding, 120 guests" value={note} onChange={(e) => setNote(e.target.value)} /></div>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+            <button type="button" style={{ ...btnG, ...tap }} onClick={onClose}>Cancel</button>
+            <button type="button" style={disabled({ ...btnP, ...tap }, busy || lines.length === 0)} disabled={busy || lines.length === 0} onClick={send}>Send to the store</button></div>
+        </div>)}
+    </Dialog>)
+}
+
+/* ------------------------------------------------------------------ mine */
+function Lines({ lines, phone, showAnswer = true }) {
+  if (phone) {
+    return lines.map((l) => (
+      <div key={l.line_id} style={{ padding: '10px 0', borderTop: `1px solid ${ds.border}` }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><b style={{ color: ds.dark }}>{l.label}</b><Chip status={l.status} /></div>
+        <div style={{ color: ds.gray, fontSize: 13.5 }}>Asked {l.asked_label}{showAnswer ? ` · ${answerText(l)}` : ''}</div>
+      </div>))
+  }
+  return null
+}
+
+export function MyRequests({ property, setErr, reload = 0 }) {
+  const phone = useIsMobile()
+  const [d, setD] = useState(null)
+  useEffect(() => { getStoreRequests(property.id, 'mine').then(setD).catch((e) => setErr(hospError(e))) }, [property.id, reload, setErr])
+  if (!d) return <div style={{ color: ds.gray }}>Loading…</div>
+  if (d.items.length === 0) return <div style={{ ...card, color: ds.gray }}>You have not asked the store for anything yet.</div>
+  if (phone) {
+    return (
+      <div style={{ display: 'grid', gap: 10 }}>
+        {byRequest(d.items).map((r) => (
+          <div key={r.id} style={{ ...card, padding: 12 }}>
+            <div style={{ fontSize: 13, color: ds.gray, marginBottom: 2 }}>{PLACE[r.place]} · {when(r.asked_at)}{r.note ? ` · ${r.note}` : ''}</div>
+            <Lines lines={r.lines} phone />
+          </div>))}
+      </div>)
+  }
+  const grid = 'minmax(140px,1.2fr) 90px minmax(200px,2fr) 110px 130px'
+  return (
+    <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: grid, gap: 12, padding: '10px 16px', background: '#F6F7FA', color: ds.gray, fontSize: 12.5, fontWeight: 700 }}><span>Item</span><span>Asked</span><span>Answer</span><span>Status</span><span>When</span></div>
+      {d.items.map((l) => (
+        <div key={l.line_id} style={{ display: 'grid', gridTemplateColumns: grid, gap: 12, padding: '11px 16px', borderTop: `1px solid ${ds.border}`, alignItems: 'center', fontSize: 14.5 }}>
+          <b>{l.label}</b><span>{l.asked_label}</span><span style={{ color: ds.gray }}>{l.status === 'waiting' ? '' : answerText(l)}</span><span><Chip status={l.status} /></span><span style={{ color: ds.gray }}>{when(l.asked_at)}</span>
+        </div>))}
+    </div>)
+}
+
+/* ------------------------------------------------------------------ storekeeper */
+function GivePanel({ property, line, phone, onClose, onDone }) {
+  const [q, u] = natural(giveMost(line), line.unit)
+  const [qty, setQty] = useState(q)
+  const [unit, setUnit] = useState(u)
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [fail, setFail] = useState('')
+  const units = unitsFor(line)
+  const go = async (fn, text) => { setBusy(true); setFail(''); try { await fn(); onDone(text) } catch (e) { setFail(hospError(e)); setBusy(false) } }
+  const canGive = Number(qty) > 0 && line.main_has !== 0
+  const body = (
+    <div style={{ display: 'grid', gap: 12 }}>
+      <Fail text={fail} />
+      <div style={{ display: 'flex', gap: 10 }}>
+        <div style={{ flex: 1, background: '#F6F7FA', borderRadius: 10, padding: 10 }}><div style={{ color: ds.gray, fontSize: 12.5 }}>Asked</div><b>{line.asked_label}</b></div>
+        <div style={{ flex: 1, background: '#F6F7FA', borderRadius: 10, padding: 10 }}><div style={{ color: ds.gray, fontSize: 12.5 }}>Main store has</div><b style={{ color: line.main_has === 0 ? '#B42318' : ds.dark }}>{line.main_has_label ?? 'Not set'}</b></div>
+      </div>
+      {line.note && <div style={{ fontSize: 13.5, color: ds.gray }}>Note: {line.note}</div>}
+      <div><label style={lab} htmlFor="gv-q">How much to give</label>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <input id="gv-q" inputMode="decimal" style={{ ...inp, ...tap, width: 130, boxSizing: 'border-box' }} value={qty} onChange={(e) => setQty(num(e.target.value, true))} />
+          <select aria-label="Unit" style={{ ...inp, ...tap, width: 130 }} value={unit} onChange={(e) => setUnit(e.target.value)}>{units.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div></div>
+      <button type="button" style={disabled({ ...btnP, ...tap }, busy || !canGive)} disabled={busy || !canGive}
+        onClick={() => go(() => giveStoreLine(property.id, line.line_id, { quantity: qty, unit }), `Gave ${qty} ${unit === 'pack' ? 'pack' : unit} of ${line.label} to the ${PLACE[line.place].toLowerCase()}.`)}>Give {qty || '…'} {unit} to the {PLACE[line.place].toLowerCase()}</button>
+      <div style={{ fontSize: 13, fontWeight: 700, color: ds.gray }}>Or decline, and say why</div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{REASONS.map((r) => <button key={r} type="button" style={pill(reason === r)} onClick={() => setReason(r)}>{r}</button>)}</div>
+      <input aria-label="Reason" style={{ ...inp, ...tap, width: '100%', boxSizing: 'border-box' }} maxLength={200} placeholder="Reason" value={reason} onChange={(e) => setReason(e.target.value)} />
+      <button type="button" style={disabled({ ...btnG, ...tap }, busy || !reason.trim())} disabled={busy || !reason.trim()}
+        onClick={() => go(() => declineStoreLine(property.id, line.line_id, reason.trim()), `Declined ${line.label}.`)}>Decline</button>
+    </div>)
+  if (phone) return <Dialog title={`${line.label} for the ${PLACE[line.place].toLowerCase()}`} subtitle={`${line.asked_by || 'Someone'} · ${when(line.asked_at)}`} onClose={onClose} phone width={460}>{body}</Dialog>
+  return (
+    <div style={{ ...card, padding: 18, width: 360, flex: 'none', position: 'sticky', top: 8 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start', marginBottom: 12 }}>
+        <div><div style={{ fontSize: 18, fontWeight: 800, color: ds.dark }}>{line.label} for the {PLACE[line.place].toLowerCase()}</div><div style={{ color: ds.gray, fontSize: 13 }}>{line.asked_by || 'Someone'} · {when(line.asked_at)}</div></div>
+        <button type="button" aria-label="Close" style={{ ...btnG, minWidth: 36, minHeight: 36, padding: 0 }} onClick={onClose}><X size={16} /></button></div>
+      {body}
+    </div>)
+}
+
+export function StoreRequestsTab({ property, setErr, onCount }) {
+  const phone = useIsMobile()
+  const [scope, setScope] = useState('open')
+  const [d, setD] = useState(null)
+  const [pick, setPick] = useState(null)
+  const [msg, setMsg] = useState('')
+  const [busy, setBusy] = useState('')
+  const load = useCallback(() => getStoreRequests(property.id, scope).then((x) => { setD(x); onCount?.(x.waiting) }).catch((e) => setErr(hospError(e))), [property.id, scope, setErr, onCount])
+  useEffect(() => { setD(null); load() }, [load])
+  useEffect(() => { const t = setInterval(load, 20000); return () => clearInterval(t) }, [load])
+  const done = (text) => { setPick(null); setErr(''); setMsg(text); load() }
+  const quick = async (l) => {
+    setBusy(l.line_id); setErr('')
+    try { await giveStoreLine(property.id, l.line_id, {}); done(`Gave ${l.asked_label} of ${l.label} to the ${PLACE[l.place].toLowerCase()}.`) } catch (e) { setErr(hospError(e)) } finally { setBusy('') }
+  }
+  const list = (d?.items || []).filter((l) => scope === 'all' || l.status === 'waiting')
+  const live = pick && list.find((l) => l.line_id === pick)
+  const enough = (l) => l.main_has !== null && l.main_has >= l.asked
+  const grid = 'minmax(130px,1.2fr) 90px 120px minmax(140px,1.2fr) 90px 150px'
+  const act = (l) => (l.status !== 'waiting' ? <Chip status={l.status} /> : (
+    <span style={{ display: 'inline-flex', gap: 6 }}>
+      {enough(l) && <button type="button" style={disabled({ ...btnP, minHeight: 36, padding: '0 14px', fontSize: 13.5 }, busy === l.line_id)} disabled={busy === l.line_id} onClick={(e) => { e.stopPropagation(); quick(l) }}>Give</button>}
+      <button type="button" style={small} onClick={(e) => { e.stopPropagation(); setPick(l.line_id) }}>{enough(l) ? 'Other' : 'Answer'}</button></span>))
+  return (
+    <div style={{ display: 'grid', gap: 12 }}>
+      <div role="tablist" style={{ display: 'flex', gap: 6 }}>
+        {[['open', `Open${d?.waiting ? ` (${d.waiting})` : ''}`], ['all', 'Recent']].map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={scope === k} style={pill(scope === k)} onClick={() => { setScope(k); setPick(null); setMsg('') }}>{l}</button>)}</div>
+      {msg && <div role="status" style={{ color: ds.tealDark, fontSize: 14 }}>{msg}</div>}
+      {!d ? <div style={{ color: ds.gray }}>Loading…</div> : (
+        <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
+          <div style={{ flex: 1, minWidth: 0 }}>
+            {list.length === 0 && <div style={{ ...card, color: ds.gray }}>{scope === 'open' ? 'Nothing is waiting. The kitchen and the bar ask here.' : 'Nothing in the last two weeks.'}</div>}
+            {phone ? (
+              <div style={{ display: 'grid', gap: 10 }}>
+                {list.map((l) => (
+                  <div key={l.line_id} style={{ ...card, padding: 12 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><b style={{ color: ds.dark, fontSize: 16 }}>{l.label}</b>{l.status !== 'waiting' && <Chip status={l.status} />}</div>
+                    <div style={{ color: ds.gray, fontSize: 13.5, margin: '2px 0 8px' }}>Asked {l.asked_label}{l.main_has_label ? ` · Store has ` : ''}{l.main_has_label ? <span style={{ color: l.main_has < l.asked ? '#B42318' : ds.gray, fontWeight: 700 }}>{l.main_has_label}</span> : ''}<br />{PLACE[l.place]} · {l.asked_by || 'Someone'} · {when(l.asked_at)}{l.note ? ` · ${l.note}` : ''}{l.status !== 'waiting' ? ` · ${answerText(l)}` : ''}</div>
+                    {l.status === 'waiting' && <div style={{ display: 'flex', gap: 8 }}>{enough(l) && <button type="button" style={{ ...btnP, ...tap, flex: 1 }} disabled={busy === l.line_id} onClick={() => quick(l)}>Give {l.asked_label}</button>}<button type="button" style={{ ...btnG, ...tap, flex: 1 }} onClick={() => setPick(l.line_id)}>{enough(l) ? 'Give less or decline' : 'Answer'}</button></div>}
+                  </div>))}
+              </div>
+            ) : list.length > 0 && (
+              <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
+                <div style={{ display: 'grid', gridTemplateColumns: grid, gap: 12, padding: '10px 16px', background: '#F6F7FA', color: ds.gray, fontSize: 12.5, fontWeight: 700 }}><span>Item</span><span>Asked</span><span>Main store has</span><span>From</span><span>When</span><span /></div>
+                {list.map((l) => (
+                  <div key={l.line_id} role="button" tabIndex={0} onClick={() => l.status === 'waiting' && setPick(l.line_id)} onKeyDown={(e) => { if (e.key === 'Enter' && l.status === 'waiting') setPick(l.line_id) }}
+                    style={{ display: 'grid', gridTemplateColumns: grid, gap: 12, padding: '10px 16px', borderTop: `1px solid ${ds.border}`, alignItems: 'center', fontSize: 14.5, cursor: l.status === 'waiting' ? 'pointer' : 'default', background: pick === l.line_id ? '#F6F9FF' : '#fff' }}>
+                    <b>{l.label}</b><span>{l.asked_label}</span>
+                    <span style={{ color: l.main_has !== null && l.main_has < l.asked ? '#B42318' : ds.dark, fontWeight: l.main_has !== null && l.main_has < l.asked ? 700 : 400 }}>{l.main_has_label ?? '—'}</span>
+                    <span style={{ color: ds.gray }}>{PLACE[l.place]} · {l.asked_by || '—'}</span><span style={{ color: ds.gray }}>{when(l.asked_at)}</span>
+                    <span style={{ display: 'flex', justifyContent: 'flex-end' }}>{act(l)}</span>
+                  </div>))}
+              </div>)}
+          </div>
+          {!phone && live && live.status === 'waiting' && <GivePanel key={live.line_id} property={property} line={live} phone={false} onClose={() => setPick(null)} onDone={done} />}
+        </div>)}
+      {phone && live && live.status === 'waiting' && <GivePanel key={live.line_id} property={property} line={live} phone onClose={() => setPick(null)} onDone={done} />}
+    </div>)
+}
+
+/* ------------------------------------------------------------------ report */
+export function StoreReport({ property, setErr }) {
+  const phone = useIsMobile()
+  const [days, setDays] = useState(7)
+  const [d, setD] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [q, setQ] = useState('')
+  useEffect(() => { setD(null); getStoreReport(property.id, days).then(setD).catch((e) => setErr(hospError(e))) }, [property.id, days, setErr])
+  const download = async () => {
+    setBusy(true)
+    try {
+      const blob = await getStoreReportFile(property.id, days)
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a'); a.href = url; a.download = 'store-to-kitchen.xlsx'; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url)
+    } catch (e) { setErr(hospError(e)) } finally { setBusy(false) }
+  }
+  const rows = (d?.items || []).filter((l) => !q.trim() || `${l.label} ${l.asked_by || ''} ${l.answered_by || ''}`.toLowerCase().includes(q.trim().toLowerCase()))
+  const t = d?.totals
+  const grid = 'minmax(130px,1.2fr) 90px 90px 110px 110px 120px 110px'
+  return (
+    <div style={{ display: 'grid', gap: 12 }}>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div role="tablist" style={{ display: 'flex', gap: 6 }}>{[[1, 'Today'], [7, 'Week'], [30, 'Month']].map(([n, l]) => <button key={n} type="button" role="tab" aria-selected={days === n} style={pill(days === n)} onClick={() => setDays(n)}>{l}</button>)}</div>
+        <div style={{ position: 'relative', flex: '1 1 200px', minWidth: 0 }}>
+          <Search size={16} aria-hidden="true" color={ds.gray} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)' }} />
+          <input aria-label="Find an item or a person" placeholder="Find an item or a person" value={q} maxLength={60} onChange={(e) => setQ(e.target.value)} style={{ ...inp, width: '100%', minHeight: 38, boxSizing: 'border-box', paddingLeft: 36 }} /></div>
+        <button type="button" style={disabled({ ...small, minHeight: 40 }, busy || !d)} disabled={busy || !d} onClick={download}><Download size={15} aria-hidden="true" />Download as Excel</button>
+      </div>
+      {!d ? <div style={{ color: ds.gray }}>Loading…</div> : (
+        <>
+          <div style={{ display: 'grid', gridTemplateColumns: `repeat(${phone ? 2 : 4}, 1fr)`, gap: 10 }}>
+            {[['Asked', t.asked], ['Given', t.given], ['Declined', t.declined], ['Waiting', t.waiting]].map(([l, n]) => (
+              <div key={l} style={{ ...card, padding: 12, textAlign: 'center' }}><div style={{ fontSize: 24, fontWeight: 800, color: l === 'Declined' && n ? '#B42318' : ds.dark }}>{n}</div><div style={{ color: ds.gray, fontSize: 13 }}>{l}</div></div>))}
+          </div>
+          {rows.length === 0 ? <div style={{ ...card, color: ds.gray }}>Nothing was asked in this time.</div> : phone ? (
+            <div style={{ display: 'grid', gap: 8 }}>
+              {rows.map((l) => (
+                <div key={l.line_id} style={{ ...card, padding: 12 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><b>{l.label}</b><Chip status={l.status} /></div>
+                  <div style={{ color: ds.gray, fontSize: 13.5 }}>Asked {l.asked_label} · Given {l.given_label}<br />{PLACE[l.place]} · {l.asked_by || '—'} · {when(l.asked_at)}{l.status !== 'waiting' ? ` · ${answerText(l)}` : ''}</div>
+                </div>))}
+            </div>
+          ) : (
+            <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: grid, gap: 12, padding: '10px 16px', background: '#F6F7FA', color: ds.gray, fontSize: 12.5, fontWeight: 700 }}><span>Item</span><span>Asked</span><span>Given</span><span>Asked by</span><span>Given by</span><span>Status</span><span>When</span></div>
+              {rows.map((l) => (
+                <div key={l.line_id} style={{ display: 'grid', gridTemplateColumns: grid, gap: 12, padding: '10px 16px', borderTop: `1px solid ${ds.border}`, alignItems: 'center', fontSize: 14.5 }}>
+                  <b>{l.label}</b><span>{l.asked_label}</span><span>{l.given_label}</span><span style={{ color: ds.gray }}>{l.asked_by || '—'}</span><span style={{ color: ds.gray }}>{l.answered_by || (l.status === 'waiting' ? '' : '—')}</span><span><Chip status={l.status} /></span><span style={{ color: ds.gray }}>{when(l.asked_at)}</span>
+                </div>))}
+            </div>)}
+        </>)}
+    </div>)
+}
+
+
+/** The kitchen's (or bar's) own tab: ask the store, and see the answers. */
+export function AskedTab({ property, setErr, place, canBoth }) {
+  const [open, setOpen] = useState(false)
+  const [msg, setMsg] = useState('')
+  const [n, setN] = useState(0)
+  return (
+    <div style={{ display: 'grid', gap: 12 }}>
+      <div style={{ display: 'flex', justifyContent: 'flex-end' }}><button type="button" style={{ ...btnP, ...tap, display: 'inline-flex', alignItems: 'center', gap: 6 }} onClick={() => { setMsg(''); setOpen(true) }}>Ask the store</button></div>
+      {msg && <div role="status" style={{ color: ds.tealDark, fontSize: 14 }}>{msg}</div>}
+      <MyRequests property={property} setErr={setErr} reload={n} />
+      {open && <AskDialog property={property} place={place} canBoth={canBoth} onClose={() => setOpen(false)} onDone={(t) => { setOpen(false); setErr(''); setMsg(t); setN((x) => x + 1) }} />}
+    </div>)
+}

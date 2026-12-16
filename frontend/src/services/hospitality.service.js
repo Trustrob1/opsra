@@ -268,6 +268,15 @@ export const doneGuestCall  = (cid) => api.post(`/api/v1/hospitality/guest-calls
 
 // HOSP-9d - counts for tab badges and sound alerts, and the Order history list
 export const getPending      = (pid) => api.get(`/api/v1/hospitality/properties/${pid}/pending`).then(d)
+
+// STOREREQ-1: the kitchen and the bar ask the storekeeper for stock
+export const getStoreStock       = (id) => api.get(`${P(id)}/store-stock`).then(d)
+export const askStore            = (id, body) => api.post(`${P(id)}/store-requests`, body).then(d)
+export const getStoreRequests    = (id, scope = 'open', days = 14) => api.get(`${P(id)}/store-requests`, { params: { scope, days } }).then(d)
+export const giveStoreLine       = (id, line, body) => api.post(`${P(id)}/store-requests/lines/${line}/give`, body).then(d)
+export const declineStoreLine    = (id, line, reason) => api.post(`${P(id)}/store-requests/lines/${line}/decline`, { reason }).then(d)
+export const getStoreReport      = (id, days = 7) => api.get(`${P(id)}/store-report`, { params: { days } }).then(d)
+export const getStoreReportFile  = (id, days = 7) => api.get(`${P(id)}/store-report.xlsx`, { params: { days }, responseType: 'blob' }).then((r) => r.data)
 export const getOrderHistory = (pid, params) => api.get(`/api/v1/hospitality/properties/${pid}/order-history`, { params }).then(d)
 
 // BOOKING-FLOW-1: several rooms, payment, discount limit and manager approval (backend: routers/hospitality_booking_flow.py)

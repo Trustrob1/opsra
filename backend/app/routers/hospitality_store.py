@@ -1,0 +1,116 @@
+"""
+backend/app/routers/hospitality_store.py
+STOREREQ-1 - the kitchen and the bar ask the storekeeper for stock.
+
+  POST /hospitality/properties/{id}/store-requests                     ask (kitchen or bar job)
+  GET  /hospitality/properties/{id}/store-requests?scope=open|mine|all  open and all: storekeeper and managers; mine: the asker
+  POST /hospitality/properties/{id}/store-requests/lines/{line}/give    all or part of one item
+  POST /hospitality/properties/{id}/store-requests/lines/{line}/decline with a reason
+  GET  /hospitality/properties/{id}/store-stock                         what the main store and the kitchen or bar hold
+  GET  /hospitality/properties/{id}/store-report?days=   and   .../store-report.xlsx?days=
+
+S1/S2: org_id only from get_current_org; every id is checked against the org in the service.
+"""
+from __future__ import annotations
+
+from typing import List, Literal, Optional, Union
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query, Response
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.database import get_supabase
+from app.dependencies import get_current_org
+from app.models.common import ok
+from app.routers.hospitality import _deny, _fail
+from app.routers.hospitality_reservations import _org_id, _perms, _user_id
+from app.routers.hospitality_restaurant import can_kitchen, can_stock
+from app.services import hospitality_service as hosp
+from app.services import plan_gate_service as plan_gate
+from app.services import store_request_service as store
+
+router = APIRouter(dependencies=[Depends(plan_gate.require("hospitality"))])
+
+Num = Union[int, float, str]
+
+
+class _Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class AskLine(_Strict):
+    product_id: UUID
+    quantity: Num
+    unit: Optional[Literal["pcs", "g", "kg", "ml", "l", "pack"]] = None
+
+
+class AskIn(_Strict):
+    place: Literal["kitchen", "bar"]
+    note: Optional[str] = Field(None, max_length=300)
+    lines: List[AskLine] = Field(..., min_length=1, max_length=30)
+
+
+class GiveIn(_Strict):
+    quantity: Optional[Num] = None          # empty = all of it
+    unit: Optional[Literal["pcs", "g", "kg", "ml", "l", "pack"]] = None
+
+
+class DeclineIn(_Strict):
+    reason: str = Field(..., min_length=1, max_length=200)
+
+
+def can_ask(org: dict) -> bool:
+    return can_kitchen(org) or _perms(org).get("pos_cashier") is True
+
+
+def _call(allowed: bool, fn, *a, **kw):
+    if not allowed:
+        return _deny()
+    try:
+        return ok(data=fn(*a, **kw))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/properties/{property_id}/store-requests")
+def ask(property_id: UUID, body: AskIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _call(can_ask(org), store.ask, db, _org_id(org), _user_id(org), property_id, body.model_dump(mode="json"))
+
+
+@router.get("/hospitality/properties/{property_id}/store-requests")
+def requests_list(property_id: UUID, scope: Literal["open", "mine", "all"] = Query("open"), days: int = Query(14, ge=1, le=90),
+                  db=Depends(get_supabase), org=Depends(get_current_org)):
+    allowed = can_ask(org) if scope == "mine" else can_stock(org)
+    return _call(allowed, store.list_requests, db, _org_id(org), _user_id(org), property_id, scope, can_stock(org), days)
+
+
+@router.post("/hospitality/properties/{property_id}/store-requests/lines/{line_id}/give")
+def give(property_id: UUID, line_id: UUID, body: GiveIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _call(can_stock(org), store.give, db, _org_id(org), _user_id(org), property_id, line_id, body.model_dump(mode="json"))
+
+
+@router.post("/hospitality/properties/{property_id}/store-requests/lines/{line_id}/decline")
+def decline(property_id: UUID, line_id: UUID, body: DeclineIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _call(can_stock(org), store.decline, db, _org_id(org), _user_id(org), property_id, line_id, body.reason)
+
+
+@router.get("/hospitality/properties/{property_id}/store-stock")
+def store_stock(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _call(can_stock(org) or can_ask(org), store.store_stock, db, _org_id(org), property_id)      # the asker sees what the store holds
+
+
+@router.get("/hospitality/properties/{property_id}/store-report")
+def store_report(property_id: UUID, days: int = Query(7, ge=1, le=366), db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _call(can_stock(org), store.report, db, _org_id(org), property_id, days)
+
+
+@router.get("/hospitality/properties/{property_id}/store-report.xlsx")
+def store_report_xlsx(property_id: UUID, days: int = Query(7, ge=1, le=366), db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_stock(org):
+        return _deny()
+    try:
+        data = store.report_xlsx(db, _org_id(org), property_id, days)
+    except hosp.HospError as e:
+        return _fail(e)
+    return Response(content=data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="store-to-kitchen.xlsx"'})

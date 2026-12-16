@@ -9,6 +9,7 @@ import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { lab, inp, btnP, btnG, disabled, errBox, naira } from '../inventory/stockUi'
 import { QuietTabs, Drop, Radios } from './toolbarUi'
+import { pill } from './tabPill'
 import { Dialog } from './BookingScreenParts'
 import { Dot, Pager, ListFrame, RowMenu } from './listUi'
 import { headRow, bodyRow, clip } from './listStyles'
@@ -17,9 +18,10 @@ import { amount, averageAfter } from './kitchenLogic'
 import { UNIT_CHOICES, num } from './stockUnits'
 import { ExpiryPanel, PackFields } from './StockExtras'
 import { TrailPanel } from './StockReports'
+import { AskDialog } from './StoreRequests'
 import { packBody, packFromItem, emptyPack } from './stockPack'
 import {
-  getStockItems, createStockItem, receiveStockItem, updateStockItem, archiveStockItem, restoreStockItem, getSalesPoints, moveStock, hospError,
+  getStockItems, createStockItem, receiveStockItem, updateStockItem, archiveStockItem, restoreStockItem, getSalesPoints, moveStock, getStoreStock, hospError,
 } from '../../services/hospitality.service'
 
 const tap = { minHeight: 44 }
@@ -132,23 +134,32 @@ function EditItem({ item, phone, onClose, onDone }) {
 }
 
 function Receive({ property, item, point, phone, onClose, onDone }) {
+  const [dest, setDest] = useState(point ? 'place' : null)            // 'store' (the main store gets deliveries first) or 'place' (straight to the kitchen or bar); null while asking
+  useEffect(() => { if (point) return; getStoreStock(property.id).then((all) => setDest(all.some((x) => x.store_on_hand !== null && x.store_on_hand !== undefined) ? 'store' : 'place')).catch(() => setDest('place')) }, [property.id, point])
   const [a, setA] = useState({ qty: '', unit: item.pack_size ? 'pack' : UNIT_CHOICES[item.unit][0][0], cost: '', expiry: '', ref: '' })
   const [busy, setBusy] = useState(false)
   const [fail, setFail] = useState('')
   const unitName = a.unit === 'pack' ? item.pack_name : unitsFor(item).find(([v]) => v === a.unit)?.[1]
-  const off = busy || !Number(a.qty) || (item.track_expiry && !a.expiry)
+  const off = busy || !dest || !Number(a.qty) || (item.track_expiry && !a.expiry)
   const avg = averageAfter(item, a.qty, a.unit, a.cost)       // KITCHEN-1: shown before saving; the database does the same sum
   const per = (c) => `${naira(Math.round(c[0] * 100) / 100)}${c[1] ? ` per ${c[1]}` : ' each'}`
   const save = async () => {
     setBusy(true); setFail('')
     try {
-      await receiveStockItem(property.id, { ...(point ? { point_id: point.id } : {}), product_id: item.product_id, quantity: a.qty, unit: a.unit, ...(a.cost ? { unit_cost: a.cost, cost_unit: a.unit } : {}), ...(item.track_expiry ? { expiry_date: a.expiry, ...(a.ref.trim() ? { batch_ref: a.ref.trim() } : {}) } : {}) })
-      onDone(`Added ${a.qty} ${a.unit === 'pack' ? item.pack_name : a.unit} to ${item.label}.`)
+      await receiveStockItem(property.id, { ...(point ? { point_id: point.id } : {}), ...(dest === 'store' ? { to_store: true } : {}), product_id: item.product_id, quantity: a.qty, unit: a.unit, ...(a.cost ? { unit_cost: a.cost, cost_unit: a.unit } : {}), ...(item.track_expiry ? { expiry_date: a.expiry, ...(a.ref.trim() ? { batch_ref: a.ref.trim() } : {}) } : {}) })
+      onDone(`Added ${a.qty} ${a.unit === 'pack' ? item.pack_name : a.unit} to ${item.label}${dest === 'store' ? ' in the main store' : ''}.`)
     } catch (e) { setFail(hospError(e)); setBusy(false) }
   }
   return (
     <Dialog title={`Add stock: ${item.label}`} subtitle={`${qtyLabel(item)} now${point ? ` at ${point.name}` : ''}`} onClose={onClose} phone={phone}>
       <Fail text={fail} />
+      {!point && dest && (
+        <div style={{ marginBottom: 12 }}>
+          <div style={lab}>Put it in</div>
+          <div role="tablist" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            {[['store', 'Main store'], ['place', item.kind === 'drink' ? 'Bar' : 'Kitchen']].map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={dest === k} style={pill(dest === k)} onClick={() => setDest(k)}>{l}</button>)}</div>
+          {dest === 'store' && <div style={{ color: ds.gray, fontSize: 13, marginTop: 6 }}>The {item.kind === 'drink' ? 'bar' : 'kitchen'} gets it when it asks the store.</div>}
+        </div>)}
       <div style={rows}>
         <div style={{ width: 140 }}><label style={lab} htmlFor="ra">How many received</label>
           <input id="ra" inputMode="decimal" style={{ ...inp, ...tap, width: '100%', boxSizing: 'border-box' }} value={a.qty} onChange={(e) => setA({ ...a, qty: num(e.target.value, true) })} /></div>
@@ -216,7 +227,7 @@ function ArchiveItem({ item, phone, onClose, onDone }) {
     </Dialog>)
 }
 
-export default function StockTab({ property, canStock, setErr }) {
+export default function StockTab({ property, canStock, canAsk = false, setErr }) {
   const phone = useIsMobile()
   const [items, setItems] = useState(null)
   const [chip, setChip] = useState('all')
@@ -230,8 +241,12 @@ export default function StockTab({ property, canStock, setErr }) {
   const [win, setWin] = useState(null)                  // { type, item?, back? }
   const [msg, setMsg] = useState('')
   const [bump, setBump] = useState(0)
+  const [atStore, setAtStore] = useState({})            // product id -> what the main store holds (storekeeper and managers)
   useEffect(() => { getSalesPoints(property.id).then((d) => setOwnPoints((d?.points || []).filter((p) => p.drinks_source === 'own' || p.food_source === 'own'))).catch(() => setOwnPoints([])) }, [property.id])
-  const load = useCallback(() => { getStockItems(property.id, undefined, view === 'archived', at || null).then(setItems).catch((e) => setErr(hospError(e))) }, [property.id, setErr, view, at])
+  const load = useCallback(() => {
+    getStockItems(property.id, undefined, view === 'archived', at || null).then(setItems).catch((e) => setErr(hospError(e)))
+    if (canStock && !at) getStoreStock(property.id).then((all) => setAtStore(Object.fromEntries(all.filter((x) => x.store_label).map((x) => [x.product_id, x.store_label])))).catch(() => setAtStore({}))
+  }, [property.id, setErr, view, at, canStock])
   useEffect(() => { load() }, [load])
   const refresh = () => { setBump((n) => n + 1); load() }
   const done = (text) => { setWin(null); setErr(''); setMsg(text); refresh() }
@@ -247,6 +262,7 @@ export default function StockTab({ property, canStock, setErr }) {
   const worth = shown.reduce((n, i) => n + (i.value || 0), 0)
   const missing = [...new Set(all.filter((i) => !i.place_set).map((i) => i.place))]
   const grid = `minmax(160px,1fr) 100px minmax(170px,220px) ${costs ? '110px 110px ' : ''}170px`
+  const sub = (i) => [packLine(i), atStore[i.product_id] ? `Main store ${atStore[i.product_id]}` : ''].filter(Boolean).join(' · ')
   const menuFor = (i) => {
     if (!canStock) return []
     if (view === 'archived') return [{ key: 'restore', label: 'Restore', icon: <RotateCcw size={15} />, run: () => restoreStockItem(i.product_id).then(() => done(`${i.label} is back in use.`)).catch((e) => setErr(hospError(e))) }]
@@ -257,6 +273,7 @@ export default function StockTab({ property, canStock, setErr }) {
       { key: 'archive', label: 'Archive', icon: <Archive size={15} />, run: () => setWin({ type: 'archive', item: i }) }]
   }
   const canAdd = (i) => canStock && view === 'active' && i.place_set && !i.prepared   // prepared food is added on the Prep tab
+  const askButton = (i) => <button type="button" style={small} onClick={(e) => { e.stopPropagation(); setWin({ type: 'ask', item: i }) }}>Ask</button>
   const addButton = (i) => <button type="button" style={small} onClick={(e) => { e.stopPropagation(); setWin({ type: 'add', item: i }) }}><Plus size={14} aria-hidden="true" />Add stock</button>
   const chips = [['all', 'All', all.length], ['drink', 'Drinks'], ['ingredient', 'Ingredients'], ['low', 'Low or out', all.filter((i) => i.low).length]]
   return (
@@ -278,6 +295,7 @@ export default function StockTab({ property, canStock, setErr }) {
           <Drop label={view === 'active' ? 'In use' : 'Archived'} active={view === 'archived'} width={180}>
             {(close) => <Radios name="Which items" value={view} items={[['active', 'In use'], ['archived', 'Archived']]} onChange={(v) => { if (v !== view) { setItems(null); change(setView)(v) } close() }} />}
           </Drop>)}
+        {canAsk && !at && <button type="button" style={{ ...btnP, minHeight: 36, display: 'inline-flex', alignItems: 'center', gap: 6 }} onClick={() => setWin({ type: 'ask' })}>Ask the store</button>}
         {canStock && !at && <button type="button" style={{ ...btnP, minHeight: 36, display: 'inline-flex', alignItems: 'center', gap: 6 }} onClick={() => setWin({ type: 'new' })}><Plus size={16} aria-hidden="true" />New item</button>}
       </div>
       {msg && <div role="status" style={{ color: ds.tealDark, fontSize: 14 }}>{msg}</div>}
@@ -296,21 +314,23 @@ export default function StockTab({ property, canStock, setErr }) {
               return phone ? (
                 <div key={i.product_id} {...events} style={{ padding: '10px 12px', borderBottom: `1px solid ${ds.border}` }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 700, color: ds.dark, fontSize: 14 }}>{i.label}</div><div style={{ color: ds.gray, fontSize: 12.5 }}>{[KIND_LABEL[i.kind], packLine(i)].filter(Boolean).join(' · ')}</div></div>
+                    <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 700, color: ds.dark, fontSize: 14 }}>{i.label}</div><div style={{ color: ds.gray, fontSize: 12.5 }}>{[KIND_LABEL[i.kind], sub(i)].filter(Boolean).join(' · ')}</div></div>
                     <div style={{ textAlign: 'right' }}><div style={{ fontWeight: 700, color: ds.dark, fontSize: 14 }}>{qtyLabel(i)}</div>{level(i)}</div>
                     <RowMenu label={`More for ${i.label}`} items={menuFor(i)} buttonStyle={dots} />
                   </div>
                   {on && canAdd(i) && <div style={{ marginTop: 8 }}>{addButton(i)}</div>}
+                  {canAsk && view === 'active' && !at && !i.prepared && <div style={{ marginTop: 8 }}>{askButton(i)}</div>}
                 </div>
               ) : (
                 <div key={i.product_id} {...events} style={{ ...bodyRow(grid, 46), background: on ? '#F6F9FF' : '#fff' }}>
-                  <span style={{ minWidth: 0 }}><span style={{ ...clip, display: 'block', fontWeight: 700 }}>{i.label}</span>{packLine(i) && <span style={{ ...clip, display: 'block', fontSize: 12, color: ds.gray }}>{packLine(i)}</span>}</span>
+                  <span style={{ minWidth: 0 }}><span style={{ ...clip, display: 'block', fontWeight: 700 }}>{i.label}</span>{sub(i) && <span style={{ ...clip, display: 'block', fontSize: 12, color: ds.gray }}>{sub(i)}</span>}</span>
                   <span style={{ color: ds.gray }}>{KIND_LABEL[i.kind]}</span>
                   <span style={{ display: 'flex', gap: 10, alignItems: 'center' }}><strong>{qtyLabel(i)}</strong>{level(i)}</span>
                   {costs && <><span style={{ textAlign: 'right', color: ds.gray }}>{cost ? `${naira(cost[0])}${cost[1] ? ` / ${cost[1]}` : ''}` : '—'}</span>
                     <span style={{ textAlign: 'right' }}>{i.value === null || i.value === undefined ? '—' : naira(i.value)}</span></>}
                   <span style={{ display: 'flex', justifyContent: 'flex-end', gap: 4, alignItems: 'center' }}>
                     {on && canAdd(i) && addButton(i)}
+                    {canAsk && view === 'active' && !at && !i.prepared && askButton(i)}
                     <RowMenu label={`More for ${i.label}`} items={menuFor(i)} buttonStyle={{ ...dots, color: on ? ds.dark : '#C0C6D0' }} />
                   </span>
                 </div>)
@@ -320,6 +340,7 @@ export default function StockTab({ property, canStock, setErr }) {
             {costs && <span style={{ marginRight: 12 }}>{chip === 'all' && !q.trim() ? 'Stock worth' : 'Worth of these'} <strong style={{ color: ds.dark }}>{naira(worth)}</strong></span>}
           </Pager>
         </ListFrame>)}
+      {win?.type === 'ask' && <AskDialog property={property} place={win.item?.kind === 'drink' ? 'bar' : 'kitchen'} canBoth preset={win.item?.product_id} onClose={() => setWin(null)} onDone={done} />}
       {win?.type === 'new' && <NewItem property={property} phone={phone} onClose={() => setWin(null)} onDone={done} />}
       {win?.type === 'add' && <Receive property={property} item={win.item} point={point} phone={phone} onClose={() => setWin(null)} onDone={done} />}
       {win?.type === 'edit' && <EditItem item={win.item} phone={phone} onClose={() => setWin(null)} onDone={done} />}

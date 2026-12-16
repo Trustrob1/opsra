@@ -147,6 +147,17 @@ def require_place(db, org_id: str, property_id: Any, kind: str) -> str:
     return loc
 
 
+def main_store(db, org_id: str, property_id: Any) -> str:
+    """STOREREQ-1: the main store. The one chosen in the hotel settings, else the stock place named 'Main store'."""
+    chosen = hosp.get_settings(db, org_id, property_id).get("store_stock_location_id")
+    if chosen:
+        return str(chosen)
+    for r in rs._rows(db.table("stock_locations").select("id, name, is_active").eq("org_id", org_id).execute()):
+        if r.get("is_active", True) and "main store" in str(r.get("name") or "").lower():
+            return str(r["id"])
+    raise hosp._bad("Choose the main store in the hotel settings first.", "store_stock_location_id")
+
+
 def _stock_rows(db, org_id: str, columns: str, product_ids: list) -> list:
     """stock_items rows for any number of products (asked for 150 at a time, so the request never gets too long)."""
     ids, out = [str(p) for p in product_ids], []
@@ -286,6 +297,8 @@ def receive_item(db, org_id: str, user_id: Optional[str], property_id: Any, body
         loc = _own(db, org_id, property_id, body["point_id"]).get(m["kind"])
         if not loc:
             raise hosp._bad("That sales point does not keep this kind of stock itself.", "point_id")
+    elif body.get("to_store"):
+        loc = main_store(db, org_id, property_id)        # STOREREQ-1: deliveries arrive at the main store first
     else:
         loc = require_place(db, org_id, property_id, m["kind"])
     unit_in = body.get("unit") or m["unit"]
