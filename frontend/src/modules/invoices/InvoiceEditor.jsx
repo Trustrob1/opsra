@@ -340,12 +340,13 @@ export default function InvoiceEditor({ docId: startId = null, initial = null, o
             ) : revising ? (
               <div style={{ display: 'flex', gap: 10, width: '100%', flexWrap: 'wrap', alignItems: 'center' }}>
                 <span style={{ color: ds.dark, fontSize: 14, flexBasis: '100%' }}>
-                  {TYPE_LABEL[kind]} {doc.number} will be voided and a copy opens for you to correct and issue again.
+                  {TYPE_LABEL[kind]} {doc.number} will be voided. You can edit the items, quantities and prices on the next screen.
                 </span>
-                <input style={{ ...inp, flex: 1, minWidth: 200 }} autoFocus maxLength={200} placeholder="What needs changing? (optional) e.g. wrong size"
-                  value={reviseReason} onChange={(e) => setReviseReason(e.target.value)} aria-label="Reason for revising" />
+                <label htmlFor="revise-reason" style={{ color: ds.dark, fontSize: 13, fontWeight: 600, flexBasis: '100%', marginBottom: -4 }}>Reason for revising</label>
+                <input id="revise-reason" style={{ ...inp, flex: 1, minWidth: 200 }} autoFocus required maxLength={200} placeholder="e.g. Wrong price"
+                  value={reviseReason} onChange={(e) => setReviseReason(e.target.value)} />
                 <button type="button" style={btnG} onClick={() => { setRevising(false); setReviseReason('') }}>Keep it</button>
-                <button type="button" style={disabled(btnP, !!busy)} disabled={!!busy} onClick={onRevise}>{busy === 'revise' ? 'Revising…' : 'Revise'}</button>
+                <button type="button" style={disabled(btnP, !!busy || !reviseReason.trim())} disabled={!!busy || !reviseReason.trim()} onClick={onRevise}>{busy === 'revise' ? 'Revising…' : 'Continue to edit'}</button>
               </div>
             ) : (
               <>

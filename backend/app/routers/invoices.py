@@ -119,7 +119,7 @@ class DocPatch(_DocFields):
 
 
 class ReviseIn(_Strict):   # REVISE-1
-    reason: Optional[str] = Field(None, max_length=200)
+    reason: str = Field(..., min_length=1, max_length=200, pattern=r"\S")
 
 
 class RepRegionsIn(_Strict):   # REVISE-1: {user_id: region or null}
@@ -689,12 +689,12 @@ async def void_doc(doc_id: UUID, body: VoidIn, org: dict = Depends(require_admin
 
 
 @router.post("/invoices/{doc_id}/revise", status_code=201, dependencies=_OWN_DOC)
-async def revise_doc(doc_id: UUID, body: Optional[ReviseIn] = None, org: dict = Depends(get_current_org),
+async def revise_doc(doc_id: UUID, body: ReviseIn, org: dict = Depends(get_current_org),
                      db=Depends(get_supabase)):
     """REVISE-1: the maker (or a manager) voids an unpaid issued document and gets an editable copy to issue again."""
     org_id, user_id = _ids(org)
     try:
-        return ok(inv.revise(db, org_id, user_id, str(doc_id), body.reason if body else None))
+        return ok(inv.revise(db, org_id, user_id, str(doc_id), body.reason))
     except inv.InvoiceError as e:
         return _fail(e)
 
