@@ -69,6 +69,13 @@ const HERO_STEPS = [
   ["₦18,500 added to the bill", "Ready for checkout"],
 ];
 
+const STRIP_ICONS = [
+  "M2 20V8a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12M2 17h20M4 10V4a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v6M12 6v4",
+  "M3 2v7a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6a2 2 0 0 0 2 2h3zm0 0v7",
+  "M8 22h8M12 11v11M19 3l-7 8-7-8z",
+  "M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18zM6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2M10 6h4M10 10h4M10 14h4M10 18h4",
+  "M15.5 7.5l2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4M21 2l-9.6 9.6M13 15.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0z",
+];
 const STRIP = ["Hotels", "Restaurants", "Bars and lounges", "Serviced apartments", "Shortlets"];
 
 const GATHER = [
@@ -301,7 +308,7 @@ export default function HospitalityLandingPage() {
           <div className="hl-wrap hl-strip-row">
             <p className="hl-eyebrow">Built for</p>
             <div className="hl-aud">
-              {STRIP.map((s) => <span key={s}>{s}</span>)}
+              {STRIP.map((s, i) => <span key={s}><svg className="hl-aud-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={STRIP_ICONS[i]} /></svg>{s}</span>)}
             </div>
           </div>
         </section>
