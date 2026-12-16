@@ -12,6 +12,7 @@
  * IMAGES (frontend/public/images). A photo slot is hidden until its file exists, then shows the photo.
  *   Drop a file with the exact name in frontend/public/images and it appears. Suggested ratios in brackets (the CSS crops with object-fit).
  *   hospitality-hero-desktop.jpg      Opsra screenshot shown on the hero monitor (about 2:1, cropped from the left top)
+ *   hospitality-checkout.jpg [16:9]   guest paying at the front desk (section "Know where every naira goes"; people left, clear space right)
  *   hospitality-hero-phone.jpg        Opsra screenshot shown on the hero iPhone (about 1:1.92)
  *   hospitality-rooms.jpg [3:2]       hotel room, made up
  *   hospitality-kitchen.jpg [3:2]     chef plating food
@@ -46,13 +47,6 @@ const ICONS = {
   stock: <path d="M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8" />,
   bill: <path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6" />,
 };
-function Icon({ name }) {
-  return (
-    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      {ICONS[name]}
-    </svg>
-  );
-}
 
 // A photo slot: shows the photo when the file exists, otherwise nothing (the CSS closes the gap).
 function Photo({ slot, alt, className = "" }) {
@@ -77,27 +71,19 @@ const HERO_STEPS = [
 
 const STRIP = ["Hotels", "Restaurants", "Bars and lounges", "Serviced apartments", "Shortlets"];
 
-const SCATTER = [
-  ["Bookings", "in a notebook"],
-  ["Room status", "in someone's head"],
-  ["Orders", "on paper"],
-  ["Stock", "in the store book"],
-  ["Bills", "in the till"],
+const GATHER = [
+  ["Bookings", "in a notebook", "New booking", "Room 204, 3 nights"],
+  ["Room status", "in someone's head", "Room is ready", "Cleaned and inspected"],
+  ["Orders", "on paper", "Dinner ordered", "Sent to the kitchen"],
+  ["Stock", "in the store book", "Stock updated", "2 drinks deducted"],
+  ["Bills", "in the till", "Bill settled", "₦258,500 paid"],
 ];
 
-const RECORD = [
-  ["booking", "blue", "Booking", "Confirmed, 2 nights"],
-  ["room", "green", "Room", "Cleaned and ready"],
-  ["order", "orange", "Order", "Dinner sent to the kitchen"],
-  ["stock", "purple", "Stock", "Ingredients deducted"],
-  ["bill", "red", "Bill", "Charged to the room"],
-];
-
-const CONTROL = [
-  ["rooms", "blue", "Hotel room, made up", "Photo: hotel room, made up", "ROOMS", "Every room, accounted for", "Bookings, check-ins and bills match up."],
-  ["kitchen", "green", "Chef plating a dish", "Photo: chef plating jollof rice", "KITCHEN", "Every dish, costed", "Recipes show what each plate really costs."],
-  ["bar", "orange", "Hotel bar shelves", "Photo: bar shelves or stockroom", "STORE", "Every bottle, counted", "Stock moves are recorded, so gaps show."],
-  ["billing", "purple", "Guest paying at reception", "Photo: reception, guest paying", "BILLING", "Every charge, on the bill", "Room and restaurant charges meet on one folio."],
+const BILL = [
+  ["Rooms", "Room 204, 3 nights", "₦240,000"],
+  ["Kitchen", "Grilled fish", "₦18,500"],
+  ["Store", "2 drinks from the bar", "₦9,000"],
+  ["Billing", "Laundry", "₦6,500"],
 ];
 
 const BOTTLES = [
@@ -176,6 +162,25 @@ export default function HospitalityLandingPage() {
 
   const demo = waHref(SALES_WA, DEMO_MSG);
   const cur = TABS.find((t) => t[0] === tab) || TABS[0];
+
+  // The section animations wait until the visitor scrolls to them.
+  useEffect(() => {
+    const els = document.querySelectorAll(".hl-anim");
+    if (!("IntersectionObserver" in window)) {
+      els.forEach((el) => el.classList.add("hl-in"));
+      return undefined;
+    }
+    const io = new IntersectionObserver((entries) => {
+      entries.forEach((e) => {
+        if (e.isIntersecting) {
+          e.target.classList.add("hl-in");
+          io.unobserve(e.target);
+        }
+      });
+    }, { threshold: 0.25 });
+    els.forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, []);
 
   useEffect(() => {
     const prevTitle = document.title;
@@ -307,43 +312,56 @@ export default function HospitalityLandingPage() {
         <section className="hl-wrap hl-sec" id="product">
           <p className="hl-eyebrow hl-blue">One place</p>
           <h2 className="hl-h2 hl-wide">Your business shouldn't live in five places.</h2>
-          <div className="hl-band">
-            <div className="hl-scatter">
-              {SCATTER.map(([a, b], i) => (
-                <div key={a} className={`hl-scat hl-scat-${i}`}><b>{a}</b><span>{b}</span></div>
-              ))}
-            </div>
-            <svg className="hl-arrow" viewBox="0 0 64 24" aria-hidden="true"><path d="M2 12h54M48 5l8 7-8 7" fill="none" stroke="#2467e3" strokeWidth="2" strokeDasharray="4 4" strokeLinecap="round" /></svg>
-            <div className="hl-record">
-              <div className="hl-rec-head"><b>Room 204</b><span>Checked in</span></div>
-              {RECORD.map(([ic, tone, t, s]) => (
-                <div className="hl-rec-row" key={t}>
-                  <i className={`hl-ic hl-t-${tone}`}><Icon name={ic} /></i>
-                  <div><b>{t}</b><small>{s}</small></div>
-                  <em aria-hidden="true">✓</em>
+          <div className="hl-anim hl-gather">
+            {GATHER.map(([a, b], i) => (
+              <div key={a} className={`hl-gchip hl-gchip-${i}`}><b>{a}</b><small>{b}</small></div>
+            ))}
+            <div className="hl-grec">
+              <div className="hl-grec-head"><b>Room 204</b><span>All in one place</span></div>
+              {GATHER.map(([, , t, x], i) => (
+                <div key={t} className={`hl-grow hl-grow-${i}`}>
+                  <i aria-hidden="true">✓</i>
+                  <div><b>{t}</b><small>{x}</small></div>
                 </div>
               ))}
-              <p className="hl-rec-foot">One record. Everything in it.</p>
             </div>
           </div>
           <p className="hl-charge">You stay in charge. Opsra shows you what's happening.</p>
         </section>
 
-        {/* ---------------- CONTROL ---------------- */}
-        <section className="hl-wrap hl-sec">
-          <h2 className="hl-h2 hl-wide">Know where every naira goes.</h2>
-          <ul className="hl-swipe hl-ctl">
-            {CONTROL.map(([slot, tone, alt, label, ey, h, p]) => (
-              <li className="hl-ccard" key={slot}>
-                <Photo slot={slot} alt={alt} label={label} tone={tone} className="hl-r32" />
-                <div className="hl-ccard-body">
-                  <p className={`hl-eyebrow hl-c-${tone}`}>{ey}</p>
-                  <h3>{h}</h3>
-                  <p>{p}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
+        {/* ---------------- MONEY ---------------- */}
+        <section className="hl-wrap hl-sec hl-anim hl-money">
+          <div className="hl-money-head">
+            <div>
+              <p className="hl-eyebrow hl-blue">Your money</p>
+              <h2 className="hl-h2">Know where every naira goes.</h2>
+            </div>
+            <div className="hl-money-tags">
+              {BILL.map(([tag], i) => <span key={tag} className={`hl-mtag hl-mtag-${i}`}>{tag}</span>)}
+            </div>
+          </div>
+          <div className="hl-money-stage">
+            <div className="hl-money-photo">
+              <img src="/images/hospitality-checkout.jpg" alt="A guest paying by card at a hotel front desk" width="1672" height="941" loading="lazy" />
+            </div>
+            <div className="hl-bill">
+              <h3>Guest bill</h3>
+              <p>Mr Ade, Room 204</p>
+              {BILL.map(([tag, d, a], i) => (
+                <div key={tag} className={`hl-bline hl-bline-${i}`}><span>{d}</span><b>{a}</b></div>
+              ))}
+              <div className="hl-btotal"><span>Total</span><b>₦274,000</b></div>
+              <div className="hl-bpaid">✓ Paid in full</div>
+            </div>
+            <div className="hl-bflag">
+              <i aria-hidden="true">!</i>
+              <div>
+                <b>₦45,000 from last night hasn't been paid</b>
+                <small>Room 112 checked out at 7:52am with food and drinks still on the bill.</small>
+              </div>
+            </div>
+          </div>
+          <p className="hl-money-note">Illustrative figures.</p>
         </section>
 
         {/* ---------------- DARK: BOTTLES ---------------- */}
