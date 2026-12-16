@@ -327,3 +327,45 @@
 @media (max-width:820px){
   .hl .hl-steps li,.hl .hl-scatter,.hl .hl-record{flex:none}
 }
+
+/* ---- HOSP-LANDING-4: hero animation (guest taps, the order appears); on phones the devices sit between headline and subheading ---- */
+.hl .hl-hero-grid{grid-template-areas:"title devices" "copy devices";grid-template-rows:auto auto;align-content:center;row-gap:0}
+.hl .hl-hero-grid>h1{grid-area:title;align-self:end;margin:0}
+.hl .hl-hero-grid>.hl-hero-copy{grid-area:copy;align-self:start;padding-top:24px}
+.hl .hl-hero-grid>.hl-hero-copy>.hl-lede{margin-top:0}
+.hl .hl-devices{grid-area:devices}
+.hl .hl-tap{position:absolute;z-index:2;left:50%;top:31%;width:9cqw;height:9cqw;margin:-4.5cqw 0 0 -4.5cqw;box-sizing:border-box;border-radius:50%;background:rgba(36,103,227,.45);border:.6cqw solid #2467E3;opacity:0;pointer-events:none;animation:hl-tap 10s infinite}
+@keyframes hl-tap{0%,5%{opacity:0;transform:scale(.4)}9%{opacity:1;transform:scale(1)}16%{opacity:0;transform:scale(2)}100%{opacity:0}}
+.hl .hl-dot{position:absolute;z-index:3;width:2.6cqw;height:2.6cqw;margin:-1.3cqw 0 0 -1.3cqw;border-radius:50%;background:#4F8BFF;box-shadow:0 0 0 1.1cqw rgba(79,139,255,.25),0 0 4.5cqw 1.6cqw rgba(79,139,255,.6);opacity:0;pointer-events:none;animation:hl-fly 10s linear infinite}
+@keyframes hl-fly{0%,12%{opacity:0;left:84%;top:47%}13.7%{opacity:1;left:83.0%;top:33.0%}15.4%{opacity:1;left:80.3%;top:21.8%}17.1%{opacity:1;left:76.0%;top:13.2%}18.8%{opacity:1;left:70.6%;top:7.3%}20.5%{opacity:1;left:64.1%;top:4.0%}22.2%{opacity:1;left:57.0%;top:3.4%}23.9%{opacity:1;left:49.5%;top:5.4%}25.6%{opacity:1;left:41.8%;top:10.0%}27.3%{opacity:1;left:34.2%;top:17.2%}29%{opacity:1;left:27.0%;top:27.0%}33%,100%{opacity:0;left:27%;top:27%}}
+.hl .hl-toasts{position:absolute;z-index:4;left:5%;top:19%;display:flex;flex-direction:column;gap:1.7cqw;pointer-events:none}
+.hl .hl-toast{display:flex;align-items:center;gap:1.9cqw;width:max-content;background:#fff;color:#17171A;border-radius:1.6cqw;padding:1.7cqw 2.6cqw 1.7cqw 1.7cqw;box-shadow:0 16px 36px rgba(0,0,0,.45);opacity:0}
+.hl .hl-toast i{width:5.4cqw;height:5.4cqw;flex-shrink:0;border-radius:1.3cqw;display:flex;align-items:center;justify-content:center;font-style:normal;font-weight:600;font-size:2.5cqw;color:#fff}
+.hl .hl-toast b{display:block;font-size:max(11px,2.25cqw);font-weight:600;line-height:1.25}
+.hl .hl-toast small{display:block;font-size:max(10px,1.9cqw);color:#6B6B73;line-height:1.25;margin-top:2px}
+.hl .hl-toast1 i{background:#E08A2E}.hl .hl-toast2 i{background:#2467E3}.hl .hl-toast3 i{background:#1C9B5E}
+.hl .hl-toast1{animation:hl-t1 10s infinite}.hl .hl-toast2{animation:hl-t2 10s infinite}.hl .hl-toast3{animation:hl-t3 10s infinite}
+@keyframes hl-t1{0%,29%{opacity:0;transform:translateY(14px)}34%,93%{opacity:1;transform:none}98%,100%{opacity:0}}
+@keyframes hl-t2{0%,49%{opacity:0;transform:translateY(14px)}54%,93%{opacity:1;transform:none}98%,100%{opacity:0}}
+@keyframes hl-t3{0%,69%{opacity:0;transform:translateY(14px)}74%,93%{opacity:1;transform:none}98%,100%{opacity:0}}
+@media (max-width:980px){
+  .hl .hl-hero-grid{grid-template-areas:"title" "devices" "copy"}
+  .hl .hl-hero-grid>h1{align-self:auto}
+}
+@media (max-width:820px){
+  .hl .hl-hero-grid{gap:14px 0;padding-top:26px}
+  .hl .hl-hero-grid>.hl-hero-copy{padding-top:4px}
+  .hl .hl-toasts{display:grid;left:8px;right:8px;top:auto;bottom:0;gap:0}
+  .hl .hl-toast{grid-area:1/1;width:auto;gap:12px;border-radius:12px;padding:11px}
+  .hl .hl-toast i{width:36px;height:36px;border-radius:9px;font-size:16px}
+  .hl .hl-toast b{font-size:14px}.hl .hl-toast small{font-size:12px}
+  .hl .hl-toast1{animation-name:hl-m1}.hl .hl-toast2{animation-name:hl-m2}.hl .hl-toast3{animation-name:hl-m3}
+}
+@keyframes hl-m1{0%,29%{opacity:0;transform:translateY(16px)}33%,48%{opacity:1;transform:none}51%,100%{opacity:0;transform:translateY(-10px)}}
+@keyframes hl-m2{0%,51%{opacity:0;transform:translateY(16px)}55%,70%{opacity:1;transform:none}73%,100%{opacity:0;transform:translateY(-10px)}}
+@keyframes hl-m3{0%,73%{opacity:0;transform:translateY(16px)}77%,94%{opacity:1;transform:none}98%,100%{opacity:0;transform:translateY(-10px)}}
+@media (prefers-reduced-motion:reduce){
+  .hl .hl-tap,.hl .hl-dot{display:none}
+  .hl .hl-toast{animation:none}
+  .hl .hl-toast3{opacity:1}
+}

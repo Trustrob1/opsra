@@ -68,6 +68,13 @@ const GUEST = [
   ["Live kitchen orders", "See what's being prepared, what's ready and what's running late, in the kitchen and at the bar."],
 ];
 
+// The hero animation: a guest orders on the phone and these three updates follow.
+const HERO_STEPS = [
+  ["New order from Room 204", "Grilled fish and 2 drinks"],
+  ["Kitchen is preparing it", "Stock updated"],
+  ["₦18,500 added to the bill", "Ready for checkout"],
+];
+
 const STRIP = ["Hotels", "Restaurants", "Bars and lounges", "Serviced apartments", "Shortlets"];
 
 const SCATTER = [
@@ -249,8 +256,8 @@ export default function HospitalityLandingPage() {
         </header>
 
         <div className="hl-wrap hl-hero-grid">
+          <h1>Run your hotel or shortlet from booking to checkout.</h1>
           <div className="hl-hero-copy">
-            <h1>Run your hotel or shortlet from booking to checkout.</h1>
             <p className="hl-lede">Take reservations, manage rooms and housekeeping, serve food and drinks, control stock and collect payments, all on one platform.</p>
             <div className="hl-cta-row">
               <a className="hl-btn hl-btn-blue" href={demo} target="_blank" rel="noopener noreferrer">Book a demo</a>
@@ -268,9 +275,19 @@ export default function HospitalityLandingPage() {
             </div>
             <div className="hl-phone">
               <i className="hl-phone-island" />
+              <i className="hl-tap" aria-hidden="true" />
               <div className="hl-phone-screen">
                 <img src={IMG("hero-phone")} alt="Opsra guest page with food, laundry, car wash and housekeeping options" width="485" height="931" />
               </div>
+            </div>
+            <i className="hl-dot" aria-hidden="true" />
+            <div className="hl-toasts" aria-hidden="true">
+              {HERO_STEPS.map(([t, sub], i) => (
+                <div key={t} className={`hl-toast hl-toast${i + 1}`}>
+                  <i>{i + 1}</i>
+                  <span><b>{t}</b><small>{sub}</small></span>
+                </div>
+              ))}
             </div>
           </div>
         </div>
