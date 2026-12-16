@@ -19,7 +19,7 @@ export default function DepartmentForm({ setup, department, onClose, onSaved }) 
   const [titles, setTitles] = useState(d?.job_titles || [])
   const [areas, setAreas] = useState((d?.areas || []).join(', '))
   const [shifts, setShifts] = useState(d?.shifts || [])
-  const [group, setGroup] = useState(d?.cost_group || '')
+  const [group] = useState(d?.cost_group || '')
   const [branch, setBranch] = useState(d?.property_id || '')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -99,9 +99,8 @@ export default function DepartmentForm({ setup, department, onClose, onSaved }) 
         </div>
       </div>
 
-      <Field label="Where they work (separate with commas)"><input style={inp} value={areas} onChange={(e) => setAreas(e.target.value)} placeholder="Restaurant, Poolside bar, Kitchen" /></Field>
+      <Field label="Where they work (separate with commas)"><input style={inp} value={areas} onChange={(e) => setAreas(e.target.value)} placeholder={setup.properties.length > 0 ? 'Restaurant, Poolside bar, Kitchen' : 'Showroom, Warehouse, Office'} /></Field>
       <div style={two(isMobile)}>
-        <Field label="Accounts cost group"><select style={inp} value={group} onChange={(e) => setGroup(e.target.value)}><option value="">Not set</option>{setup.cost_groups.map((g) => <option key={g} value={g}>{g}</option>)}</select></Field>
         {setup.properties.length > 0 && <Field label="Branch"><select style={inp} value={branch} onChange={(e) => setBranch(e.target.value)}><option value="">All branches</option>{setup.properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></Field>}
       </div>
       {d && <button type="button" style={{ ...btnG, alignSelf: 'start', color: '#B42318' }} onClick={() => { if (window.confirm(`Close ${d.name}? Its history stays.`)) send({ is_active: false }) }}>Close this department</button>}

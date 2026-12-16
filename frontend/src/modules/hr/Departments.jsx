@@ -98,7 +98,6 @@ export default function Departments({ setup, onChanged, onSeePeople }) {
               {current.areas.length ? <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', padding: '0 16px 12px' }}>{current.areas.map((a) => <span key={a} style={{ border: `1px solid ${ds.border}`, borderRadius: 999, padding: '4px 12px', fontSize: 13, fontWeight: 600 }}>{a}</span>)}</div> : <Empty>Not set.</Empty>}
             </Block>
             {current.teams.length > 0 && <Block title="Teams"><div style={{ padding: '0 16px 12px', fontSize: 13.5 }}>{current.teams.join(', ')}</div></Block>}
-            <Row><span style={{ color: ds.gray }}>Accounts cost group</span><b>{current.cost_group || '—'}</b></Row>
             {setup.properties.length > 0 && <Row><span style={{ color: ds.gray }}>Branch</span><b>{setup.properties.find((p) => p.id === current.property_id)?.name || 'All branches'}</b></Row>}
           </div>
         )}

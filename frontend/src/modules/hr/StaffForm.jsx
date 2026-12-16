@@ -8,6 +8,9 @@ import * as admin from '../../services/admin.service'
 import { createStaff, updateStaff, linkStaffLogin, hrError } from '../../services/hr.service'
 import { TYPES, personBody, two } from './hrLogic'
 
+const REQ = (t) => <>{t} <span style={{ color: '#C0392B' }} title="Required">*</span></>
+const OPT = (t) => <>{t} <span style={{ textTransform: 'none', letterSpacing: 0, fontWeight: 500, color: ds.gray }}>(optional)</span></>
+
 const blank = { full_name: '', phone: '', department_id: '', team: '', job_title: '', property_id: '', other_property_ids: [], employment_type: 'full_time',
   start_date: '', date_of_birth: '', home_address: '', next_of_kin_name: '', next_of_kin_phone: '', guarantor_name: '', guarantor_phone: '' }
 
@@ -71,25 +74,25 @@ export default function StaffForm({ setup, person, loginOnly, loginFirst, onClos
       </>}>
       <ErrorBox>{err}</ErrorBox>
       {!loginOnly && <>
-        <div style={two(isMobile)}>{text('full_name', 'Full name', { maxLength: 120 })}{text('phone', 'Phone', { maxLength: 30, inputMode: 'tel' })}</div>
+        <div style={two(isMobile)}>{text('full_name', REQ('Full name'), { maxLength: 120 })}{text('phone', OPT('Phone'), { maxLength: 30, inputMode: 'tel' })}</div>
         <div style={two(isMobile)}>
-          <Field label="Department">
+          <Field label={OPT('Department')}>
             <select style={inp} value={f.department_id || ''} onChange={(e) => setF((x) => ({ ...x, department_id: e.target.value, team: '' }))}>
               <option value="">Not set</option>
               {setup.departments.filter((d) => d.is_active).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
             </select>
           </Field>
-          <Field label="Job title">
+          <Field label={OPT('Job title')}>
             <input style={inp} list="hr-job-titles" value={f.job_title || ''} onChange={set('job_title')} maxLength={80} />
             <datalist id="hr-job-titles">{(dept?.job_titles || []).map((t) => <option key={t.name} value={t.name} />)}</datalist>
           </Field>
         </div>
-        {teams.length > 0 && select('team', 'Team', [['', 'No team'], ...teams.map((t) => [t.name, t.name])])}
-        <div style={two(isMobile)}>{text('start_date', 'Start date', { type: 'date' })}{select('employment_type', 'Works as', person ? [['', 'Not set'], ...TYPES] : TYPES)}</div>
-        {branches.length > 0 && select('property_id', 'Main branch', [['', 'Not set'], ...branches.map((p) => [p.id, p.name])])}
+        {teams.length > 0 && select('team', OPT('Team'), [['', 'No team'], ...teams.map((t) => [t.name, t.name])])}
+        <div style={two(isMobile)}>{text('start_date', OPT('Start date'), { type: 'date' })}{select('employment_type', OPT('Works as'), person ? [['', 'Not set'], ...TYPES] : TYPES)}</div>
+        {branches.length > 0 && select('property_id', OPT('Main branch'), [['', 'Not set'], ...branches.map((p) => [p.id, p.name])])}
         {branches.length > 1 && (
           <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
-            <legend style={{ fontSize: 11, fontWeight: 600, color: ds.gray, textTransform: 'uppercase', letterSpacing: '.5px' }}>Can also work at</legend>
+            <legend style={{ fontSize: 11, fontWeight: 600, color: ds.gray, textTransform: 'uppercase', letterSpacing: '.5px' }}>Can also work at <span style={{ textTransform: 'none', letterSpacing: 0, fontWeight: 500 }}>(optional)</span></legend>
             {branches.filter((p) => p.id !== f.property_id).map((p) => (
               <label key={p.id} style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 34, fontSize: 14 }}>
                 <input type="checkbox" checked={(f.other_property_ids || []).includes(p.id)}
@@ -99,9 +102,9 @@ export default function StaffForm({ setup, person, loginOnly, loginFirst, onClos
             ))}
           </fieldset>
         )}
-        <div style={two(isMobile)}>{text('date_of_birth', 'Date of birth', { type: 'date' })}{text('home_address', 'Home address', { maxLength: 200 })}</div>
-        <div style={two(isMobile)}>{text('next_of_kin_name', 'Next of kin', { maxLength: 120 })}{text('next_of_kin_phone', 'Next of kin phone', { maxLength: 30, inputMode: 'tel' })}</div>
-        <div style={two(isMobile)}>{text('guarantor_name', 'Guarantor', { maxLength: 120 })}{text('guarantor_phone', 'Guarantor phone', { maxLength: 30, inputMode: 'tel' })}</div>
+        <div style={two(isMobile)}>{text('date_of_birth', OPT('Date of birth'), { type: 'date' })}{text('home_address', OPT('Home address'), { maxLength: 200 })}</div>
+        <div style={two(isMobile)}>{text('next_of_kin_name', OPT('Next of kin'), { maxLength: 120 })}{text('next_of_kin_phone', OPT('Next of kin phone'), { maxLength: 30, inputMode: 'tel' })}</div>
+        <div style={two(isMobile)}>{text('guarantor_name', OPT('Guarantor'), { maxLength: 120 })}{text('guarantor_phone', OPT('Guarantor phone'), { maxLength: 30, inputMode: 'tel' })}</div>
       </>}
       {canLogin && (
         <div style={{ border: `1px solid ${ds.border}`, borderRadius: 12, padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -112,10 +115,10 @@ export default function StaffForm({ setup, person, loginOnly, loginFirst, onClos
           )}
           {!login.on && <span style={{ fontSize: 13, color: ds.gray }}>Leave this off for people who only need to be on the staff list. They don’t count as users.</span>}
           {login.on && <>
-            <Field label="Email for signing in"><input style={inp} type="email" autoComplete="off" value={login.email} onChange={(e) => setLogin((l) => ({ ...l, email: e.target.value }))} /></Field>
+            <Field label={REQ('Email for signing in')}><input style={inp} type="email" autoComplete="off" value={login.email} onChange={(e) => setLogin((l) => ({ ...l, email: e.target.value }))} /></Field>
             <div style={two(isMobile)}>
-              <Field label="First password"><input style={inp} type="password" autoComplete="new-password" value={login.password} onChange={(e) => setLogin((l) => ({ ...l, password: e.target.value }))} /></Field>
-              <Field label="Role (what they can open)">
+              <Field label={REQ('First password (8 or more characters)')}><input style={inp} type="password" autoComplete="new-password" value={login.password} onChange={(e) => setLogin((l) => ({ ...l, password: e.target.value }))} /></Field>
+              <Field label={REQ('Role (what they can open)')}>
                 <select style={inp} value={roleId} onChange={(e) => setLogin((l) => ({ ...l, role_id: e.target.value }))}>
                   <option value="">Choose</option>
                   {setup.roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
