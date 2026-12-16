@@ -518,3 +518,7 @@
 .hl .hl-strip .hl-aud span{display:inline-flex;align-items:center;gap:8px}
 .hl .hl-aud-ic{width:18px;height:18px;flex:none;color:#6C9BF5}
 @media (min-width:1100px){.hl .hl-strip .hl-aud{flex:1 1 auto;display:flex;flex-wrap:nowrap;justify-content:space-between;gap:16px}}
+/* HOSP-LANDING-11: warm sand band behind the money section */
+.hl .hl-money.hl-sec{background:#F5EFE4;box-shadow:0 0 0 100vmax #F5EFE4;clip-path:inset(0 -100vmax);padding-top:80px;padding-bottom:80px;margin-top:64px}
+@media (max-width:820px){.hl .hl-money.hl-sec{padding-top:44px;padding-bottom:44px;margin-top:36px}}
+.hl .hl-money + .hl-dark{margin-top:0}
