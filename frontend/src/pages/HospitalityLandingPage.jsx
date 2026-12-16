@@ -3,15 +3,16 @@
  * HOSP-LANDING-1 — public landing page for Opsra's hospitality product (hotels, restaurants, bars, serviced apartments, shortlets).
  * Registered in App.jsx at `/hospitality`. Standalone page (no AppShell, no staff auth).
  * Styles: HospitalityLandingPage.css, scoped under `.hl`, every class prefixed `hl-`.
- * Look follows /business and /chioma: indigo hero, Hanken Grotesk, pastel cards, dark section, indigo CTA band.
+ * Look (HOSP-LANDING-2): charcoal hero with the product on a monitor and an iPhone (drawn in CSS), Hanken Grotesk, neutral cards, squared buttons.
  * Design source: the Claude Design canvas "Opsra Hospitality: Landing page design" (desktop + two mobile boards).
  *
  * THINGS TRUST EDITS (all at the top of this file):
  *   SALES_WA   international format, digits only. The demo form and every "Book a demo" button open WhatsApp to this number.
  *
- * IMAGES (frontend/public/images). Every photo slot below shows a labelled empty frame until its file exists, then shows the photo.
+ * IMAGES (frontend/public/images). A photo slot is hidden until its file exists, then shows the photo.
  *   Drop a file with the exact name in frontend/public/images and it appears. Suggested ratios in brackets (the CSS crops with object-fit).
- *   hospitality-hero.jpg [4:5]        hotel manager at reception
+ *   hospitality-hero-desktop.jpg      Opsra screenshot shown on the hero monitor (about 2:1, cropped from the left top)
+ *   hospitality-hero-phone.jpg        Opsra screenshot shown on the hero iPhone (about 1:1.92)
  *   hospitality-rooms.jpg [3:2]       hotel room, made up
  *   hospitality-kitchen.jpg [3:2]     chef plating food
  *   hospitality-bar.jpg [3:2]         bar shelves or stockroom
@@ -30,11 +31,11 @@ import "./HospitalityLandingPage.css";
 
 const SALES_WA = "2348056055896";
 const waHref = (num, text) => `https://wa.me/${num}?text=${encodeURIComponent(text)}`;
-const DEMO_MSG = "Hi, I'd like a demo of Opsra for my hotel.";
+const DEMO_MSG = "Hi, I'd like a demo of Opsra for my hotel or shortlet.";
 
-const TITLE = "Opsra for hotels | Your whole hotel. One system.";
+const TITLE = "Opsra | Hotel and shortlet management, from booking to checkout";
 const DESC =
-  "Opsra connects your rooms, housekeeping, restaurant, stock and billing in one system, so you always know what is happening. For hotels, restaurants, bars, serviced apartments and shortlets.";
+  "Run your hotel or shortlet on one platform: reservations, rooms, housekeeping, food and drinks, stock and payments.";
 
 const IMG = (name) => `/images/hospitality-${name}.jpg`;
 
@@ -53,18 +54,19 @@ function Icon({ name }) {
   );
 }
 
-// A photo slot: shows the photo when the file exists, otherwise a labelled empty frame.
-function Photo({ slot, alt, label, tone = "blue", className = "" }) {
+// A photo slot: shows the photo when the file exists, otherwise nothing (the CSS closes the gap).
+function Photo({ slot, alt, className = "" }) {
   const [bad, setBad] = useState(false);
-  if (bad) {
-    return (
-      <div className={`hl-ph hl-ph-${tone} ${className}`}>
-        <span>{label}</span>
-      </div>
-    );
-  }
-  return <img className={`hl-img ${className}`} src={IMG(slot)} alt={alt} loading="lazy" onError={() => setBad(true)} />;
+  if (bad) return null;
+  return <img className={`hl-img ${className}`} src={IMG(slot)} alt={alt} onError={() => setBad(true)} />;
 }
+
+const GUEST = [
+  ["Online booking", "Guests pick their dates and book from your own booking page, your website or a link on Instagram."],
+  ["Room QR ordering", "A code in each room opens your menu with photos. The order goes to the kitchen and onto the guest's bill."],
+  ["Guest services", "Laundry, car wash, airport pickup, housekeeping or a broken AC, requested from the guest's phone."],
+  ["Live kitchen orders", "See what's being prepared, what's ready and what's running late, in the kitchen and at the bar."],
+];
 
 const STRIP = ["Hotels", "Restaurants", "Bars and lounges", "Serviced apartments", "Shortlets"];
 
@@ -121,23 +123,23 @@ const TABS = [
 const OWNER_ROWS = ["Sales for the day", "Which rooms are ready", "What's running low in stock"];
 
 const WHO = [
-  ["hotel", "blue", "Boutique hotel", "Photo: boutique hotel", "HOTELS", "Rooms, guests, housekeeping"],
-  ["restaurant", "green", "Hotel restaurant", "Photo: hotel restaurant", "HOTEL RESTAURANTS", "Orders, recipes, billing"],
-  ["bar", "orange", "Lounge bar", "Photo: lounge bar", "BARS AND LOUNGES", "Drinks stock, sales, staff"],
-  ["apartment", "purple", "Serviced apartment", "Photo: serviced apartment", "APARTMENTS", "Bookings and guest services"],
+  ["hotel", "Boutique hotel", "HOTELS", "Run the front desk and every floor from one screen.", ["Reservations and check-in", "Housekeeping", "One bill per stay"]],
+  ["restaurant", "Hotel restaurant", "HOTEL RESTAURANTS", "Take orders and know what each plate costs you.", ["Table and room service orders", "Recipe costing", "Charge to the room"]],
+  ["bar", "Lounge bar", "BARS AND LOUNGES", "Sell drinks and keep count of every bottle.", ["Bar orders", "Stock counts", "Daily close"]],
+  ["apartment", "Serviced apartment", "APARTMENTS AND SHORTLETS", "Fill your units and look after guests from your phone.", ["Online booking", "Guest requests", "Cleaning jobs"]],
 ];
 
 const STEPS = [
-  ["1", "We learn your hotel", "How you run things today."],
+  ["1", "We learn your business", "How you run things today."],
   ["2", "We set it up", "Rooms, menus, stock."],
   ["3", "We train your team", "Each person, their own workflow."],
 ];
 
 const FAQ = [
-  ["What is Opsra?", "One system for your hotel: rooms, housekeeping, restaurant, stock and billing."],
+  ["What is Opsra?", "One platform to run a hotel or shortlet end to end: reservations, rooms, housekeeping, food and drinks, stock and payments. You use the parts you need."],
   ["Does it cover my restaurant and bar?", "Yes. Menus, orders, recipe costing, stock and billing are built in."],
   ["Will my staff need training?", "We train each team on the workflows they use."],
-  ["How much does it cost?", "It depends on your hotel. Book a demo and we'll agree a plan with you."],
+  ["How much does it cost?", "It depends on the size of your hotel or shortlet. Book a demo and we'll agree a plan with you."],
   ["How do we start?", "Book a 15-minute walkthrough. We'll show you the platform on your own workflows."],
 ];
 
@@ -161,7 +163,7 @@ function Logo({ light }) {
 export default function HospitalityLandingPage() {
   const [solid, setSolid] = useState(false);
   const [menu, setMenu] = useState(false);
-  const [tab, setTab] = useState(TABS[0][0]);
+  const [tab, setTab] = useState("housekeeping");
   const [open, setOpen] = useState(0);
   const [form, setForm] = useState({ name: "", hotel: "", phone: "", rooms: "", fb: "Both" });
 
@@ -211,9 +213,9 @@ export default function HospitalityLandingPage() {
   const submit = (e) => {
     e.preventDefault();
     const lines = [
-      "Hi, I'd like a demo of Opsra for my hotel.",
+      "Hi, I'd like a demo of Opsra for my hotel or shortlet.",
       form.name && `Name: ${form.name}`,
-      form.hotel && `Hotel: ${form.hotel}`,
+      form.hotel && `Property: ${form.hotel}`,
       form.phone && `WhatsApp: ${form.phone}`,
       form.rooms && `Rooms: ${form.rooms}`,
       `Restaurant or bar: ${form.fb}`,
@@ -241,43 +243,53 @@ export default function HospitalityLandingPage() {
               <a href="#who">Who it's for</a>
               <a href="#faq">Questions</a>
               <a href="/">Log in</a>
-              <a className="hl-btn hl-btn-white hl-sm" href={demo} target="_blank" rel="noopener noreferrer">Book a demo</a>
+              <a className="hl-btn hl-btn-blue hl-sm" href={demo} target="_blank" rel="noopener noreferrer">Book a demo</a>
             </nav>
           </div>
         </header>
 
         <div className="hl-wrap hl-hero-grid">
           <div className="hl-hero-copy">
-            <h1>Your whole hotel. <br className="hl-br" />One system.</h1>
-            <p className="hl-lede">Rooms, housekeeping, restaurant, stock and billing, connected so you always know what's happening.</p>
+            <h1>Run your hotel or shortlet from booking to checkout.</h1>
+            <p className="hl-lede">Take reservations, manage rooms and housekeeping, serve food and drinks, control stock and collect payments, all on one platform.</p>
             <div className="hl-cta-row">
-              <a className="hl-btn hl-btn-white" href={demo} target="_blank" rel="noopener noreferrer">Book a demo</a>
-              <a className="hl-btn hl-btn-ghost" href="#journey">See how it connects</a>
+              <a className="hl-btn hl-btn-blue" href={demo} target="_blank" rel="noopener noreferrer">Book a demo</a>
+              <a className="hl-btn hl-btn-white" href="#journey">See how it works</a>
             </div>
           </div>
-          <div className="hl-hero-photo">
-            <div className="hl-photo-wrap">
-              <Photo slot="hero" alt="A hotel manager at the reception desk" label="Photo: hotel manager at reception (4:5)" className="hl-r45 hl-round-xl" />
-              <div className="hl-chip hl-chip-a"><i className="hl-dot hl-dot-g" />Room 204 · Checked in</div>
-              <div className="hl-chip hl-chip-b"><i className="hl-dot hl-dot-o" />Bar stock: 7 to check</div>
+          <div className="hl-devices">
+            <div className="hl-monitor">
+              <div className="hl-monitor-screen">
+                <img src={IMG("hero-desktop")} alt="Opsra housekeeping screen showing which rooms are ready, dirty or being cleaned" width="1400" height="705" fetchPriority="high" />
+              </div>
+              <div className="hl-monitor-chin" />
+              <div className="hl-monitor-neck" />
+              <div className="hl-monitor-base" />
+            </div>
+            <div className="hl-phone">
+              <i className="hl-phone-island" />
+              <div className="hl-phone-screen">
+                <img src={IMG("hero-phone")} alt="Opsra guest page with food, laundry, car wash and housekeeping options" width="485" height="931" />
+              </div>
             </div>
           </div>
         </div>
-      </div>
 
-      {/* ---------------- STRIP ---------------- */}
-      <section className="hl-wrap hl-strip" aria-label="Who Opsra is built for">
-        <p className="hl-eyebrow hl-mute">Built for hospitality</p>
-        <div className="hl-aud">
-          {STRIP.map((s) => <span key={s}>{s}</span>)}
-        </div>
-      </section>
+        <section className="hl-strip" aria-label="Who Opsra is built for">
+          <div className="hl-wrap hl-strip-row">
+            <p className="hl-eyebrow">Built for</p>
+            <div className="hl-aud">
+              {STRIP.map((s) => <span key={s}>{s}</span>)}
+            </div>
+          </div>
+        </section>
+      </div>
 
       <main>
         {/* ---------------- FIVE PLACES ---------------- */}
         <section className="hl-wrap hl-sec" id="product">
           <p className="hl-eyebrow hl-blue">One place</p>
-          <h2 className="hl-h2 hl-wide">Your hotel shouldn't live in five places.</h2>
+          <h2 className="hl-h2 hl-wide">Your business shouldn't live in five places.</h2>
           <div className="hl-band">
             <div className="hl-scatter">
               {SCATTER.map(([a, b], i) => (
@@ -355,6 +367,17 @@ export default function HospitalityLandingPage() {
           </div>
         </section>
 
+        {/* ---------------- GUEST-FACING ---------------- */}
+        <section className="hl-wrap hl-sec">
+          <p className="hl-eyebrow hl-blue">For your guests</p>
+          <h2 className="hl-h2 hl-wide">Fewer calls to reception. More orders.</h2>
+          <ul className="hl-guest">
+            {GUEST.map(([t, p]) => (
+              <li key={t}><h3>{t}</h3><p>{p}</p></li>
+            ))}
+          </ul>
+        </section>
+
         {/* ---------------- EXPLORER ---------------- */}
         <section className="hl-wrap hl-sec">
           <h2 className="hl-h2 hl-wide">Everything your team needs.</h2>
@@ -366,7 +389,7 @@ export default function HospitalityLandingPage() {
             ))}
           </div>
           <div className="hl-panel" role="tabpanel">
-            <div className="hl-panel-shot">
+            <div className={`hl-panel-shot${cur[0] === "restaurant" ? " hl-shot-phone" : ""}`}>
               <Photo key={cur[0]} slot={`shot-${cur[0]}`} alt={`Opsra ${cur[1]} screen`} label={`Screenshot: ${cur[1]} (16:10)`} className="hl-r1610 hl-round-md" />
             </div>
             <div className="hl-panel-copy">
@@ -399,12 +422,15 @@ export default function HospitalityLandingPage() {
         <section className="hl-wrap hl-sec" id="who">
           <h2 className="hl-h2 hl-wide">Made for people who host.</h2>
           <ul className="hl-swipe hl-who">
-            {WHO.map(([slot, tone, alt, label, ey, h]) => (
+            {WHO.map(([slot, alt, ey, h, list]) => (
               <li className="hl-wcard" key={slot}>
-                <Photo slot={`who-${slot}`} alt={alt} label={label} tone={tone} className="hl-r43" />
+                <Photo slot={`who-${slot}`} alt={alt} className="hl-r43" />
                 <div className="hl-wcard-body">
-                  <p className={`hl-eyebrow hl-c-${tone}`}>{ey}</p>
+                  <p className="hl-eyebrow hl-blue">{ey}</p>
                   <h3>{h}</h3>
+                  <ul>
+                    {list.map((x) => <li key={x}><b aria-hidden="true">✓</b>{x}</li>)}
+                  </ul>
                 </div>
               </li>
             ))}
@@ -413,7 +439,7 @@ export default function HospitalityLandingPage() {
 
         {/* ---------------- STEPS ---------------- */}
         <section className="hl-wrap hl-sec">
-          <h2 className="hl-h2 hl-wide">Switching shouldn't stop your hotel.</h2>
+          <h2 className="hl-h2 hl-wide">Switching shouldn't stop your operations.</h2>
           <ol className="hl-steps">
             {STEPS.map(([n, t, p]) => (
               <li key={n}>
@@ -446,12 +472,12 @@ export default function HospitalityLandingPage() {
         <section className="hl-cta" id="demo">
           <div className="hl-wrap hl-cta-row2">
             <div className="hl-cta-copy">
-              <h2>Let's put your hotel in sync.</h2>
+              <h2>Let's get your operations in sync.</h2>
               <p>A 15-minute walkthrough. No obligation.</p>
             </div>
             <form className="hl-form" onSubmit={submit}>
               <label>Your name<input type="text" value={form.name} onChange={set("name")} autoComplete="name" /></label>
-              <label>Hotel name<input type="text" value={form.hotel} onChange={set("hotel")} autoComplete="organization" /></label>
+              <label>Hotel or shortlet name<input type="text" value={form.hotel} onChange={set("hotel")} autoComplete="organization" /></label>
               <label>WhatsApp number<input type="tel" value={form.phone} onChange={set("phone")} autoComplete="tel" /></label>
               <div className="hl-form-2">
                 <label>Rooms<input type="text" inputMode="numeric" value={form.rooms} onChange={set("rooms")} /></label>
