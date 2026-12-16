@@ -502,3 +502,6 @@
   .hl .hl-mtag{background:#2467E3;color:#fff}
 }
 @media (min-width:1100px){.hl .hl-money-head{flex-wrap:nowrap}.hl .hl-money-tags{flex-shrink:0}}
+/* HOSP-LANDING-6: less space between the hero and the first section */
+.hl #product.hl-sec{padding-top:56px}
+@media (max-width:820px){.hl #product.hl-sec{padding-top:32px}}
