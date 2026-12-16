@@ -313,3 +313,6 @@ export const getRoomComp         = (rid) => api.get(`${R(rid)}/complimentary`).t
 export const askRoomComp         = (rid, body) => api.post(`${R(rid)}/complimentary`, body).then(d)
 export const getCompRequests     = (id) => api.get(`${P(id)}/complimentary`).then(d)
 export const decideComp          = (qid, approve, note) => api.post(`/api/v1/hospitality/complimentary/${qid}/decide`, { approve, note: note || null }).then(d)
+
+// LIVE-1: every order not served yet, with its stage and wait (backend: routers/hospitality_activity.py)
+export const getLiveOrders = (id, place = 'all') => api.get(`${P(id)}/live-orders`, { params: { place } }).then(d)

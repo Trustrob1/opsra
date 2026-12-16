@@ -24,6 +24,8 @@ function toForm(s, labels = {}) {
     charge_lines: (s.charge_lines || []).map((c) => ({ ...c, percent: String(c.percent) })),
     staff_discount_limit_pct: String(s.staff_discount_limit_pct ?? 0),
     payment_message_template: s.payment_message_template || '',
+    late_minutes_kitchen: String(s.late_minutes_kitchen ?? 15),
+    late_minutes_bar: String(s.late_minutes_bar ?? 15),
   }
 }
 
@@ -75,6 +77,8 @@ export default function HospitalitySettings({ property, canManage }) {
         kitchen_stock_location_id: f.kitchen_stock_location_id || null,
         bar_stock_location_id: f.bar_stock_location_id || null,
         store_stock_location_id: f.store_stock_location_id || null,
+        late_minutes_kitchen: Math.min(240, Math.max(1, Math.round(Number(f.late_minutes_kitchen) || 15))),   // LIVE-1
+        late_minutes_bar: Math.min(240, Math.max(1, Math.round(Number(f.late_minutes_bar) || 15))),
         hk_default_supplies: (f.hk_default_supplies || []).filter((s) => Number(s.quantity) > 0).map((s) => ({ product_id: s.product_id, variant: s.variant || '', quantity: Number(s.quantity) })),
       }
       const keep = {}
@@ -189,6 +193,17 @@ export default function HospitalitySettings({ property, canManage }) {
           <div><label style={lab} htmlFor="hs-store">Main store (deliveries arrive here first)</label>
             <select id="hs-store" style={inp} disabled={off} value={f.store_stock_location_id || ''} onChange={(e) => set('store_stock_location_id', e.target.value || null)}>
               <option value="">Not set</option>{locs.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></div>
+        </div>
+      </section>
+
+      <section style={card} aria-label="Late orders">
+        <h3 style={h}>Late orders</h3>
+        <p style={note}>On Live orders, an order turns red when something in it has waited this many minutes since it was sent.</p>
+        <div style={grid}>
+          <div><label style={lab} htmlFor="hs-late-k">Kitchen: late after (minutes)</label>
+            <input id="hs-late-k" style={inp} type="number" min="1" max="240" disabled={off} value={f.late_minutes_kitchen} onChange={(e) => set('late_minutes_kitchen', e.target.value)} /></div>
+          <div><label style={lab} htmlFor="hs-late-b">Bar: late after (minutes)</label>
+            <input id="hs-late-b" style={inp} type="number" min="1" max="240" disabled={off} value={f.late_minutes_bar} onChange={(e) => set('late_minutes_bar', e.target.value)} /></div>
         </div>
       </section>
 

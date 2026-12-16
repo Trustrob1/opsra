@@ -40,6 +40,7 @@ SETTING_DEFAULTS: dict = {
     "hk_stock_location_id": None, "hk_default_supplies": [],
     "kitchen_stock_location_id": None, "bar_stock_location_id": None,
     "store_stock_location_id": None,          # STOREREQ-1: the main store, where deliveries arrive first
+    "late_minutes_kitchen": 15, "late_minutes_bar": 15,   # LIVE-1: an order waiting longer than this turns red on Live orders
 }
 _TIME = re.compile(r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
 _DEPOSIT_TYPES = ("percent", "fixed", "first_night")
@@ -260,6 +261,9 @@ def _clean_settings(body: dict) -> dict:
         out["deposit_type"] = body["deposit_type"]
     if body.get("deposit_value") is not None:
         out["deposit_value"] = _int(body["deposit_value"], "deposit_value", 0, 100_000_000_000)
+    for key in ("late_minutes_kitchen", "late_minutes_bar"):                  # LIVE-1
+        if body.get(key) is not None:
+            out[key] = _int(body[key], key, 1, 240)
     if body.get("cancel_cutoff_hours") is not None:
         out["cancel_cutoff_hours"] = _int(body["cancel_cutoff_hours"], "cancel_cutoff_hours", 0, 720)
     if body.get("refund_rule") is not None:

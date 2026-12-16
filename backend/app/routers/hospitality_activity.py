@@ -2,6 +2,7 @@
 HOSP-9d - tab badges, sound alerts and the Order history list for Restaurant & Bar.
 
   GET /hospitality/properties/{id}/pending         counts of what is waiting, only for the parts the signed-in person can act on
+  GET /hospitality/properties/{id}/live-orders?place=all|kitchen|bar   LIVE-1: orders not served yet, with stage and wait (anyone who may look at an order)
   GET /hospitality/properties/{id}/order-history?status=all|open|fulfilled|cancelled&days=7&q=    every order in the last days, with who handled it
 
 Who: pending - any hospitality staff (each count is hidden from people who cannot act on it); history - managers, front desk and cashiers (can_order).
@@ -18,10 +19,11 @@ from app.dependencies import get_current_org
 from app.models.common import ok
 from app.routers.hospitality import _deny, _fail
 from app.routers.hospitality_housekeeping import can_clean
-from app.routers.hospitality_orders import can_cook, can_money, can_order
+from app.routers.hospitality_orders import can_cook, can_kitchen, can_money, can_order
 from app.routers.hospitality_reservations import _org_id, can_front_desk
 from app.services import hospitality_activity_service as act
 from app.services import hospitality_service as hosp
+from app.services import live_orders_service as live
 from app.services import order_pages_service as pages
 from app.services import plan_gate_service as plan_gate
 from app.services import sales_points_service as sp
@@ -50,5 +52,16 @@ def order_history(property_id: UUID, status: Literal["all", "open", "fulfilled",
         if not 1 <= days <= 90:                                    # the whole list at once only covers up to 90 days
             return _fail(hosp.HospError("VALIDATION_ERROR", "Choose 1 to 90 days.", 422))
         return ok(data=act.history(db, _org_id(org), property_id, status, days, q or "", sp.access(db, org, property_id)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.get("/hospitality/properties/{property_id}/live-orders")
+def live_orders(property_id: UUID, place: Literal["all", "kitchen", "bar"] = Query("all"), db=Depends(get_supabase), org=Depends(get_current_org)):
+    """LIVE-1: every order not served yet, with its stage and wait. Anyone who may look at an order (kitchen, bar, cashiers, front desk, waiters, managers)."""
+    if not can_kitchen(org):
+        return _deny()
+    try:
+        return ok(data=live.live(db, _org_id(org), property_id, place, sp.access(db, org, property_id)))
     except hosp.HospError as e:
         return _fail(e)

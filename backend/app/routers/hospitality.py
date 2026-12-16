@@ -97,6 +97,8 @@ class SettingsIn(_Strict):
     kitchen_stock_location_id: Optional[UUID] = None
     bar_stock_location_id: Optional[UUID] = None
     store_stock_location_id: Optional[UUID] = None
+    late_minutes_kitchen: Optional[int] = Field(None, ge=1, le=240)   # LIVE-1
+    late_minutes_bar: Optional[int] = Field(None, ge=1, le=240)
     hk_default_supplies: Optional[List[SupplyLine]] = Field(None, max_length=30)
     id_photo_enabled: Optional[bool] = None
     id_photo_retention_days: Optional[int] = Field(None, ge=1, le=3650)
