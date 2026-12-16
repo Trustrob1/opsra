@@ -80,6 +80,7 @@ class BillPayIn(_Strict):
     paid_from: PaidFrom
     paid_on: Optional[date] = None
     note: Optional[str] = Field(None, max_length=300)
+    region: Optional[str] = Field(None, max_length=255)       # ACCOUNTS-3: the till's region, so branch end of day counts it
 
 
 @router.get("/accounts/cash/box")

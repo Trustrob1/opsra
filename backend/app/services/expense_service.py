@@ -440,23 +440,37 @@ def get_expense(db, org_ctx: dict, expense_id: str) -> dict:
 
 
 def list_expenses(db, org_ctx: dict, view: str = "all", q: str = "", month: str = "this", category_id: str = "",
-                  department: str = "", paid_from: str = "", limit: int = 25, offset: int = 0, source: str = "all") -> dict:
+                  department: str = "", paid_from: str = "", limit: int = 25, offset: int = 0, source: str = "all", cap: int = 100) -> dict:
     org_id, me = org_ctx["org_id"], org_ctx.get("id")
     c = caps(org_ctx, get_settings(db, org_id))
     _require_access(c)
     view = view if view in VIEWS else "all"
     source = source if source in ("all", "expenses", "bills") else "all"
 
-    def build():
-        query = db.table("expenses").select("*").eq("org_id", org_id)
-        if not c["view_all"]:
-            query = query.eq("recorded_by", me)
-        return query.order("spent_on", desc=True).order("number", desc=True)
-    rows = _fetch_all(build)
-
     today = inv.today()
     first = today.replace(day=1)
     last_first = (first - timedelta(days=1)).replace(day=1)
+
+    def base():
+        query = db.table("expenses").select("*").eq("org_id", org_id)
+        if not c["view_all"]:
+            query = query.eq("recorded_by", me)
+        return query
+
+    def ordered(query):
+        return query.order("spent_on", desc=True).order("number", desc=True)
+    if month in ("this", "last"):
+        # ACCOUNTS-3: read this month and last, plus the work still to do (waiting, or approved and not yet paid) whatever its age
+        # a month view then never has to read the whole history
+        got: dict = {}
+        for build in (lambda: ordered(base().gte("spent_on", last_first.isoformat())),
+                      lambda: ordered(base().eq("status", "waiting")),
+                      lambda: ordered(base().eq("status", "approved").is_("paid_from", "null"))):
+            for r in _fetch_all(build):
+                got[r["id"]] = r
+        rows = sorted(got.values(), key=lambda r: (str(r.get("spent_on"))[:10], int(r.get("number") or 0)), reverse=True)
+    else:
+        rows = _fetch_all(lambda: ordered(base()))
 
     # PAIDBILL-1: payments on supplier bills (not stock purchases) show here as read-only rows, dated the day they were paid.
     # Only for people who may see bills or every expense; a recorder who sees just their own expenses sees none.
@@ -521,11 +535,47 @@ def list_expenses(db, org_ctx: dict, view: str = "all", q: str = "", month: str 
     found = [r for r in rows if match(r)]
     counts = {v: sum(1 for r in found if in_view(r, v)) for v in VIEWS}
     hit = [r for r in found if in_view(r, view)]
-    limit, offset = max(1, min(int(limit), 100)), max(0, int(offset))
+    limit, offset = max(1, min(int(limit), cap)), max(0, int(offset))
     page = hit[offset:offset + limit]
     names = inv.staff_names(db, org_id, [r.get("recorded_by") for r in page if not is_bill(r)])
     return {"items": [r if is_bill(r) else _public(r, names) for r in page], "total": len(hit), "total_amount": total_of(hit), "stats": stats,
             "counts": counts}
+
+
+def export_xlsx(db, org_ctx: dict, view: str = "all", q: str = "", month: str = "this", category_id: str = "", department: str = "",
+                paid_from: str = "", source: str = "all") -> bytes:
+    """ACCOUNTS-3: the rows the list shows for these filters, as an Excel file. Paid bills are included and marked as bills."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+
+    found = list_expenses(db, org_ctx, view, q, month, category_id, department, paid_from, 5000, 0, source, cap=5000)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Expenses"
+    states = {"waiting": "Waiting approval", "to_pay": "To pay", "paid": "Paid", "rejected": "Rejected", "cancelled": "Cancelled"}
+
+    def safe(v):
+        s = "" if v is None else str(v)
+        return "'" + s if s[:1] in ("=", "+", "-", "@") else s       # never a formula from typed text
+    ws.append(["Date", "Code", "What", "Paid to", "Category", "Department", "Recorded by", "Paid from", "Status", "Source", "Amount"])
+    for cell in ws[1]:
+        cell.font = Font(bold=True)
+    for r in found["items"]:
+        ws.append([safe(r.get("spent_on")), safe(r.get("code")), safe(r.get("description")), safe(r.get("paid_to")), safe(r.get("category")),
+                   safe(r.get("department")), safe(r.get("by")), safe(r.get("paid_from_label")), states.get(r.get("state"), safe(r.get("state"))),
+                   "Supplier bill" if r.get("kind") == "bill" else "Expense", float(r.get("amount") or 0)])
+        ws.cell(row=ws.max_row, column=11).number_format = '"₦"#,##0.00'
+    ws.append([])
+    ws.append(["", "", "", "", "", "", "", "", "", "Total", float(found["total_amount"])])
+    ws.cell(row=ws.max_row, column=10).font = Font(bold=True)
+    ws.cell(row=ws.max_row, column=11).font = Font(bold=True)
+    ws.cell(row=ws.max_row, column=11).number_format = '"₦"#,##0.00'
+    for col, width in zip("ABCDEFGHIJK", (12, 12, 34, 24, 22, 18, 18, 16, 18, 14, 16)):
+        ws.column_dimensions[col].width = width
+    import io
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
 
 
 def create_expense(db, org_ctx: dict, data: dict) -> dict:

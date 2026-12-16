@@ -5,6 +5,7 @@ import { ds } from '../../utils/ds'
 import { inp, btnP, btnG, disabled, lab } from '../invoices/invoiceUi'
 import { expError } from '../../services/expenses.service'
 import { getBill, approveBill, rejectBill, payBill, cancelBill, cancelBillPayment } from '../../services/accounts.service'
+import { useRegions } from '../invoices/useRegions'
 import { Panel, Field, ErrorBox, Choices, Pill, OWED } from './accountsUi'
 import { money, shortDay, cleanAmount, withCommas } from './accountsMoney'
 
@@ -20,9 +21,10 @@ export default function BillDetail({ id, setup, isMobile, onClose, onChanged }) 
   const [busy, setBusy] = useState(false)
   const [ask, setAsk] = useState(null)          // { kind: 'reject'|'cancel'|'payment', paymentId }
   const [reason, setReason] = useState('')
-  const [p, setP] = useState({ amount: '', paid_from: '', paid_on: setup.today, note: '' })
+  const regions = useRegions()
+  const [p, setP] = useState({ amount: '', paid_from: '', paid_on: setup.today, note: '', region: '' })
 
-  const show = useCallback((x) => { setB(x); setP((v) => ({ ...v, amount: x.owed ? String(x.owed) : '', paid_from: '', note: '' })) }, [])
+  const show = useCallback((x) => { setB(x); setP((v) => ({ ...v, amount: x.owed ? String(x.owed) : '', paid_from: '', note: '', region: '' })) }, [])
   useEffect(() => { getBill(id).then(show).catch((e) => setErr(expError(e, 'Could not open the bill.'))) }, [id, show])
 
   const run = (call) => {
@@ -32,7 +34,8 @@ export default function BillDetail({ id, setup, isMobile, onClose, onChanged }) 
   const confirm = () => run(ask.kind === 'reject' ? rejectBill(b.id, reason) : ask.kind === 'cancel' ? cancelBill(b.id, reason) : cancelBillPayment(ask.paymentId, reason))
 
   const amount = Number(p.amount || 0)
-  const payOff = busy || !amount || amount > (b?.owed || 0) || !p.paid_from
+  const needsRegion = regions.length > 0 && p.paid_from === 'till_cash'
+  const payOff = busy || !amount || amount > (b?.owed || 0) || !p.paid_from || (needsRegion && !p.region)
   const title = b ? [b.supplier_name, b.bill_number].filter(Boolean).join(' · ') : 'Supplier bill'
 
   return (
@@ -43,7 +46,7 @@ export default function BillDetail({ id, setup, isMobile, onClose, onChanged }) 
         {b?.can.approve && <button type="button" style={btnG} disabled={busy} onClick={() => { setAsk({ kind: 'reject' }); setReason('') }}><X size={16} />Reject</button>}
         {b?.can.approve && <button type="button" style={{ ...disabled(btnP, busy), flex: 1 }} disabled={busy} onClick={() => run(approveBill(b.id))}><Check size={16} />Approve</button>}
         {b?.can.pay && <button type="button" style={{ ...disabled(btnP, payOff), flex: 1 }} disabled={payOff}
-          onClick={() => run(payBill(b.id, { amount: p.amount, paid_from: p.paid_from, paid_on: p.paid_on, note: p.note.trim() || undefined }))}>
+          onClick={() => run(payBill(b.id, { amount: p.amount, paid_from: p.paid_from, paid_on: p.paid_on, note: p.note.trim() || undefined, region: needsRegion ? p.region : undefined }))}>
           <Check size={16} />{busy ? 'Saving…' : 'Record payment'}</button>}
       </>
     }>
@@ -106,7 +109,12 @@ export default function BillDetail({ id, setup, isMobile, onClose, onChanged }) 
                 <input inputMode="decimal" style={{ ...inp, minHeight: 52, fontSize: 22, fontWeight: 800 }} value={withCommas(p.amount)} onChange={(e) => setP({ ...p, amount: cleanAmount(e.target.value) })} />
               </Field>
               <div style={{ fontSize: 12.5, color: amount > b.owed ? OWED : ds.gray, marginTop: -8 }}>{amount > b.owed ? `Only ${money(b.owed)} is still owed.` : 'Type less for a part payment.'}</div>
-              <Choices label="Paid from" options={setup.paid_from} value={p.paid_from} onChange={(v) => setP({ ...p, paid_from: v })} />
+              <Choices label="Paid from" options={setup.paid_from} value={p.paid_from} onChange={(v) => setP({ ...p, paid_from: v, region: '' })} />
+              {needsRegion && (
+                <Field label="Region of the till">
+                  <select style={inp} value={p.region} onChange={(e) => setP({ ...p, region: e.target.value })}><option value="">Choose</option>{regions.map((r) => <option key={r} value={r}>{r}</option>)}</select>
+                </Field>
+              )}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 12 }}>
                 <Field label="Date"><input type="date" style={inp} max={setup.today} value={p.paid_on} onChange={(e) => e.target.value && setP({ ...p, paid_on: e.target.value })} /></Field>
                 <Field label="Note (optional)"><input style={inp} maxLength={300} placeholder="Reference" value={p.note} onChange={(e) => setP({ ...p, note: e.target.value })} /></Field>

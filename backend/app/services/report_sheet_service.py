@@ -216,6 +216,12 @@ def end_of_day(db, org_ctx: dict, day: Any = None) -> dict:
                       detail=_table(x["what"], ["Paid to", "Recorded by", "Note"], [[x["to"] or "—", x["by"] or "—", x["note"] or "—"]]),
                       ident=f"{i}") for i, x in enumerate(paid_out)]
 
+    waiting = p.waiting_expenses()                     # ACCOUNTS-3: listed, but not counted as paid out
+    if waiting:
+        paid_rows.append(_row(f"{_n(len(waiting), 'expense')} waiting approval, not counted", K(_total(waiting)), "",
+                              detail=_table("Waiting for approval", ["What", "Recorded by", "Amount"],
+                                            [[x["what"], x["by"] or "—", K(x["kobo"])] for x in waiting]), ident="waiting"))
+
     got = _total(receipts) + _total(refunds)
     diff_all = sum(round(float(ln.get("difference") or 0) * 100) for ln in counted.values())
     if closing:
@@ -388,7 +394,7 @@ def money(db, org_ctx: dict, first: Any = None, last: Any = None, department: st
         day_rows.append(_row(_day_text(d, True), K(_total(b)), K(_total(a)), detail=table, ident=d))
 
     till_rows, till_total = [], 0
-    out_by = _group([x for x in p.paid_out() if x["from"] == "till_cash"], lambda x: x["day"])
+    out_by = _group([x for x in p.paid_out(True) if x["from"] == "till_cash"], lambda x: x["day"])
     for d in reversed(p.days):
         close = {ln["method"]: ln for ln in dayclose.compute(db, org_id, date.fromisoformat(d), "")["lines"]}.get("cash")
         if not close:
@@ -424,3 +430,70 @@ def money(db, org_ctx: dict, first: Any = None, last: Any = None, department: st
             "from": p.first.isoformat(), "to": p.last.isoformat(), "today": p.today().isoformat(), "cards": cards, "sections": sections,
             "options": {"departments": [{"id": k, "name": v} for k, v in DEPT.items() if k != "extras"],
                         "methods": [{"id": k, "name": v} for k, v in METHOD.items()]}}
+
+
+# ---------------------------------------------------------------- Spending (ACCOUNTS-3)
+
+def _change_text(now: int, before: int) -> str:
+    d = now - before
+    return "₦0" if d == 0 else f"{'+' if d > 0 else '−'}{_naira(abs(d))}"
+
+
+def spending(db, org_ctx: dict, first: Any = None, last: Any = None, department: str = "", paid_from: str = "") -> dict:
+    """Where the money went: approved expenses plus bill payments, by the day paid. Stock purchases are left out (they cost money when the
+    stock is used or sold). Waiting expenses are listed apart and not counted."""
+    need_reports(org_ctx)
+    org_id = org_ctx["org_id"]
+    p = period(db, org_id, first, last)
+
+    def keep(x: dict) -> bool:
+        return not x["stock"] and (not department or x["dept"] == department) and (not paid_from or x["from"] == paid_from)
+
+    rows = [x for x in p.paid_out() if keep(x)]
+    length = (p.last - p.first).days + 1
+    before_last = p.first - timedelta(days=1)
+    earlier = Period(db, org_id, before_last - timedelta(days=length - 1), before_last)
+    before = [x for x in earlier.paid_out() if keep(x)]
+    waiting = [x for x in p.waiting_expenses() if not department or x["dept"] == department]
+    total, bills = _total(rows), [x for x in rows if x["bill"]]
+    month = before_last.strftime("%B") if length >= 28 or p.first.day == 1 else ""
+    against = f"Against {month}" if month else "Against earlier"
+
+    def table_of(items: list, title: str) -> Optional[dict]:
+        return _table(title, ["Paid to", "What it was", "Day", "Amount"],
+                      [[x["to"] or x["what"], "Supplier bill" if x["bill"] else x["what"], _short(x["day"]), K(x["kobo"])] for x in items])
+
+    cats = _group(rows, lambda x: x["category"])
+    was = _group(before, lambda x: x["category"])
+    cat_rows = []
+    for name, items in sorted(cats.items(), key=lambda kv: -_total(kv[1])):
+        depts = sorted({x["dept"] for x in items})
+        cat_rows.append(_row(name, K(_total(items)), _change_text(_total(items), _total(was.get(name, []))), note=", ".join(depts),
+                             detail=table_of(items, name), ident=f"c:{name}"))
+    deps = _group(rows, lambda x: x["dept"])
+    dep_rows = [_row(name, K(_total(items)), f"{round(100 * _total(items) / total) if total else 0}%", detail=table_of(items, name), ident=f"d:{name}")
+                for name, items in sorted(deps.items(), key=lambda kv: -_total(kv[1]))]
+    who = _group(rows, lambda x: (x["what"] if x["bill"] else (x["to"] or x["what"])))
+    who_rows = [_row(name, K(_total(items)), f"{len(items)}", note="supplier bill" if all(i["bill"] for i in items) else "",
+                     detail=table_of(items, name), ident=f"w:{name}")
+                for name, items in sorted(who.items(), key=lambda kv: -_total(kv[1]))[:50]]
+    wait_rows = [_row(x["what"], K(x["kobo"]), x["by"] or "—", note=x["dept"], ident=f"x:{i}") for i, x in enumerate(waiting)]
+
+    top = max(cats.items(), key=lambda kv: _total(kv[1]), default=None)
+    cards = [_card("Paid out", K(total), "expenses and bill payments", "category"),
+             _card("Of this, supplier bills", K(_total(bills)), _n(len(bills), "payment"), "who"),
+             _card("Waiting approval", K(_total(waiting)), _n(len(waiting), "expense") + " · not counted", "waiting"),
+             _card("Biggest category", K(_total(top[1])) if top else K(0),
+                   f"{top[0]}, {round(100 * _total(top[1]) / total)}%" if top and total else "nothing yet", "category")]
+    sections = [
+        _section("category", "By category", K(total), [against, "Paid"], cat_rows, _change_text(total, _total(before)), empty="Nothing paid out in these dates."),
+        _section("department", "By department", K(total), ["Share", "Paid"], dep_rows, empty="Nothing paid out in these dates."),
+        _section("who", "Paid to", K(total), ["Payments", "Paid"], who_rows, empty="Nothing paid out in these dates."),
+        _section("waiting", "Waiting approval, not counted", K(_total(waiting)), ["Recorded by", "Amount"], wait_rows, empty="Nothing is waiting for approval."),
+    ]
+    from app.services import expense_service as expenses
+    depts = sorted({c["department"] for c in expenses.list_categories(db, org_id)})
+    return {"report": "spending", "title": f"Spending, {_range_text(p.first, p.last)}", "business": _business(db, org_id), "small": "",
+            "from": p.first.isoformat(), "to": p.last.isoformat(), "today": p.today().isoformat(), "cards": cards, "sections": sections,
+            "options": {"departments": [{"id": d, "name": d} for d in depts], "methods": [{"id": k, "name": v} for k, v in PAID_FROM.items()]}}
+

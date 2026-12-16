@@ -6,6 +6,7 @@ REPORTS-4a - Accounts > Reports. Prefix /api/v1. Owners, managers and admins (ch
   GET /accounts/reports/end-of-day?day=
   GET /accounts/reports/sales?from=&to=&department=&point=&staff=
   GET /accounts/reports/money?from=&to=&department=&method=
+  GET /accounts/reports/spending?from=&to=&dept=&paid_from=
   GET /accounts/reports/customers?span=&q=&sort=&offset=
   GET /accounts/reports/customer?key=
   GET /accounts/reports/{kind}/export?format=xlsx|pdf&...the same values
@@ -32,6 +33,7 @@ router = APIRouter()
 Dept = Literal["", "room", "restaurant", "bar", "extras", "other"]
 Method = Literal["", "cash", "bank_transfer", "pos", "ussd", "paystack", "other"]
 Sort = Literal["spent", "visits", "recent", "name"]
+PaidFrom = Literal["", "till_cash", "petty_cash", "bank_transfer", "card"]
 ID = Query("", max_length=60)
 
 
@@ -52,6 +54,12 @@ def get_money(from_: Optional[date] = Query(None, alias="from"), to: Optional[da
     return _run(lambda: sheets.money(db, org, from_, to, department, method))
 
 
+@router.get("/accounts/reports/spending")
+def get_spending(from_: Optional[date] = Query(None, alias="from"), to: Optional[date] = None, dept: str = Query("", max_length=60),
+                 paid_from: PaidFrom = "", org: dict = Depends(get_current_org), db=Depends(get_supabase)):
+    return _run(lambda: sheets.spending(db, org, from_, to, dept, paid_from))
+
+
 @router.get("/accounts/reports/customers")
 def get_customers(span: Literal["year", "all"] = "year", q: str = Query("", max_length=80), sort: Sort = "spent", offset: int = Query(0, ge=0),
                   org: dict = Depends(get_current_org), db=Depends(get_supabase)):
@@ -64,9 +72,10 @@ def get_customer(key: str = Query(..., max_length=120), org: dict = Depends(get_
 
 
 @router.get("/accounts/reports/{kind}/export")
-def get_export(kind: Literal["end-of-day", "sales", "money", "customers", "customer"], format: Literal["xlsx", "pdf"] = "pdf",
+def get_export(kind: Literal["end-of-day", "sales", "money", "spending", "customers", "customer"], format: Literal["xlsx", "pdf"] = "pdf",
                day: Optional[date] = None, from_: Optional[date] = Query(None, alias="from"), to: Optional[date] = None,
-               department: Dept = "", method: Method = "", point: str = ID, staff: str = ID, span: Literal["year", "all"] = "year",
+               department: Dept = "", method: Method = "", point: str = ID, staff: str = ID, dept: str = Query("", max_length=60),
+               paid_from: PaidFrom = "", span: Literal["year", "all"] = "year",
                q: str = Query("", max_length=80), sort: Sort = "spent", key: str = Query("", max_length=120),
                org: dict = Depends(get_current_org), db=Depends(get_supabase)):
     def build():
@@ -76,6 +85,8 @@ def get_export(kind: Literal["end-of-day", "sales", "money", "customers", "custo
             return sheets.sales(db, org, from_, to, department, point, staff)
         if kind == "money":
             return sheets.money(db, org, from_, to, department, method)
+        if kind == "spending":
+            return sheets.spending(db, org, from_, to, dept, paid_from)
         if kind == "customers":
             return people.customers(db, org, span, q, sort, 0, 2000)
         return people.one_customer(db, org, key)

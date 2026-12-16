@@ -192,6 +192,7 @@ celery_app = Celery(
         "app.workers.hotel_online_worker",    # ← HOSP-3
         "app.workers.stayover_worker",        # ← STAYOVER-1
         "app.workers.bill_reminder_worker",   # ← ACCOUNTS-2
+        "app.workers.recurring_expense_worker",   # ← ACCOUNTS-3
         "app.workers.hr_worker",              # ← HR-1 (leavers whose last day has passed)
         "app.workers.lead_graduation_worker", # ← M01-10a
         "app.workers.lead_nurture_worker",    # ← M01-10a
@@ -443,6 +444,12 @@ celery_app.conf.beat_schedule = {
     "bill_reminders": {
         "task": "app.workers.bill_reminder_worker.run_bill_reminders",
         "schedule": crontab(minute=15, hour=7),
+    },
+
+    # ACCOUNTS-3: repeating expenses - daily 05:20 UTC = 06:20 WAT
+    "recurring_expenses": {
+        "task": "app.workers.recurring_expense_worker.run_recurring_expenses",
+        "schedule": crontab(minute=20, hour=5),
     },
 
     # HR-1: mark leavers as left - daily 23:20 UTC = 00:20 WAT

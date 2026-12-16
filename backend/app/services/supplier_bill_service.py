@@ -351,14 +351,15 @@ def pay(db, org_ctx: dict, bill_id: str, data: dict) -> dict:
     paid_on = _day(data.get("paid_on"), "paid_on") or inv.today().isoformat()
     if paid_on > inv.today().isoformat() or paid_on < (inv.today() - timedelta(days=90)).isoformat():
         raise exp._err("The payment date must be within the last three months.", "paid_on")
-    exp._guard_till(db, org_id, paid_from, paid_on, "", "paid_on")
+    region = exp._text(data.get("region"), 255, "region") or ""
+    exp._guard_till(db, org_id, paid_from, paid_on, region, "paid_on")
 
     before = dict(b)
     total = inv._money(b.get("paid_total")) + amount
     done = total >= inv._money(b.get("amount"))
     after = _change(db, org_id, b, {"paid_total": float(total), **({"status": "paid", "paid_at": paid_on} if done else {})})
     row = {"id": str(uuid4()), "org_id": org_id, "bill_id": b["id"], "amount": float(amount), "paid_from": paid_from,
-           "paid_on": paid_on, "note": exp._text(data.get("note"), 300, "note"), "region": "", "paid_by": me, "created_at": inv._now_iso()}
+           "paid_on": paid_on, "note": exp._text(data.get("note"), 300, "note"), "region": region, "paid_by": me, "created_at": inv._now_iso()}
     try:
         db.table("supplier_bill_payments").insert(row).execute()
     except Exception:   # the payment was not saved: put the bill back as it was
@@ -500,7 +501,7 @@ def expense_rows(db, org_id: str, since: Optional[str] = None) -> list:
                     "paid_to": b.get("bill_number"), "amount": float(inv._money(p.get("amount"))), "category_id": b.get("category_id"),
                     "category": b.get("category_name"), "department": b.get("department"), "paid_from": p.get("paid_from"),
                     "paid_from_label": exp.PAID_FROM_LABEL.get(p.get("paid_from"), "Not paid yet"), "state": "paid",
-                    "has_receipt": bool(b.get("photo_path")), "region": "", "by": names.get(p.get("paid_by")), "recorded_by": p.get("paid_by")})
+                    "has_receipt": bool(b.get("photo_path")), "region": p.get("region") or "", "by": names.get(p.get("paid_by")), "recorded_by": p.get("paid_by")})
     return out
 
 

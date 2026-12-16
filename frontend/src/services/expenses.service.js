@@ -24,3 +24,9 @@ export const cancelExpense      = (id, reason) => api.post(`/api/v1/expenses/${i
 export const saveExpenseSettings = (body) => api.put('/api/v1/expenses/settings', body).then(d)
 export const addExpenseCategory  = (body) => api.post('/api/v1/expenses/categories', body).then(d)
 export const editExpenseCategory = (id, body) => api.patch(`/api/v1/expenses/categories/${id}`, body).then(d)
+
+// ACCOUNTS-3 — repeating expenses and the Excel download of the list
+export const listRecurring   = () => api.get('/api/v1/expenses/recurring').then(d)
+export const saveRecurring   = (body, id) => (id ? api.put(`/api/v1/expenses/recurring/${id}`, body) : api.post('/api/v1/expenses/recurring', body)).then(d)
+export const recurringAction = (id, action) => api.post(`/api/v1/expenses/recurring/${id}/${action}`).then(d)
+export const exportExpenses  = (params) => api.get('/api/v1/expenses/export', { params, responseType: 'blob' }).then((r) => r.data)

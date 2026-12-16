@@ -245,23 +245,45 @@ class Period:
         return self.once("earned", read)
 
     # ------------------------------------------------------------ money paid out
-    def paid_out(self) -> list:
+    def paid_out(self, include_waiting: bool = False) -> list:
+        """ACCOUNTS-3: money paid out = approved expenses that were paid + bill payments that are not cancelled, on the day paid.
+        Expenses still waiting for approval are left out (see waiting_expenses); the till view asks for them, because the cash has
+        already left the drawer. Each row says which category and department it belongs to, and whether it paid for stock."""
         def read():
             first, last = self.first.isoformat(), self.last.isoformat()
-            ex = self.all(lambda: self.q("expenses").in_("status", ["waiting", "approved"]).gte("paid_on", first).lte("paid_on", last).order("id"))
+            states = ["waiting", "approved"] if include_waiting else ["approved"]
+            ex = self.all(lambda: self.q("expenses").in_("status", states).gte("paid_on", first).lte("paid_on", last).order("id"))
             ex = [e for e in ex if e.get("paid_from")]
             bills = [p for p in self.all(lambda: self.q("supplier_bill_payments").gte("paid_on", first).lte("paid_on", last).order("id"))
                      if not p.get("cancelled_at")]
             from app.services import supplier_bill_service as sbs
             what = sbs.labels(self.db, self.org_id, [p["bill_id"] for p in bills]) if bills else {}
+            info = sbs._bills_by_id(self.db, self.org_id, [p["bill_id"] for p in bills]) if bills else {}
             names = self.names({e.get("recorded_by") for e in ex} | {p.get("paid_by") for p in bills})
             out = [{"day": str(e.get("paid_on"))[:10], "what": e.get("description") or "Expense", "to": e.get("paid_to"),
                     "from": e.get("paid_from"), "kobo": kobo(e.get("amount")), "by": names.get(e.get("recorded_by")),
-                    "note": "Waiting for approval" if e.get("status") == "waiting" else (e.get("category_name") or "")} for e in ex]
-            out += [{"day": str(p.get("paid_on"))[:10], "what": what.get(p["bill_id"], "Supplier bill"), "to": None, "from": p.get("paid_from"),
-                     "kobo": kobo(p.get("amount")), "by": names.get(p.get("paid_by")), "note": "Supplier bill"} for p in bills]
+                    "note": "Waiting for approval" if e.get("status") == "waiting" else (e.get("category_name") or ""),
+                    "category": e.get("category_name") or "Other", "dept": e.get("department") or "Shared", "stock": False,
+                    "bill": False, "region": e.get("region") or ""} for e in ex]
+            for p in bills:
+                b = info.get(p["bill_id"]) or {}
+                out.append({"day": str(p.get("paid_on"))[:10], "what": what.get(p["bill_id"], "Supplier bill"), "to": None, "from": p.get("paid_from"),
+                            "kobo": kobo(p.get("amount")), "by": names.get(p.get("paid_by")), "note": "Supplier bill",
+                            "category": b.get("category_name") or ("Stock" if b.get("is_stock") else "Other"), "dept": b.get("department") or "Shared",
+                            "stock": bool(b.get("is_stock")), "bill": True, "region": p.get("region") or ""})
             return sorted(out, key=lambda x: (x["day"], -x["kobo"]))
-        return self.once("paid_out", read)
+        return self.once("paid_out_w" if include_waiting else "paid_out", read)
+
+    def waiting_expenses(self) -> list:
+        """Expenses recorded in the period that still wait for approval. They are not money paid out yet."""
+        def read():
+            first, last = self.first.isoformat(), self.last.isoformat()
+            ex = self.all(lambda: self.q("expenses").eq("status", "waiting").gte("spent_on", first).lte("spent_on", last).order("id"))
+            names = self.names({e.get("recorded_by") for e in ex})
+            return sorted([{"day": str(e.get("spent_on"))[:10], "what": e.get("description") or "Expense", "to": e.get("paid_to"),
+                            "kobo": kobo(e.get("amount")), "by": names.get(e.get("recorded_by")), "category": e.get("category_name") or "Other",
+                            "dept": e.get("department") or "Shared"} for e in ex], key=lambda x: (x["day"], -x["kobo"]))
+        return self.once("waiting_expenses", read)
 
     # ------------------------------------------------------------ given free, wasted, reduced, cancelled
     def comps(self) -> list:

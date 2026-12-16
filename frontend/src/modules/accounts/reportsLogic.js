@@ -1,7 +1,7 @@
 /** REPORTS-4a — small pure helpers for Accounts › Reports (tested in reportsLogic.test.mjs). */
 import { addDays, money } from './accountsMoney.js'
 
-export const KINDS = [['end-of-day', 'End of day'], ['sales', 'Sales'], ['money', 'Money'], ['customers', 'Customers']]
+export const KINDS = [['end-of-day', 'End of day'], ['sales', 'Sales'], ['money', 'Money'], ['spending', 'Spending'], ['customers', 'Customers']]
 export const ROWS_PER_PAGE = 10
 export const DETAIL_PER_PAGE = 8
 

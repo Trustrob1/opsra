@@ -4,11 +4,11 @@
  * The server decides who may do what; the tabs shown follow the same permissions.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { BarChart3, ChevronLeft, ChevronRight, FileText, Plus, ReceiptText, Search, Settings, Wallet } from 'lucide-react'
+import { BarChart3, ChevronLeft, ChevronRight, Download, FileText, Plus, ReceiptText, Search, Settings, Wallet } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { card, inp, btnP, btnG, disabled } from '../invoices/invoiceUi'
-import { getExpenseSetup, listExpenses, expError } from '../../services/expenses.service'
+import { getExpenseSetup, listExpenses, exportExpenses, expError } from '../../services/expenses.service'
 import { listBills } from '../../services/accounts.service'
 import { ErrorBox, Pill, Stat, OWED } from './accountsUi'
 import BillsView from './BillsView'
@@ -17,6 +17,7 @@ import ExpenseForm from './ExpenseForm'
 import ExpenseDetail from './ExpenseDetail'
 import AccountSettings from './AccountSettings'
 import ReportsView from './ReportsView'
+import RecurringView from './RecurringView'
 import { money, shortDay, pageText } from './accountsMoney'
 
 const PAGE = 25
@@ -48,6 +49,9 @@ export default function AccountsModule() {
   const [openId, setOpenId] = useState(null)
   const [tick, setTick] = useState(0)
   const [note, setNote] = useState('')
+  const [sub, setSub] = useState('list')                   // ACCOUNTS-3: 'list' | 'repeat'
+  const [repeatCount, setRepeatCount] = useState(null)
+  const [saving, setSaving] = useState(false)
 
   useEffect(() => { getExpenseSetup().then(setSetup).catch((e) => setFatal(expError(e, 'Could not load Accounts. Please refresh.'))) }, [])
   const can = setup?.me
@@ -67,6 +71,17 @@ export default function AccountsModule() {
   const openRow = (x) => { if (x.kind !== 'bill') setOpenId(x.id); else if (seesBills) { setBillToOpen(x.bill_id); setTab('bills') } }      // a paid bill is changed on the bill
   const close = useCallback(() => { setAdding(false); setOpenId(null) }, [])
   const pickView = (v) => { setView(v); setOffset(0) }
+  const download = () => {
+    setSaving(true); setErr('')
+    exportExpenses({ view, q: dq, ...filters })
+      .then((blob) => {
+        const url = URL.createObjectURL(blob); const a = document.createElement('a')
+        a.href = url; a.download = `expenses-${setup.today}.xlsx`; document.body.appendChild(a); a.click(); a.remove()
+        setTimeout(() => URL.revokeObjectURL(url), 30000)
+      })
+      .catch(() => setErr('The file could not be made. Please try again.'))
+      .finally(() => setSaving(false))
+  }
   const pick = (k) => (e) => { setFilters((f) => ({ ...f, [k]: e.target.value })); setOffset(0) }
 
   if (fatal) return <div style={{ padding: 24, fontFamily: ds.fontDm }}><div style={{ ...card, color: ds.gray }}>{fatal}</div></div>
@@ -132,6 +147,16 @@ export default function AccountsModule() {
     </div>
   )
 
+  const sees_repeat = !!me.approve || !!me.settings || !!me.view_all
+  const switcher = tab === 'expenses' && sees_repeat && (
+    <div style={{ display: 'flex', gap: 2, background: '#F1F3F7', borderRadius: 10, padding: 3 }}>
+      {[['list', 'Expenses'], ['repeat', `Repeating${repeatCount ? ` (${repeatCount})` : ''}`]].map(([id, label]) => (
+        <button key={id} type="button" aria-pressed={sub === id} onClick={() => setSub(id)}
+          style={{ minHeight: 34, padding: '0 12px', border: 0, borderRadius: 8, background: sub === id ? '#fff' : 'transparent', fontFamily: ds.fontDm, fontSize: 13.5, fontWeight: 700, color: sub === id ? ds.dark : ds.gray, cursor: 'pointer' }}>{label}</button>
+      ))}
+    </div>
+  )
+
   const empty = data && items.length === 0 && (
     <div style={{ padding: '36px 16px', textAlign: 'center', color: ds.gray, fontSize: 14.5 }}>
       {dq || view !== 'all' || filters.category_id || filters.department || filters.paid_from || filters.source !== 'all' ? 'Nothing matches. Try another search or filter.' : filters.month === 'this' ? 'No expenses this month yet.' : 'No expenses yet.'}
@@ -178,10 +203,13 @@ export default function AccountsModule() {
         <CashView setup={setup} isMobile={isMobile} segment={segment} />
       ) : tab === 'reports' ? (
         <ReportsView setup={setup} isMobile={isMobile} segment={segment} />
+      ) : sub === 'repeat' && sees_repeat ? (
+        <RecurringView setup={setup} isMobile={isMobile} segment={segment} switcher={switcher} onCount={setRepeatCount} />
       ) : (
         <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, padding: '12px 14px', borderBottom: `1px solid ${ds.border}` }}>
-            {segment}{search}
+            {segment}{switcher}{search}
+            {me.view_all && <button type="button" style={{ ...btnG, minHeight: 40 }} disabled={saving} aria-label="Download to Excel" onClick={download}><Download size={16} />{isMobile ? '' : saving ? 'Preparing…' : 'Excel'}</button>}
             {me.record && !isMobile && <button type="button" style={btnP} onClick={() => { setNote(''); setAdding(true) }}><Plus size={16} />Record expense</button>}
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '8px 14px', borderBottom: `1px solid ${ds.border}` }}>

@@ -195,6 +195,7 @@ export default function ReportsView({ setup, isMobile, segment }) {
     if (kind === 'end-of-day') return day ? { day } : {}
     if (kind === 'sales') return { from: range[0], to: range[1], department: filters.department, point: filters.point, staff: filters.staff }
     if (kind === 'money') return { from: range[0], to: range[1], department: filters.department, method: filters.method }
+    if (kind === 'spending') return { from: range[0], to: range[1], dept: filters.department, paid_from: filters.method }
     return { span: cust.span, q: cust.q, sort: cust.sort, offset: cust.offset }
   }, [customer, kind, day, range, filters, cust])
 
@@ -347,6 +348,7 @@ export default function ReportsView({ setup, isMobile, segment }) {
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'flex-end', flex: kind === 'customers' && !customer ? '1 1 380px' : 'none' }}>
                 {kind === 'sales' && <>{filter('department', 'All departments', options.departments)}{filter('point', 'All sales points', options.points)}{filter('staff', 'All staff', options.staff)}</>}
                 {kind === 'money' && <>{filter('department', 'All departments', options.departments)}{filter('method', 'All payment methods', options.methods)}</>}
+                {kind === 'spending' && <>{filter('department', 'All departments', options.departments)}{filter('method', 'All paid from', options.methods)}</>}
                 {customerTools}
                 {customer && <button type="button" style={tool} onClick={() => download('pdf', 'customer', { key: customer })}><Download size={15} />Download statement</button>}
                 <button type="button" style={{ ...tool, minHeight: 34 }} onClick={() => { if (allOpen) { setShut(new Set(sections.map((s) => s.id))); setOpenRows(new Set()) } else setShut(new Set()) }}>{allOpen ? 'Close all' : 'Open all'}</button>

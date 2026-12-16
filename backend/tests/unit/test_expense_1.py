@@ -33,6 +33,7 @@ class Q:
     def lte(self, c, v): self.f.append((c, "lte", v)); return self
     def lt(self, c, v): self.f.append((c, "lt", v)); return self
     def in_(self, c, v): self.f.append((c, "in", list(v))); return self
+    def is_(self, c, v): self.f.append((c, "is", v)); return self
     def order(self, c, desc=False): self.sort.append((c, desc)); return self
     def limit(self, n): self.lim = n; return self
     def range(self, a, b): self.rng = (a, b); return self
@@ -44,6 +45,7 @@ class Q:
             x = r.get(c)
             if o == "eq" and str(x) != str(v): return False
             if o == "in" and x not in v: return False
+            if o == "is" and v == "null" and x is not None: return False
             if o == "gte" and (x is None or str(x) < str(v)): return False
             if o == "lte" and (x is None or str(x) > str(v)): return False
             if o == "lt" and (x is None or str(x) >= str(v)): return False
