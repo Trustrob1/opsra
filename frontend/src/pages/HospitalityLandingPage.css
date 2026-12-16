@@ -505,3 +505,12 @@
 /* HOSP-LANDING-6: less space between the hero and the first section */
 .hl #product.hl-sec{padding-top:56px}
 @media (max-width:820px){.hl #product.hl-sec{padding-top:32px}}
+
+/* HOSP-LANDING-7: use more of the screen on large desktops */
+@media (min-width:1400px){
+.hl .hl-wrap{max-width:min(1600px,calc(90vw + 2 * var(--pad)))}
+.hl .hl-hero h1{font-size:clamp(60px,3.85vw,74px);letter-spacing:-2px}
+.hl .hl-lede{font-size:21px;max-width:540px}
+.hl .hl-devices{max-width:820px}
+.hl .hl-hero-grid{padding-top:56px;padding-bottom:56px}
+}
