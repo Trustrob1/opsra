@@ -399,7 +399,7 @@ def _public(row: dict, names: dict) -> dict:
             "category": row.get("category_name"), "department": row.get("department"), "paid_from": row.get("paid_from"),
             "paid_from_label": PAID_FROM_LABEL.get(row.get("paid_from"), "Not paid yet"), "state": state_of(row),
             "has_receipt": bool(row.get("receipt_path")), "region": row.get("region") or "",
-            "by": names.get(row.get("recorded_by")), "recorded_by": row.get("recorded_by")}
+            "by": names.get(row.get("recorded_by")), "recorded_by": row.get("recorded_by"), "kind": "expense"}
 
 
 def _load(db, org_ctx: dict, expense_id: str, c: dict) -> dict:
@@ -440,11 +440,12 @@ def get_expense(db, org_ctx: dict, expense_id: str) -> dict:
 
 
 def list_expenses(db, org_ctx: dict, view: str = "all", q: str = "", month: str = "this", category_id: str = "",
-                  department: str = "", paid_from: str = "", limit: int = 25, offset: int = 0) -> dict:
+                  department: str = "", paid_from: str = "", limit: int = 25, offset: int = 0, source: str = "all") -> dict:
     org_id, me = org_ctx["org_id"], org_ctx.get("id")
     c = caps(org_ctx, get_settings(db, org_id))
     _require_access(c)
     view = view if view in VIEWS else "all"
+    source = source if source in ("all", "expenses", "bills") else "all"
 
     def build():
         query = db.table("expenses").select("*").eq("org_id", org_id)
@@ -457,6 +458,20 @@ def list_expenses(db, org_ctx: dict, view: str = "all", q: str = "", month: str 
     first = today.replace(day=1)
     last_first = (first - timedelta(days=1)).replace(day=1)
 
+    # PAIDBILL-1: payments on supplier bills (not stock purchases) show here as read-only rows, dated the day they were paid.
+    # Only for people who may see bills or every expense; a recorder who sees just their own expenses sees none.
+    from app.services import supplier_bill_service as sbs
+    sees_bills = bool(c.get("view_all") or c.get("bills_view"))
+    since = last_first.isoformat() if month in ("this", "last") else None         # a month view never needs older payments
+    bill_rows = sbs.expense_rows(db, org_id, since) if sees_bills else []
+    if source == "bills":
+        rows = []
+    if source == "expenses":
+        bill_rows = []
+    rows = sorted([*rows, *bill_rows], key=lambda r: str(r.get("spent_on"))[:10], reverse=True)       # stable: expenses keep their number order
+    is_bill = lambda r: r.get("kind") == "bill"          # noqa: E731
+    st = lambda r: "paid" if is_bill(r) else state_of(r)  # noqa: E731
+
     def in_month(r) -> bool:
         d = str(r.get("spent_on"))[:10]
         if month == "this":
@@ -466,15 +481,16 @@ def list_expenses(db, org_ctx: dict, view: str = "all", q: str = "", month: str 
         return True
 
     total_of = lambda items: float(sum((inv._money(r.get("amount")) for r in items), Decimal("0")))
-    month_rows = [r for r in rows if str(r.get("spent_on"))[:10] >= first.isoformat() and r.get("status") == "approved"]
-    waiting = [r for r in rows if state_of(r) == "waiting"]
-    to_pay = [r for r in rows if state_of(r) == "to_pay"]
-    till = [r for r in rows if r.get("paid_from") == "till_cash" and str(r.get("paid_on"))[:10] == today.isoformat()
+    month_rows = [r for r in rows if str(r.get("spent_on"))[:10] >= first.isoformat() and (is_bill(r) or r.get("status") == "approved")]
+    waiting = [r for r in rows if st(r) == "waiting"]
+    to_pay = [r for r in rows if st(r) == "to_pay"]
+    till = [r for r in rows if not is_bill(r) and r.get("paid_from") == "till_cash" and str(r.get("paid_on"))[:10] == today.isoformat()
             and r.get("status") in OUT_OF_TILL]
+    till_bills = sbs.till_payments(db, org_id, today.isoformat()) if sees_bills else []      # stock purchases too: the cash left the drawer
     stats = {"month": {"amount": total_of(month_rows), "count": len(month_rows)},
              "waiting": {"amount": total_of(waiting), "count": len(waiting)},
              "to_pay": {"amount": total_of(to_pay), "count": len(to_pay)},
-             "till_today": {"amount": total_of(till), "count": len(till)}}
+             "till_today": {"amount": total_of(till) + total_of(till_bills), "count": len(till) + len(till_bills)}}
 
     text = (q or "").strip().lower()[:80]
     digits = text.replace("₦", "").replace(",", "").strip()
@@ -491,7 +507,7 @@ def list_expenses(db, org_ctx: dict, view: str = "all", q: str = "", month: str 
         if paid_from and (r.get("paid_from") or "none") != paid_from:
             return False
         if text:
-            hay = f"{r.get('description') or ''} {r.get('paid_to') or ''} {code_of(r)}".lower()
+            hay = f"{r.get('description') or ''} {r.get('paid_to') or ''} {r.get('code') if is_bill(r) else code_of(r)}".lower()
             if text not in hay and not (wanted is not None and inv._money(r.get("amount")) == wanted):
                 return False
         return True
@@ -500,15 +516,15 @@ def list_expenses(db, org_ctx: dict, view: str = "all", q: str = "", month: str 
         # work waiting to be done is shown whatever month it was spent in
         if v not in ("waiting", "to_pay") and not in_month(r):
             return False
-        return v == "all" or state_of(r) == v
+        return v == "all" or st(r) == v
 
     found = [r for r in rows if match(r)]
     counts = {v: sum(1 for r in found if in_view(r, v)) for v in VIEWS}
     hit = [r for r in found if in_view(r, view)]
     limit, offset = max(1, min(int(limit), 100)), max(0, int(offset))
     page = hit[offset:offset + limit]
-    names = inv.staff_names(db, org_id, [r.get("recorded_by") for r in page])
-    return {"items": [_public(r, names) for r in page], "total": len(hit), "total_amount": total_of(hit), "stats": stats,
+    names = inv.staff_names(db, org_id, [r.get("recorded_by") for r in page if not is_bill(r)])
+    return {"items": [r if is_bill(r) else _public(r, names) for r in page], "total": len(hit), "total_amount": total_of(hit), "stats": stats,
             "counts": counts}
 
 
@@ -557,6 +573,13 @@ def create_expense(db, org_ctx: dict, data: dict) -> dict:
         if same:
             raise _err(f"This looks like {code_of(same[0])}: {naira(amount)} on {str(same[0].get('spent_on'))[:10]}.",
                        None, "DUPLICATE", 409)
+        # PAIDBILL-1: the same money may already have been paid on a supplier bill, which now shows in this list too
+        from app.services import supplier_bill_service as sbs
+        who = (paid_to or description).strip().lower()
+        paid = [p for p in sbs.recent_payments(db, org_id, (spent - timedelta(days=3)).isoformat(), (spent + timedelta(days=3)).isoformat())
+                if p["amount"] == amount and p["name"] and (p["name"].lower() in who or who in p["name"].lower())]
+        if paid:
+            raise _err(f"A payment of {naira(amount)} was already made to {paid[0]['name']} on {paid[0]['day']} on a supplier bill.", None, "DUPLICATE", 409)
 
     needs = bool(settings["approval_on"]) and amount > inv._money(settings["approval_above"])
     row = {"id": str(uuid4()), "org_id": org_id, "spent_on": spent.isoformat(), "description": description, "paid_to": paid_to,

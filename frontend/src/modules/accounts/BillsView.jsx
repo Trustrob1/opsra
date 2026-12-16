@@ -17,7 +17,7 @@ const cut = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'
 const right = { textAlign: 'right', whiteSpace: 'nowrap' }
 const bills = (n) => `${n} bill${n === 1 ? '' : 's'}`
 
-export default function BillsView({ setup, isMobile, segment, onStats }) {
+export default function BillsView({ setup, isMobile, segment, onStats, openBillId }) {
   const [view, setView] = useState('all')
   const [q, setQ] = useState('')
   const [dq, setDq] = useState('')
@@ -27,7 +27,7 @@ export default function BillsView({ setup, isMobile, segment, onStats }) {
   const [data, setData] = useState(null)
   const [err, setErr] = useState('')
   const [adding, setAdding] = useState(false)
-  const [openId, setOpenId] = useState(null)
+  const [openId, setOpenId] = useState(openBillId || null)         // PAIDBILL-1: opened straight from a bill row in Expenses
   const [tick, setTick] = useState(0)
   const [note, setNote] = useState('')
 

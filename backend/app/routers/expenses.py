@@ -129,8 +129,9 @@ def get_expenses(view: str = Query("all", max_length=20), q: str = Query("", max
                  month: Literal["this", "last", "all"] = "this", category_id: str = Query("", max_length=40),
                  department: str = Query("", max_length=60), paid_from: str = Query("", max_length=20),
                  limit: int = Query(25, ge=1, le=100), offset: int = Query(0, ge=0),
+                 source: Literal["all", "expenses", "bills"] = "all",
                  org: dict = Depends(get_current_org), db=Depends(get_supabase)):
-    return _run(lambda: exp.list_expenses(db, org, view, q, month, category_id, department, paid_from, limit, offset))
+    return _run(lambda: exp.list_expenses(db, org, view, q, month, category_id, department, paid_from, limit, offset, source))
 
 
 @router.post("/expenses")

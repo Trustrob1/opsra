@@ -21,9 +21,12 @@ import { money, shortDay, pageText } from './accountsMoney'
 
 const PAGE = 25
 const MONTHS = [['this', 'This month'], ['last', 'Last month'], ['all', 'All time']]
+const SOURCES = [['all', 'Source: All'], ['expenses', 'Recorded here'], ['bills', 'From bills']]
 const VIEWS = [['all', 'All'], ['waiting', 'Waiting approval'], ['to_pay', 'To pay'], ['paid', 'Paid'], ['rejected', 'Rejected'], ['cancelled', 'Cancelled']]
 const COLS = '62px minmax(0,1.7fr) minmax(0,1.1fr) minmax(0,.9fr) minmax(0,.8fr) minmax(0,.9fr) 100px 90px 22px'
 const cut = { whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }
+
+const BillTag = () => <span style={{ marginLeft: 6, padding: '2px 8px', borderRadius: 999, fontSize: 11.5, fontWeight: 800, background: '#EAF1FF', color: '#1F3C88', verticalAlign: 1 }}>Bill</span>
 
 const many = (n) => `${n} expense${n === 1 ? '' : 's'}`
 
@@ -36,7 +39,8 @@ export default function AccountsModule() {
   const [view, setView] = useState('all')
   const [q, setQ] = useState('')
   const [dq, setDq] = useState('')
-  const [filters, setFilters] = useState({ month: 'this', category_id: '', department: '', paid_from: '' })
+  const [filters, setFilters] = useState({ month: 'this', category_id: '', department: '', paid_from: '', source: 'all' })
+  const [billToOpen, setBillToOpen] = useState(null)       // PAIDBILL-1: a bill row in this list opens that bill on the Bills tab
   const [offset, setOffset] = useState(0)
   const [data, setData] = useState(null)
   const [err, setErr] = useState('')
@@ -60,6 +64,7 @@ export default function AccountsModule() {
     return () => { live = false }
   }, [seesExpenses, view, dq, filters, offset, tick])
   const reload = useCallback(() => setTick((t) => t + 1), [])
+  const openRow = (x) => { if (x.kind !== 'bill') setOpenId(x.id); else if (seesBills) { setBillToOpen(x.bill_id); setTab('bills') } }      // a paid bill is changed on the bill
   const close = useCallback(() => { setAdding(false); setOpenId(null) }, [])
   const pickView = (v) => { setView(v); setOffset(0) }
   const pick = (k) => (e) => { setFilters((f) => ({ ...f, [k]: e.target.value })); setOffset(0) }
@@ -84,7 +89,7 @@ export default function AccountsModule() {
         const on = tab === id
         const badge = id === 'expenses' ? (me.approve ? stats?.waiting.count : 0) : id === 'bills' ? (billStats?.overdue.count || 0) + (me.approve ? billStats?.waiting || 0 : 0) : 0
         return (
-          <button key={id} type="button" role="tab" aria-selected={on} onClick={() => setTab(id)}
+          <button key={id} type="button" role="tab" aria-selected={on} onClick={() => { setBillToOpen(null); setTab(id) }}
             style={{ flex: isMobile ? 1 : 'none', minHeight: 36, padding: isMobile ? '0 6px' : '0 14px', border: 0, borderRadius: 7, background: on ? '#fff' : 'transparent', boxShadow: on ? '0 1px 2px rgba(16,24,40,.12)' : 'none', fontFamily: ds.fontDm, fontSize: 14, fontWeight: 700, color: on ? ds.dark : ds.gray, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 7 }}>
             {!isMobile && <Icon size={15} />}{label}
             {badge > 0 && <span style={{ background: '#B54708', color: '#fff', borderRadius: 999, minWidth: 18, height: 18, padding: '0 4px', fontSize: 11.5, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{badge}</span>}
@@ -102,12 +107,13 @@ export default function AccountsModule() {
   )
 
   const select = (k, label, options) => (
-    <select aria-label={label} value={filters[k]} onChange={pick(k)} style={{ ...inp, width: 'auto', minHeight: 36, padding: '0 8px', fontSize: 13.5, fontWeight: 700, flex: isMobile ? '1 1 46%' : 'none', maxWidth: isMobile ? 'none' : 170 }}>
+    <select aria-label={label} value={filters[k]} onChange={pick(k)} style={{ ...inp, width: k === 'source' && !isMobile ? 128 : 'auto', minHeight: 36, padding: '0 8px', fontSize: 13.5, fontWeight: 700, flex: isMobile ? '1 1 46%' : 'none', minWidth: 0, maxWidth: isMobile ? 'none' : 170 }}>
       {options.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
     </select>
   )
   const dropdowns = (
     <>
+      {select('source', 'Source', SOURCES)}
       {select('month', 'When', MONTHS)}
       {select('category_id', 'Category', [['', 'Category'], ...setup.categories.map((c) => [c.id, c.name])])}
       {select('department', 'Department', [['', 'Department'], ...setup.departments.map((d) => [d, d])])}
@@ -116,10 +122,10 @@ export default function AccountsModule() {
   )
 
   const chips = (
-    <div style={{ display: 'flex', gap: 2, flex: isMobile ? '1 1 100%' : 1, minWidth: 0, overflowX: 'auto' }}>
+    <div style={{ display: 'flex', gap: 2, flex: isMobile ? '1 1 100%' : '1 1 450px', minWidth: 0, overflowX: 'auto' }}>
       {VIEWS.map(([id, label]) => (
         <button key={id} type="button" aria-pressed={view === id} onClick={() => pickView(id)}
-          style={{ minHeight: 34, padding: '0 10px', border: 0, borderRadius: 8, background: view === id ? ds.mint : 'transparent', color: view === id ? ds.tealDark : ds.gray, fontFamily: ds.fontDm, fontSize: 13.5, fontWeight: 700, whiteSpace: 'nowrap', cursor: 'pointer' }}>
+          style={{ minHeight: 34, padding: '0 8px', border: 0, borderRadius: 8, background: view === id ? ds.mint : 'transparent', color: view === id ? ds.tealDark : ds.gray, fontFamily: ds.fontDm, fontSize: 13.5, fontWeight: 700, whiteSpace: 'nowrap', cursor: 'pointer' }}>
           {label} <span style={{ fontWeight: 600 }}>{counts[id] ?? ''}</span>
         </button>
       ))}
@@ -128,7 +134,7 @@ export default function AccountsModule() {
 
   const empty = data && items.length === 0 && (
     <div style={{ padding: '36px 16px', textAlign: 'center', color: ds.gray, fontSize: 14.5 }}>
-      {dq || view !== 'all' || filters.category_id || filters.department || filters.paid_from ? 'Nothing matches. Try another search or filter.' : filters.month === 'this' ? 'No expenses this month yet.' : 'No expenses yet.'}
+      {dq || view !== 'all' || filters.category_id || filters.department || filters.paid_from || filters.source !== 'all' ? 'Nothing matches. Try another search or filter.' : filters.month === 'this' ? 'No expenses this month yet.' : 'No expenses yet.'}
     </div>
   )
 
@@ -154,7 +160,7 @@ export default function AccountsModule() {
 
       {tab === 'expenses' && stats && (
         <div style={{ display: 'grid', gap: 12, gridTemplateColumns: isMobile ? '1fr 1fr' : 'repeat(4, minmax(0,1fr))' }}>
-          <Stat small={isMobile} label="Spent this month" value={money(stats.month.amount)} sub={`1 to ${shortDay(setup.today)}`} />
+          <Stat small={isMobile} label="Spent this month" value={money(stats.month.amount)} sub={`1 to ${shortDay(setup.today)}, with bills`} />
           {!isMobile && <Stat label="Waiting for approval" value={money(stats.waiting.amount)} sub={many(stats.waiting.count)} />}
           <Stat small={isMobile} label="Not yet paid" value={money(stats.to_pay.amount)} sub={many(stats.to_pay.count)} color={stats.to_pay.count ? OWED : undefined} />
           {!isMobile && <Stat label="Paid from the till today" value={money(stats.till_today.amount)} sub="comes off day close" />}
@@ -167,7 +173,7 @@ export default function AccountsModule() {
           <AccountSettings setup={setup} isMobile={isMobile} onSaved={(s) => { setSetup(s); reload() }} onCategories={(categories) => { setSetup((s) => ({ ...s, categories, departments: [...new Set([...s.departments, ...categories.map((c) => c.department)])] })); reload() }} />
         </>
       ) : tab === 'bills' ? (
-        <BillsView setup={setup} isMobile={isMobile} segment={segment} onStats={setBillStats} />
+        <BillsView key={billToOpen || 'list'} setup={setup} isMobile={isMobile} segment={segment} onStats={setBillStats} openBillId={billToOpen} />
       ) : tab === 'cash' ? (
         <CashView setup={setup} isMobile={isMobile} segment={segment} />
       ) : tab === 'reports' ? (
@@ -179,7 +185,7 @@ export default function AccountsModule() {
             {me.record && !isMobile && <button type="button" style={btnP} onClick={() => { setNote(''); setAdding(true) }}><Plus size={16} />Record expense</button>}
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: '8px 14px', borderBottom: `1px solid ${ds.border}` }}>
-            {chips}{isMobile ? select('month', 'When', MONTHS) : dropdowns}
+            {chips}{isMobile ? <>{select('source', 'Source', SOURCES)}{select('month', 'When', MONTHS)}</> : dropdowns}
           </div>
           {err && <div style={{ padding: 14 }}><ErrorBox>{err}</ErrorBox></div>}
           {!data && !err && <div style={{ padding: 24, color: ds.gray }}>Loading…</div>}
@@ -191,10 +197,10 @@ export default function AccountsModule() {
                   <div>Date</div><div>What and who was paid</div><div>Category</div><div>Department</div><div>By</div><div>Paid from</div><div style={{ textAlign: 'right' }}>Amount</div><div>Status</div><div />
                 </div>
                 {items.map((x) => (
-                  <button key={x.id} type="button" onClick={() => setOpenId(x.id)} aria-label={`Open ${x.code}, ${x.description}, ${money(x.amount)}`}
+                  <button key={x.id} type="button" onClick={() => openRow(x)} aria-label={`Open ${x.kind === 'bill' ? 'bill payment' : x.code}, ${x.description}, ${money(x.amount)}`}
                     style={{ width: '100%', display: 'grid', gridTemplateColumns: COLS, gap: 10, alignItems: 'center', padding: '0 14px', minHeight: 50, border: 0, borderBottom: '1px solid #EEF0F4', background: '#fff', textAlign: 'left', fontFamily: ds.fontDm, fontSize: 13.5, color: ds.dark, cursor: 'pointer' }}>
                     <span style={{ color: ds.gray }}>{shortDay(x.spent_on)}</span>
-                    <span style={{ minWidth: 0 }}><span style={{ display: 'block', fontWeight: 700, ...cut }}>{x.description}</span><span style={{ display: 'block', fontSize: 12.5, color: ds.gray, ...cut }}>{x.paid_to || x.code}</span></span>
+                    <span style={{ minWidth: 0 }}><span style={{ display: 'block', fontWeight: 700, ...cut }}>{x.description}{x.kind === 'bill' && <BillTag />}</span><span style={{ display: 'block', fontSize: 12.5, color: ds.gray, ...cut }}>{x.paid_to || x.code}</span></span>
                     <span style={cut}>{x.category}</span>
                     <span style={{ ...cut, color: ds.gray, fontSize: 13 }}>{x.department}</span>
                     <span style={cut}>{x.by}</span>
@@ -209,9 +215,9 @@ export default function AccountsModule() {
           )}
 
           {isMobile && items.map((x) => (
-            <button key={x.id} type="button" onClick={() => setOpenId(x.id)}
+            <button key={x.id} type="button" onClick={() => openRow(x)}
               style={{ width: '100%', display: 'grid', gap: 4, padding: '12px 14px', border: 0, borderBottom: '1px solid #EEF0F4', background: '#fff', textAlign: 'left', fontFamily: ds.fontDm, color: ds.dark, cursor: 'pointer' }}>
-              <span style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}><b style={{ fontSize: 14.5, minWidth: 0 }}>{x.description}</b><b style={{ fontSize: 14.5, whiteSpace: 'nowrap' }}>{money(x.amount)}</b></span>
+              <span style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}><b style={{ fontSize: 14.5, minWidth: 0 }}>{x.description}{x.kind === 'bill' && <BillTag />}</b><b style={{ fontSize: 14.5, whiteSpace: 'nowrap' }}>{money(x.amount)}</b></span>
               <span style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center' }}><span style={{ fontSize: 12.5, color: ds.gray }}>{shortDay(x.spent_on)} · {x.category}</span><Pill state={x.state} /></span>
             </button>
           ))}

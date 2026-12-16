@@ -458,3 +458,58 @@ def remind(db, today: Optional[date] = None) -> dict:
         except Exception as exc:   # S14: one business never stops the others
             logger.warning("bill reminder failed org=%s: %s", org_id, exc)
     return {"sent": sent}
+
+
+# ───────────────────────────── paid bills in the Expenses list (PAIDBILL-1) ─────────────────────────────
+
+def _live_payments(db, org_id: str, since: Optional[str] = None) -> list:
+    def build():
+        q = db.table("supplier_bill_payments").select("*").eq("org_id", org_id)
+        if since:
+            q = q.gte("paid_on", since)
+        return q.order("created_at")
+    return [p for p in exp._fetch_all(build) if not p.get("cancelled_at")]
+
+
+def _bills_by_id(db, org_id: str, ids: list) -> dict:
+    out: dict = {}
+    ids = sorted({str(i) for i in ids})
+    for n in range(0, len(ids), 100):
+        for b in _rows(db.table("supplier_bills").select("*").eq("org_id", org_id).in_("id", ids[n:n + 100]).execute()):
+            out[b["id"]] = b
+    return out
+
+
+def expense_rows(db, org_id: str, since: Optional[str] = None) -> list:
+    """Each payment on a bill that is not a stock purchase, shaped like an expense row for the Expenses list. Read only: the payment
+    stays on the bill, so nothing is counted twice and the till and petty cash are taken off once. Cancelled payments are left out.
+    since: only payments made on or after this day (the list never needs older ones for a month view)."""
+    pays = _live_payments(db, org_id, since)
+    if not pays:
+        return []
+    bills = _bills_by_id(db, org_id, [p["bill_id"] for p in pays])
+    sup, _ = _names(db, org_id)
+    names = inv.staff_names(db, org_id, [p.get("paid_by") for p in pays])
+    out = []
+    for p in pays:
+        b = bills.get(p["bill_id"])
+        if not b or b.get("is_stock"):                   # a stock purchase is a cost when the stock is used or sold, not an expense
+            continue
+        out.append({"id": f"bill:{p['id']}", "kind": "bill", "bill_id": b["id"], "payment_id": p["id"], "code": b.get("bill_number") or "Bill",
+                    "spent_on": str(p.get("paid_on"))[:10], "description": sup.get(b.get("supplier_id")) or "Supplier bill",
+                    "paid_to": b.get("bill_number"), "amount": float(inv._money(p.get("amount"))), "category_id": b.get("category_id"),
+                    "category": b.get("category_name"), "department": b.get("department"), "paid_from": p.get("paid_from"),
+                    "paid_from_label": exp.PAID_FROM_LABEL.get(p.get("paid_from"), "Not paid yet"), "state": "paid",
+                    "has_receipt": bool(b.get("photo_path")), "region": "", "by": names.get(p.get("paid_by")), "recorded_by": p.get("paid_by")})
+    return out
+
+
+def recent_payments(db, org_id: str, first: str, last: str) -> list:
+    """[{amount, name, day}] for payments in a few days, so a new expense can be checked against money already paid on a bill."""
+    pays = [p for p in _live_payments(db, org_id, first) if str(p.get("paid_on"))[:10] <= last]
+    if not pays:
+        return []
+    bills = _bills_by_id(db, org_id, [p["bill_id"] for p in pays])
+    sup, _ = _names(db, org_id)
+    return [{"amount": inv._money(p.get("amount")), "day": str(p.get("paid_on"))[:10],
+             "name": (sup.get((bills.get(p["bill_id"]) or {}).get("supplier_id")) or "").strip()} for p in pays]
