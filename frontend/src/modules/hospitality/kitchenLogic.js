@@ -47,10 +47,10 @@ export function dishSums(dish) {
   return { food, make: price - food, percent, high: percent !== null && percent >= HIGH_COST_PERCENT }
 }
 
-export const MENU_CHIPS = [['all', 'All dishes'], ['high', 'High food cost'], ['missing', 'Cost missing']]
+export const MENU_CHIPS = [['all', 'All dishes'], ['norecipe', 'No recipe yet'], ['high', 'High food cost'], ['missing', 'Cost missing']]
 export function menuShown(menu, chip, q, category) {
   const word = q.trim().toLowerCase()
-  return menu.filter((m) => (chip === 'all' || (chip === 'high' ? !!dishSums(m)?.high : (m.cost_missing || []).length > 0 || m.recipe.length === 0))
+  return menu.filter((m) => (chip === 'all' || (chip === 'norecipe' ? m.recipe.length === 0 : chip === 'high' ? !!dishSums(m)?.high : (m.cost_missing || []).length > 0 || m.recipe.length === 0))
     && (!category || (m.category || '') === category)
     && (!word || String(m.name).toLowerCase().includes(word)))
 }
@@ -66,4 +66,39 @@ export function averageAfter(item, qty, unit, cost) {
   const each = Math.max(Math.round((c / per) * 100) / 100, c > 0 ? 0.01 : 0)
   const avg = (item.cost_each * item.held_all + each * added) / (item.held_all + added)
   return { before: costPer(item.cost_each, item.unit), after: costPer(avg, item.unit), held: item.held_all, added, each: costPer(each, item.unit) }
+}
+
+
+// ---- PREP-2 ----------------------------------------------------------------------------------------------------------------
+export const batchWord = (n) => `${n} batch${n === 1 ? '' : 'es'}`
+
+/** What the kitchen should make today: items with a target that are low, with how many batches reach it (the server works it out). */
+export const makeToday = (items) => items.filter((i) => i.make_today)
+
+/** "None left" or "3 portions left", then what to aim for. */
+export const todayLine = (i) => `${i.on_hand <= 0 ? 'None left' : `${i.on_hand_label} left`} · aim for ${i.make_today?.to_label || ''}`.trim()
+
+/** Dishes that use an item: "Used in 3 dishes", plus other prepared items when there are some. */
+export function usedText(i) {
+  const list = i.used_in || []
+  const dishes = list.filter((u) => u.kind !== 'prepared').length
+  const preps = list.length - dishes
+  if (list.length === 0) return 'Not used in a dish yet'
+  const a = dishes ? `${dishes} dish${dishes === 1 ? '' : 'es'}` : ''
+  const b = preps ? `${preps} prepared item${preps === 1 ? '' : 's'}` : ''
+  return `Used in ${[a, b].filter(Boolean).join(' and ')}`
+}
+
+/** The check on a batch: null when the amount made is what the recipe gives, else how far off it is (both in stock units). */
+export function yieldCheck(expected, got, base) {
+  if (!(expected > 0) || !(got > 0) || got === expected) return null
+  const diff = got - expected
+  const pct = Math.round((Math.abs(diff) / expected) * 100)
+  return { diff, pct, fewer: diff < 0, text: `${amount(Math.abs(diff), base, true)} ${diff < 0 ? 'fewer' : 'more'} (${pct}% ${diff < 0 ? 'less' : 'more'})` }
+}
+
+export const HISTORY_FILTERS = [['all', 'All'], ['made', 'Made'], ['thrown', 'Thrown away']]
+export const historyShown = (rows, kind, q) => {
+  const word = String(q || '').trim().toLowerCase()
+  return rows.filter((r) => (kind === 'all' || r.action === kind) && (!word || `${r.label} ${r.by || ''} ${r.what}`.toLowerCase().includes(word)))
 }

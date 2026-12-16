@@ -143,6 +143,34 @@ def _live_batches(db, org_id: str, location: str, on_hand: dict) -> dict:
     return out
 
 
+def _used_in(db, org_id: str, pids: list, prepared: set) -> dict:
+    """product id -> the dishes (and other prepared items) whose recipe uses it, with how much one portion takes."""
+    out: dict = {p: [] for p in pids}
+    if not pids:
+        return out
+    lines = rs._rows(db.table("recipe_lines").select("menu_item_id, product_id, quantity").eq("org_id", org_id).in_("product_id", pids).execute())
+    ids = sorted({str(ln["menu_item_id"]) for ln in lines})
+    dishes = {str(i["id"]): i.get("name") for i in (rs._rows(db.table("menu_items").select("id, name").eq("org_id", org_id).in_("id", ids).execute()) if ids else [])}
+    for ln in lines:
+        pid = str(ln["product_id"])
+        name = dishes.get(str(ln["menu_item_id"]))
+        if name:
+            q = int(ln["quantity"])
+            out[pid].append({"name": str(name), "quantity": q, "kind": "dish"})
+    parts = rs._rows(db.table("prep_lines").select("prep_id, product_id, quantity").eq("org_id", org_id).in_("product_id", pids).execute())
+    if parts:
+        owners = {str(r["id"]): str(r["product_id"]) for r in rs._rows(db.table("prep_items").select("id, product_id").eq("org_id", org_id)
+                                                                         .in_("id", sorted({str(x["prep_id"]) for x in parts})).execute())}
+        titles = {str(r["id"]): r.get("title") for r in hs._rows_all(db, org_id)}
+        for x in parts:
+            owner = owners.get(str(x["prep_id"]))
+            if owner and titles.get(owner):
+                out[str(x["product_id"])].append({"name": str(titles[owner]), "quantity": int(x["quantity"]), "kind": "prepared"})
+    for lst in out.values():
+        lst.sort(key=lambda d: d["name"].lower())
+    return out
+
+
 def list_prepared(db, org_id: str, property_id: Any, with_cost: bool = False) -> list:
     prop = hosp._property(db, org_id, property_id)
     rows = prep_rows(db, org_id, prop["id"])
@@ -166,6 +194,7 @@ def list_prepared(db, org_id: str, property_id: Any, with_cost: bool = False) ->
             last[key] = str(entry.get("created_at") or "")
     costs = unit_costs(db, org_id, sorted(set(pids) | set(part_ids))) if with_cost else {}
     preps_by_product = {str(r["product_id"]) for r in prep_rows(db, org_id)}
+    used_in = _used_in(db, org_id, pids, preps_by_product)
     today = recon.today()
     out = []
     for r in rows:
@@ -190,7 +219,15 @@ def list_prepared(db, org_id: str, property_id: Any, with_cost: bool = False) ->
             if with_cost:
                 part["cost"] = _money(costs[lid] * q) if lid in costs else None
             parts.append(part)
+        keep = r.get("keep_ready")
+        keep = int(keep) if keep not in (None, "") else None
+        yq = int(r["yield_qty"])
+        today_make = None                      # "To make today": a target is set and it is running low (or under half the target)
+        if keep and (is_low or on_hand * 2 < keep):
+            today_make = {"batches": max(1, min(MAX_BATCHES, -(-(keep - on_hand) // yq))), "to": keep, "to_label": qty_label(keep, base)}
         row = {"id": r["id"], "product_id": pid, "name": products[pid].get("title"), "style": r.get("style") or "base", "unit": base,
+               "keep_ready": keep, "keep_ready_label": qty_label(keep, base) if keep else None, "make_today": today_make,
+               "used_in": used_in.get(pid, []),
                "yield_qty": int(r["yield_qty"]), "yield_label": qty_label(int(r["yield_qty"]), base), "keeps_days": r.get("keeps_days"),
                "low_at": low_at, "is_low": is_low, "on_hand": on_hand, "on_hand_label": qty_label(on_hand, base), "status": status,
                "use_by": use_by.isoformat() if use_by else None, "expired_qty": expired, "last_made": last.get(pid) or None,
@@ -263,12 +300,14 @@ def save_prepared(db, org_id: str, user_id: Optional[str], property_id: Any, bod
     keeps = _keeps(body.get("keeps_days"))
     low_raw = body.get("low_at")
     low = None if low_raw in (None, "", 0, "0") else _entered(low_raw, unit_in, base, "low_at")
+    keep_raw = body.get("keep_ready")
+    keep_ready = None if keep_raw in (None, "", 0, "0") else _entered(keep_raw, unit_in, base, "keep_ready")
     name = hosp._text(body.get("name"), "name", 80, required=True)
 
     if old:
         hs.update_item(db, org_id, user_id, old["product_id"], {"name": name})
         pid = str(old["product_id"])
-        db.table("prep_items").update({"style": style, "yield_qty": yield_qty, "keeps_days": keeps, "updated_at": rs._now()}
+        db.table("prep_items").update({"style": style, "yield_qty": yield_qty, "keeps_days": keeps, "keep_ready": keep_ready, "updated_at": rs._now()}
                                       ).eq("org_id", org_id).eq("id", old["id"]).execute()
         db.table("prep_lines").delete().eq("org_id", org_id).eq("prep_id", old["id"]).execute()
         prep = old
@@ -279,7 +318,7 @@ def save_prepared(db, org_id: str, user_id: Optional[str], property_id: Any, bod
         db.table("products").update({"custom_fields": {**(mark.get("custom_fields") or {}), "prepared": True}}).eq("org_id", org_id).eq("id", pid).execute()
         now = rs._now()
         prep = rs._rows(db.table("prep_items").insert({"org_id": org_id, "property_id": str(prop["id"]), "product_id": pid, "style": style,
-                                                       "yield_qty": yield_qty, "keeps_days": keeps, "created_by": user_id,
+                                                       "yield_qty": yield_qty, "keeps_days": keeps, "keep_ready": keep_ready, "created_by": user_id,
                                                        "created_at": now, "updated_at": now}).execute())[0]
     db.table("prep_lines").insert([{"org_id": org_id, "prep_id": prep["id"], **ln} for ln in lines]).execute()
     hs._stock_call(stock.update_item, db, org_id, {"product_id": pid, "variant": "", "reorder_level": low})
@@ -296,6 +335,8 @@ def make(db, org_id: str, user_id: Optional[str], property_id: Any, prep_id: Any
     base = hs.meta(product)["unit"]
     batches = hosp._int(body.get("batches") or 1, "batches", 1, MAX_BATCHES)
     out_qty = _entered(body.get("quantity"), body.get("unit"), base, "quantity")
+    note = " ".join(str(body.get("note") or "").split())[:200] or None
+    expected = int(prep["yield_qty"]) * batches
     lines = _lines_by_prep(db, org_id, [prep["id"]]).get(str(prep["id"]), [])
     if not lines:
         raise hosp._bad("Add the ingredients for this item first.", "lines")
@@ -324,14 +365,22 @@ def make(db, org_id: str, user_id: Optional[str], property_id: Any, prep_id: Any
             hb.add_batch(db, org_id, prep["product_id"], loc, out_qty, use_by, None, data.get("unit_cost"))
         except Exception:
             logger.warning("batch record failed", exc_info=True)
+    prepared_ids = {str(r["product_id"]) for r in prep_rows(db, org_id)}
+    units = {str(r["id"]): hs.meta(r)["unit"] for r in hs._rows_all(db, org_id)}
+    used = [{"label": str(names.get(n["product_id"]) or "Item"),
+             "quantity_label": qty_label(n["quantity"], units.get(n["product_id"], "pcs")) if n["product_id"] in prepared_ids
+             else (f"{n['quantity']} pcs" if units.get(n["product_id"], "pcs") == "pcs" else hs.label_qty(n["quantity"], units.get(n["product_id"], "pcs")))}
+            for n in need]
     db.table("prep_log").insert({"org_id": org_id, "property_id": str(prop["id"]), "prep_id": prep["id"],
+                                 "expected_qty": expected, "used": used, "note": note,
                                  "product_id": str(prep["product_id"]), "batches": batches, "quantity": out_qty,
                                  "total_cost": None if data.get("total_cost") is None else str(data["total_cost"]),
                                  "use_by": use_by.isoformat() if use_by else None, "created_by": user_id, "created_at": rs._now()}).execute()
     for n in need + [{"product_id": str(prep["product_id"])}]:
         stock.refresh_product(db, org_id, n["product_id"])
     return {"product_id": str(prep["product_id"]), "name": product.get("title"), "made_label": qty_label(out_qty, base),
-            "on_hand": data.get("on_hand"), "use_by": use_by.isoformat() if use_by else None}
+            "on_hand": data.get("on_hand"), "use_by": use_by.isoformat() if use_by else None,
+            "expected_label": qty_label(expected, base), "difference": out_qty - expected}
 
 
 def throw_away(db, org_id: str, user_id: Optional[str], property_id: Any, prep_id: Any, body: dict) -> dict:
@@ -385,6 +434,16 @@ def history(db, org_id: str, property_id: Any, days: Any = 31, with_cost: bool =
         row = {"when": m.get("created_at"), "label": (sc["products"].get(pid) or {}).get("title") or "Item", "action": "made",
                "what": f"Made {b} batch{'' if b == 1 else 'es'}", "quantity_label": label(pid, int(m["quantity"])),
                "by": names.get(m.get("created_by"))}
+        exp = m.get("expected_qty")
+        if exp not in (None, "") and int(exp) != int(m["quantity"]):
+            diff = int(m["quantity"]) - int(exp)
+            base = hsr._unit(sc, pid)
+            row["check"] = f"{qty_label(abs(diff), base)} {'fewer' if diff < 0 else 'more'} than expected"
+            row["check_tone"] = "warn" if diff < 0 else "info"
+        if m.get("used"):
+            row["used"] = ", ".join(f"{u.get('quantity_label')} {str(u.get('label') or '').lower()}" for u in m["used"] if isinstance(u, dict))
+        if m.get("note"):
+            row["note"] = m["note"]
         if with_cost:
             row["value"] = None if value is None else _money(value)
         rows.append(row)
@@ -408,3 +467,11 @@ def history(db, org_id: str, property_id: Any, days: Any = 31, with_cost: bool =
         out["made_value"] = _money(made_total)
         out["thrown_value"] = _money(lost_total)
     return out
+
+
+# ───────────────────────────── archive ─────────────────────────────
+def archive_prepared(db, org_id: str, user_id: Optional[str], property_id: Any, prep_id: Any) -> dict:
+    """Take a prepared item out of use. Refused while a dish or another prepared item uses it (the message names them)."""
+    prop = hosp._property(db, org_id, property_id)
+    prep = _prep(db, org_id, prop["id"], prep_id)
+    return hs.archive_item(db, org_id, user_id, prep["product_id"])

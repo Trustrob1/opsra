@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { amount, averageAfter, dishSums, menuShown, needs, prepShown, unitFor } from './kitchenLogic.js'
+import { amount, averageAfter, dishSums, menuShown, needs, prepShown, unitFor, makeToday, todayLine, usedText, yieldCheck, historyShown, batchWord } from './kitchenLogic.js'
 
 test('amounts read the way a cook says them', () => {
   assert.equal(amount(5000, 'g'), '5 kg')
@@ -30,4 +30,38 @@ test('dish sums, chips and the average cost', () => {
   assert.equal(Math.round(avg.after[0]), 2029)
   assert.equal(avg.before[0], 1600)
   assert.equal(averageAfter({ unit: 'g', cost_each: null, held_all: 0 }, '1', 'kg', '10'), null)
+})
+
+
+test('PREP-2: the menu can be filtered to dishes without a recipe', () => {
+  const withIt = { name: 'Rice', recipe: [{}], cost_missing: [] }
+  const without = { name: 'Soup', recipe: [], cost_missing: [] }
+  assert.deepEqual(menuShown([withIt, without], 'norecipe', '', '').map((m) => m.name), ['Soup'])
+})
+test('PREP-2: to make today, and the words for it', () => {
+  const a = { name: 'Jollof base', on_hand: 0, on_hand_label: '0 portions', make_today: { batches: 2, to: 10, to_label: '10 portions' } }
+  const b = { name: 'Stew', on_hand: 9, make_today: null }
+  assert.deepEqual(makeToday([a, b]).map((i) => i.name), ['Jollof base'])
+  assert.equal(todayLine(a), 'None left · aim for 10 portions')
+  assert.equal(todayLine({ ...a, on_hand: 3, on_hand_label: '3 portions' }), '3 portions left · aim for 10 portions')
+  assert.equal(batchWord(1), '1 batch')
+  assert.equal(batchWord(3), '3 batches')
+})
+test('PREP-2: where an item is used', () => {
+  assert.equal(usedText({ used_in: [] }), 'Not used in a dish yet')
+  assert.equal(usedText({ used_in: [{ kind: 'dish' }] }), 'Used in 1 dish')
+  assert.equal(usedText({ used_in: [{ kind: 'dish' }, { kind: 'dish' }, { kind: 'prepared' }] }), 'Used in 2 dishes and 1 prepared item')
+})
+test('PREP-2: the yield check', () => {
+  assert.equal(yieldCheck(16, 16, 'pcs'), null)
+  assert.equal(yieldCheck(0, 5, 'pcs'), null)
+  assert.deepEqual(yieldCheck(16, 14, 'pcs'), { diff: -2, pct: 13, fewer: true, text: '2 portions fewer (13% less)' })
+  assert.equal(yieldCheck(16, 17, 'pcs').text, '1 portion more (6% more)')
+  assert.equal(yieldCheck(8000, 7000, 'g').text, '1 kg fewer (13% less)')
+})
+test('PREP-2: history filters', () => {
+  const rows = [{ action: 'made', label: 'Stew', what: 'Made 1 batch' }, { action: 'thrown', label: 'Stew', what: 'Thrown away, spoilt', by: 'Ngozi' }]
+  assert.equal(historyShown(rows, 'all', '').length, 2)
+  assert.deepEqual(historyShown(rows, 'thrown', '').map((r) => r.action), ['thrown'])
+  assert.equal(historyShown(rows, 'all', 'ngozi').length, 1)
 })

@@ -116,6 +116,7 @@ export const createPrepared    = (id, body) => api.post(`${P(id)}/kitchen/prep`,
 export const updatePrepared    = (id, prepId, body) => api.patch(`${P(id)}/kitchen/prep/${prepId}`, body).then(d)
 export const makePrepared      = (id, prepId, body) => api.post(`${P(id)}/kitchen/prep/${prepId}/make`, body).then(d)
 export const throwPrepared     = (id, prepId, body) => api.post(`${P(id)}/kitchen/prep/${prepId}/throw`, body).then(d)
+export const archivePrepared  = (id, prepId) => api.post(`${P(id)}/kitchen/prep/${prepId}/archive`).then(d)
 export const getPrepLog        = (id, days = 31) => api.get(`${P(id)}/kitchen/prep-log`, { params: { days } }).then(d)
 export const getMenu           = (id, all = false, sectionId = null) => api.get(`${P(id)}/menu`, { params: { ...(all ? { all: true } : {}), ...(sectionId ? { section_id: sectionId } : {}) } }).then(d)
 export const createMenuItem    = (id, body) => api.post(`${P(id)}/menu`, body).then(d)
@@ -316,3 +317,6 @@ export const decideComp          = (qid, approve, note) => api.post(`/api/v1/hos
 
 // LIVE-1: every order not served yet, with its stage and wait (backend: routers/hospitality_activity.py)
 export const getLiveOrders = (id, place = 'all') => api.get(`${P(id)}/live-orders`, { params: { place } }).then(d)
+
+// STAYOVER-1: the guest does not want the room cleaned today (backend: routers/hospitality_housekeeping.py)
+export const declineStayover = (uid, note) => api.post(`/api/v1/hospitality/units/${uid}/declined`, { note: note || null }).then(d)

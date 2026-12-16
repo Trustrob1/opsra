@@ -12,6 +12,8 @@ import { StoreRequestsTab, AskedTab } from './StoreRequests'
 import useStoreWaiting from './useStoreWaiting'
 import MenuTab from './MenuTab'
 import PrepTab from './PrepTab'
+import { Segmented } from './toolbarUi'
+import { GROUP_LABEL, groupOf, splitTabs, tabFor } from './moduleGroups'
 import { num } from './stockUnits'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -87,6 +89,8 @@ export default function RestaurantModule() {
   const [properties, setProperties] = useState([])
   const [propertyId, setPropertyId] = useState('')
   const [tab, setTab] = useState('')
+  const [lastTab, setLastTab] = useState({})          // PREP-2: the tab last used in each group
+  const pick = (id) => { setTab(id); setLastTab((l) => ({ ...l, [groupOf(id)]: id })); setErr('') }
   const [setup, setSetup] = useState(false)
   const [setupTab, setSetupTab] = useState('points')
   const [err, setErr] = useState('')
@@ -112,6 +116,10 @@ export default function RestaurantModule() {
     ...(canStock || has('kitchen') ? [['prep', 'Prep']] : []),
     ...(canManage ? [] : [['menu', 'Menu']]), ...(canStock ? [['requests', 'Requests']] : []), ...(canAsk ? [['asked', 'My requests']] : []), ['stock', 'Stock'], ...(canStock ? [['reports', 'Stock reports']] : []), ...(canManage ? [] : [['tables', 'Tables']])]
   const active = tab || tabs[0][0]
+  // PREP-2: two groups of tabs (Orders, Stock & prep) so the row stays short; one group only means no switch
+  const { groups, byGroup } = splitTabs(tabs)
+  const group = groupOf(active)
+  const shownTabs = groups.length > 1 ? byGroup[group] || tabs : tabs
   const badge = { orders: (counts.guest_orders || 0) + (counts.table_calls || 0), kitchen: (counts.kitchen || 0) + (counts.bar || 0), requests: waitingStore }
   const quiet = { border: 0, background: 'none', cursor: 'pointer', fontFamily: ds.fontDm, display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44, whiteSpace: 'nowrap', padding: 0 }
   const setupButton = canManage && !setup && <button type="button" style={{ ...quiet, color: ds.gray, fontSize: 13.5, fontWeight: 700 }} onClick={() => { setSetup(true); setErr('') }}><Settings size={15} aria-hidden="true" />Setup</button>
@@ -120,12 +128,19 @@ export default function RestaurantModule() {
       <div style={{ display: 'flex', alignItems: 'center', columnGap: 22, flexWrap: 'wrap', marginBottom: 14, borderBottom: setup ? 0 : `1px solid ${ds.border}` }}>
         <h1 style={{ margin: 0, fontSize: 19, color: ds.dark, whiteSpace: 'nowrap', minHeight: 44, display: 'flex', alignItems: 'center', ...(isMobile ? { flex: 1 } : {}) }}>Restaurant &amp; Bar</h1>
         {isMobile && setupButton}
-        {!setup && tabs.length > 1 && (
+        {!setup && groups.length > 1 && (
+          <div style={{ ...(isMobile ? { flex: '1 1 100%' } : { minWidth: 260 }), padding: isMobile ? '0 0 6px' : 0 }}>
+            <Segmented label="Part of Restaurant & Bar" grow={isMobile} value={group}
+              items={groups.map((g) => [g, GROUP_LABEL[g], byGroup[g].reduce((n, t) => n + (badge[t[0]] || 0), 0) > 0
+                ? <span aria-label="something waiting" style={{ marginLeft: 6, fontSize: 12, color: '#B42318', fontWeight: 800 }}>{byGroup[g].reduce((n, t) => n + (badge[t[0]] || 0), 0)}</span> : null])}
+              onChange={(g) => pick(tabFor(g, byGroup, lastTab))} />
+          </div>)}
+        {!setup && shownTabs.length > 1 && (
           <div role="tablist" style={{ display: 'flex', gap: 20, overflowX: 'auto', overflowY: 'hidden', maxWidth: '100%', ...(isMobile ? { flex: '1 1 100%' } : {}) }}>
-            {tabs.map(([id, label]) => {
+            {shownTabs.map(([id, label]) => {
               const on = active === id
               return (
-                <button key={id} type="button" role="tab" aria-selected={on} onClick={() => { setTab(id); setErr('') }}
+                <button key={id} type="button" role="tab" aria-selected={on} onClick={() => pick(id)}
                   style={{ ...quiet, flex: 'none', color: on ? ds.dark : ds.gray, fontSize: 14, fontWeight: on ? 800 : 600, borderBottom: `2px solid ${on ? ds.teal : 'transparent'}`, marginBottom: -1 }}>
                   <TabIcon id={id} />{label}{badge[id] > 0 && <span aria-label={`${badge[id]} waiting`} style={{ fontSize: 12, color: '#B42318', fontWeight: 800 }}>{badge[id] > 99 ? '99+' : badge[id]}</span>}</button>)
             })}
@@ -154,7 +169,7 @@ export default function RestaurantModule() {
       {active === 'take' && <TakeOrders key={property.id} property={property} setErr={setErr} />}
       {active === 'kitchen' && <KitchenTab key={property.id} property={property} setErr={setErr} counts={counts} />}
       {active === 'live' && <LiveOrders key={property.id} property={property} setErr={setErr} canOpen={canMoney} />}
-      {active === 'prep' && <PrepTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
+      {active === 'prep' && <PrepTab key={property.id} property={property} canManage={canManage} setErr={setErr} onGoStock={() => pick('stock')} onOpenMenu={canManage ? () => { setSetupTab('menu'); setSetup(true); setErr('') } : null} />}
       {active === 'menu' && <MenuTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
       {active === 'requests' && canStock && <StoreRequestsTab key={property.id} property={property} setErr={setErr} onCount={setWaitingStore} />}
       {active === 'asked' && canAsk && <AskedTab key={property.id} property={property} setErr={setErr} place={has('kitchen') ? 'kitchen' : 'bar'} canBoth={has('kitchen') && has('pos_cashier')} />}

@@ -96,6 +96,7 @@ function MenuForm({ property, item, options, onDone, onCancel, setErr }) {
 }
 
 function stockLine(m) {
+  if (m.recipe.length === 0) return { text: 'No recipe yet', color: '#8A5600' }      // PREP-2: sells without taking anything from stock
   if (m.stock_status === 'untracked') return { text: 'stock not tracked' }
   if (m.stock_status === 'out') return { text: `out of ${m.limited_by || 'stock'}`, color: '#9B2C2C' }
   if (m.stock_status === 'low') return { text: `only ${m.portions} left (${m.limited_by})`, color: '#8A5600' }
@@ -219,6 +220,14 @@ export default function MenuTab({ property, canManage, setErr }) {
           </Drop>)}
         {canManage && <button type="button" style={{ ...btnP, minHeight: 36, display: 'inline-flex', alignItems: 'center', gap: 6 }} onClick={() => setEdit('new')}><Plus size={16} aria-hidden="true" />New dish</button>}
       </div>
+      {money && (() => {
+        const bare = menu.filter((m) => m.is_active && m.recipe.length === 0).length
+        return bare > 0 ? (
+          <div role="note" style={{ background: '#FFF6E0', borderRadius: 10, padding: '10px 12px', fontSize: 13.5, lineHeight: 1.45, color: '#7A5300', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            <span style={{ flex: '1 1 260px' }}>{bare} of your {menu.filter((m) => m.is_active).length} dishes have no recipe yet. Until they have one, selling them takes nothing out of stock, so stock and cost figures are too low.</span>
+            {chip !== 'norecipe' && <button type="button" onClick={() => { setChip('norecipe'); setPage(1) }} style={{ border: 0, background: 'none', padding: 0, color: '#7A5300', fontWeight: 800, textDecoration: 'underline', cursor: 'pointer', font: 'inherit' }}>Show them</button>}
+          </div>) : null
+      })()}
       {money && <QuietTabs label="Filter" items={MENU_CHIPS.map(([id, label]) => [id, label, menuShown(menu, id, '', '').length])} value={chip} onChange={change(setChip)} phone={phone} />}
       <ListFrame height={phone ? null : 'max(420px, calc(100dvh - 330px))'}>
         {!phone && <div style={headRow(grid)}><span>Dish</span><span>Price</span>{money && <><span>Food cost</span><span>You make</span><span>Cost of price</span></>}<span /></div>}

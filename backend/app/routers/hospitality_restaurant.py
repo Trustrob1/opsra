@@ -231,12 +231,14 @@ class PrepIn(_Strict):
     yield_qty: Num
     keeps_days: Optional[int] = Field(None, ge=0, le=3650)
     low_at: Optional[Num] = None
+    keep_ready: Optional[Num] = None
     lines: List[PrepLineIn] = Field(..., min_length=1, max_length=30)
 
 
 class PrepMakeIn(_Strict):
     batches: int = Field(1, ge=1, le=50)
     quantity: Num
+    note: Optional[str] = Field(None, max_length=200)
     unit: Optional[Literal["portion", "pcs", "g", "kg", "ml", "l"]] = None
 
 
@@ -278,6 +280,11 @@ def prep_edit(property_id: UUID, prep_id: UUID, body: PrepIn, db=Depends(get_sup
 @router.post("/hospitality/properties/{property_id}/kitchen/prep/{prep_id}/make")
 def prep_make(property_id: UUID, prep_id: UUID, body: PrepMakeIn, db=Depends(get_supabase), org=Depends(get_current_org)):
     return _kitchen_call(can_kitchen(org), kitchen.make, db, _org_id(org), _user_id(org), property_id, prep_id, _dump(body))
+
+
+@router.post("/hospitality/properties/{property_id}/kitchen/prep/{prep_id}/archive")
+def prep_archive(property_id: UUID, prep_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _kitchen_call(hosp.can_manage(org), kitchen.archive_prepared, db, _org_id(org), _user_id(org), property_id, prep_id)
 
 
 @router.post("/hospitality/properties/{property_id}/kitchen/prep/{prep_id}/throw")
