@@ -921,3 +921,79 @@ def staff_time(db, org: dict, staff_id: str) -> dict:
     return {"balances": balances(db, org_id, s), "requests": [_view(r, people, types, depts) for r in mine],
             "shifts": [{"day": x.isoformat(), "cell": (rows.get((staff_id, x.isoformat())) or {}).get("cell"), "leave": (staff_id, x.isoformat()) in leave}
                        for x in _days(now, now + timedelta(days=6))]}
+
+
+# ───────────────────────────── who is on duty (used by Lead Assignment) ─────────────────────────────
+
+def _minutes(t) -> Optional[int]:
+    try:
+        h, m = str(t)[:5].split(":")
+        return int(h) * 60 + int(m)
+    except (ValueError, AttributeError):
+        return None
+
+
+def cell_spans(cell: Optional[dict]) -> list:
+    """The stretches of a published shift, in minutes from midnight of its own day. A shift that ends after midnight runs past 1440."""
+    if not cell or cell.get("kind") != "shift":
+        return []
+    out = []
+    for a, b in (("start", "end"), ("start2", "end2")):
+        x, y = _minutes(cell.get(a)), _minutes(cell.get(b))
+        if x is None or y is None or x == y:
+            continue
+        out.append((x, y if y > x else y + 1440))
+    return out
+
+
+def duty_view(db, org_id: str, department_id: str, now_local) -> dict:
+    """The published roster of one department for the week of `now_local`: whether it is filled in, who is on duty right now
+    (rostered and not on approved leave), the week as a grid, and the hours nobody is rostered. Read only."""
+    today = now_local.date()
+    monday = today - timedelta(days=today.weekday())
+    days = _days(monday - timedelta(days=1), monday + timedelta(days=6))
+    members = [s for s in _members(hr._staff_rows(db, org_id), department_id) if _on_the_books(s, today)]
+    ids = [s["id"] for s in members]
+    rows = _roster_rows(db, org_id, days[0], days[-1], ids)
+    off = _leave_days(_requests(db, org_id, since=days[0], kind="leave", status=["approved"]))
+    week = {d.isoformat() for d in days[1:]}
+    filled = any(k[1] in week and cell_spans(r.get("published")) for k, r in rows.items())
+
+    def spans_on(staff_id: str, day: date) -> list:
+        key = (staff_id, day.isoformat())
+        return [] if key in off else cell_spans((rows.get(key) or {}).get("published"))
+
+    now_min = now_local.hour * 60 + now_local.minute
+    on_now = []
+    for s in members:
+        here = any(a <= now_min < b for a, b in spans_on(s["id"], today))
+        late = any(a <= now_min + 1440 < b for a, b in spans_on(s["id"], today - timedelta(days=1)))
+        if here or late:
+            on_now.append(s)
+
+    grid, gaps = [], []
+    for s in members:
+        cells = []
+        for d in days[1:]:
+            key = (s["id"], d.isoformat())
+            sp = cell_spans((rows.get(key) or {}).get("published"))
+            cells.append({"day": d.isoformat(), "leave": key in off, "shift": bool(sp) and key not in off})
+        grid.append({"id": s["id"], "name": s["full_name"], "user_id": s.get("user_id"), "cells": cells})
+    for d in days[1:]:
+        busy = [False] * 24
+        for s in members:
+            for day, add in ((d - timedelta(days=1), -1440), (d, 0)):
+                for a, b in spans_on(s["id"], day):
+                    for h in range(24):
+                        if a + add <= h * 60 + 30 < b + add:
+                            busy[h] = True
+        start = None
+        for h in range(25):
+            free = h < 24 and not busy[h]
+            if free and start is None:
+                start = h
+            if not free and start is not None:
+                gaps.append({"day": d.isoformat(), "from": f"{start:02d}:00", "to": f"{h % 24:02d}:00"})
+                start = None
+    return {"filled": filled, "on_now": [{"id": s["id"], "name": s["full_name"], "user_id": s.get("user_id")} for s in on_now],
+            "grid": grid, "gaps": gaps if filled else [], "week": monday.isoformat()}

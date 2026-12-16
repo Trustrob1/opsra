@@ -12,10 +12,10 @@ const blank = { full_name: '', phone: '', department_id: '', team: '', job_title
   start_date: '', date_of_birth: '', home_address: '', next_of_kin_name: '', next_of_kin_phone: '', guarantor_name: '', guarantor_phone: '' }
 
 /** `person` = change this record. `loginOnly` = just give an existing person a login. */
-export default function StaffForm({ setup, person, loginOnly, onClose, onSaved }) {
+export default function StaffForm({ setup, person, loginOnly, loginFirst, onClose, onSaved }) {
   const isMobile = useIsMobile()
   const [f, setF] = useState(() => ({ ...blank, ...Object.fromEntries(Object.keys(blank).map((k) => [k, person ? person[k] ?? (k === 'other_property_ids' ? [] : '') : blank[k]])) }))
-  const [login, setLogin] = useState({ on: !!loginOnly, email: '', password: '', role_id: '' })
+  const [login, setLogin] = useState({ on: !!loginOnly || (!!loginFirst && !!setup.me.add_login), email: '', password: '', role_id: '' })
   const [made, setMade] = useState('')          // the login, if it was made but the record could not be saved yet
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')

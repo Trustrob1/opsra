@@ -398,6 +398,10 @@ export const setOrderGate = (enabled) =>
   api.put('/api/v1/admin/order-gate', { enabled })
     .then(r => r.data.data)
 
+export const setAssignmentRoster = (department_id) =>
+  api.put('/api/v1/admin/lead-assignment/roster', { department_id })
+    .then(r => r.data.data)
+
 export const updateAssignmentMode = (mode) =>
   api.put('/api/v1/admin/lead-assignment/mode', { mode })
     .then(r => r.data.data)

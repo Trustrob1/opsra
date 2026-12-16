@@ -15,6 +15,7 @@
 import { useState, useEffect } from 'react'
 import { ds } from '../../utils/ds'
 import * as adminSvc from '../../services/admin.service'
+import RosterCard from './RosterCard'
 
 const DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun']
 const DAY_LABELS = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' }
@@ -35,6 +36,7 @@ export default function LeadAssignmentConfig() {
   const [mode,       setMode]       = useState('manual')
   const [orderGate,  setOrderGate]  = useState(false)   // ORDER-GATE-1
   const [shifts,     setShifts]     = useState([])
+  const [roster,     setRoster]     = useState(null)   // HR-5
   const [users,      setUsers]      = useState([])
   const [loading,    setLoading]    = useState(true)
   const [saving,     setSaving]     = useState(false)
@@ -74,6 +76,7 @@ export default function LeadAssignmentConfig() {
       const res = await adminSvc.getLeadAssignment()
       setMode(res.mode || 'manual')
       setShifts(res.shifts || [])
+      setRoster(res.roster || null)
     } catch (err) {
       const status = err?.response?.status
       const detail = err?.response?.data?.detail
@@ -104,6 +107,20 @@ export default function LeadAssignmentConfig() {
       )
       setUsers(eligible)
     } catch {}
+  }
+
+  // HR-5: choose the HR department whose roster answers leads
+  const handleRoster = async (departmentId) => {
+    setSaving(true)
+    setError(null)
+    try {
+      const res = await adminSvc.setAssignmentRoster(departmentId)
+      setRoster(res?.roster || null)
+    } catch (err) {
+      const d = err?.response?.data?.detail
+      setError(typeof d === 'string' ? d : 'Could not save this setting. Try again.')
+    }
+    setSaving(false)
   }
 
   // ── Mode toggle ──────────────────────────────────────────────────────────
@@ -340,6 +357,8 @@ export default function LeadAssignmentConfig() {
         </div>
       )}
 
+      {mode === 'auto' && <RosterCard roster={roster} busy={saving} onPick={handleRoster} />}
+
       {/* ── Section 2–4: Shifts (auto mode only) ────────────────────────── */}
       {mode === 'auto' && (
         <>
@@ -402,7 +421,7 @@ export default function LeadAssignmentConfig() {
           }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
               <h3 style={{ fontFamily: ds.fontSyne, fontWeight: 700, fontSize: 14, color: '#1B1F28', margin: 0 }}>
-                Shift Configuration
+                {roster?.department_id ? 'Backup windows (used only when the roster has nobody)' : 'Shift Configuration'}
               </h3>
               <button
                 onClick={openNew}

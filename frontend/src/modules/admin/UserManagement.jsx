@@ -13,6 +13,8 @@
 import { useState, useEffect, useCallback } from 'react'
 import { ds } from '../../utils/ds'
 import * as adminSvc from '../../services/admin.service'
+import { getHrSetup } from '../../services/hr.service'
+import StaffForm from '../hr/StaffForm'
 
 // ── Shared modal styles ───────────────────────────────────────────────────────
 const OVERLAY = {
@@ -73,6 +75,7 @@ export default function UserManagement() {
   const [loading, setLoading]         = useState(true)
   const [error, setError]             = useState(null)
   const [showCreate, setShowCreate]   = useState(false)
+  const [staffSetup, setStaffSetup]   = useState(null)   // HR-5: New User opens the HR Add staff form when this person may use HR
   const [editingUser, setEditingUser] = useState(null)
   const [confirmLogout, setConfirmLogout]     = useState(null)  // user id
   const [resetPasswordUser, setResetPasswordUser] = useState(null)  // user object
@@ -94,6 +97,15 @@ export default function UserManagement() {
   }, [])
 
   useEffect(() => { load() }, [load])
+
+  // HR-5: HR is the front door. Anyone who may add staff there gets the same form (login switched on); others keep the plain form.
+  const startNewUser = async () => {
+    try {
+      const s = await getHrSetup()
+      if (s?.me?.manage && s.me.add_login) { setStaffSetup(s); return }
+    } catch { /* no HR access: the plain form below */ }
+    setShowCreate(true)
+  }
 
   const handleToggleActive = async (u) => {
     try {
@@ -125,7 +137,7 @@ export default function UserManagement() {
           </p>
         </div>
         <button
-          onClick={() => setShowCreate(true)}
+          onClick={startNewUser}
           style={{
             background: ds.teal, color: 'white', border: 'none',
             borderRadius: 8, padding: '9px 18px',
@@ -268,6 +280,7 @@ export default function UserManagement() {
       </div>
 
       {/* Modals */}
+      {staffSetup && <StaffForm setup={staffSetup} loginFirst onClose={() => setStaffSetup(null)} onSaved={() => { setStaffSetup(null); load() }} />}
       {showCreate && (
         <UserModal
           mode="create"

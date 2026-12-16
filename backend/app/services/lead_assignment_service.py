@@ -102,6 +102,40 @@ def _parse_time(t) -> dt_time:
 
 
 # ---------------------------------------------------------------------------
+# roster_reps  (HR-5: the HR roster says who is on duty)
+# ---------------------------------------------------------------------------
+
+def roster_department(db, org_id: str) -> Optional[str]:
+    """The HR department whose published roster answers leads, or None when the business still uses the shift windows."""
+    try:
+        res = db.table("organisations").select("lead_roster_department_id").eq("id", org_id).limit(1).execute()
+        rows = res.data or []
+        if isinstance(rows, dict):
+            rows = [rows]
+        return (rows[0].get("lead_roster_department_id") if rows else None) or None
+    except Exception as exc:  # the column is added by the HR-5 SQL; until then everything works as before
+        logger.info("roster_department: not available org=%s: %s", org_id, exc)
+        return None
+
+
+def roster_reps(db, org_id: str, now_local) -> list[str]:
+    """Login ids of the people rostered for this moment, not on approved leave. Empty means: use the shift windows
+    (no department chosen, the roster for this week is not filled in, nobody is rostered now, or anything failed)."""
+    try:
+        dept = roster_department(db, org_id)
+        if not dept:
+            return []
+        from app.services import hr_time_service as hrt
+        view = hrt.duty_view(db, org_id, dept, now_local)
+        if not view["filled"]:
+            return []
+        return [p["user_id"] for p in view["on_now"] if p.get("user_id")]
+    except Exception as exc:
+        logger.warning("roster_reps failed org=%s: %s", org_id, exc)
+        return []
+
+
+# ---------------------------------------------------------------------------
 # get_eligible_reps
 # ---------------------------------------------------------------------------
 
@@ -534,18 +568,26 @@ def auto_assign_lead(
         except Exception:
             now_local = datetime.now(timezone.utc)
 
-        # ── get_active_shift ──────────────────────────────────────────────
-        shift = get_active_shift(db, org_id, now_local)
-        if shift is None:
-            logger.info(
-                "auto_assign_lead: no active shift org=%s — lead %s unassigned",
-                org_id, lead_id,
-            )
-            _notify_no_reps_available(db, org_id, lead_id)
-            return None
+        # ── HR roster first: rostered now and not on leave. Nobody there (or no roster this week): the shift windows ──
+        shift, eligible = None, []
+        on_roster = roster_reps(db, org_id, now_local)
+        if on_roster:
+            shift = {"shift_name": "HR roster", "assignee_ids": on_roster}
+            eligible = get_eligible_reps(db, org_id, shift)
 
-        # ── get_eligible_reps ─────────────────────────────────────────────
-        eligible = get_eligible_reps(db, org_id, shift)
+        if not eligible:
+            # ── get_active_shift ──────────────────────────────────────────
+            shift = get_active_shift(db, org_id, now_local)
+            if shift is None:
+                logger.info(
+                    "auto_assign_lead: no active shift org=%s — lead %s unassigned",
+                    org_id, lead_id,
+                )
+                _notify_no_reps_available(db, org_id, lead_id)
+                return None
+
+            # ── get_eligible_reps ─────────────────────────────────────────
+            eligible = get_eligible_reps(db, org_id, shift)
         if not eligible:
             logger.info(
                 "auto_assign_lead: no eligible reps org=%s shift=%s — lead %s unassigned",
@@ -575,3 +617,52 @@ def auto_assign_lead(
             org_id, lead_id, exc,
         )
         return None
+
+
+# ---------------------------------------------------------------------------
+# HR-5: the Lead Assignment screen's roster card
+# ---------------------------------------------------------------------------
+
+def _now_in(db, org_id: str):
+    from zoneinfo import ZoneInfo
+    try:
+        res = db.table("organisations").select("timezone").eq("id", org_id).limit(1).execute()
+        rows = res.data or []
+        rows = [rows] if isinstance(rows, dict) else rows
+        tz = (rows[0].get("timezone") if rows else None) or "Africa/Lagos"
+        return datetime.now(ZoneInfo(tz))
+    except Exception:
+        return datetime.now(timezone.utc)
+
+
+def roster_config(db, org_id: str) -> dict:
+    """What the roster card shows: the departments to choose from, the chosen one, who is on now, the week and the gaps."""
+    out = {"available": True, "department_id": None, "departments": [], "filled": False, "on_now": [], "grid": [], "gaps": [], "week": None}
+    try:
+        res = db.table("organisations").select("departments").eq("id", org_id).limit(1).execute()
+        rows = res.data or []
+        rows = [rows] if isinstance(rows, dict) else rows
+        departments = (rows[0].get("departments") if rows else None) or []
+        out["departments"] = [{"id": d.get("id"), "name": d.get("name")} for d in departments if d.get("is_active", True)]
+    except Exception as exc:
+        logger.info("roster_config: departments not read org=%s: %s", org_id, exc)
+    dept = roster_department(db, org_id)
+    out["department_id"] = dept
+    if dept:
+        try:
+            from app.services import hr_time_service as hrt
+            out.update(hrt.duty_view(db, org_id, dept, _now_in(db, org_id)))
+        except Exception as exc:
+            logger.warning("roster_config: roster not read org=%s: %s", org_id, exc)
+    return out
+
+
+def set_roster_department(db, org_id: str, department_id: Optional[str]) -> dict:
+    """Choose (or clear) the HR department whose roster answers leads."""
+    if department_id:
+        found = {d["id"] for d in roster_config(db, org_id)["departments"]}
+        if department_id not in found:
+            raise ValueError("That department was not found.")
+    db.table("organisations").update({"lead_roster_department_id": department_id or None}).eq("id", org_id).execute()
+    return roster_config(db, org_id)
+

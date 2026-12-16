@@ -3919,7 +3919,30 @@ def get_lead_assignment(
     )
     shifts = shifts_result.data or []
 
-    return ok(data={"mode": mode, "shifts": shifts}, message="ok")
+    from app.services import lead_assignment_service as _las
+    return ok(data={"mode": mode, "shifts": shifts, "roster": _las.roster_config(db, org_id)}, message="ok")
+
+
+class RosterDepartmentUpdate(BaseModel):
+    department_id: Optional[str] = None
+
+
+# ── PUT /admin/lead-assignment/roster ──────────────────────────────────────
+
+@router.put("/lead-assignment/roster")
+def update_assignment_roster(
+    payload: RosterDepartmentUpdate,
+    org: dict = Depends(require_permission("manage_users")),
+    db=Depends(get_supabase),
+):
+    from app.services import lead_assignment_service as _las
+    try:
+        roster = _las.set_roster_department(db, org["org_id"], payload.department_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+    except Exception:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="Could not save. Has the HR-5 SQL been run?")
+    return ok(data={"roster": roster}, message="ok")
 
 
 # ── PUT /admin/lead-assignment/mode ─────────────────────────────────────────
