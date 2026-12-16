@@ -1,7 +1,9 @@
-// LIVE-1: the words and sums for Live orders. No React here, so it can be tested alone.
+// LIVE-1 / KITCHEN-MERGE-1: the words and sums for the Kitchen & bar board. No React here, so it can be tested alone.
 
-export const STAGES = [['in_kitchen', 'In kitchen'], ['preparing', 'Preparing'], ['ready', 'Ready']]
-export const STAGE_WORD = { in_kitchen: 'In kitchen', preparing: 'Preparing', ready: 'Ready', served: 'Served' }
+export const STAGES = [['in_kitchen', 'Waiting'], ['preparing', 'Preparing'], ['ready', 'Ready to serve']]
+export const STAGE_WORD = { in_kitchen: 'Waiting', preparing: 'Preparing', ready: 'Ready', served: 'Served' }
+/** What pressing the button on an item does: [next status, label]. Ready items wait for the waiter, so there is no button for them. */
+export const NEXT = { sent: ['preparing', 'Start'], preparing: ['ready', 'Ready'] }
 export const PLACE_WORD = { kitchen: 'Kitchen', bar: 'Bar' }
 
 /** "3 min", "1 h 5 min" */
@@ -32,4 +34,17 @@ export function newlyLate(prev, orders) {
 export const lateIds = (orders) => new Set(orders.filter((o) => o.late).map((o) => o.order_id))
 
 /** Counts for what is on screen (after the stage and search choices are not applied: the tiles show the whole board). */
-export const tiles = (c) => [['Live now', c.live], ['In kitchen', c.in_kitchen], ['Preparing', c.preparing], ['Ready', c.ready], ['Late', c.late, 'late'], ['Average wait', waitText(c.average_wait)]]
+export const tiles = (c) => [['Waiting', c.in_kitchen], ['Preparing', c.preparing], ['Ready', c.ready], ['Late', c.late, 'late'], ['Average wait', waitText(c.average_wait)]]
+
+const STATION_KEY = (s) => `${s.place}:${s.point_id || 'main'}`
+/** The station buttons: All, then each kitchen and bar. With only the main kitchen and bar they read just Kitchen and Bar. */
+export function stationPills(stations) {
+  const list = stations || []
+  const plain = list.length <= 2
+  return [{ key: 'all', label: 'All', place: 'all', pointId: null }, ...list.map((s) => ({ key: STATION_KEY(s), label: plain ? PLACE_WORD[s.place] : s.name, place: s.place, pointId: s.point_id ? String(s.point_id) : 'main' }))]
+}
+
+/** The items of an order to show on the board: still to serve, and only the ones of the chosen station. */
+export function openLines(o, pill) {
+  return o.lines.filter((l) => l.status !== 'served' && (!pill || pill.place === 'all' || (l.place === pill.place && (l.point_id || 'main') === pill.pointId)))
+}

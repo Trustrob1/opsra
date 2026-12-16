@@ -316,7 +316,7 @@ export const getCompRequests     = (id) => api.get(`${P(id)}/complimentary`).the
 export const decideComp          = (qid, approve, note) => api.post(`/api/v1/hospitality/complimentary/${qid}/decide`, { approve, note: note || null }).then(d)
 
 // LIVE-1: every order not served yet, with its stage and wait (backend: routers/hospitality_activity.py)
-export const getLiveOrders = (id, place = 'all') => api.get(`${P(id)}/live-orders`, { params: { place } }).then(d)
+export const getLiveOrders = (id, place = 'all', pointId = null) => api.get(`${P(id)}/live-orders`, { params: { place, ...(pointId ? { point_id: pointId } : {}) } }).then(d)
 
 // STAYOVER-1: the guest does not want the room cleaned today (backend: routers/hospitality_housekeeping.py)
 export const declineStayover = (uid, note) => api.post(`/api/v1/hospitality/units/${uid}/declined`, { note: note || null }).then(d)

@@ -4,7 +4,7 @@ LIVE-1 - Live orders: every order that is not served yet, with its stage and how
 One card per order, oldest first. The stage is the earliest stage of the items still to be served:
   in_kitchen  sent, nobody has started   preparing  someone is cooking or mixing it   ready  finished, waiting to be carried
 An order is late when any of its items has waited longer than the late time for its place (kitchen or bar, set in Setup).
-Read only. Starting and finishing items stays on the Kitchen & bar tab.
+This is the Kitchen & bar board (KITCHEN-MERGE-1). Starting and finishing items goes through order-lines/{id}/status.
 """
 from __future__ import annotations
 
@@ -36,17 +36,23 @@ def _mins(since: Optional[datetime], now: datetime) -> int:
     return max(0, int((now - since).total_seconds() // 60)) if since else 0
 
 
-def _line(ln: dict) -> dict:
+def _line(ln: dict, station: Optional[str] = None) -> dict:
+    """station: the sales point's id when an own bar or kitchen of that point makes this item, else None (the main one)."""
     return {"id": ln["id"], "name": ln.get("name"), "quantity": int(ln.get("quantity") or 0), "place": orders._place_of(ln.get("outlet")),
-            "status": ln.get("status"), "sent_at": ln.get("sent_at"), "ready_at": ln.get("ready_at"), "served_at": ln.get("served_at")}
+            "status": ln.get("status"), "sent_at": ln.get("sent_at"), "ready_at": ln.get("ready_at"), "served_at": ln.get("served_at"),
+            "note": ln.get("note"), "point_id": station}
 
 
-def live(db, org_id: str, property_id: Any, place: str = "all", acc: sp.Access = sp.ALL, now: Optional[datetime] = None) -> dict:
+def live(db, org_id: str, property_id: Any, place: str = "all", acc: sp.Access = sp.ALL, now: Optional[datetime] = None, point_id: Optional[str] = None) -> dict:
+    """point_id: with place kitchen or bar, only that sales point's own station ("main" = the main kitchen or bar)."""
     prop = hosp._property(db, org_id, property_id)
     if place not in PLACES:
         raise orders._bad("Choose all, kitchen or bar.", "place")
     now = now or datetime.now(timezone.utc)
     s = hosp.get_settings(db, org_id, prop["id"])
+    points = sp.rows(db, org_id, prop["id"])
+    want = None if point_id in (None, "", "main") else str(point_id)
+    by_station = place != "all" and point_id not in (None, "")
     late = {"kitchen": int(s.get("late_minutes_kitchen") or 15), "bar": int(s.get("late_minutes_bar") or 15)}
     empty = {"orders": [], "counts": {"live": 0, "in_kitchen": 0, "preparing": 0, "ready": 0, "late": 0, "average_wait": 0}, "late_minutes": late, "now": now.isoformat()}
     live_lines = rs._rows(db.table("pos_order_lines").select("order_id, outlet, status").eq("org_id", org_id).in_("status", list(LIVE)).execute())
@@ -66,7 +72,8 @@ def live(db, org_id: str, property_id: Any, place: str = "all", acc: sp.Access =
     out = []
     for oid, o in heads.items():
         lines = by.get(oid, [])
-        open_ = [ln for ln in lines if ln["status"] in LIVE and (place == "all" or orders._place_of(ln.get("outlet")) == place)]
+        open_ = [ln for ln in lines if ln["status"] in LIVE and (place == "all" or orders._place_of(ln.get("outlet")) == place)
+                 and (not by_station or sp.station_for(o, ln.get("outlet"), points, s) == want)]
         if not open_:
             continue
         sent = [(_ts(ln.get("sent_at")), ln) for ln in open_]
@@ -77,7 +84,7 @@ def live(db, org_id: str, property_id: Any, place: str = "all", acc: sp.Access =
                     "guest_name": o.get("guest_name"), "section_name": o.get("section_name"), "note": o.get("note"), "taken_by": names.get(o.get("opened_by")),
                     "stage": STAGE[min(RANK[ln["status"]] for ln in open_)], "places": sorted({orders._place_of(ln.get("outlet")) for ln in open_}),
                     "sent_at": oldest.isoformat() if oldest else None, "wait_minutes": _mins(oldest, now), "late": is_late,
-                    "lines": [_line(ln) for ln in lines]})
+                    "lines": [_line(ln, sp.station_for(o, ln.get("outlet"), points, s)) for ln in lines]})
     out.sort(key=lambda t: (str(t["sent_at"] or "9"), str(t["number"])))
     n = len(out)
     counts = {"live": n, "late": sum(1 for t in out if t["late"]), "average_wait": round(sum(t["wait_minutes"] for t in out) / n) if n else 0}

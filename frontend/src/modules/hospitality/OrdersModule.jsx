@@ -21,7 +21,7 @@ import { NOTE_CHIPS, hasChip, toggleChip, sendLabel, rememberedPoint, rememberPo
 import { clip } from './listStyles'
 import {
   getOpenOrders, getOrder, addOrderLine, setOrderLineQty, voidOrderLine, sendOrder, settleOrder, deliverOrder, voidOrder, deleteOrder,
-  getOrderComp, setOrderLineNote, getKitchen, setLineStatus, getInHouse, getMenu, getSalesPoints, getPaymentAccounts, hospError, toNaira,
+  getOrderComp, setOrderLineNote, setLineStatus, getInHouse, getMenu, getSalesPoints, getPaymentAccounts, hospError, toNaira,
 } from '../../services/hospitality.service'
 import { printBill, printSlip } from './printBill'
 import GuestOrders from './GuestOrders'
@@ -98,7 +98,7 @@ export function OrdersTab({ property, setErr, counts = {}, canManage }) {
       </div>
       <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
         {!data ? <div style={{ color: ds.gray, padding: 14 }}>Loading…</div> : items.length === 0 && (
-          <p style={{ color: ds.gray, margin: 0, padding: 14 }}>{find ? 'No open order matches that.' : state !== 'all' ? 'None right now.' : `No open orders${point ? ` at ${point.name}` : ''}. Paid and cancelled orders are in All orders.`}</p>)}
+          <p style={{ color: ds.gray, margin: 0, padding: 14 }}>{find ? 'No open order matches that.' : state !== 'all' ? 'None right now.' : `No open orders${point ? ` at ${point.name}` : ''}. Paid and cancelled orders are in Order history.`}</p>)}
         {items.map((o) => {
           const on = !phone && current === o.id
           return (
@@ -407,64 +407,6 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
           {phone && side === 'menu' && live.length > 0 && (
             <button type="button" style={{ ...btnP, ...withIcon, position: 'sticky', bottom: 'calc(88px + env(safe-area-inset-bottom))', width: '100%', minHeight: 50, boxShadow: '0 8px 20px rgba(16,24,40,.25)' }} onClick={() => setSide('order')}>
               View order · {live.reduce((n, l) => n + l.quantity, 0)} items · {money(order.total_kobo)}</button>)}
-        </div>)}
-    </div>
-  )
-}
-
-/* ------------------------------------------------------------------ kitchen and bar tickets */
-const NEXT = { sent: ['preparing', 'Start'], preparing: ['ready', 'Ready'], ready: ['served', 'Served'] }
-
-const MAIN = [{ place: 'kitchen', point_id: null, name: 'Main kitchen' }, { place: 'bar', point_id: null, name: 'Main bar' }]
-const keyOf = (s) => `${s.place}:${s.point_id || ''}`
-
-export function KitchenTab({ property, setErr, counts = {} }) {
-  const [stations, setStations] = useState(null)
-  const [at, setAt] = useState('')
-  const [all, setAll] = useState(null)                   // { station key: tickets }
-  const [busy, setBusy] = useState(false)
-  useEffect(() => { getSalesPoints(property.id).then((d) => setStations(d?.stations?.length ? d.stations : MAIN)).catch(() => setStations(MAIN)) }, [property.id])
-  const load = useCallback(() => {
-    if (!stations) return Promise.resolve()
-    return Promise.all(stations.map((s) => getKitchen(property.id, s.place, s.point_id).then((t) => [keyOf(s), t])))
-      .then((rows) => setAll(Object.fromEntries(rows))).catch((e) => setErr(hospError(e)))
-  }, [property.id, stations, setErr])
-  useEffect(() => { load() }, [load, counts.kitchen, counts.bar])
-  useEffect(() => { const t = setInterval(() => { if (document.visibilityState === 'visible') load() }, 30000); return () => clearInterval(t) }, [load])
-  const move = async (lid, status) => { setBusy(true); setErr(''); try { await setLineStatus(lid, status); await load() } catch (e) { setErr(hospError(e)); load() } finally { setBusy(false) } }
-  const current = stations?.find((s) => keyOf(s) === at) || stations?.[0]
-  const tickets = current && all ? all[keyOf(current)] || [] : null
-  return (
-    <div style={{ display: 'grid', gap: 12 }}>
-      <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
-        {(stations || []).map((s) => {
-          const on = current && keyOf(s) === keyOf(current)
-          const Icon = s.place === 'bar' ? Martini : CookingPot
-          return <button key={keyOf(s)} type="button" aria-pressed={on} style={{ ...pill(on), ...withIcon, minHeight: 40 }} onClick={() => setAt(keyOf(s))}><Icon size={15} aria-hidden="true" />{s.name}<Badge n={all?.[keyOf(s)]?.length} /></button>
-        })}
-        <span style={{ color: ds.gray, fontSize: 13.5 }}>Updates by itself when something new arrives.</span>
-      </div>
-      {!tickets ? <div style={{ color: ds.gray }}>Loading…</div> : tickets.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>Nothing waiting.</p> : (
-        <div style={{ display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', alignItems: 'start' }}>
-          {tickets.map((t) => {
-            const late = t.sent_at && Date.now() - new Date(t.sent_at).getTime() > 15 * 60000
-            const from = t.section_name || (t.room_number ? 'Room delivery' : '')
-            return (
-              <div key={t.order_id} style={{ ...card, padding: 12, ...(late ? { borderColor: '#E4A11B' } : {}) }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
-                  {from ? <span style={{ ...withIcon, gap: 4, background: '#E8EFFD', color: '#1B43B8', borderRadius: 999, padding: '2px 9px', fontSize: 12, fontWeight: 700 }}><MapPin size={12} aria-hidden="true" />{from}</span> : <span />}
-                  <span style={{ color: late ? '#9A4B00' : ds.gray, fontSize: 13, fontWeight: late ? 700 : 400 }}>{clock(t.sent_at)} · {ago(t.sent_at)}</span>
-                </div>
-                <div style={{ color: ds.dark, fontSize: 18, fontWeight: 700, marginTop: 4 }}>{t.room_number ? `Room ${t.room_number}` : t.table_name ? `Table ${t.table_name}` : OUTLET[t.outlet] || 'Order'}</div>
-                <div style={{ color: ds.gray, fontSize: 13 }}>{[`#${t.number}`, t.taken_by && `taken by ${t.taken_by}`, t.guest_name].filter(Boolean).join(' · ')}</div>
-                {t.note && <div style={{ color: '#7A5300', background: '#FFF1D6', borderRadius: 6, padding: '3px 8px', fontSize: 13, fontWeight: 700, marginTop: 4 }}>{t.note}</div>}
-                {t.lines.map((l) => (
-                  <div key={l.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center', padding: '6px 0', borderTop: `1px solid ${ds.border}`, marginTop: 6 }}>
-                    <span style={{ color: ds.dark, fontWeight: 600 }}>{l.quantity} × {l.name}{l.note && <span style={{ display: 'block', color: '#7A5300', fontWeight: 700, fontSize: 13 }}>{l.note}</span>}</span>
-                    <button type="button" style={disabled({ ...(l.status === 'preparing' ? btnP : btnG), ...withIcon, minHeight: 40 }, busy)} disabled={busy} onClick={() => move(l.id, NEXT[l.status][0])}>{l.status === 'ready' && <Check size={15} aria-hidden="true" />}{NEXT[l.status][1]}</button>
-                  </div>))}
-              </div>)
-          })}
         </div>)}
     </div>
   )

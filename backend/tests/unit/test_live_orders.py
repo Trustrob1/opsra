@@ -131,6 +131,34 @@ def test_other_hotels_and_other_sales_points_are_not_shown(clean):
     assert [o["number"] for o in r["orders"]] == ["P1"]
 
 
+def test_items_carry_their_note_and_own_station(clean):
+    """KITCHEN-MERGE-1: the board shows the cook's note and knows which own bar or kitchen makes each item."""
+    db, prop = clean
+    db.t["hotel_sections"] = [{"id": "pool", "org_id": ORG, "property_id": str(prop["id"]), "name": "Pool", "is_active": True,
+                               "drinks_source": "own", "bar_location_id": "loc-pool", "food_source": "main"}]
+    o = order(db, prop, "N1", section="pool")
+    line(db, o, "Star beer", "sent", 4, outlet="bar")
+    line(db, o, "Fish", "sent", 4)
+    next(x for x in db.t["pos_order_lines"] if x["name"] == "Fish")["note"] = "No pepper"
+    ls = {x["name"]: x for x in get(db, prop)["orders"][0]["lines"]}
+    assert ls["Fish"]["note"] == "No pepper" and ls["Fish"]["point_id"] is None
+    assert ls["Star beer"]["point_id"] == "pool"
+
+
+def test_one_own_station_or_the_main_one(clean):
+    db, prop = clean
+    db.t["hotel_sections"] = [{"id": "pool", "org_id": ORG, "property_id": str(prop["id"]), "name": "Pool", "is_active": True,
+                               "drinks_source": "own", "bar_location_id": "loc-pool", "food_source": "main"}]
+    line(db, order(db, prop, "P1", section="pool"), "Star beer", "sent", 4, outlet="bar")
+    line(db, order(db, prop, "M1"), "Gulder", "preparing", 6, outlet="bar")
+    pool = lo.live(db, ORG, prop["id"], "bar", sp.ALL, NOW, "pool")
+    main = lo.live(db, ORG, prop["id"], "bar", sp.ALL, NOW, "main")
+    both = lo.live(db, ORG, prop["id"], "bar", sp.ALL, NOW, None)
+    assert [o["number"] for o in pool["orders"]] == ["P1"] and pool["counts"]["in_kitchen"] == 1
+    assert [o["number"] for o in main["orders"]] == ["M1"] and main["counts"]["preparing"] == 1
+    assert len(both["orders"]) == 2
+
+
 def test_bad_place_is_refused(clean):
     db, prop = clean
     with pytest.raises(hosp.HospError):

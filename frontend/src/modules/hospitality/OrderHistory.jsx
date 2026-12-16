@@ -1,6 +1,6 @@
 /**
  * frontend/src/modules/hospitality/OrderHistory.jsx
- * HOSP-9d - Restaurant & Bar > All orders. POS-2: a table, a page at a time, grouped by day, with the count and total of
+ * HOSP-9d - Restaurant & Bar > Order history (was All orders). POS-2: a table, a page at a time, grouped by day, with the count and total of
  * everything that matches the filters, and a download of the same. Tap an order to open it beside the list.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'

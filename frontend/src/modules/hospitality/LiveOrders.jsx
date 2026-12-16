@@ -1,47 +1,62 @@
 /**
  * frontend/src/modules/hospitality/LiveOrders.jsx
- * LIVE-1 - Restaurant & Bar > Live orders: every order not served yet, by stage, oldest first, with a timer that turns red when it is late.
- * Read only: Start and Ready stay on the Kitchen & bar tab. Tap an order to see its items; managers, cashiers and the front desk can open the full order.
+ * Restaurant & Bar > Kitchen & bar (LIVE-1 board, KITCHEN-MERGE-1: the old Kitchen & bar tickets joined it): every order not served yet, by stage
+ * (Waiting, Preparing, Ready to serve), oldest first, with a timer that turns red when it is late.
+ * Kitchen and bar staff (canWork) press Start and Ready on each item. Everyone else sees the same board read only. Tap an order to see its items;
+ * managers, cashiers and the front desk can open the full order.
  * Phone: one list, tap a stage to narrow it, the order opens in a sheet from the bottom. Laptop: three columns and the order opens beside them.
  */
 import { useEffect, useRef, useState } from 'react'
-import { Search, X } from 'lucide-react'
+import { Check, Search, X } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { pill } from './tabPill'
-import { inp, btnG } from '../inventory/stockUi'
+import { inp, btnG, btnP, disabled } from '../inventory/stockUi'
 import { outline } from './toolbarStyles'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { playAlert } from '../../utils/sound'
-import { getLiveOrders, hospError } from '../../services/hospitality.service'
+import { getLiveOrders, getSalesPoints, setLineStatus, hospError } from '../../services/hospitality.service'
 import { OrderScreen } from './OrdersModule'
-import { STAGES, STAGE_WORD, waitText, whereText, itemsText, placesText, shown, newlyLate, lateIds, tiles } from './liveLogic'
+import { STAGES, STAGE_WORD, NEXT, waitText, whereText, placesText, shown, newlyLate, lateIds, tiles, stationPills, openLines } from './liveLogic'
 
 const OUTLET = { restaurant: 'Restaurant', bar: 'Bar', room_service: 'Room service' }
 const RED = ['#8A1C1C', '#FBE4E4', '#E4A0A0']
 const TONE = { in_kitchen: ['#1B43B8', '#E8EFFD'], preparing: ['#8A5A00', '#FFF1D6'], ready: ['#1B6B3A', '#E3F5EA'], served: ['#1B6B3A', '#E3F5EA'] }
 const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lagos' }) : '')
 const delay = () => (document.visibilityState === 'hidden' ? 30000 : 10000)
+const MAIN = [{ place: 'kitchen', point_id: null, name: 'Main kitchen' }, { place: 'bar', point_id: null, name: 'Main bar' }]
 
 function Chip({ tone, children }) {
   return <span style={{ background: tone[1], color: tone[0], fontWeight: 700, fontSize: 12, padding: '2px 9px', borderRadius: 999, whiteSpace: 'nowrap' }}>{children}</span>
 }
 
-function OrderCard({ o, on, onOpen }) {
+function LineRow({ l, canWork, busy, onMove, first }) {
+  const next = NEXT[l.status]
+  return (
+    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center', padding: '7px 0', borderTop: first ? 0 : `1px solid ${ds.border}` }}>
+      <span style={{ color: ds.dark, fontWeight: 600, fontSize: 14.5 }}>{l.quantity} × {l.name}{l.note && <span style={{ display: 'block', color: '#7A5300', fontWeight: 700, fontSize: 13 }}>{l.note}</span>}</span>
+      {!canWork ? <Chip tone={TONE[l.status === 'sent' ? 'in_kitchen' : l.status]}>{STAGE_WORD[l.status === 'sent' ? 'in_kitchen' : l.status]}</Chip>
+        : next ? <button type="button" disabled={busy} onClick={() => onMove(l.id, next[0])} style={disabled({ ...(l.status === 'preparing' ? btnP : btnG), minHeight: 40, minWidth: 76, padding: '0 14px' }, busy)}>{next[1]}</button>
+          : <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#1B6B3A', fontWeight: 800, fontSize: 13.5 }}><Check size={15} aria-hidden="true" />Ready</span>}
+    </div>)
+}
+
+function OrderCard({ o, lines, on, onOpen, canWork, busy, onMove }) {
   const late = o.late
   return (
-    <button type="button" onClick={onOpen} aria-label={`${whereText(o, OUTLET)}, ${waitText(o.wait_minutes)}${late ? ', late' : ''}, ${STAGE_WORD[o.stage]}`}
-      style={{ display: 'grid', gap: 5, width: '100%', textAlign: 'left', font: 'inherit', cursor: 'pointer', background: '#fff', padding: '12px 14px', borderRadius: 12, boxSizing: 'border-box',
-        border: `${on ? 2 : 1}px solid ${late ? '#D14343' : on ? ds.teal : ds.border}` }}>
-      <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
-        <b style={{ fontSize: 16, color: ds.dark }}>{whereText(o, OUTLET)}</b>
-        <Chip tone={late ? RED : ['#3F4654', '#EEF0F4']}>{late ? `${waitText(o.wait_minutes)} · Late` : waitText(o.wait_minutes)}</Chip>
-      </span>
-      <span style={{ fontSize: 14, color: ds.dark, lineHeight: 1.45 }}>{itemsText(o)}</span>
-      <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center', fontSize: 12.5, color: ds.gray }}>
-        <span>{[placesText(o), o.taken_by].filter(Boolean).join(' · ')}</span>
-        <Chip tone={TONE[o.stage]}>{STAGE_WORD[o.stage]}</Chip>
-      </span>
-    </button>)
+    <div style={{ display: 'grid', gap: 2, background: '#fff', padding: '12px 14px', borderRadius: 12, boxSizing: 'border-box', border: `${on || late ? 2 : 1}px solid ${late ? '#D14343' : on ? ds.teal : ds.border}` }}>
+      <button type="button" onClick={onOpen} aria-label={`${whereText(o, OUTLET)}, ${waitText(o.wait_minutes)}${late ? ', late' : ''}, ${STAGE_WORD[o.stage]}. Show the order`}
+        style={{ display: 'grid', gap: 2, width: '100%', textAlign: 'left', font: 'inherit', cursor: 'pointer', background: 'none', border: 0, padding: 0, marginBottom: 6 }}>
+        <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+          <b style={{ fontSize: 17, color: ds.dark }}>{whereText(o, OUTLET)}</b>
+          <Chip tone={late ? RED : ['#3F4654', '#EEF0F4']}>{late ? `${waitText(o.wait_minutes)} · Late` : waitText(o.wait_minutes)}</Chip>
+        </span>
+        <span style={{ fontSize: 12.5, color: ds.gray }}>{[`#${o.number}`, o.taken_by, placesText(o), o.section_name].filter(Boolean).join(' · ')}</span>
+      </button>
+      {o.note && <div style={{ color: '#7A5300', background: '#FFF1D6', borderRadius: 6, padding: '3px 8px', fontSize: 13, fontWeight: 700, margin: '2px 0 4px' }}>{o.note}</div>}
+      <div style={{ borderTop: `1px solid ${ds.border}` }}>
+        {lines.map((l, i) => <LineRow key={l.id} l={l} first={i === 0} canWork={canWork} busy={busy} onMove={onMove} />)}
+      </div>
+    </div>)
 }
 
 function Detail({ o, late, canOpen, onOpen, onClose, sheet }) {
@@ -75,36 +90,51 @@ function Detail({ o, late, canOpen, onOpen, onClose, sheet }) {
     </div>)
 }
 
-export default function LiveOrders({ property, setErr, canOpen = false }) {
+export default function LiveOrders({ property, setErr, canOpen = false, canWork = false }) {
   const phone = useIsMobile()
-  const [place, setPlace] = useState('all')
+  const [stations, setStations] = useState(null)
+  const [choice, setChoice] = useState('')
   const [stage, setStage] = useState('')
   const [q, setQ] = useState('')
   const [data, setData] = useState(null)
   const [pick, setPick] = useState('')
   const [full, setFull] = useState('')
+  const [busy, setBusy] = useState(false)
   const prev = useRef(null)
+  const again = useRef(() => {})
+  useEffect(() => { getSalesPoints(property.id).then((d) => setStations(d?.stations?.length ? d.stations : MAIN)).catch(() => setStations(MAIN)) }, [property.id])
+  const pills = stationPills(stations)
+  // Kitchen and bar staff start on a station of their own; everyone else on All.
+  const pill_ = pills.find((p) => p.key === choice) || (canWork && pills[1]) || pills[0]
   useEffect(() => {
+    if (!stations) return undefined
     let alive = true
     let timer
     prev.current = null
-    const tick = () => getLiveOrders(property.id, place).then((d) => {
+    const tick = () => getLiveOrders(property.id, pill_.place, pill_.place === 'all' ? null : pill_.pointId).then((d) => {
       if (!alive) return
       if (newlyLate(prev.current, d.orders).length) playAlert('chime')
       prev.current = lateIds(d.orders)
       setData(d)
     }).catch((e) => { if (alive) setErr(hospError(e)) })
+    again.current = tick
     const loop = () => { tick(); timer = setTimeout(loop, delay()) }
     const back = () => { if (document.visibilityState === 'visible') { clearTimeout(timer); loop() } }
     loop()
     document.addEventListener('visibilitychange', back)
     return () => { alive = false; clearTimeout(timer); document.removeEventListener('visibilitychange', back) }
-  }, [property.id, place, setErr])
+  }, [property.id, stations, pill_.key, setErr]) // eslint-disable-line react-hooks/exhaustive-deps
+  const move = async (lid, status) => {
+    setBusy(true); setErr('')
+    try { await setLineStatus(lid, status) } catch (e) { setErr(hospError(e)) }
+    await again.current(); setBusy(false)
+  }
   const orders = data?.orders || []
   const list = shown(orders, phone ? stage : '', q)
   const chosen = orders.find((o) => o.order_id === pick)
   const open = (o) => setPick(o.order_id === pick ? '' : o.order_id)
   const counts = data?.counts
+  const card = (o) => <OrderCard key={o.order_id} o={o} lines={openLines(o, pill_)} on={o.order_id === pick} onOpen={() => open(o)} canWork={canWork} busy={busy} onMove={move} />
   const tile = ([label, value, kind]) => (
     <div key={label} style={{ flex: 1, minWidth: 0, background: kind === 'late' && value ? RED[1] : '#fff', border: `1px solid ${kind === 'late' && value ? RED[2] : ds.border}`, borderRadius: 12, padding: '8px 12px' }}>
       <div style={{ fontSize: 12.5, fontWeight: 700, color: kind === 'late' && value ? RED[0] : ds.gray }}>{label}</div>
@@ -115,7 +145,7 @@ export default function LiveOrders({ property, setErr, canOpen = false }) {
     <div style={{ display: 'grid', gap: 12 }}>
       {counts && (
         <div style={{ display: 'flex', gap: phone ? 8 : 12 }}>
-          {(phone ? tiles(counts).filter(([l]) => ['Live now', 'Late', 'Average wait'].includes(l)) : tiles(counts)).map(tile)}
+          {(phone ? tiles(counts).filter(([l]) => ['Late', 'Average wait'].includes(l)) : tiles(counts)).map(tile)}
         </div>)}
       {phone && counts && (
         <div style={{ display: 'flex', gap: 6 }} role="group" aria-label="Stage">
@@ -129,19 +159,19 @@ export default function LiveOrders({ property, setErr, canOpen = false }) {
           })}
         </div>)}
       <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', gap: 6 }}>
-          {[['all', 'All'], ['kitchen', 'Kitchen'], ['bar', 'Bar']].map(([id, label]) => <button key={id} type="button" aria-pressed={place === id} style={{ ...pill(place === id), minHeight: 40 }} onClick={() => setPlace(id)}>{label}</button>)}
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {pills.map((p) => <button key={p.key} type="button" aria-pressed={pill_.key === p.key} style={{ ...pill(pill_.key === p.key), minHeight: 40 }} onClick={() => { setChoice(p.key); setData(null); setPick('') }}>{p.label}</button>)}
         </div>
         {!phone && (
           <div style={{ position: 'relative', flex: '1 1 220px', maxWidth: 320 }}>
             <Search size={16} aria-hidden="true" color={ds.gray} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)' }} />
             <input aria-label="Find an order" placeholder="Find a table, room or dish" value={q} maxLength={60} onChange={(e) => setQ(e.target.value)} style={{ ...inp, width: '100%', minHeight: 40, boxSizing: 'border-box', paddingLeft: 36 }} />
           </div>)}
-        <span style={{ color: ds.gray, fontSize: 13, marginLeft: phone ? 0 : 'auto' }}>Oldest first · updates every 10 seconds</span>
+        <span style={{ color: ds.gray, fontSize: 13, marginLeft: phone ? 0 : 'auto' }}>Oldest first · updates by itself</span>
       </div>
-      {!data ? <div style={{ color: ds.gray }}>Loading…</div> : orders.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>Nothing is waiting. New orders show up here by themselves.</p> : phone ? (
+      {!data ? <div style={{ color: ds.gray }}>Loading…</div> : orders.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>Nothing waiting. New orders show up here by themselves.</p> : phone ? (
         <div style={{ display: 'grid', gap: 10 }}>
-          {list.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>Nothing matches.</p> : list.map((o) => <OrderCard key={o.order_id} o={o} on={o.order_id === pick} onOpen={() => open(o)} />)}
+          {list.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>Nothing matches.</p> : list.map(card)}
         </div>) : (
         <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
           <div style={{ flex: 1, minWidth: 0, display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 14, alignItems: 'start' }}>
@@ -150,7 +180,7 @@ export default function LiveOrders({ property, setErr, canOpen = false }) {
               return (
                 <section key={id} aria-label={label} style={{ display: 'grid', gap: 10, alignContent: 'start' }}>
                   <h3 style={{ margin: 0, fontSize: 15, display: 'flex', alignItems: 'center', gap: 8, color: ds.dark }}>{label}<Chip tone={TONE[id]}>{col.length}</Chip></h3>
-                  {col.map((o) => <OrderCard key={o.order_id} o={o} on={o.order_id === pick} onOpen={() => open(o)} />)}
+                  {col.map(card)}
                 </section>)
             })}
           </div>

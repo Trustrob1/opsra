@@ -6,7 +6,7 @@
  * orders; kitchen staff see tickets. Managers change the menu and tables; managers and the storekeeper add stock.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { Settings, UtensilsCrossed, MapPin, Table2, ShoppingBag, History, ChefHat, Package, BarChart3, CookingPot, Timer } from 'lucide-react'
+import { Settings, UtensilsCrossed, MapPin, Table2, ShoppingBag, History, ChefHat, Package, BarChart3, CookingPot } from 'lucide-react'
 import StockTab from './StockTab'
 import { StoreRequestsTab, AskedTab } from './StoreRequests'
 import useStoreWaiting from './useStoreWaiting'
@@ -19,7 +19,7 @@ import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import useAuthStore from '../../store/authStore'
 import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
-import { OrdersTab, KitchenTab } from './OrdersModule'
+import { OrdersTab } from './OrdersModule'
 import LiveOrders from './LiveOrders'
 import TakeOrders from './TakeOrders'
 import TableCodes from './TableCodes'
@@ -79,7 +79,7 @@ function TablesTab({ property, canManage, setErr }) {
   )
 }
 
-const TAB_ICON = { take: ShoppingBag, orders: ShoppingBag, history: History, kitchen: ChefHat, live: Timer, menu: UtensilsCrossed, prep: CookingPot, stock: Package, reports: BarChart3, tables: Table2, requests: Package, asked: Package }
+const TAB_ICON = { take: ShoppingBag, orders: ShoppingBag, history: History, kitchen: ChefHat, menu: UtensilsCrossed, prep: CookingPot, stock: Package, reports: BarChart3, tables: Table2, requests: Package, asked: Package }
 function TabIcon({ id }) { const Icon = TAB_ICON[id]; return Icon ? <Icon size={15} aria-hidden="true" /> : null }
 
 export default function RestaurantModule() {
@@ -111,8 +111,10 @@ export default function RestaurantModule() {
   // Everyone else keeps seeing them as tabs, exactly as before.
   const setupGroups = [['Menu and seating', [['points', 'Sales points', MapPin], ['menu', 'Menu', UtensilsCrossed], ['tables', 'Tables', Table2]]]]
   const takerOnly = taker && !has('kitchen') && !has('storekeeper')
-  const tabs = takerOnly ? [['take', 'Take orders'], ['live', 'Live orders']] : [...(canMoney ? [['orders', 'Orders'], ['history', 'All orders']] : []), ...(taker ? [['take', 'Take orders']] : []), ...(canKitchen ? [['kitchen', 'Kitchen & bar']] : []),
-    ...(canKitchen || taker ? [['live', 'Live orders']] : []),                       // LIVE-1: everything not served yet, by stage, with timers
+  // KITCHEN-MERGE-1: Kitchen & bar is the one board for everything not served yet (it took over Live orders); All orders is now Order history
+  const canWork = has('kitchen') && !canManage                       // only kitchen and bar staff press Start and Ready; everyone else sees the board read only
+  const tabs = takerOnly ? [['take', 'Take orders'], ['kitchen', 'Kitchen & bar']] : [...(canMoney ? [['orders', 'Orders']] : []), ...(taker ? [['take', 'Take orders']] : []), ...(canKitchen || taker ? [['kitchen', 'Kitchen & bar']] : []),
+    ...(canMoney ? [['history', 'Order history']] : []),
     ...(canStock || has('kitchen') ? [['prep', 'Prep']] : []),
     ...(canManage ? [] : [['menu', 'Menu']]), ...(canStock ? [['requests', 'Requests']] : []), ...(canAsk ? [['asked', 'My requests']] : []), ['stock', 'Stock'], ...(canStock ? [['reports', 'Stock reports']] : []), ...(canManage ? [] : [['tables', 'Tables']])]
   const active = tab || tabs[0][0]
@@ -167,8 +169,7 @@ export default function RestaurantModule() {
       {active === 'orders' && <OrdersTab key={property.id} property={property} setErr={setErr} counts={counts} canManage={canManage} />}
       {active === 'history' && <OrderHistory key={property.id} property={property} setErr={setErr} />}
       {active === 'take' && <TakeOrders key={property.id} property={property} setErr={setErr} />}
-      {active === 'kitchen' && <KitchenTab key={property.id} property={property} setErr={setErr} counts={counts} />}
-      {active === 'live' && <LiveOrders key={property.id} property={property} setErr={setErr} canOpen={canMoney} />}
+      {active === 'kitchen' && <LiveOrders key={property.id} property={property} setErr={setErr} canOpen={canMoney} canWork={canWork} />}
       {active === 'prep' && <PrepTab key={property.id} property={property} canManage={canManage} setErr={setErr} onGoStock={() => pick('stock')} onOpenMenu={canManage ? () => { setSetupTab('menu'); setSetup(true); setErr('') } : null} />}
       {active === 'menu' && <MenuTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
       {active === 'requests' && canStock && <StoreRequestsTab key={property.id} property={property} setErr={setErr} onCount={setWaitingStore} />}
