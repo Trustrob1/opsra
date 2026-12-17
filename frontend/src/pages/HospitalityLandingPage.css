@@ -918,3 +918,42 @@
   .hl .hl-stay-card em{font-size:13px;padding:7px 10px}
 }
 .hl #product > .hl-eyebrow,.hl #product > .hl-h2{text-align:center;margin-left:auto;margin-right:auto}
+
+/* HOSP-LANDING-24: what it saves you (replaces money + countdown) */
+.hl .hl-slip.hl-sec{display:grid;grid-template-columns:minmax(0,1fr) 560px;grid-template-rows:1fr auto auto 1fr;grid-template-areas:". vis" "head vis" "list vis" ". vis";column-gap:40px;background:#F5EFE4;box-shadow:0 0 0 100vmax #F5EFE4;clip-path:inset(0 -100vmax);margin-top:64px;padding-top:0;padding-bottom:0}
+.hl .hl-slip-head{grid-area:head}
+.hl .hl-slip-head .hl-h2{margin-top:10px}
+.hl .hl-slip-sub{margin:16px 0 0;font-size:19px;line-height:1.45;color:#5C564B}
+.hl .hl-slip-list{grid-area:list}
+.hl .hl-slip-row{display:flex;gap:16px;align-items:flex-start;margin-top:28px}
+.hl .hl-slip-row i,.hl .hl-slip-card i{flex:none;border-radius:10px;display:grid;place-items:center;font-style:normal}
+.hl .hl-slip-row i{width:48px;height:48px;color:#fff}
+.hl .hl-slip-row svg{width:25px;height:25px}
+.hl .hl-slip-row h3{margin:2px 0 5px;font-size:22px;font-weight:600;letter-spacing:-.01em;line-height:1.25;color:#17171A}
+.hl .hl-slip-row p{margin:0;font-size:16px;line-height:1.45;color:#5C564B}
+.hl .hl-slip-vis{grid-area:vis;position:relative;width:560px;height:740px;justify-self:end}
+.hl .hl-slip-vis img{position:absolute;left:220px;top:44px;width:236px;height:auto;max-width:none}
+.hl .hl-slip-floor{position:absolute;left:100px;right:40px;bottom:28px;height:46px;border-radius:50%;background:#EADFC9}
+.hl .hl-slip-card{position:absolute;display:flex;gap:11px;align-items:center;background:#fff;border-radius:10px;box-shadow:0 12px 28px rgba(70,50,10,.14);padding:12px 16px 12px 12px}
+.hl .hl-slip-card i{width:40px;height:40px}
+.hl .hl-slip-card svg{width:22px;height:22px}
+.hl .hl-slip-card small{display:block;font-size:11px;line-height:1.3;color:#77777F}
+.hl .hl-slip-card b{display:block;font-size:15px;font-weight:600;line-height:1.3;color:#17171A}
+.hl .hl-slip-card span{display:block;font-size:13px;font-weight:600;line-height:1.3}
+.hl .hl-slip-c0{left:-4px;top:262px}.hl .hl-slip-c1{right:0;top:362px}.hl .hl-slip-c2{left:14px;top:500px}
+@media (max-width:1139px){
+  .hl .hl-slip.hl-sec{grid-template-columns:minmax(0,1fr);grid-template-rows:none;grid-template-areas:"head" "vis" "list";padding-top:44px;padding-bottom:48px;margin-top:40px}
+  .hl .hl-slip-head{text-align:center}
+  .hl .hl-slip-sub{font-size:17px}
+  .hl .hl-slip-list{width:100%;max-width:520px;justify-self:center}
+  .hl .hl-slip-row{margin-top:22px;gap:14px}
+  .hl .hl-slip-row i{width:42px;height:42px}
+  .hl .hl-slip-row h3{font-size:19px}.hl .hl-slip-row p{font-size:15px}
+  .hl .hl-slip-vis{width:min(360px,100%);height:480px;justify-self:center;margin-top:20px}
+  .hl .hl-slip-vis img{left:calc(50% - 75px);top:6px;width:160px}
+  .hl .hl-slip-floor{left:13%;right:13%;bottom:8px;height:34px}
+  .hl .hl-slip-card{padding:9px 11px 9px 9px;gap:9px}
+  .hl .hl-slip-card i{width:34px;height:34px}
+  .hl .hl-slip-card b{font-size:13px}.hl .hl-slip-card span{font-size:12px}.hl .hl-slip-card small{font-size:10px}
+  .hl .hl-slip-c0{left:-6px;top:178px}.hl .hl-slip-c1{right:-6px;top:266px}.hl .hl-slip-c2{left:-2px;top:362px}
+}

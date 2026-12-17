@@ -20,6 +20,7 @@
  *   hospitality-billing.jpg [3:2]     reception, guest paying
  *   hospitality-stockroom.jpg [3:2]   storekeeper counting stock (dark section)
  *   hospitality-guest-ade.webp        seated guest, transparent (how it connects)
+ *   hospitality-owner-phone.webp      owner with phone, transparent (what it saves you)
  *   hospitality-arrival.jpg [4:5]     guest arriving at the lobby (journey)
  *   hospitality-owner.jpg [4:5]       owner reviewing on a phone
  *   hospitality-who-hotel.jpg, -restaurant.jpg, -bar.jpg, -apartment.jpg [4:3]
@@ -80,65 +81,46 @@ const GATHER = [
   ["Bills", "in the till", "Bill settled", "₦258,500 paid"],
 ];
 
-const BILL = [
-  ["Rooms", "Room 204, 3 nights", "₦240,000"],
-  ["Kitchen", "Grilled fish", "₦18,500"],
-  ["Store", "2 drinks from the bar", "₦9,000"],
-  ["Billing", "Laundry", "₦6,500"],
+const SLIPS = [
+  { c: "#B23650", bg: "#FBE4E8", t: "No guest leaves without paying", x: "The front desk sees what is still owed before check-out.",
+    from: "Front desk", a: "Room 112 is checking out", d: "\u20a645,000 hasn't been paid",
+    icon: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 10h18M7 15h4" /></> },
+  { c: "#A85F08", bg: "#FCEBD8", t: "No drink leaves without a sale", x: "You see it when the bottles left don't match what was sold.",
+    from: "Stock count", a: "Bar stock doesn't match", d: "7 bottles can't be explained",
+    icon: <path d="M10 2h4v5l2 3v11a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10l2-3zM8 14h8" /> },
+  { c: "#1C7A4B", bg: "#E2F3EA", t: "No clean room sits empty", x: "The moment housekeeping finishes, the front desk can sell it.",
+    from: "Housekeeping", a: "Room 207 is ready", d: "You can sell it tonight",
+    icon: <><path d="M3 19V6M3 15h18v4M21 15v-3a3 3 0 0 0-3-3h-7v6" /><circle cx="7" cy="11" r="1.6" /></> },
 ];
 
-const COUNTDOWN = [
-  ["100", "bottles came in"],
-  ["65", "after 35 were sold"],
-  ["55", "after 10 went to an event"],
-  ["50", "should be left after 5 complimentary"],
-  ["43", "are actually on the shelf"],
-  ["7", "nobody can explain"],
-];
-
-function Countdown() {
-  const ref = useRef(null);
-  const [step, setStep] = useState(0);
-  const [visible, setVisible] = useState(false);
-  const [still, setStill] = useState(false);
-  useEffect(() => {
-    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      setStill(true); setStep(COUNTDOWN.length - 1); return undefined;
-    }
-    const el = ref.current;
-    if (!el || !("IntersectionObserver" in window)) { setVisible(true); return undefined; }
-    const io = new IntersectionObserver(([e]) => setVisible(e.isIntersecting), { threshold: 0.25 });
-    io.observe(el);
-    return () => io.disconnect();
-  }, []);
-  useEffect(() => {
-    if (still || !visible) return undefined;
-    const last = step === COUNTDOWN.length - 1;
-    const t = setTimeout(() => setStep((step + 1) % COUNTDOWN.length), last ? 3600 : 2000);
-    return () => clearTimeout(t);
-  }, [step, visible, still]);
+function SlipsSection() {
+  const svg = (icon) => (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">{icon}</svg>
+  );
   return (
-    <section ref={ref} className="hl-dark hl-cd">
-      <div className="hl-wrap hl-cd-in">
-        <div className="hl-cd-text">
-          <p className="hl-eyebrow hl-orange">An example</p>
-          <h2>100 bottles in.<br />43 on the shelf.</h2>
-          <p className="hl-cd-lede">Where did 7 go? Opsra helps you find out.</p>
-        </div>
-        <div className="hl-cd-side">
-          <div className="hl-cd-stage" aria-hidden="true">
-            {COUNTDOWN.map(([n, t], i) => (
-              <div key={n} className={"hl-cd-n" + (i === step ? " on" : i < step ? " out" : "") + (i === COUNTDOWN.length - 1 ? " end" : "")}>
-                <b>{n}</b><span>{t}</span>
-              </div>
-            ))}
+    <section className="hl-wrap hl-sec hl-slip" id="saves">
+      <div className="hl-slip-head">
+        <p className="hl-eyebrow hl-blue">What it saves you</p>
+        <h2 className="hl-h2">When everything is in one place, nothing slips.</h2>
+        <p className="hl-slip-sub">Opsra notices the small things that cost a hotel money every week.</p>
+      </div>
+      <div className="hl-slip-vis">
+        <span className="hl-slip-floor" aria-hidden="true" />
+        <img src="/images/hospitality-owner-phone.webp" alt="A hotel owner checking his phone" width="475" height="1300" loading="lazy" />
+        {SLIPS.map((s, i) => (
+          <div key={s.from} className={`hl-slip-card hl-slip-c${i}`}>
+            <i style={{ background: s.bg, color: s.c }} aria-hidden="true">{svg(s.icon)}</i>
+            <div><small>{s.from}</small><b>{s.a}</b><span style={{ color: s.c }}>{s.d}</span></div>
           </div>
-          <ul className="hl-cd-sr">{COUNTDOWN.map(([n, t]) => <li key={n}>{n}: {t}</li>)}</ul>
-          <div className="hl-cd-bar" aria-hidden="true">
-            {COUNTDOWN.map(([n], i) => <i key={n} className={i > step ? "" : i === COUNTDOWN.length - 1 ? "end" : "on"} />)}
+        ))}
+      </div>
+      <div className="hl-slip-list">
+        {SLIPS.map((s) => (
+          <div key={s.t} className="hl-slip-row">
+            <i style={{ background: s.c }} aria-hidden="true">{svg(s.icon)}</i>
+            <div><h3>{s.t}</h3><p>{s.x}</p></div>
           </div>
-        </div>
-        <p className="hl-cd-note">Illustrative example, not customer data.</p>
+        ))}
       </div>
     </section>
   );
@@ -838,44 +820,9 @@ export default function HospitalityLandingPage() {
           <p className="hl-charge">You stay in charge. Opsra shows you what's happening.</p>
         </section>
 
-        {/* ---------------- MONEY ---------------- */}
-        <section className="hl-wrap hl-sec hl-anim hl-money">
-          <div className="hl-money-head">
-            <div>
-              <p className="hl-eyebrow hl-blue">Your money</p>
-              <h2 className="hl-h2">Know where every naira goes.</h2>
-            </div>
-            <div className="hl-money-tags">
-              {BILL.map(([tag], i) => <span key={tag} className={`hl-mtag hl-mtag-${i}`}>{tag}</span>)}
-            </div>
-          </div>
-          <div className="hl-money-stage">
-            <div className="hl-money-photo">
-              <img src="/images/hospitality-checkout.jpg" alt="A guest paying by card at a hotel front desk" width="1672" height="941" loading="lazy" />
-            </div>
-            <div className="hl-bill">
-              <h3>Guest bill</h3>
-              <p>Ms Ade, Room 204</p>
-              {BILL.map(([tag, d, a], i) => (
-                <div key={tag} className={`hl-bline hl-bline-${i}`}><span>{d}</span><b>{a}</b></div>
-              ))}
-              <div className="hl-btotal"><span>Total</span><b>₦274,000</b></div>
-              <div className="hl-bpaid">✓ Paid in full</div>
-            </div>
-            <div className="hl-bflag">
-              <i aria-hidden="true">!</i>
-              <div>
-                <b>₦45,000 from last night hasn't been paid</b>
-                <small>Room 112 checked out at 7:52am with food and drinks still on the bill.</small>
-              </div>
-            </div>
-          </div>
-          <p className="hl-money-note">Illustrative figures.</p>
-        </section>
-
-        <Countdown />
-
         <StaySection />
+
+        <SlipsSection />
 
         <GuestSection />
         <TeamSection />
