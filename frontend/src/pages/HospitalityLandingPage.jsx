@@ -99,6 +99,7 @@ function SlipsSection() {
         <p className="hl-slip-sub">Opsra notices the small things that cost a hotel money every week.</p>
       </div>
       <div className="hl-slip-vis">
+        <span className="hl-splash hl-splash-owner" aria-hidden="true" />
         <span className="hl-slip-floor" aria-hidden="true" />
         <img src="/images/hospitality-owner-phone.webp" alt="A hotel owner checking his phone" width="475" height="1300" loading="lazy" />
         {SLIPS.map((s, i) => (
@@ -144,6 +145,7 @@ function StaySection() {
         <h2 className="hl-h2">One guest, from booking to check-out.</h2>
         <p className="hl-stay-sub">Follow Ms Ade's stay. Nobody has to call anybody.</p>
         <div className="hl-stay-guest">
+          <span className="hl-splash hl-splash-guest" aria-hidden="true" />
           <img src="/images/hospitality-guest-ade.webp" alt="A hotel guest seated with her tablet and suitcase" width="720" height="601" loading="lazy" />
         </div>
       </div>
@@ -788,6 +790,7 @@ export default function HospitalityLandingPage() {
           <h2 className="hl-h2 hl-wide">Your business shouldn't live in five places.</h2>
           <div className="hl-five">
             <div className="hl-five-vis">
+              <span className="hl-splash hl-splash-five" aria-hidden="true" />
               <span className="hl-five-floor" aria-hidden="true" />
               <img src="/images/hospitality-manager-busy.webp" alt="A hotel manager on the phone, juggling a notebook and a pile of receipts" width="520" height="1397" />
               {GATHER.map(([x, y], i) => (
