@@ -522,3 +522,50 @@
 .hl .hl-money.hl-sec{background:#F5EFE4;box-shadow:0 0 0 100vmax #F5EFE4;clip-path:inset(0 -100vmax);padding-top:80px;padding-bottom:80px;margin-top:64px}
 @media (max-width:820px){.hl .hl-money.hl-sec{padding-top:44px;padding-bottom:44px;margin-top:36px}}
 .hl .hl-money + .hl-dark{margin-top:0}
+/* HOSP-LANDING-12: animated bottles example */
+.hl .hl-btl{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);grid-template-areas:"head grid" "rows grid" "note grid";grid-template-rows:auto auto auto;column-gap:clamp(40px,6vw,96px);align-items:start}
+.hl .hl-btl-head{grid-area:head}
+.hl .hl-dark .hl-btl h2{font-size:clamp(34px,3.4vw,52px)}
+.hl .hl-btl h2 span{display:block}
+.hl .hl-btl-grid{grid-area:grid;align-self:center;display:grid;grid-template-columns:repeat(20,minmax(0,1fr));gap:clamp(18px,2.2vw,34px) clamp(6px,.9vw,14px)}
+.hl .hl-btl-grid i{display:block;aspect-ratio:1/3.6;clip-path:polygon(35% 0,65% 0,65% 26%,100% 42%,100% 100%,0 100%,0 42%,35% 26%)}
+.hl .hl-btl-grid .hl-b-sold{background:#5B8DEF;animation:hl-b-sold 14s infinite}
+.hl .hl-btl-grid .hl-b-ev{background:#8B7CF6;animation:hl-b-ev 14s infinite}
+.hl .hl-btl-grid .hl-b-co{background:#4FB7A5;animation:hl-b-co 14s infinite}
+.hl .hl-btl-grid .hl-b-ok{background:#D9D9D4;animation:hl-b-ok 14s infinite}
+.hl .hl-btl-grid .hl-b-miss{background:#F2A15F;animation:hl-b-miss 14s infinite}
+@keyframes hl-b-sold{0%,6%{background:#4A4A52}9%,17%{background:#fff}21%,94%{background:#5B8DEF}98%,100%{background:#4A4A52}}
+@keyframes hl-b-ev{0%,6%{background:#4A4A52}9%,28%{background:#fff}32%,94%{background:#8B7CF6}98%,100%{background:#4A4A52}}
+@keyframes hl-b-co{0%,6%{background:#4A4A52}9%,38%{background:#fff}42%,94%{background:#4FB7A5}98%,100%{background:#4A4A52}}
+@keyframes hl-b-ok{0%,6%{background:#4A4A52}9%,59%{background:#fff}63%,94%{background:#D9D9D4}98%,100%{background:#4A4A52}}
+@keyframes hl-b-miss{0%,6%{background:#4A4A52}9%,69%{background:#fff}73%,94%{background:#F2A15F}98%,100%{background:#4A4A52}}
+.hl .hl-btl-rows{grid-area:rows;list-style:none;margin:28px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.hl .hl-btl-rows li{display:flex;align-items:baseline;gap:14px;padding:9px 14px;background:#202025;border-radius:4px}
+.hl .hl-btl-rows b{font-size:24px;font-weight:600;width:46px;flex:none}
+.hl .hl-btl-rows span{font-size:16px;color:#C6C6CE}
+.hl .hl-btl-rows li.hl-btl-r6{background:#F2A15F;color:#17171A}
+.hl .hl-btl-rows li.hl-btl-r6 span{color:#17171A;font-weight:600}
+.hl .hl-btl .hl-dark-note{grid-area:note}
+.hl .hl-btl-rows .hl-btl-r0{animation:hl-btl-r0 14s infinite}@keyframes hl-btl-r0{0%,6%{opacity:.28}9%,94%{opacity:1}98%,100%{opacity:.28}}
+.hl .hl-btl-rows .hl-btl-r1{animation:hl-btl-r1 14s infinite}@keyframes hl-btl-r1{0%,17%{opacity:.28}20%,94%{opacity:1}98%,100%{opacity:.28}}
+.hl .hl-btl-rows .hl-btl-r2{animation:hl-btl-r2 14s infinite}@keyframes hl-btl-r2{0%,28%{opacity:.28}31%,94%{opacity:1}98%,100%{opacity:.28}}
+.hl .hl-btl-rows .hl-btl-r3{animation:hl-btl-r3 14s infinite}@keyframes hl-btl-r3{0%,38%{opacity:.28}41%,94%{opacity:1}98%,100%{opacity:.28}}
+.hl .hl-btl-rows .hl-btl-r4{animation:hl-btl-r4 14s infinite}@keyframes hl-btl-r4{0%,48%{opacity:.28}51%,94%{opacity:1}98%,100%{opacity:.28}}
+.hl .hl-btl-rows .hl-btl-r5{animation:hl-btl-r5 14s infinite}@keyframes hl-btl-r5{0%,59%{opacity:.28}62%,94%{opacity:1}98%,100%{opacity:.28}}
+.hl .hl-btl-rows .hl-btl-r6{animation:hl-btl-r6 14s infinite}@keyframes hl-btl-r6{0%,70%{opacity:.28}73%,94%{opacity:1}98%,100%{opacity:.28}}
+@media (max-width:980px){
+  .hl .hl-btl{grid-template-columns:minmax(0,1fr);grid-template-areas:"head" "grid" "rows" "note";max-width:600px}
+  .hl .hl-btl-grid{margin-top:26px;gap:14px 5px}
+}
+@media (max-width:820px){
+  .hl .hl-dark .hl-btl h2{font-size:34px}
+  .hl .hl-btl .hl-dark-lede{margin-top:14px;font-size:17px}
+  .hl .hl-btl-grid{margin-top:22px}
+  .hl .hl-btl-rows{margin-top:24px;gap:4px}
+  .hl .hl-btl-rows li{padding:6px 12px;gap:12px}
+  .hl .hl-btl-rows b{font-size:19px;width:38px}
+  .hl .hl-btl-rows span{font-size:14px}
+  .hl .hl-btl .hl-dark-note{margin-top:18px}
+}
+@media (prefers-reduced-motion:reduce){.hl .hl-btl-grid i,.hl .hl-btl-rows li{animation:none !important}}
+@media (min-width:981px){.hl .hl-btl-grid{width:100%;max-width:760px;justify-self:end}}

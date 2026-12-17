@@ -94,13 +94,15 @@ const BILL = [
 ];
 
 const BOTTLES = [
-  ["35 sold", false],
-  ["10 for an event", false],
-  ["5 complimentary", false],
-  ["50 should remain", false],
-  ["43 counted", false],
-  ["7 to investigate", true],
+  ["100", "received"],
+  ["35", "sold"],
+  ["10", "for an event"],
+  ["5", "complimentary"],
+  ["50", "should be on the shelf"],
+  ["43", "actually counted"],
+  ["7", "to investigate"],
 ];
+const bottleKind = (k) => (k < 35 ? "sold" : k < 45 ? "ev" : k < 50 ? "co" : k < 93 ? "ok" : "miss");
 
 const JOURNEY = [
   ["01", "blue", "Books", "Reservation recorded."],
@@ -371,20 +373,22 @@ export default function HospitalityLandingPage() {
         </section>
 
         {/* ---------------- DARK: BOTTLES ---------------- */}
-        <section className="hl-dark">
-          <div className="hl-wrap hl-dark-row">
-            <div className="hl-dark-copy">
+        <section className="hl-dark hl-anim">
+          <div className="hl-wrap hl-btl">
+            <div className="hl-btl-head">
               <p className="hl-eyebrow hl-orange">An example</p>
-              <h2>100 bottles in. 43 on the shelf.</h2>
+              <h2>100 bottles in. <span>43 on the shelf.</span></h2>
               <p className="hl-dark-lede">Where did 7 go? Opsra helps you find out.</p>
-              <div className="hl-pills">
-                {BOTTLES.map(([t, hot]) => <span key={t} className={hot ? "hl-pill-hot" : ""}>{t}</span>)}
-              </div>
-              <p className="hl-dark-note">Illustrative example, not customer data.</p>
             </div>
-            <div className="hl-dark-photo">
-              <Photo slot="stockroom" alt="A storekeeper counting stock in a hotel stockroom" label="Photo: storekeeper counting stock (3:2)" tone="dark" className="hl-r32 hl-round-lg" />
+            <div className="hl-btl-grid" aria-hidden="true">
+              {Array.from({ length: 100 }, (_, k) => <i key={k} className={`hl-b-${bottleKind(k)}`} />)}
             </div>
+            <ul className="hl-btl-rows">
+              {BOTTLES.map(([n, t], i) => (
+                <li key={t} className={`hl-btl-r${i}`}><b>{n}</b><span>{t}</span></li>
+              ))}
+            </ul>
+            <p className="hl-dark-note">Illustrative example, not customer data.</p>
           </div>
         </section>
 
