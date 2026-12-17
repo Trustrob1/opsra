@@ -547,6 +547,7 @@ function PricingSection({ demo }) {
   const plan = (p) => (
     <>
       <div className="hl-pr-price"><b>₦{yearly ? p.year : p.month}</b><small>{yearly ? "/year" : "/month"}</small></div>
+      <p className="hl-pr-setup">Setup and training not included</p>
       <a className={"hl-pr-btn" + (p.popular ? " on" : "")} href={demo} target="_blank" rel="noopener noreferrer">Book a demo</a>
     </>
   );
@@ -570,6 +571,7 @@ function PricingSection({ demo }) {
               <h3>{p.name}</h3>
               <b>₦{p.short[yearly ? 1 : 0]}</b>
               <small>{yearly ? "/year" : "/month"}</small>
+              <p className="hl-pr-setup">Setup and training not included</p>
               <a className={"hl-pr-btn" + (p.popular ? " on" : "")} href={demo} target="_blank" rel="noopener noreferrer">Book demo</a>
             </div>
           ))}
@@ -602,7 +604,6 @@ function PricingSection({ demo }) {
           ))}
         </details>
       ))}
-      <p className="hl-pr-foot">Setup and training not included.</p>
     </section>
   );
 }
