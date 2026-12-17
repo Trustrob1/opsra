@@ -14,7 +14,7 @@ import CameraScanner from '../../shared/CameraScanner'   // SCAN-1
 import { cameraScanSupported } from '../../shared/cameraSupport'
 import { lab, inp, btnP, btnG, disabled, errBox, units, signed, dateTime, naira, th, td } from './stockUi'
 
-export default function StockItemPanel({ row, locations, canManage, canPrice, onClose, onChanged, onReceive, onAdjust }) {
+export default function StockItemPanel({ row, locations, canManage, canPrice, onClose, onChanged, onReceive, onAdjust, onHistory }) {
   const [moves, setMoves] = useState(null)
   const [cost, setCost] = useState(row.cost_price != null ? String(row.cost_price) : '')
   const [reorder, setReorder] = useState(String(row.reorder_level ?? ''))
@@ -106,7 +106,10 @@ export default function StockItemPanel({ row, locations, canManage, canPrice, on
         </div>
       )}
 
-      <div style={{ fontWeight: 700, color: ds.dark, marginBottom: 8 }}>Recent changes</div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+        <div style={{ fontWeight: 700, color: ds.dark }}>Recent changes</div>
+        {onHistory && <button type="button" style={{ ...btnG, minHeight: 36, fontSize: 13.5 }} onClick={() => onHistory({ product_id: row.product_id, variant: row.variant || '', title: row.title })}>See the full history</button>}
+      </div>
       {moves === null && <p style={{ color: ds.gray }}><Loading list /></p>}
       {moves && moves.length === 0 && <p style={{ color: ds.gray }}>No changes yet.</p>}
       {moves && moves.length > 0 && (

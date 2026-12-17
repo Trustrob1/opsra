@@ -24,6 +24,7 @@ import { card, inp, btnP, btnG, units, nairaShort, sizeText, th, td } from './st
 import { ReceiveStock, AdjustStock } from './StockForms'
 import StockItemPanel from './StockItemPanel'
 import StockHistory from './StockHistory'
+import ProductHistory from './ProductHistory'               // PRODUCT-HISTORY-1
 import InventorySettings from './InventorySettings'
 import InvoiceStockList from './InvoiceStockList'   // STOCK-2
 import StockApprovals from './StockApprovals'       // STOCK-2b
@@ -58,6 +59,7 @@ export default function InventoryModule() {
   const [check, setCheck] = useState(null)        // HOLDS-1: on hand = available + held + to deliver
   const [att, setAtt] = useState({})              // ATTN-1: numbers on the tab pills
   const [holdOf, setHoldOf] = useState(null)      // HOLDS-1: { filter, reason } behind a Held / To deliver number
+  const [historyOf, setHistoryOf] = useState(null)   // PRODUCT-HISTORY-1: { product_id, variant, title } open on the History tab
 
   useEffect(() => { const t = setTimeout(() => setDq(q.trim()), 300); return () => clearTimeout(t) }, [q])
   const load = useCallback(() => getStock({ ...(dq ? { q: dq } : {}), ...(locationId ? { location_id: locationId } : {}), ...(low ? { low: true } : {}) })
@@ -153,7 +155,7 @@ export default function InventoryModule() {
 
   return (
     <>
-      <SideMenu title="Inventory" icon={Boxes} value={tab} onChange={setTab} groups={groups} actions={<>
+      <SideMenu title="Inventory" icon={Boxes} value={tab} onChange={(k) => { setHistoryOf(null); setTab(k) }} groups={groups} actions={<>
         {canSettings && <button type="button" style={btnG} onClick={() => setForm({ kind: 'product' })}><Plus size={16} />Add product</button>}
         {canManage && enabled && <>
           <button type="button" style={btnG} onClick={() => setForm({ kind: 'adjust' })}><SlidersHorizontal size={16} />Adjust</button>
@@ -178,7 +180,8 @@ export default function InventoryModule() {
         : tab === 'categories' && canSettings ? <ProductCategories onChanged={load} />
         : tab === 'offers' && canSettings ? <ProductOffers />
         : tab === 'records' && enabled ? <MoveRecords locations={locations} />
-        : tab === 'history' && enabled ? <StockHistory locations={locations} />
+        : tab === 'history' && enabled && historyOf ? <ProductHistory key={`${historyOf.product_id}|${historyOf.variant}`} product={historyOf} locations={locations} onBack={() => setHistoryOf(null)} />
+        : tab === 'history' && enabled ? <StockHistory locations={locations} onOpen={setHistoryOf} />
         : tab === 'report' && enabled && isAdmin ? <InventoryReport locations={locations} />
         : tab === 'approvals' && enabled && canSettings ? <StockApprovals onChanged={load} />
         : tab === 'moves' && enabled ? <StockTransfers canManage={canManage} onChanged={load} reloadKey={moved} />
@@ -274,6 +277,7 @@ export default function InventoryModule() {
         </StockModal>
       )}
       {panel && <StockItemPanel row={panel} locations={locations} canManage={canManage && enabled} canPrice={canSettings} onClose={() => setPanel(null)} onChanged={load}
+        onHistory={enabled ? (p) => { setPanel(null); setHistoryOf(p); setTab('history') } : undefined}
         onReceive={(preset) => { setPanel(null); setForm({ kind: 'receive', preset }) }}
         onAdjust={(preset) => { setPanel(null); setForm({ kind: 'adjust', preset }) }} />}
       {form?.kind === 'product' && <AddProduct onClose={() => setForm(null)} onDone={done} />}

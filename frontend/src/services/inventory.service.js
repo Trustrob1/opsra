@@ -23,6 +23,18 @@ export const createLocation    = (body) => api.post('/api/v1/inventory/locations
 export const updateLocation    = (id, body) => api.patch(`/api/v1/inventory/locations/${id}`, body).then(d)
 export const pickStockProducts = (q, limit, tracked) => api.get('/api/v1/inventory/products', { params: { ...(q ? { q } : {}), ...(limit ? { limit } : {}), ...(tracked ? { tracked: true } : {}) } }).then(d)
 export const getStockHistory   = (params = {}) => api.get('/api/v1/inventory/history', { params }).then(d)
+export const getProductHistory = (params = {}) => api.get('/api/v1/inventory/product-history', { params }).then(d)   // PRODUCT-HISTORY-1
+export const downloadProductHistory = async (params) => {
+  const res = await api.get('/api/v1/inventory/product-history', { params: { ...params, format: 'csv' }, responseType: 'blob' })
+  const url = URL.createObjectURL(res.data)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = /filename="([^"]+)"/.exec(res.headers?.['content-disposition'] || '')?.[1] || 'product-history.csv'
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 10000)
+}
 export const receiveStock      = (body) => api.post('/api/v1/inventory/receive', body).then(d)
 export const adjustStock       = (body) => api.post('/api/v1/inventory/adjust', body).then(d)
 export const adjustMany        = (body) => api.post('/api/v1/inventory/adjust/many', body).then(d)   // ADJUST-MULTI-1

@@ -12,7 +12,7 @@ import { card, inp, btnG, units, signed, dateTime, th, td } from './stockUi'
 
 const PAGE = 50
 
-export default function StockHistory({ locations }) {
+export default function StockHistory({ locations, onOpen }) {   // PRODUCT-HISTORY-1: a row opens that product's full history
   const isMobile = useIsMobile()
   const [locationId, setLocationId] = useState('')
   const [rows, setRows] = useState(null)
@@ -29,6 +29,8 @@ export default function StockHistory({ locations }) {
   useEffect(() => { load(0) }, [load])
 
   const tone = (n) => (n < 0 ? ds.red : n > 0 ? ds.green : ds.gray)
+  const open = (m) => onOpen?.({ product_id: m.product_id, variant: m.variant || '', title: m.title })
+  const link = { border: 'none', background: 'none', padding: 0, color: ds.tealDark, fontWeight: 700, fontSize: 'inherit', cursor: 'pointer', textAlign: 'left', fontFamily: ds.fontDm, textDecoration: 'underline' }
   return (
     <div>
       <div style={{ display: 'flex', gap: 10, marginBottom: 12 }}>
@@ -51,7 +53,7 @@ export default function StockHistory({ locations }) {
           {rows.map((m) => (
             <div key={m.id} style={{ ...card, padding: 14, display: 'grid', gap: 4 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
-                <b style={{ color: ds.dark }}>{m.title}{m.variant ? ` · ${m.variant}` : ''}</b>
+                <button type="button" onClick={() => open(m)} style={link}>{m.title}{m.variant ? ` · ${m.variant}` : ''}</button>
                 <b style={{ color: tone(m.change) }}>{m.change ? signed(m.change) : '—'}</b>
               </div>
               <div style={{ color: ds.gray, fontSize: 13.5 }}>{m.kind_label} · {m.location} · {dateTime(m.created_at)}</div>
@@ -71,7 +73,7 @@ export default function StockHistory({ locations }) {
               {rows.map((m) => (
                 <tr key={m.id} style={{ borderTop: `1px solid ${ds.border}` }}>
                   <td style={{ ...td, whiteSpace: 'nowrap', color: ds.gray }}>{dateTime(m.created_at)}</td>
-                  <td style={td}>{m.title}{m.variant ? <span style={{ color: ds.gray }}> · {m.variant}</span> : ''}</td>
+                  <td style={td}><button type="button" onClick={() => open(m)} aria-label={`See the full history of ${m.title}${m.variant ? `, ${m.variant}` : ''}`} style={link}>{m.title}{m.variant ? <span style={{ color: ds.gray, fontWeight: 400 }}> · {m.variant}</span> : ''}</button></td>
                   <td style={td}>{m.location}</td>
                   <td style={td}>{m.kind_label}{m.invoice_number ? <span style={{ color: ds.gray }}> · {m.invoice_number}</span> : ''}{m.reason ? <span style={{ color: ds.gray }}> · {m.reason}</span> : ''}{m.ref ? <span style={{ color: ds.gray }}> · {m.ref}</span> : ''}</td>
                   <td style={{ ...td, textAlign: 'right', fontWeight: 700, color: tone(m.change) }}>{m.change ? signed(m.change) : '—'}</td>
