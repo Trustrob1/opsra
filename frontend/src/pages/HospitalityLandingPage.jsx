@@ -510,40 +510,40 @@ function WhoSection() {
   );
 }
 
-/* Pricing: three plans compared in one table; on phones the plans become tabs. */
+/* Pricing: three plans compared side by side; on phones the plan header stays pinned and each feature name sits above its three cells. */
 const PLANS = [
-  { name: "Starter", who: "Shortlets and guesthouses", month: "40,000", year: "400,000", rooms: 15, logins: 5 },
-  { name: "Operations", who: "Hotels with a restaurant or bar", month: "85,000", year: "850,000", rooms: 40, logins: 15, popular: true },
-  { name: "Complete", who: "Larger, busier hotels", month: "150,000", year: "1,500,000", rooms: 80, logins: 30 },
+  { name: "Starter", who: "Shortlets and guesthouses", month: "40,000", year: "400,000", short: ["40k", "400k"], rooms: 15, logins: 5 },
+  { name: "Operations", who: "Hotels with a restaurant or bar", month: "85,000", year: "850,000", short: ["85k", "850k"], rooms: 40, logins: 15, popular: true },
+  { name: "Complete", who: "Larger, busier hotels", month: "150,000", year: "1,500,000", short: ["150k", "1.5m"], rooms: 80, logins: 30 },
 ];
 const ALL = [true, true, true], UPPER = [false, true, true], TOP = [false, false, true], EXTRA = ["Add-on", true, true];
 const IN = "Included";
 const same = (names, v) => names.map((n) => [n, v]);
 const PRICE_SECTIONS = [
-  { title: "What's included", note: "Rooms, sales, stock, reports", open: true, rows: [
+  { title: "What's included", openMobile: true, note: "Rooms, sales, stock, reports", open: true, rows: [
     ["Rooms", PLANS.map((p) => `Up to ${p.rooms}`)], ["Staff logins", PLANS.map((p) => String(p.logins))],
     ...same(["Walk-in bookings, check-in and check-out", "Billing and payments", "Food and drink sales", "Store and inventory", "Reports"], ALL),
     ...same(["Guest QR ordering and requests", "Kitchen screen for orders"], UPPER) ] },
-  { title: "HR", note: "Roster, leave, attendance", open: true, rows: same(["Staff records and departments", "Roster", "Leave management", "Attendance and clock-in", "Shift handover", "Salary advances"], EXTRA) },
-  { title: "Accounting", note: "Expenses, cash, supplier bills", open: true, rows: same(["Expenses and approvals", "Cash and petty cash", "Supplier bills", "End of day and money reports"], EXTRA) },
-  { title: "Fill your hotel", note: "Get more guests and bring past ones back", open: true, rows: same(["Enquiry tracking", "WhatsApp campaigns to past guests", "Ask Opsra, answers about your hotel", "Staff tasks and performance", "₦15,000 message credit every month", "Priority support"], TOP) },
-  { title: "Add-ons", note: "From ₦5,000 a month", mobileTitle: "Add-ons, per month", open: true, rows: [
+  { title: "HR", openMobile: false, note: "Roster, leave, attendance", open: true, rows: same(["Staff records and departments", "Roster", "Leave management", "Attendance and clock-in", "Shift handover", "Salary advances"], EXTRA) },
+  { title: "Accounting", openMobile: false, note: "Expenses, cash, supplier bills", open: true, rows: same(["Expenses and approvals", "Cash and petty cash", "Supplier bills", "End of day and money reports"], EXTRA) },
+  { title: "Fill your hotel", openMobile: false, note: "Get more guests and bring past ones back", open: true, rows: same(["Enquiry tracking", "WhatsApp campaigns to past guests", "Ask Opsra, answers about your hotel", "Staff tasks and performance", "₦15,000 message credit every month", "Priority support"], TOP) },
+  { title: "Add-ons", openMobile: true, note: "From ₦5,000 a month", mobileTitle: "Add-ons, per month", open: true, rows: [
     ["Online booking page", ["₦15,000", IN, IN]], ["Housekeeping and mini-bar", ["₦15,000", IN, IN]], ["HR", ["₦15,000", IN, IN]], ["Accounting", ["₦15,000", IN, IN]], ["Chioma on WhatsApp", ["₦25,000", "₦25,000", IN]],
-    ["10 extra rooms", "₦15,000 a month, on any plan", "₦15,000"], ["Extra staff login", "₦5,000 a month, on any plan", "₦5,000"] ] },
-  { title: "Good to know", note: "Setup, credit, larger hotels", open: false, rows: [
+    ["10 extra rooms", "₦15,000 a month, on any plan"], ["Extra staff login", "₦5,000 a month, on any plan"] ] },
+  { title: "Good to know", openMobile: false, note: "Setup, credit, larger hotels", open: false, rows: [
     ["Setup and training", "Not included. We agree this with you separately"], ["WhatsApp messages and AI replies", "Paid from prepaid credit"], ["Over 80 rooms or several properties", "Custom plan, from ₦250,000 a month"] ] },
 ];
 
-function PriceCell({ v }) {
-  if (v === true) return <span className="hl-pr-yes" role="img" aria-label="Included">✓</span>;
+function PriceCell({ v, narrow }) {
+  if (v === true || (narrow && v === IN)) return <span className="hl-pr-yes" role="img" aria-label="Included">✓</span>;
   if (v === false) return <span className="hl-pr-no" role="img" aria-label="Not included">–</span>;
+  if (narrow && v.startsWith("₦")) return <span className="hl-pr-amt">+{v.slice(1).replace(",000", "k")}</span>;
   return <span className={v === IN ? "hl-pr-inc" : v.startsWith("₦") || v === "Add-on" ? "hl-pr-amt" : "hl-pr-txt"}>{v}</span>;
 }
 
 function PricingSection({ demo }) {
   const m = useNarrow();
   const [yearly, setYearly] = useState(false);
-  const [tab, setTab] = useState(1);
   const plan = (p) => (
     <>
       <div className="hl-pr-price"><b>₦{yearly ? p.year : p.month}</b><small>{yearly ? "/year" : "/month"}</small></div>
@@ -563,16 +563,17 @@ function PricingSection({ demo }) {
         </div>
       </div>
       {m ? (
-        <>
-          <div className="hl-pr-tabs" role="group" aria-label="Plan">
-            {PLANS.map((p, i) => <button type="button" key={p.name} aria-pressed={tab === i} onClick={() => setTab(i)}>{p.name}</button>)}
-          </div>
-          <div className={"hl-pr-card" + (PLANS[tab].popular ? " on" : "")}>
-            <h3>{PLANS[tab].name}{PLANS[tab].popular && <span className="hl-pr-pop">Most popular</span>}</h3>
-            <p>{PLANS[tab].who}</p>
-            {plan(PLANS[tab])}
-          </div>
-        </>
+        <div className="hl-pr-pin">
+          {PLANS.map((p) => (
+            <div key={p.name} className={"hl-pr-col" + (p.popular ? " on" : "")}>
+              <div className="hl-pr-badge">{p.popular && <span className="hl-pr-pop">Popular</span>}</div>
+              <h3>{p.name}</h3>
+              <b>₦{p.short[yearly ? 1 : 0]}</b>
+              <small>{yearly ? "/year" : "/month"}</small>
+              <a className={"hl-pr-btn" + (p.popular ? " on" : "")} href={demo} target="_blank" rel="noopener noreferrer">Book demo</a>
+            </div>
+          ))}
+        </div>
       ) : (
         <div className="hl-pr-row hl-pr-head">
           <div />
@@ -587,22 +588,17 @@ function PricingSection({ demo }) {
         </div>
       )}
       {PRICE_SECTIONS.map((sec) => (
-        <details key={sec.title} className="hl-pr-sec" open={sec.open}>
+        <details key={sec.title} className="hl-pr-sec" open={m ? sec.openMobile : sec.open}>
           <summary><b>{m ? sec.mobileTitle || sec.title : sec.title}</b>{!m && <span>{sec.note}</span>}<i aria-hidden="true" /></summary>
-          {sec.rows.map(([name, v, short]) => (
-            m ? (
-              <div key={name} className={"hl-pr-line" + (Array.isArray(v) || short ? "" : " tall")}>
-                <span>{name}</span>
-                {Array.isArray(v) ? <PriceCell v={v[tab]} /> : <span className="hl-pr-amt">{short || v}</span>}
-              </div>
-            ) : (
-              <div key={name} className="hl-pr-row hl-pr-line">
-                <span>{name}</span>
-                {Array.isArray(v)
-                  ? v.map((x, i) => <div key={i} className={i === 1 ? "on" : ""}><PriceCell v={x} /></div>)
-                  : <div className="hl-pr-span"><span className="hl-pr-amt">{v}</span></div>}
-              </div>
-            )
+          {sec.rows.map(([name, v]) => (
+            <div key={name} className={m ? "hl-pr-mline" : "hl-pr-row hl-pr-line"}>
+              <span>{name}</span>
+              {!Array.isArray(v)
+                ? <div className="hl-pr-span"><span className="hl-pr-amt">{v}</span></div>
+                : m
+                  ? <div className="hl-pr-cells">{v.map((x, i) => <div key={i} className={i === 1 ? "on" : ""}><PriceCell v={x} narrow /></div>)}</div>
+                  : v.map((x, i) => <div key={i} className={i === 1 ? "on" : ""}><PriceCell v={x} /></div>)}
+            </div>
           ))}
         </details>
       ))}
