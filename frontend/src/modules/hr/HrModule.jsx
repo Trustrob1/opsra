@@ -5,6 +5,7 @@
  * (Departments & Teams moved here from Admin.)
  */
 import { useCallback, useEffect, useState } from 'react'
+import { readMemory, writeMemory } from '../../utils/screenCache'   // SCREEN-SPEED-2
 import { ArrowLeftRight, Banknote, Boxes, CalendarDays, Clock, House, Sun, UsersRound, Users } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -24,9 +25,9 @@ import AdvancesTab from './AdvancesTab'
 
 export default function HrModule() {
   const isMobile = useIsMobile()
-  const [who, setWho] = useState(null)          // {manage, head_of}
-  const [setup, setSetup] = useState(null)      // HR people only
-  const [team, setTeam] = useState(null)
+  const [who, setWho] = useState(() => readMemory('hr-who'))          // {manage, head_of}
+  const [setup, setSetup] = useState(() => readMemory('hr-setup'))      // HR people only
+  const [team, setTeam] = useState(() => readMemory('hr-team'))
   const [err, setErr] = useState('')
   const [tab, setTab] = useState('today')
   const [openId, setOpenId] = useState(null)
@@ -37,11 +38,11 @@ export default function HrModule() {
   const fail = useCallback((e) => setErr(hrError(e, 'Could not load HR. Please refresh.')), [])
   const load = useCallback((manage) => {
     // the staff list first: opening it makes a record for every login
-    const first = manage ? getHrSetup().then(setSetup) : Promise.resolve()
-    return first.then(() => getHrTeam()).then((r) => { setTeam(r); setErr('') }).catch(fail)
+    const first = manage ? getHrSetup().then((s) => { setSetup(s); writeMemory('hr-setup', s) }) : Promise.resolve()
+    return first.then(() => getHrTeam()).then((r) => { setTeam(r); setErr(''); writeMemory('hr-team', r) }).catch(fail)
   }, [fail])
   useEffect(() => {
-    getHrMe().then((m) => { setWho(m); if (m.manage || m.head_of.length) load(m.manage) }).catch(fail)
+    getHrMe().then((m) => { setWho(m); writeMemory('hr-who', m); if (m.manage || m.head_of.length) load(m.manage) }).catch(fail)
   }, [load, fail])
 
   const wrap = (children) => <div style={{ padding: 'clamp(12px, 2.5vw, 28px)', display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 14, fontFamily: ds.fontDm, color: ds.dark, alignContent: 'start' }}>{children}</div>

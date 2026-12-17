@@ -4,6 +4,7 @@
  * Shown to every product mode (full, WhatsApp-only, web-chat-only).
  */
 import { useCallback, useEffect, useState } from 'react'
+import { readScreen, writeScreen } from '../../utils/screenCache'   // SCREEN-SPEED-2
 import { Plus, Search, FileText } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import useAuthStore from '../../store/authStore'
@@ -30,9 +31,9 @@ export default function InvoicesModule() {
   const [status, setStatus] = useState('')
   const [q, setQ] = useState('')
   const [dq, setDq] = useState('')
-  const [rows, setRows] = useState(null)
+  const [rows, setRows] = useState(() => readScreen('invoices-docs'))
   const [more, setMore] = useState(false)
-  const [summary, setSummary] = useState(null)
+  const [summary, setSummary] = useState(() => readScreen('invoices-summary'))
   const [err, setErr] = useState('')
   const [blocked, setBlocked] = useState(false)
   const [editor, setEditor] = useState(null)   // { docId } | { initial }
@@ -46,13 +47,14 @@ export default function InvoicesModule() {
       setErr('')
       setRows((prev) => (offset ? [...(prev || []), ...items] : items))
       setMore(items.length === PAGE)
+      if (!offset && !type && !status && !dq) writeScreen('invoices-docs', items)
     }).catch((e) => {
       if (isPlanBlocked(e)) setBlocked(true)
       setErr(apiError(e, 'Could not load your documents. Please refresh.'))
-      setRows([])
+      setRows((prev) => prev || [])
     })
   }, [type, status, dq])
-  const loadSummary = useCallback(() => { getInvoiceSummary().then(setSummary).catch(() => {}) }, [])
+  const loadSummary = useCallback(() => { getInvoiceSummary().then((s) => { setSummary(s); writeScreen('invoices-summary', s) }).catch(() => {}) }, [])
   useEffect(() => { load(0) }, [load])
   useEffect(() => { loadSummary() }, [loadSummary])
   const refresh = () => { load(0); loadSummary() }

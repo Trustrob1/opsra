@@ -34,3 +34,17 @@ export function writeScreen(name, data) {
     s.setItem(k, JSON.stringify({ at: Date.now(), data }, (key, v) => (name !== 'hotel-home' && PRIVATE.has(key) ? undefined : v)))
   } catch { /* storage full or blocked: the screen just loads normally */ }
 }
+
+// SCREEN-SPEED-2: for private screens (pay, account balances, customer chats). Kept in memory only, so it is instant when
+// switching modules and gone on refresh, on closing the tab and on sign out. Nothing is written to the computer.
+const memory = new Map()
+useAuthStore.subscribe((s) => { if (!s.token) memory.clear() })
+export function readMemory(name) {
+  const k = keyFor(name)
+  const p = k && memory.get(k)
+  return p && Date.now() - p.at < MAX_AGE_MS ? p.data : null
+}
+export function writeMemory(name, data) {
+  const k = keyFor(name)
+  if (k) memory.set(k, { at: Date.now(), data })
+}

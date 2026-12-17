@@ -34,6 +34,7 @@
  */
 
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { readMemory, writeMemory } from '../../utils/screenCache'   // SCREEN-SPEED-2
 import {
   MessageCircle, Camera, Search, Circle, User, Bot,
   Paperclip, Send, Download, FileText, Video, File, Music,
@@ -197,8 +198,8 @@ export default function ConversationsModule({ onOpenAria, simple = false, onOpen
   }
 
   // Conversation list
-  const [conversations, setConversations] = useState([])
-  const [loading, setLoading]             = useState(true)
+  const [conversations, setConversations] = useState(() => readMemory('conversations') || [])
+  const [loading, setLoading]             = useState(() => !readMemory('conversations'))
   const [error, setError]                 = useState(null)
   const [search, setSearch]               = useState('')
   const [channelFilter, setChannelFilter] = useState('all')
@@ -245,12 +246,12 @@ export default function ConversationsModule({ onOpenAria, simple = false, onOpen
   const loadConversations = useCallback((silent = false) => {
     if (!silent) { setLoading(true); setError(null) }
     getConversations()
-      .then(res => setConversations(res.data?.data ?? []))
+      .then(res => { const list = res.data?.data ?? []; setConversations(list); writeMemory('conversations', list) })
       .catch(() => { if (!silent) setError('Failed to load conversations.') })
       .finally(() => { if (!silent) setLoading(false) })
   }, [])
 
-  useEffect(() => { loadConversations() }, [loadConversations])
+  useEffect(() => { loadConversations(!!readMemory('conversations')) }, [loadConversations])
 
   useEffect(() => {
     const id = setInterval(() => loadConversations(true), LIST_POLL_MS)

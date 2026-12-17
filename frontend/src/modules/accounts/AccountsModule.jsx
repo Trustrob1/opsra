@@ -4,6 +4,7 @@
  * The server decides who may do what; the tabs shown follow the same permissions.
  */
 import { useCallback, useEffect, useState } from 'react'
+import { readMemory, writeMemory } from '../../utils/screenCache'   // SCREEN-SPEED-2
 import { BarChart3, ChevronLeft, ChevronRight, Download, FileText, Plus, ReceiptText, Search, Settings, Wallet } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -33,17 +34,17 @@ const many = (n) => `${n} expense${n === 1 ? '' : 's'}`
 
 export default function AccountsModule() {
   const isMobile = useIsMobile()
-  const [setup, setSetup] = useState(null)
+  const [setup, setSetup] = useState(() => readMemory('acct-setup'))
   const [fatal, setFatal] = useState('')
   const [picked, setTab] = useState('')
-  const [billStats, setBillStats] = useState(null)
+  const [billStats, setBillStats] = useState(() => readMemory('acct-bill-stats'))
   const [view, setView] = useState('all')
   const [q, setQ] = useState('')
   const [dq, setDq] = useState('')
   const [filters, setFilters] = useState({ month: 'this', category_id: '', department: '', paid_from: '', source: 'all' })
   const [billToOpen, setBillToOpen] = useState(null)       // PAIDBILL-1: a bill row in this list opens that bill on the Bills tab
   const [offset, setOffset] = useState(0)
-  const [data, setData] = useState(null)
+  const [data, setData] = useState(() => readMemory('acct-expenses'))
   const [err, setErr] = useState('')
   const [adding, setAdding] = useState(false)
   const [openId, setOpenId] = useState(null)
@@ -53,17 +54,21 @@ export default function AccountsModule() {
   const [repeatCount, setRepeatCount] = useState(null)
   const [saving, setSaving] = useState(false)
 
-  useEffect(() => { getExpenseSetup().then(setSetup).catch((e) => setFatal(expError(e, 'Could not load Accounts. Please refresh.'))) }, [])
+  useEffect(() => { getExpenseSetup().then((s) => { setSetup(s); writeMemory('acct-setup', s) }).catch((e) => setFatal(expError(e, 'Could not load Accounts. Please refresh.'))) }, [])
   const can = setup?.me
   const seesExpenses = !!can && (can.record || can.view_all)
   const seesBills = !!can && (can.bills_view || can.approve)
-  useEffect(() => { if (seesBills) listBills({ limit: 1 }).then((r) => setBillStats(r.stats)).catch(() => {}) }, [seesBills])
+  useEffect(() => { if (seesBills) listBills({ limit: 1 }).then((r) => { setBillStats(r.stats); writeMemory('acct-bill-stats', r.stats) }).catch(() => {}) }, [seesBills])
   useEffect(() => { const t = setTimeout(() => { setDq(q.trim()); setOffset(0) }, 300); return () => clearTimeout(t) }, [q])
   useEffect(() => {
     if (!seesExpenses) return undefined
     let live = true
     listExpenses({ view, q: dq, ...filters, limit: PAGE, offset })
-      .then((r) => { if (live) { setData(r); setErr('') } })
+      .then((r) => {
+        if (!live) return
+        setData(r); setErr('')
+        if (view === 'all' && !dq && !offset && filters.month === 'this' && !filters.category_id && !filters.department && !filters.paid_from && filters.source === 'all') writeMemory('acct-expenses', r)
+      })
       .catch((e) => { if (live) setErr(expError(e, 'Could not load expenses. Please refresh.')) })
     return () => { live = false }
   }, [seesExpenses, view, dq, filters, offset, tick])
@@ -84,7 +89,7 @@ export default function AccountsModule() {
   }
   const pick = (k) => (e) => { setFilters((f) => ({ ...f, [k]: e.target.value })); setOffset(0) }
 
-  if (fatal) return <div style={{ padding: 24, fontFamily: ds.fontDm }}><div style={{ ...card, color: ds.gray }}>{fatal}</div></div>
+  if (fatal && !setup) return <div style={{ padding: 24, fontFamily: ds.fontDm }}><div style={{ ...card, color: ds.gray }}>{fatal}</div></div>
   if (!setup) return <div style={{ padding: 24, fontFamily: ds.fontDm, color: ds.gray }}>Loading…</div>
 
   const { me } = setup

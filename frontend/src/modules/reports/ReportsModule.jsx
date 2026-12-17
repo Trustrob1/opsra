@@ -19,6 +19,7 @@
 
 import { TrendingUp, DollarSign, User, Users, MessageSquare, Heart, AlertTriangle, Radio, X, Edit, ClipboardList, BarChart2, Calendar, Filter, Lock, RefreshCw, Target, Ticket, CheckSquare } from 'lucide-react'
 import { useState, useEffect, useRef } from 'react'
+import { readScreen, writeScreen } from '../../utils/screenCache'   // SCREEN-SPEED-2
 import { ds } from '../../utils/ds'
 import useAuthStore from '../../store/authStore'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -1196,7 +1197,8 @@ export default function ReportsModule({ user }) {
 
   const [filters, setFilters]         = useState(DEFAULT_FILTERS)
   const [sections, setSections]       = useState([...ALL_SECTION_KEYS])
-  const [report, setReport]           = useState(null)
+  const [report, setReport]           = useState(() => (isScoped ? null : readScreen('analytics-report')))
+  const [stale, setStale]             = useState(() => !isScoped && !!readScreen('analytics-report'))   // last report on screen while the first load runs
   const [loading, setLoading]         = useState(false)
   const [fetchErr, setFetchErr]       = useState(null)
   const [downloading, setDownloading] = useState(false)
@@ -1243,6 +1245,7 @@ export default function ReportsModule({ user }) {
       const params = buildParams(filters, sections)
       const data   = await getFullReport(params)
       setReport(data)
+      if (!isScoped && filters === DEFAULT_FILTERS && sections.length === ALL_SECTION_KEYS.length) writeScreen('analytics-report', data)
     } catch (e) {
       const code = e?.response?.data?.detail?.code
       if (code === 'TEAM_REQUIRED') {
@@ -1254,6 +1257,7 @@ export default function ReportsModule({ user }) {
       }
     } finally {
       setLoading(false)
+      setStale(false)
     }
   }
 
@@ -1385,10 +1389,10 @@ export default function ReportsModule({ user }) {
           )}
 
           {/* Loading skeletons */}
-          {loading && sections.map(s => <SkeletonCard key={s} />)}
+          {loading && !stale && sections.map(s => <SkeletonCard key={s} />)}
 
           {/* Sections */}
-          {!loading && report && (
+          {(!loading || stale) && report && (
             <>
               {/* Comparison legend */}
               {filters.compare !== 'none' && !loading && (

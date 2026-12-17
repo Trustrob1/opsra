@@ -1,5 +1,6 @@
 /** HR — who is on duty, who is late or missing, and what needs a look. */
 import { useCallback, useEffect, useState } from 'react'
+import { readMemory, writeMemory } from '../../utils/screenCache'   // SCREEN-SPEED-2
 import { ChevronDown, ChevronRight, Phone, QrCode } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -16,14 +17,14 @@ const GO = { time_fix: 'Review', request: 'Review', short: 'Fix', document: 'Ope
 
 export default function TodayTab({ onGo }) {
   const isMobile = useIsMobile()
-  const [data, setData] = useState(null)
-  const [duty, setDuty] = useState(null)
+  const [data, setData] = useState(() => readMemory('hr-today'))
+  const [duty, setDuty] = useState(() => readMemory('hr-duty'))
   const [open, setOpen] = useState({})
   const [mark, setMark] = useState(null)
   const [code, setCode] = useState(false)
   const [fix, setFix] = useState(null)         // id of the time fix being looked at
   const [err, setErr] = useState('')
-  const load = useCallback(() => Promise.all([getHrToday(), getOnDuty()]).then(([a, b]) => { setData(a); setDuty(b); setErr('') })
+  const load = useCallback(() => Promise.all([getHrToday(), getOnDuty()]).then(([a, b]) => { setData(a); setDuty(b); setErr(''); writeMemory('hr-today', a); writeMemory('hr-duty', b) })
     .catch((e) => setErr(hrError(e, 'Could not load today.'))), [])
   useEffect(() => { load() }, [load])
   const closeCode = useCallback(() => setCode(false), [])
