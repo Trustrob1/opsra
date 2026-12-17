@@ -11,7 +11,11 @@
 import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { readScreen, writeScreen } from '../../utils/screenCache'   // SCREEN-SPEED-1
-import { Boxes, PackagePlus, Plus, Search, SlidersHorizontal, Truck } from 'lucide-react'
+import {
+  ArrowLeftRight, BarChart3, Barcode, Boxes, Calculator, CheckCheck, FileText, Hand, History, Inbox, PackageCheck,
+  PackagePlus, PauseCircle, Percent, Plus, Search, Settings, ShoppingCart, SlidersHorizontal, Tags, Truck,
+} from 'lucide-react'
+import SideMenu from '../../components/SideMenu'   // INV-NAV-1
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import useAuthStore from '../../store/authStore'
@@ -130,24 +134,34 @@ export default function InventoryModule() {
         </>}
       </div>
 
-      <div style={{ display: 'flex', gap: 8, marginBottom: 16, overflowX: 'auto' }}>
-        {chip(tab === 'stock', 'Stock', () => setTab('stock'))}
-        {enabled && chip(tab === 'deliver', 'To deliver', () => setTab('deliver'), att.to_deliver || 0)}
-        {enabled && chip(tab === 'held', 'Held', () => setTab('held'))}
-        {enabled && chip(tab === 'hold', 'On hold', () => setTab('hold'))}
-        {enabled && (canManage || isOwner) && chip(tab === 'requests', 'Requests', () => setTab('requests'), isOwner ? waiting : toSend)}
-        {enabled && canSettings && chip(tab === 'approvals', 'Approvals', () => setTab('approvals'), att.approvals || 0)}
-        {enabled && locations.length > 1 && chip(tab === 'moves', 'Moves', () => setTab('moves'), att.moves || 0)}
-        {enabled && chip(tab === 'history', 'History', () => setTab('history'))}
-        {enabled && canManage && chip(tab === 'count', 'Count', () => setTab('count'), att.counts || 0)}
-        {enabled && canManage && chip(tab === 'orders', 'Orders', () => setTab('orders'), att.orders || 0)}
-        {enabled && canManage && chip(tab === 'barcodes', 'Barcodes', () => setTab('barcodes'))}
-        {canSettings && chip(tab === 'categories', 'Categories', () => setTab('categories'))}
-        {canSettings && chip(tab === 'offers', 'Offers', () => setTab('offers'))}
-        {enabled && (canManage || isOwner) && chip(tab === 'records', 'Records', () => setTab('records'))}
-        {enabled && isAdmin && chip(tab === 'report', 'Report', () => setTab('report'))}
-        {canSettings && chip(tab === 'settings', 'Settings', () => setTab('settings'))}
-      </div>
+      <SideMenu label="Inventory sections" value={tab} onChange={setTab} groups={[
+        { label: 'Stock', items: [
+          { key: 'stock', label: 'Stock', icon: Boxes },
+          { key: 'held', label: 'Held', icon: Hand, show: enabled },
+          { key: 'hold', label: 'On hold', icon: PauseCircle, show: enabled },
+          { key: 'moves', label: 'Moves', icon: ArrowLeftRight, n: att.moves || 0, show: enabled && locations.length > 1 },
+        ] },
+        { label: 'Work to do', items: [
+          { key: 'deliver', label: 'To deliver', icon: PackageCheck, n: att.to_deliver || 0, show: enabled },
+          { key: 'requests', label: 'Requests', icon: Inbox, n: isOwner ? waiting : toSend, show: enabled && (canManage || isOwner) },
+          { key: 'approvals', label: 'Approvals', icon: CheckCheck, n: att.approvals || 0, show: enabled && canSettings },
+          { key: 'count', label: 'Count', icon: Calculator, n: att.counts || 0, show: enabled && canManage },
+          { key: 'orders', label: 'Orders', icon: ShoppingCart, n: att.orders || 0, show: enabled && canManage },
+        ] },
+        { label: 'Products', items: [
+          { key: 'categories', label: 'Categories', icon: Tags, show: canSettings },
+          { key: 'offers', label: 'Offers', icon: Percent, show: canSettings },
+          { key: 'barcodes', label: 'Barcodes', icon: Barcode, show: enabled && canManage },
+        ] },
+        { label: 'Look back', items: [
+          { key: 'history', label: 'History', icon: History, show: enabled },
+          { key: 'records', label: 'Records', icon: FileText, show: enabled && (canManage || isOwner) },
+          { key: 'report', label: 'Report', icon: BarChart3, show: enabled && isAdmin },
+        ] },
+        { label: 'Setup', items: [
+          { key: 'settings', label: 'Settings', icon: Settings, show: canSettings },
+        ] },
+      ]}>
       {enabled && isOwner && waiting > 0 && tab !== 'requests' && (
         <button type="button" onClick={() => setTab('requests')}
           style={{ ...card, width: '100%', textAlign: 'left', cursor: 'pointer', marginBottom: 14, padding: '12px 16px', background: '#FFF8EE', borderColor: '#F3D2A6', color: '#8A4B00', fontWeight: 600, fontSize: 14, fontFamily: ds.fontDm }}>
@@ -253,6 +267,8 @@ export default function InventoryModule() {
           ))}
         </>
       )}
+
+      </SideMenu>
 
       {holdOf && (
         <StockModal title={`On hold · ${holdOf.filter.title}`} onClose={() => setHoldOf(null)} width={760}>
