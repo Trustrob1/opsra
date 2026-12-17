@@ -508,6 +508,10 @@ def apply(db, org_id: str, user_id: Optional[str], product_id: str, variant: str
               "p_unit_cost": str(kw["unit_cost"]) if kw.get("unit_cost") is not None else None,
               "p_invoice": kw.get("invoice_id"), "p_invoice_item": kw.get("invoice_item_id"),
               "p_transfer": kw.get("transfer_id"), "p_ref": kw.get("ref"), "p_sku": kw.get("sku")}
+    if kw.get("po_id"):        # PRODUCT-HISTORY-2: where the move came from (needs the PRODUCT-HISTORY-2 SQL)
+        params["p_po"] = str(kw["po_id"])
+    if kw.get("count_id"):
+        params["p_count"] = str(kw["count_id"])
     try:
         res = db.rpc("stock_apply", params).execute()
     except Exception as exc:
@@ -599,7 +603,7 @@ def receive(db, org_id: str, user_id: Optional[str], body: dict) -> dict:
     done = []
     for prod, variant, qty, cost in plan:
         r = apply(db, org_id, user_id, prod["id"], variant, loc["id"], "receive", on_hand=qty, unit_cost=cost,
-                  reason=note, ref=ref)
+                  reason=note, ref=ref, po_id=body.get("po_id"))
         done.append({"product_id": prod["id"], "title": prod.get("title"), "variant": variant, "quantity": qty,
                      "on_hand": r.get("on_hand"), "available": r.get("available")})
     return {"location_id": loc["id"], "lines": done, "units": sum(d["quantity"] for d in done)}
@@ -688,10 +692,11 @@ def adjust_many(db, org_id: str, user_id: Optional[str], body: dict) -> dict:
     for prod, variant, label, mode, qty in plan:
         try:
             if mode == "set":
-                r = apply(db, org_id, user_id, prod["id"], variant, loc["id"], kind, set_on_hand=qty, reason=reason, label=label)
+                r = apply(db, org_id, user_id, prod["id"], variant, loc["id"], kind, set_on_hand=qty, reason=reason, label=label,
+                          count_id=body.get("count_id"))
             else:
                 r = apply(db, org_id, user_id, prod["id"], variant, loc["id"], kind,
-                          on_hand=qty if mode == "add" else -qty, reason=reason, label=label)
+                          on_hand=qty if mode == "add" else -qty, reason=reason, label=label, count_id=body.get("count_id"))
         except StockError as e:   # someone changed the stock at the same moment
             if done:
                 e.message = f"{len(done)} saved ({', '.join(d['label'] for d in done)}). {label} was not: {e.message}"

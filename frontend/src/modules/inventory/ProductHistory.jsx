@@ -10,7 +10,7 @@ import { ArrowLeft, Download } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { getProductHistory, downloadProductHistory, stockError } from '../../services/inventory.service'
-import { card, inp, btnG, units, signed, nairaShort, sizeText, th, td } from './stockUi'
+import { card, inp, btnG, units, signed, naira, nairaShort, sizeText, th, td } from './stockUi'
 
 const wat = (daysAgo = 0) => new Date(Date.now() + 3600000 - daysAgo * 86400000).toISOString().slice(0, 10)   // Nigerian date
 const longDate = (ymd) => (ymd ? new Date(`${ymd}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '—')
@@ -39,6 +39,7 @@ export default function ProductHistory({ product, locations, onBack }) {
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [kind, setKind] = useState('')
+  const [tab, setTab] = useState('moves')            // moves | sales | price  (PRODUCT-HISTORY-2)
   const [page, setPage] = useState(1)
   const [size, setSize] = useState(10)
   const [asOfLive, setAsOfLive] = useState(null)     // the slider, instantly
@@ -146,6 +147,82 @@ export default function ProductHistory({ product, locations, onBack }) {
   const badge = (r) => {
     const [bg, fg] = KIND_STYLE[r.kind] || ['#F1F5F9', '#334155']
     return <span style={{ fontSize: 12, fontWeight: 600, borderRadius: 999, padding: '3px 10px', background: bg, color: fg, whiteSpace: 'nowrap' }}>{r.kind_label}</span>
+  }
+  const money = (v) => (v == null ? '—' : naira(v))
+  const salesView = () => {
+    const sm = data.sales.summary
+    const wide = data.sales.rows.length > 0
+    return (
+      <>
+        <div style={{ ...card, padding: 0, overflow: 'hidden', marginBottom: 14 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap' }}>
+            {cell('Deliveries', units(sm.deliveries), `${units(sm.units)} units in this period`)}
+            {cell('Revenue', nairaShort(sm.revenue), sm.unpriced_units ? `${units(sm.unpriced_units)} units have no price recorded` : 'at the invoice price', ds.dark)}
+            {sm.cost !== undefined && cell('Cost of what was sold', nairaShort(sm.cost), sm.unknown_cost_units ? `${units(sm.unknown_cost_units)} units have no cost recorded` : 'cost at the time')}
+            {sm.profit !== undefined && cell('Profit', nairaShort(sm.profit), 'revenue minus cost', sm.profit < 0 ? ds.red : ds.green, ds.mint)}
+          </div>
+        </div>
+        {!wide ? (
+          <div style={{ ...card, textAlign: 'center', padding: 32 }}>
+            <p style={{ color: ds.dark, fontWeight: 600, margin: '0 0 4px' }}>No deliveries in this period</p>
+            <p style={{ color: ds.gray, margin: 0 }}>Delivered sales appear here with the price, the customer and the invoice.</p>
+          </div>
+        ) : (
+          <div style={{ ...card, padding: 0, overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', minWidth: 720 }}>
+              <thead><tr style={{ background: ds.light, color: ds.gray, textAlign: 'left' }}>
+                <th scope="col" style={th}>Delivered</th><th scope="col" style={th}>Invoice</th><th scope="col" style={th}>Customer</th>
+                <th scope="col" style={{ ...th, textAlign: 'right' }}>Qty</th><th scope="col" style={{ ...th, textAlign: 'right' }}>Price each</th>
+                <th scope="col" style={{ ...th, textAlign: 'right' }}>Total</th>
+                {sm.profit !== undefined && <th scope="col" style={{ ...th, textAlign: 'right' }}>Profit</th>}
+              </tr></thead>
+              <tbody>
+                {data.sales.rows.map((r) => (
+                  <tr key={r.id} style={{ borderTop: `1px solid ${ds.border}` }}>
+                    <td style={{ ...td, whiteSpace: 'nowrap' }}><b style={{ color: ds.dark }}>{longDate(r.date)}</b><div style={{ color: ds.gray, fontSize: 12.5 }}>{r.location}</div></td>
+                    <td style={td}>{r.invoice_number || '—'}</td>
+                    <td style={td}>{r.customer || '—'}</td>
+                    <td style={{ ...td, textAlign: 'right' }}>{units(r.quantity)}</td>
+                    <td style={{ ...td, textAlign: 'right' }}>{r.unit_price == null ? <span style={{ color: ds.gray }}>not recorded</span> : money(r.unit_price)}</td>
+                    <td style={{ ...td, textAlign: 'right', fontWeight: 600 }}>{money(r.total)}</td>
+                    {sm.profit !== undefined && <td style={{ ...td, textAlign: 'right', color: r.profit == null ? ds.gray : r.profit < 0 ? ds.red : ds.green, fontWeight: 600 }}>{money(r.profit)}</td>}
+                  </tr>))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {data.sales.total > data.sales.shown && <p style={{ color: ds.gray, fontSize: 12.5, margin: '10px 0 0' }}>Showing the latest {data.sales.shown} of {units(data.sales.total)} deliveries. Pick a shorter period to see the rest.</p>}
+      </>
+    )
+  }
+  const priceView = () => {
+    const pc = data.price_cost
+    const list = (title, hint, rows, fmt, empty) => (
+      <div style={{ ...card, flex: '1 1 320px', minWidth: 0 }}>
+        <div style={{ fontWeight: 700, color: ds.dark }}>{title}</div>
+        <div style={{ fontSize: 12.5, color: ds.gray, margin: '2px 0 10px' }}>{hint}</div>
+        {rows.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>{empty}</p> : (
+          <div style={{ display: 'grid', gap: 0 }}>
+            {[...rows].reverse().map((r, i, a) => {
+              const prev = a[i + 1]
+              const cur = fmt(r)
+              const diff = prev ? cur.n - fmt(prev).n : null
+              return (
+                <div key={`${r.date}-${i}`} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '9px 0', borderTop: i ? `1px solid ${ds.border}` : 'none', fontSize: 14 }}>
+                  <span style={{ color: ds.gray }}>{longDate(r.date)}{cur.note ? ` · ${cur.note}` : ''}</span>
+                  <span><b style={{ color: ds.dark }}>{money(cur.n)}</b>{diff ? <span style={{ marginLeft: 8, fontSize: 12.5, fontWeight: 600, color: diff > 0 ? ds.green : ds.red }}>{diff > 0 ? '▲' : '▼'} {nairaShort(Math.abs(diff))}</span> : null}</span>
+                </div>)
+            })}
+          </div>)}
+      </div>
+    )
+    return (
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}>
+        {list('Selling price', 'Each time the price on a delivered sale changed.', pc.price, (r) => ({ n: r.unit_price }), 'No priced deliveries yet.')}
+        {pc.cost && list('Average cost', 'Each time the average cost of this product changed.', pc.cost,
+          (r) => ({ n: r.avg_cost, note: r.ref || (r.why === 'import' ? 'starting stock' : r.why === 'receive' ? 'goods received' : '') }), 'No cost recorded yet.')}
+      </div>
+    )
   }
   const detail = (r) => [r.invoice_number && (r.customer ? `${r.invoice_number} · ${r.customer}` : r.invoice_number), r.reason, r.ref].filter(Boolean).join(' · ')
 
@@ -256,6 +333,19 @@ export default function ProductHistory({ product, locations, onBack }) {
             </div>
           </div>
 
+          {data.sales && (
+            <div role="tablist" aria-label="History views" style={{ display: 'flex', gap: 4, borderBottom: `1px solid ${ds.border}`, marginBottom: 14, overflowX: 'auto' }}>
+              {[['moves', 'Movements'], ['sales', 'Sales'], ['price', 'Price & cost']].map(([k, t]) => (
+                <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+                  style={{ border: 'none', background: 'none', padding: '10px 16px', minHeight: 44, fontWeight: 700, fontSize: 14.5, cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: ds.fontDm,
+                    color: tab === k ? ds.tealDark : ds.gray, borderBottom: `3px solid ${tab === k ? ds.teal : 'transparent'}`, marginBottom: -1 }}>{t}</button>))}
+            </div>
+          )}
+
+          {tab === 'sales' && data.sales && salesView()}
+          {tab === 'price' && data.price_cost && priceView()}
+          {(tab === 'moves' || !data.sales) && (
+          <>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 10 }}>
             <b style={{ color: ds.dark, marginRight: 6 }}>Movements</b>
             {KINDS.map(([v, t]) => chip(kind === v, t, () => pickKind(v)))}
@@ -303,6 +393,8 @@ export default function ProductHistory({ product, locations, onBack }) {
             </div>
           )}
           {data.rows.length > 0 && pager()}
+          </>
+          )}
           <p style={{ color: ds.gray, fontSize: 12.5, margin: '14px 0 0' }}>History is permanent. A mistake is fixed with a new Adjusted row; an old row is never edited or deleted.</p>
         </>
       )}

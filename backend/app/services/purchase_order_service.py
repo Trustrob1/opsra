@@ -300,7 +300,7 @@ def receive(db, org_id: str, user_id: Optional[str], po_id: str, body: dict) -> 
                 raise _bad("Someone else just received on this order. Refresh and check what is still to come.", None, "CONFLICT", 409)
             claimed.append((it, qty))
         stock.receive(db, org_id, user_id, {
-            "location_id": po["location_id"], "ref": po["number"], "note": (str(body.get("note") or "").strip()[:400]) or f"Purchase order {po['number']}",
+            "po_id": po["id"], "location_id": po["location_id"], "ref": po["number"], "note": (str(body.get("note") or "").strip()[:400]) or f"Purchase order {po['number']}",
             "lines": [{"product_id": it["product_id"], "variant": it.get("variant") or "", "quantity": qty,
                        "unit_cost": it.get("unit_cost")} for it, qty in take]})
     except Exception:

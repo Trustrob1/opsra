@@ -136,7 +136,7 @@ def finish(db, org_id: str, user_id: Optional[str], count_id: str) -> dict:
         raise _bad("Count at least one line before finishing.", "counts")
     if changes:
         stock.adjust_many(db, org_id, user_id, {
-            "location_id": cur["location_id"], "reason": "recount", "note": f"Count of {str(cur['started_at'])[:10]}",
+            "count_id": cur["id"], "location_id": cur["location_id"], "reason": "recount", "note": f"Count of {str(cur['started_at'])[:10]}",
             "lines": [{"product_id": l["product_id"], "variant": l.get("variant") or "", "mode": "set", "quantity": int(l["counted"])} for l in changes]})
     try:   # HOSP-5b: remember how far off each counted line was at the moment of finishing (for the variance report)
         for l in cur["lines"]:

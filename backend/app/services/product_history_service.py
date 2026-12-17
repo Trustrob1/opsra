@@ -2,6 +2,9 @@
 app/services/product_history_service.py
 ---------------------------------------
 PRODUCT-HISTORY-1 - one product's full stock history, read straight from stock_moves (no new table, no SQL).
+PRODUCT-HISTORY-2 - adds Sales (what was delivered, at what price and cost) and Price & cost (how the selling price and
+the average cost changed over time), plus the purchase order / stock count behind a move. These use the columns added by
+the PRODUCT-HISTORY-2 SQL (unit_price, avg_cost_after, po_id, count_id); moves made before it show "not recorded".
 
 Every stock change already stores the balances after it (on hand, held, to deliver) for its product size + location, so
 this module only reads and adds up:
@@ -246,11 +249,87 @@ def product_history(db, org_id: str, product_id: str, variant: Optional[str] = N
         rows_ev = rows_ev[(page - 1) * page_size: page * page_size]
     rows = _rows(db, org_id, rows_ev, loc_names, manager, items, hide_customers)
 
-    return {"product": product, "locations": [{"id": l["id"], "name": l["name"], "is_active": l.get("is_active")} for l in locations],
+    sizes = {i["id"]: i.get("variant") or "" for i in items}
+    sales = None if hide_customers else _sales(db, org_id, in_range, loc_names, sizes, manager)      # SCOPE-1: reps see no sales
+    price_cost = None if hide_customers else _price_cost(ev, manager)
+
+    return {"sales": sales, "price_cost": price_cost, "product": product, "locations": [{"id": l["id"], "name": l["name"], "is_active": l.get("is_active")} for l in locations],
             "period": {"from": lo.isoformat(), "to": hi.isoformat(), "first_move": first_day.isoformat() if ev else None},
             "summary": summary, "series": series, "as_of": as_of_out,
             "rows": rows, "total_rows": total_rows, "page": page, "pages": pages, "page_size": page_size,
             "value_note": "At today's cost price." if manager else None}
+
+
+SALES_ROWS = 50
+
+
+def _f(v: Any) -> Optional[float]:
+    return float(v) if v is not None else None
+
+
+def _sales(db, org_id: str, in_range: list, loc_names: dict, sizes: dict, manager: bool) -> dict:
+    """Deliveries in the period: units, revenue at the invoice price, and (managers) cost and profit.
+    Only deliveries whose price is known count towards revenue; the rest are reported as 'unpriced'."""
+    sold = [e for e in in_range if e["m"].get("kind") == "deliver"]
+    units = revenue = cost = profit_units = 0
+    priced = costed = 0
+    for e in sold:
+        m = e["m"]
+        q = -_num(m.get("d_on_hand"))
+        units += q
+        if m.get("unit_price") is not None:
+            priced += q
+            revenue += q * float(m["unit_price"])
+        if manager and m.get("unit_price") is not None and m.get("unit_cost") is not None:
+            costed += q
+            cost += q * float(m["unit_cost"])
+            profit_units += q * (float(m["unit_price"]) - float(m["unit_cost"]))
+    summary = {"deliveries": len(sold), "units": units, "priced_units": priced, "unpriced_units": units - priced,
+               "revenue": round(revenue, 2)}
+    if manager:
+        summary.update({"cost": round(cost, 2), "profit": round(profit_units, 2), "unknown_cost_units": priced - costed})
+    latest = list(reversed(sold))[:SALES_ROWS]
+    inv_ids = list({e["m"]["invoice_id"] for e in latest if e["m"].get("invoice_id")})
+    invs = {d["id"]: d for d in stock._rows(db.table("invoices").select("id, number, customer_name")
+                                            .eq("org_id", org_id).in_("id", inv_ids).execute())} if inv_ids else {}
+    rows = []
+    for e in latest:
+        m = e["m"]
+        iv = invs.get(m.get("invoice_id")) or {}
+        q = -_num(m.get("d_on_hand"))
+        row = {"id": m["id"], "date": e["day"].isoformat(), "time": e["when"].strftime("%H:%M"), "size": sizes.get(m.get("item_id"), ""),
+               "location": loc_names.get(m.get("location_id")), "quantity": q, "unit_price": _f(m.get("unit_price")),
+               "total": round(q * float(m["unit_price"]), 2) if m.get("unit_price") is not None else None,
+               "invoice_id": m.get("invoice_id"), "invoice_number": iv.get("number"), "customer": iv.get("customer_name")}
+        if manager:
+            row["unit_cost"] = _f(m.get("unit_cost"))
+            row["profit"] = (round(q * (float(m["unit_price"]) - float(m["unit_cost"])), 2)
+                             if m.get("unit_price") is not None and m.get("unit_cost") is not None else None)
+        rows.append(row)
+    return {"summary": summary, "rows": rows, "shown": len(rows), "total": len(sold)}
+
+
+def _price_cost(ev: list, manager: bool) -> dict:
+    """When the selling price changed (from deliveries) and when the average cost changed (managers), whole life of the
+    product, oldest first. Only changes are listed."""
+    price, cost = [], []
+    last_p = last_c = None
+    for e in ev:
+        m = e["m"]
+        if m.get("kind") == "deliver" and m.get("unit_price") is not None:
+            p = float(m["unit_price"])
+            if p != last_p:
+                price.append({"date": e["day"].isoformat(), "unit_price": p})
+                last_p = p
+        if manager and m.get("avg_cost_after") is not None:
+            c = float(m["avg_cost_after"])
+            if c != last_c:
+                cost.append({"date": e["day"].isoformat(), "avg_cost": c, "why": m.get("kind"), "ref": m.get("ref")})
+                last_c = c
+    out = {"price": price}
+    if manager:
+        out["cost"] = cost
+    return out
 
 
 def _rows(db, org_id: str, events: list, loc_names: dict, manager: bool, items: list, hide_customers: bool = False) -> list:
@@ -262,6 +341,9 @@ def _rows(db, org_id: str, events: list, loc_names: dict, manager: bool, items: 
     inv_ids = list({m["invoice_id"] for m in moves if m.get("invoice_id")})
     invs = {d["id"]: d for d in
             stock._rows(db.table("invoices").select("id, number, customer_name").eq("org_id", org_id).in_("id", inv_ids).execute())} if inv_ids else {}
+    po_ids = list({m["po_id"] for m in moves if m.get("po_id")})
+    pos = {d["id"]: d.get("number") for d in
+           stock._rows(db.table("purchase_orders").select("id, number").eq("org_id", org_id).in_("id", po_ids).execute())} if po_ids else {}
     out = []
     for e in events:
         m = e["m"]
@@ -272,7 +354,11 @@ def _rows(db, org_id: str, events: list, loc_names: dict, manager: bool, items: 
                "change": _num(m.get("d_on_hand")), "held_change": _num(m.get("d_held")), "sold_change": _num(m.get("d_sold")),
                "on_hand_after": e["on"], "reserved_after": e["res"], "available_after": e["on"] - e["res"],
                "reason": m.get("reason"), "ref": m.get("ref"), "invoice_id": m.get("invoice_id"),
-               "invoice_number": iv.get("number"), "customer": None if hide_customers else iv.get("customer_name"), "by": users.get(m.get("created_by"))}
+               "invoice_number": iv.get("number"), "customer": None if hide_customers else iv.get("customer_name"), "by": users.get(m.get("created_by")),
+               "po_id": m.get("po_id"), "po_number": pos.get(m.get("po_id")), "count_id": m.get("count_id"),
+               "transfer_id": m.get("transfer_id")}
+        if m.get("kind") == "deliver" and not hide_customers:
+            row["unit_price"] = _f(m.get("unit_price"))
         if manager:
             row["unit_cost"] = float(m["unit_cost"]) if m.get("unit_cost") is not None else None
         out.append(row)
