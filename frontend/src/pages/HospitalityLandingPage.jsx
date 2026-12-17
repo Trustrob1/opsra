@@ -55,13 +55,6 @@ function Photo({ slot, alt, className = "" }) {
   return <img className={`hl-img ${className}`} src={IMG(slot)} alt={alt} onError={() => setBad(true)} />;
 }
 
-const GUEST = [
-  ["Online booking", "Guests pick their dates and book from your own booking page, your website or a link on Instagram."],
-  ["Room QR ordering", "A code in each room opens your menu with photos. The order goes to the kitchen and onto the guest's bill."],
-  ["Guest services", "Laundry, car wash, airport pickup, housekeeping or a broken AC, requested from the guest's phone."],
-  ["Live kitchen orders", "See what's being prepared, what's ready and what's running late, in the kitchen and at the bar."],
-];
-
 // The hero animation: a guest orders on the phone and these three updates follow.
 const HERO_STEPS = [
   ["New order from Room 204", "Grilled fish and 2 drinks"],
@@ -175,15 +168,6 @@ function JourneyPlan() {
   );
 }
 
-const TABS = [
-  ["reservations", "Reservations", "Every booking and guest in one calendar.", ["Walk-in and online bookings", "One folio per stay", "WhatsApp confirmations"]],
-  ["housekeeping", "Housekeeping", "Know which rooms are ready, right now.", ["Dirty, cleaning, to inspect", "Phone checklists for staff", "Issues can block a room"]],
-  ["restaurant", "Restaurant and bar", "Orders from table to kitchen to bill.", ["Table, bar and room service orders", "Recipe costing per dish", "Charge a meal to the room"]],
-  ["inventory", "Inventory", "Stock by location, down to the ingredient.", ["Main store, kitchen, bar", "Purchase orders and counts", "Wastage and expiry tracking"]],
-  ["billing", "Billing", "Bills, payments and receipts that match.", ["Numbered receipts", "Payments by method", "End-of-day close"]],
-  ["reports", "Reports", "A clear picture without chasing staff.", ["Sales and stock reports", "Daily totals", "Access set by role"]],
-];
-
 const OWNER_ROWS = ["Sales for the day", "Which rooms are ready", "What's running low in stock"];
 
 const WHO = [
@@ -207,6 +191,222 @@ const FAQ = [
   ["How do we start?", "Book a 15-minute walkthrough. We'll show you the platform on your own workflows."],
 ];
 
+// Product screen cards for "For your guests" and "Everything your team needs".
+// Each card's artwork is drawn at a fixed size and scaled to the card's width.
+function useNarrow() {
+  const q = "(max-width: 820px)";
+  const [narrow, setNarrow] = useState(() => window.matchMedia(q).matches);
+  useEffect(() => {
+    const m = window.matchMedia(q);
+    const on = () => setNarrow(m.matches);
+    on();
+    m.addEventListener?.("change", on);
+    return () => m.removeEventListener?.("change", on);
+  }, []);
+  return narrow;
+}
+
+function Stage({ w, h, children }) {
+  const ref = useRef(null);
+  const [scale, setScale] = useState(1);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const fit = () => setScale(el.clientWidth / w);
+    fit();
+    if (!("ResizeObserver" in window)) return undefined;
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [w]);
+  return (
+    <div ref={ref} className="hl-bn-stage" style={{ aspectRatio: `${w} / ${h}` }} aria-hidden="true">
+      <div className="hl-bn-art" style={{ width: w, height: h, transform: `scale(${scale})` }}>{children}</div>
+    </div>
+  );
+}
+
+const Shot = ({ name, ...style }) => (
+  <img className="hl-bn-ui" src={IMG(name)} alt="" loading="lazy" style={style} />
+);
+const Device = ({ name, ...style }) => (
+  <div className="hl-bn-ph" style={style}><img src={IMG(name)} alt="" loading="lazy" /></div>
+);
+const Tag = ({ k, children }) => <span className={`hl-bn-tag hl-bn-${k}`}>{children}</span>;
+
+const QR = (() => {
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  return Array.from({ length: 441 }, (_, i) => {
+    const r = Math.floor(i / 21), c = i % 21;
+    for (const [fr, fc] of [[0, 0], [0, 14], [14, 0]]) {
+      if (r >= fr - 1 && r <= fr + 7 && c >= fc - 1 && c <= fc + 7) {
+        const y = r - fr, x = c - fc;
+        if (y < 0 || y > 6 || x < 0 || x > 6) return false;
+        return y === 0 || y === 6 || x === 0 || x === 6 || (y >= 2 && y <= 4 && x >= 2 && x <= 4);
+      }
+    }
+    return rnd() < 0.48;
+  });
+})();
+const QrCard = ({ pad, ...style }) => (
+  <div className="hl-bn-ui hl-bn-qr" style={{ padding: pad, ...style }}>
+    <div>{QR.map((on, i) => <i key={i} className={on ? "hl-bn-on" : ""} />)}</div>
+    <b>Room 204</b><small>Scan to order</small>
+  </div>
+);
+
+const TICKETS = [
+  ["Room 204", "8 min", ["1 Grilled fish", "2 Chapman"], "in", "Preparing"],
+  ["Table 6", "14 min", ["2 Jollof rice", "1 Fruit platter"], "ok", "Ready"],
+  ["Bar 2", "31 min", ["1 Club sandwich", "3 Fresh juice"], "bad", "Running late"],
+];
+const Tickets = ({ at }) => TICKETS.map(([room, time, items, k, t], i) => (
+  <div key={room} className="hl-bn-ui hl-bn-ticket" style={{ left: at[i][0], top: at[i][1] }}>
+    <div className="hl-bn-th"><b>{room}</b><small>{time}</small></div>
+    <div className="hl-bn-ti">{items.map((x) => <span key={x}>{x}</span>)}</div>
+    <Tag k={k}>{t}</Tag>
+  </div>
+));
+
+function GuestSection() {
+  const m = useNarrow();
+  const cards = [
+    [7, "#EFEAFB", "Online booking", "Guests pick their dates and book from your own booking page, your website or a link on Instagram.",
+      m ? <Stage w={350} h={460}>
+        <Shot name="book-standard" left={20} top={24} width={310} />
+        <Shot name="book-deluxe" left={20} top={102} width={310} />
+        <Shot name="book-pay" right={20} top={166} width={250} zIndex={3} />
+      </Stage> : <Stage w={664} h={310}>
+        <Shot name="book-standard" left={30} top={56} width={390} zIndex={2} />
+        <Shot name="book-deluxe" left={30} top={152} width={360} opacity={0.95} />
+        <Shot name="book-exec" left={30} top={226} width={360} opacity={0.95} />
+        <Shot name="book-pay" right={28} top={10} width={262} zIndex={3} />
+      </Stage>],
+    [5, "#EAF1FD", "Room QR ordering", "A code in each room opens your menu. The order goes to the kitchen and onto the guest's bill.",
+      m ? <Stage w={350} h={320}>
+        <Device name="shot-restaurant" right={14} top={48} width={190} />
+        <QrCard pad={12} left={16} top={118} width={140} />
+      </Stage> : <Stage w={468} h={310}>
+        <Device name="shot-restaurant" right={34} top={44} width={218} />
+        <QrCard pad={16} left={30} top={72} width={170} />
+      </Stage>],
+    [5, "#E7F3EC", "Guest services", "Laundry, car wash, airport pickup, housekeeping or a broken AC, requested from the guest's phone.",
+      m ? <Stage w={350} h={320}><Device name="hero-phone" left={57} top={46} width={236} /></Stage>
+        : <Stage w={468} h={310}><Device name="hero-phone" left={116} top={32} width={236} /></Stage>],
+    [7, "#FBECE0", "Live kitchen orders", "See what's being prepared, what's ready and what's running late, in the kitchen and at the bar.",
+      m ? <Stage w={350} h={446}><Tickets at={[[20, 22], [125, 150], [20, 278]]} /></Stage>
+        : <Stage w={664} h={310}><Tickets at={[[30, 50], [251, 84], [472, 118]]} /></Stage>],
+  ];
+  return (
+    <section className="hl-wrap hl-sec">
+      <p className="hl-eyebrow hl-blue">For your guests</p>
+      <h2 className="hl-h2 hl-wide">Fewer calls to reception. More orders.</h2>
+      <div className="hl-bn-grid">
+        {cards.map(([span, bg, t, p, art]) => (
+          <div key={t} className={`hl-bn-card hl-bn-c${span}`} style={{ background: bg }}>
+            <h3>{t}</h3><p>{p}</p>{art}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+const Panel = ({ m, pad, children }) => (
+  <div className="hl-bn-ui" style={{ left: m ? 16 : 30, right: m ? 16 : 30, top: m ? 22 : 32, padding: pad }}>{children}</div>
+);
+const Line = ({ a, b, className = "" }) => (
+  <div className={`hl-bn-row ${className}`}><span>{a}</span>{b}</div>
+);
+const CAL = [["204", "Mr Ade", 1, 3, "#2467E3"], ["205", "Mrs Bello", 3, 3, "#1C9A5E"], ["301", "Chidi O.", 0, 2, "#E08A2E"], ["302", "Ngozi E.", 2, 4, "#7C5CE0"]];
+const STOCK = [["Bottled water", "Main store · 240", "ok", "In stock"], ["Chapman", "Bar · 12", "wa", "Running low"], ["Tilapia", "Kitchen · 0", "bad", "Out of stock"], ["Rice", "Kitchen · 85kg", "ok", "In stock"], ["Orange juice", "Bar · 9", "wa", "Running low"]];
+const WEEK = [["Mon", 44], ["Tue", 58], ["Wed", 50], ["Thu", 72], ["Fri", 64], ["Sat", 96], ["Sun", 84]];
+
+function TeamSection() {
+  const m = useNarrow();
+  const [at, setAt] = useState(0);
+  const onScroll = (e) => {
+    const el = e.currentTarget;
+    const max = el.scrollWidth - el.clientWidth;
+    setAt(max > 0 ? Math.round((el.scrollLeft / max) * 5) : 0);
+  };
+  const off = m ? 34 : 52;
+  const days = m ? ["18", "19", "20", "21", "22", "23"] : ["Fri 18", "Sat 19", "Sun 20", "Mon 21", "Tue 22", "Wed 23"];
+  const S = (w, children) => <Stage w={m ? 312 : w} h={m ? 290 : 280}>{children}</Stage>;
+  const cards = [
+    [7, "#EAF1FD", "Reservations", "Every booking and guest in one calendar.",
+      S(664, <Panel m={m} pad={m ? "12px 8px" : "14px 18px"}>
+        <div className="hl-bn-days" style={{ gridTemplateColumns: `${off}px repeat(6,1fr)` }}>
+          <span />{days.map((d) => <span key={d}>{d}</span>)}
+        </div>
+        {CAL.map(([room, who, s, l, c]) => (
+          <div key={room} className="hl-bn-cal">
+            <b>{room}</b>
+            <span style={{ background: c, left: `calc(${off}px + (100% - ${off}px) * ${s} / 6)`, width: `calc((100% - ${off}px) * ${l} / 6 - 6px)`, fontSize: m ? 11 : 13, padding: m ? "7px 6px" : "7px 10px" }}>{who}</span>
+          </div>
+        ))}
+      </Panel>)],
+    [5, "#E7F3EC", "Housekeeping", "Know which rooms are ready, right now.",
+      S(468, <div className="hl-bn-ui hl-bn-hk" style={m ? { left: 16, top: 22, width: 420, height: 300 } : { left: 30, top: 32, width: 640, height: 300 }}>
+        <img src={IMG("shot-housekeeping")} alt="" loading="lazy" style={m ? { width: 560, margin: "-35px 0 0 -77px" } : { width: 840, margin: "-52px 0 0 -116px" }} />
+      </div>)],
+    [5, "#FBECE0", "Restaurant and bar", "Orders from table to kitchen to bill.",
+      S(468, <Panel m={m} pad={18}>
+        <b style={{ fontSize: 16 }}>Table 6</b>
+        <Line a="2 Jollof rice" b={<b>₦14,000</b>} />
+        <Line a="1 Fruit platter" b={<b>₦3,000</b>} />
+        <Line a="2 Chapman" b={<b>₦3,000</b>} />
+        <div className="hl-bn-btn">Charge to Room 204</div>
+      </Panel>)],
+    [7, "#F5EFE4", "Inventory", "Stock by location, down to the ingredient.",
+      S(664, <Panel m={m} pad="8px 20px">
+        {STOCK.map(([a, b, k, t]) => (
+          <Line key={a} a={<><b>{a}</b> <small>&nbsp;{b}</small></>} b={<Tag k={k}>{t}</Tag>} />
+        ))}
+      </Panel>)],
+    [7, "#EFEAFB", "Billing", "Bills, payments and receipts that match.",
+      S(664, <Panel m={m} pad="18px 20px">
+        <div className="hl-bn-th"><b style={{ fontSize: 16 }}>Receipt 0001042</b><Tag k="ok">Paid</Tag></div>
+        <div style={{ marginTop: 10 }}>
+          <Line a="Card" b={<b>₦180,000</b>} />
+          <Line a="Transfer" b={<b>₦74,000</b>} />
+          <Line a="Cash" b={<b>₦20,000</b>} />
+        </div>
+        <Line className="hl-bn-total" a={<b>Total</b>} b={<b style={{ fontSize: 26 }}>₦274,000</b>} />
+      </Panel>)],
+    [5, "#FFFFFF", "Reports", "A clear picture without chasing staff.",
+      S(468, <Panel m={m} pad="18px 22px">
+        <div className="hl-bn-th" style={{ alignItems: "baseline" }}>
+          <div><small>Sales this week</small><b style={{ display: "block", fontSize: m ? 22 : 28 }}>₦4,862,500</b></div>
+          <Tag k="in">Last 7 days</Tag>
+        </div>
+        <div className="hl-bn-bars" style={{ gap: m ? 9 : 14 }}>
+          {WEEK.map(([d, h]) => <i key={d} style={{ height: `${h}%`, background: h === 96 ? "#2467E3" : "#C9DAF7" }} />)}
+        </div>
+        <div className="hl-bn-wd" style={{ gap: m ? 9 : 14 }}>{WEEK.map(([d]) => <span key={d}>{d}</span>)}</div>
+      </Panel>)],
+  ];
+  return (
+    <section className="hl-bn-team">
+      <div className="hl-wrap">
+        <p className="hl-eyebrow hl-blue">For your team</p>
+        <h2 className="hl-h2 hl-wide">Everything your team needs.</h2>
+        <div className="hl-bn-grid hl-bn-swipe" onScroll={m ? onScroll : undefined}>
+          {cards.map(([span, bg, t, p, art]) => (
+            <div key={t} className={`hl-bn-card hl-bn-c${span}`} style={{ background: bg }}>
+              <h3>{t}</h3><p>{p}</p>{art}
+            </div>
+          ))}
+        </div>
+        <div className="hl-bn-dots" aria-hidden="true">
+          {cards.map((c, i) => <i key={c[2]} className={i === at ? "hl-on" : ""} />)}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function Logo({ light }) {
   return (
     <a className="hl-mark" href="/business" aria-label="Opsra home">
@@ -227,12 +427,10 @@ function Logo({ light }) {
 export default function HospitalityLandingPage() {
   const [solid, setSolid] = useState(false);
   const [menu, setMenu] = useState(false);
-  const [tab, setTab] = useState("housekeeping");
   const [open, setOpen] = useState(0);
   const [form, setForm] = useState({ name: "", hotel: "", phone: "", rooms: "", fb: "Both" });
 
   const demo = waHref(SALES_WA, DEMO_MSG);
-  const cur = TABS.find((t) => t[0] === tab) || TABS[0];
 
   // The section animations wait until the visitor scrolls to them.
   useEffect(() => {
@@ -461,40 +659,8 @@ export default function HospitalityLandingPage() {
           <JourneyPlan />
         </section>
 
-        {/* ---------------- GUEST-FACING ---------------- */}
-        <section className="hl-wrap hl-sec">
-          <p className="hl-eyebrow hl-blue">For your guests</p>
-          <h2 className="hl-h2 hl-wide">Fewer calls to reception. More orders.</h2>
-          <ul className="hl-guest">
-            {GUEST.map(([t, p]) => (
-              <li key={t}><h3>{t}</h3><p>{p}</p></li>
-            ))}
-          </ul>
-        </section>
-
-        {/* ---------------- EXPLORER ---------------- */}
-        <section className="hl-wrap hl-sec">
-          <h2 className="hl-h2 hl-wide">Everything your team needs.</h2>
-          <div className="hl-tabs" role="tablist" aria-label="Opsra departments">
-            {TABS.map(([id, label]) => (
-              <button key={id} role="tab" type="button" aria-selected={tab === id} className={tab === id ? "hl-on" : ""} onClick={() => setTab(id)}>
-                {label}
-              </button>
-            ))}
-          </div>
-          <div className="hl-panel" role="tabpanel">
-            <div className={`hl-panel-shot${cur[0] === "restaurant" ? " hl-shot-phone" : ""}`}>
-              <Photo key={cur[0]} slot={`shot-${cur[0]}`} alt={`Opsra ${cur[1]} screen`} label={`Screenshot: ${cur[1]} (16:10)`} className="hl-r1610 hl-round-md" />
-            </div>
-            <div className="hl-panel-copy">
-              <h3>{cur[1]}</h3>
-              <p>{cur[2]}</p>
-              <ul>
-                {cur[3].map((x) => <li key={x}><b aria-hidden="true">✓</b>{x}</li>)}
-              </ul>
-            </div>
-          </div>
-        </section>
+        <GuestSection />
+        <TeamSection />
 
         {/* ---------------- OWNER ---------------- */}
         <section className="hl-wrap hl-sec">
