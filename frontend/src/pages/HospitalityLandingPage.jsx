@@ -19,6 +19,7 @@
  *   hospitality-bar.jpg [3:2]         bar shelves or stockroom
  *   hospitality-billing.jpg [3:2]     reception, guest paying
  *   hospitality-stockroom.jpg [3:2]   storekeeper counting stock (dark section)
+ *   hospitality-guest-ade.webp        seated guest, transparent (how it connects)
  *   hospitality-arrival.jpg [4:5]     guest arriving at the lobby (journey)
  *   hospitality-owner.jpg [4:5]       owner reviewing on a phone
  *   hospitality-who-hotel.jpg, -restaurant.jpg, -bar.jpg, -apartment.jpg [4:3]
@@ -86,85 +87,109 @@ const BILL = [
   ["Billing", "Laundry", "₦6,500"],
 ];
 
-const BOTTLES = [
-  ["100", "received"],
-  ["35", "sold"],
-  ["10", "for an event"],
-  ["5", "complimentary"],
-  ["50", "should be on the shelf"],
-  ["43", "actually counted"],
-  ["7", "to investigate"],
+const COUNTDOWN = [
+  ["100", "bottles came in"],
+  ["65", "after 35 were sold"],
+  ["55", "after 10 went to an event"],
+  ["50", "should be left after 5 complimentary"],
+  ["43", "are actually on the shelf"],
+  ["7", "nobody can explain"],
 ];
-const bottleKind = (k) => (k < 35 ? "sold" : k < 45 ? "ev" : k < 50 ? "co" : k < 93 ? "ok" : "miss");
 
-const JOURNEY = [
-  { t: "Books", c: "#2467E3", lit: { front: [0, "New booking for Room 204"] }, guest: ["front", "front", "front"] },
-  { t: "Room readied", c: "#1C9A5E", lit: { house: [0, "Room 204 is clean"], room: [2, "Ready for guest"] }, link: "house-room", guest: [null, null, null] },
-  { t: "Checks in", c: "#E08A2E", lit: { front: [0, "Checking in Mr Ade"], room: [2, "Mr Ade has arrived"] }, link: "front-room", guest: ["front", "front", "room"] },
-  { t: "Orders dinner", c: "#7C5CE0", lit: { kitchen: [0, "Grilled fish and 2 drinks"], store: [2, "2 drinks off stock"] }, link: "kitchen-store", guest: ["room", "room", "room"] },
-  { t: "Pays", c: "#DC4B4F", lit: { front: [0, "₦274,000 paid"] }, guest: ["front", "front", "front"] },
-  { t: "You see it all", c: "#17171A", lit: { office: [0, "Today: 18 rooms sold"] }, guest: [null, null, null] },
-];
-const PLACES = [["front", "Front desk"], ["room", "Room 204"], ["house", "Housekeeping"], ["office", "Your office"], ["store", "Store"], ["kitchen", "Kitchen"]];
-
-function JourneyPlan() {
+function Countdown() {
   const ref = useRef(null);
   const [step, setStep] = useState(0);
-  const [phase, setPhase] = useState(0);
-  const [run, setRun] = useState(0);
   const [visible, setVisible] = useState(false);
   const [still, setStill] = useState(false);
-
   useEffect(() => {
-    if (window.matchMedia) setStill(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setStill(true); setStep(COUNTDOWN.length - 1); return undefined;
+    }
     const el = ref.current;
     if (!el || !("IntersectionObserver" in window)) { setVisible(true); return undefined; }
-    const io = new IntersectionObserver(([e]) => setVisible(e.isIntersecting), { threshold: 0.2 });
+    const io = new IntersectionObserver(([e]) => setVisible(e.isIntersecting), { threshold: 0.25 });
     io.observe(el);
     return () => io.disconnect();
   }, []);
-
   useEffect(() => {
-    if (still) { setPhase(2); return undefined; }
-    if (!visible) return undefined;
-    setPhase(0);
-    const timers = [
-      setTimeout(() => setPhase(1), 600),
-      setTimeout(() => setPhase(2), 1300),
-      setTimeout(() => { setStep((s) => (s + 1) % JOURNEY.length); setPhase(0); }, 3400),
-    ];
-    return () => timers.forEach(clearTimeout);
-  }, [step, run, visible, still]);
-
-  const cur = JOURNEY[step];
-  const guest = cur.guest[phase];
-  const jump = (i) => { setStep(i); setPhase(still ? 2 : 0); setRun((r) => r + 1); };
+    if (still || !visible) return undefined;
+    const last = step === COUNTDOWN.length - 1;
+    const t = setTimeout(() => setStep((step + 1) % COUNTDOWN.length), last ? 3600 : 2000);
+    return () => clearTimeout(t);
+  }, [step, visible, still]);
   return (
-    <div ref={ref} className="hl-jp" style={{ "--jc": cur.c }}>
-      <div className="hl-jp-nav" role="group" aria-label="Steps in the guest's stay">
-        {JOURNEY.map((s, i) => (
-          <button key={s.t} type="button" className={i === step ? "hl-on" : ""} aria-pressed={i === step} onClick={() => jump(i)}>{s.t}</button>
-        ))}
-      </div>
-      <div className="hl-jp-plan">
-        {PLACES.map(([id, name]) => {
-          const lit = cur.lit[id];
-          const on = lit && phase >= lit[0];
-          return (
-            <div key={id} className={`hl-jp-cell hl-jp-${id}${on ? " hl-on" : ""}${step === 5 && id !== "office" && phase >= 1 ? " hl-soft" : ""}`}>
-              <span className="hl-jp-name">{name}</span>
-              <div className="hl-jp-msg" aria-hidden={!on}>
-                {lit && <><i>{step + 1} · {cur.t}</i><b>{lit[1]}</b></>}
+    <section ref={ref} className="hl-dark hl-cd">
+      <div className="hl-wrap hl-cd-in">
+        <div className="hl-cd-text">
+          <p className="hl-eyebrow hl-orange">An example</p>
+          <h2>100 bottles in.<br />43 on the shelf.</h2>
+          <p className="hl-cd-lede">Where did 7 go? Opsra helps you find out.</p>
+        </div>
+        <div className="hl-cd-side">
+          <div className="hl-cd-stage" aria-hidden="true">
+            {COUNTDOWN.map(([n, t], i) => (
+              <div key={n} className={"hl-cd-n" + (i === step ? " on" : i < step ? " out" : "") + (i === COUNTDOWN.length - 1 ? " end" : "")}>
+                <b>{n}</b><span>{t}</span>
               </div>
-              {cur.link && cur.link.startsWith(id + "-") && phase >= 1 && (
-                <span key={`${step}-${run}`} className={`hl-jp-link hl-jp-l-${cur.link}`} aria-hidden="true"><s /></span>
-              )}
-            </div>
-          );
-        })}
-        <span className={`hl-jp-guest hl-jp-at-${guest || "none"}`} aria-hidden="true">Mr Ade</span>
+            ))}
+          </div>
+          <ul className="hl-cd-sr">{COUNTDOWN.map(([n, t]) => <li key={n}>{n}: {t}</li>)}</ul>
+          <div className="hl-cd-bar" aria-hidden="true">
+            {COUNTDOWN.map(([n], i) => <i key={n} className={i > step ? "" : i === COUNTDOWN.length - 1 ? "end" : "on"} />)}
+          </div>
+        </div>
+        <p className="hl-cd-note">Illustrative example, not customer data.</p>
       </div>
-    </div>
+    </section>
+  );
+}
+
+const STAY_ICONS = [
+  <><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></>,
+  <><path d="M3 19V6M3 15h18v4M21 15v-3a3 3 0 0 0-3-3h-7v6" /><circle cx="7" cy="11" r="1.6" /></>,
+  <><circle cx="8" cy="15" r="4" /><path d="M11 12l9-9M16 7l3 3" /></>,
+  <path d="M6 3v7a2 2 0 0 0 4 0V3M8 3v18M18 21V3c-2.5 1.5-3.5 4-3.5 9H18" />,
+  <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 10h18M7 15h4" /></>,
+  <><rect x="6" y="2" width="12" height="20" rx="2.5" /><path d="M11 18h2" /></>,
+];
+const STAY = [
+  ["2:14pm", "Ms Ade books a room", "It shows on your calendar", "3 nights", "#2467E3", "#E3ECFD"],
+  ["3:30pm", "Housekeeping cleans 204", "Front desk sees that it is ready", "Room ready", "#1C7A4B", "#E2F3EA"],
+  ["4:05pm", "She checks in", "Her bill opens automatically", "Bill opened", "#A85F08", "#FCEBD8"],
+  ["8:20pm", "She orders dinner", "Kitchen gets the order, stock goes down", "+ \u20a618,500", "#6B4FD0", "#ECE7FA"],
+  ["Next morning", "She checks out and pays", "Room, food and drinks on one bill", "\u20a6258,500 paid", "#B23650", "#FBE4E8"],
+  ["Same day", "You check your phone", "You see what she paid and what is owed", "Nothing owed", "#17171A", "#FFDF7E"],
+];
+
+function StaySection() {
+  return (
+    <section className="hl-wrap hl-sec hl-stay" id="journey">
+      <div className="hl-stay-l">
+        <p className="hl-eyebrow hl-blue">How it connects</p>
+        <h2 className="hl-h2">One guest, from booking to check-out.</h2>
+        <p className="hl-stay-sub">Follow Ms Ade's stay. Nobody has to call anybody.</p>
+        <div className="hl-stay-guest">
+          <img src="/images/hospitality-guest-ade.webp" alt="A hotel guest seated with her tablet and suitcase" width="720" height="601" loading="lazy" />
+        </div>
+      </div>
+      <ol className="hl-stay-tl">
+        {STAY.map(([time, t, x, chip, c, bg], i) => (
+          <li key={t}>
+            <i style={{ background: c }} aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">{STAY_ICONS[i]}</svg>
+            </i>
+            <div className="hl-stay-card" style={{ background: bg, "--sc": c }}>
+              <div>
+                <small>{time}</small>
+                <b>{t}</b>
+                <span>{x}</span>
+              </div>
+              <em>{chip}</em>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 
@@ -320,7 +345,7 @@ const Panel = ({ m, pad, children }) => (
 const Line = ({ a, b, className = "" }) => (
   <div className={`hl-bn-row ${className}`}><span>{a}</span>{b}</div>
 );
-const CAL = [["204", "Mr Ade", 1, 3, "#2467E3"], ["205", "Mrs Bello", 3, 3, "#1C9A5E"], ["301", "Chidi O.", 0, 2, "#E08A2E"], ["302", "Ngozi E.", 2, 4, "#7C5CE0"]];
+const CAL = [["204", "Ms Ade", 1, 3, "#2467E3"], ["205", "Mrs Bello", 3, 3, "#1C9A5E"], ["301", "Chidi O.", 0, 2, "#E08A2E"], ["302", "Ngozi E.", 2, 4, "#7C5CE0"]];
 const STOCK = [["Bottled water", "Main store · 240", "ok", "In stock"], ["Chapman", "Bar · 12", "wa", "Running low"], ["Tilapia", "Kitchen · 0", "bad", "Out of stock"], ["Rice", "Kitchen · 85kg", "ok", "In stock"], ["Orange juice", "Bar · 9", "wa", "Running low"]];
 const WEEK = [["Mon", 44], ["Tue", 58], ["Wed", 50], ["Thu", 72], ["Fri", 64], ["Sat", 96], ["Sun", 84]];
 
@@ -782,14 +807,28 @@ export default function HospitalityLandingPage() {
         <section className="hl-wrap hl-sec" id="product">
           <p className="hl-eyebrow hl-blue">One place</p>
           <h2 className="hl-h2 hl-wide">Your business shouldn't live in five places.</h2>
-          <div className="hl-anim hl-gather">
-            {GATHER.map(([a, b], i) => (
-              <div key={a} className={`hl-gchip hl-gchip-${i}`}><b>{a}</b><small>{b}</small></div>
-            ))}
-            <div className="hl-grec">
-              <div className="hl-grec-head"><b>Room 204</b><span>All in one place</span></div>
-              {GATHER.map(([, , t, x], i) => (
-                <div key={t} className={`hl-grow hl-grow-${i}`}>
+          <div className="hl-five">
+            <div className="hl-five-from">
+              {GATHER.map(([a, b]) => (
+                <div key={a} className="hl-five-chip"><b>{a}</b><small>{b}</small></div>
+              ))}
+            </div>
+            <svg className="hl-five-lines" viewBox="0 0 230 500" fill="none" stroke="#5E8DF0" strokeWidth="2" aria-hidden="true">
+              {[42, 146, 250, 354, 458].map((y) => (
+                <g key={y}>
+                  <path d={`M0 ${y} C115 ${y} 115 250 222 250`} />
+                  <circle cx="4" cy={y} r="4" fill="#5E8DF0" stroke="none" />
+                </g>
+              ))}
+              <path d="M214 241 L227 250 L214 259" />
+            </svg>
+            <svg className="hl-five-down" viewBox="0 0 350 62" fill="none" stroke="#5E8DF0" strokeWidth="2" aria-hidden="true">
+              <path d="M70 0 C70 34 175 22 175 56" /><path d="M175 0 V56" /><path d="M280 0 C280 34 175 22 175 56" /><path d="M167 46 L175 58 L183 46" />
+            </svg>
+            <div className="hl-five-rec">
+              <div className="hl-five-head"><b>Room 204</b><span>Ms Ade · 3 nights</span></div>
+              {GATHER.map(([, , t, x]) => (
+                <div key={t} className="hl-five-row">
                   <i aria-hidden="true">✓</i>
                   <div><b>{t}</b><small>{x}</small></div>
                 </div>
@@ -816,7 +855,7 @@ export default function HospitalityLandingPage() {
             </div>
             <div className="hl-bill">
               <h3>Guest bill</h3>
-              <p>Mr Ade, Room 204</p>
+              <p>Ms Ade, Room 204</p>
               {BILL.map(([tag, d, a], i) => (
                 <div key={tag} className={`hl-bline hl-bline-${i}`}><span>{d}</span><b>{a}</b></div>
               ))}
@@ -834,32 +873,9 @@ export default function HospitalityLandingPage() {
           <p className="hl-money-note">Illustrative figures.</p>
         </section>
 
-        {/* ---------------- DARK: BOTTLES ---------------- */}
-        <section className="hl-dark hl-anim">
-          <div className="hl-wrap hl-btl">
-            <div className="hl-btl-head">
-              <p className="hl-eyebrow hl-orange">An example</p>
-              <h2>100 bottles in. <span>43 on the shelf.</span></h2>
-              <p className="hl-dark-lede">Where did 7 go? Opsra helps you find out.</p>
-            </div>
-            <div className="hl-btl-grid" aria-hidden="true">
-              {Array.from({ length: 100 }, (_, k) => <i key={k} className={`hl-b-${bottleKind(k)}`} />)}
-            </div>
-            <ul className="hl-btl-rows">
-              {BOTTLES.map(([n, t], i) => (
-                <li key={t} className={`hl-btl-r${i}`}><b>{n}</b><span>{t}</span></li>
-              ))}
-            </ul>
-            <p className="hl-dark-note">Illustrative example, not customer data.</p>
-          </div>
-        </section>
+        <Countdown />
 
-        {/* ---------------- JOURNEY ---------------- */}
-        <section className="hl-wrap hl-sec" id="journey">
-          <p className="hl-eyebrow hl-blue">How it connects</p>
-          <h2 className="hl-h2 hl-wide">One guest. One journey.</h2>
-          <JourneyPlan />
-        </section>
+        <StaySection />
 
         <GuestSection />
         <TeamSection />
