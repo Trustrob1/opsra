@@ -185,7 +185,7 @@ const STEPS = [
 ];
 
 const FAQ = [
-  ["What is Opsra?", "One platform to run a hotel or shortlet end to end: reservations, rooms, housekeeping, food and drinks, stock and payments. You use the parts you need."],
+  ["What is Opsra Hospitality?", "One platform to run a hotel or shortlet end to end: reservations, rooms, housekeeping, food and drinks, stock and payments. You use the parts you need."],
   ["Does it cover my restaurant and bar?", "Yes. Menus, orders, recipe costing, stock and billing are built in."],
   ["Will my staff need training?", "We train each team on the workflows they use."],
   ["How much does it cost?", "Plans start at ₦40,000 a month for up to 15 rooms. Setup and training are agreed with you separately."],
@@ -846,9 +846,13 @@ export default function HospitalityLandingPage() {
         <PricingSection demo={demo} />
 
         {/* ---------------- FAQ ---------------- */}
-        <section className="hl-wrap hl-sec" id="faq">
+        <section className="hl-wrap hl-sec hl-fq" id="faq">
           <div className="hl-faq-box">
-            <h2 className="hl-h2">Questions</h2>
+            <div className="hl-faq-side">
+              <h2 className="hl-h2">Questions</h2>
+              <p>Can't find what you're looking for? Send us a message and a person will reply.</p>
+              <a href={waHref(SALES_WA, "Hi, I have a question about Opsra Hospitality.")} target="_blank" rel="noopener noreferrer">Chat with us on WhatsApp</a>
+            </div>
             <div className="hl-faq">
               {FAQ.map(([q, a], i) => (
                 <div key={q} className="hl-faq-item">

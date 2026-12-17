@@ -1028,3 +1028,29 @@
   .hl .hl-foot nav.hl-ft-cols{grid-template-columns:repeat(2,minmax(0,1fr))}
   .hl .hl-ft-contact{flex-direction:column;align-items:flex-start;margin-top:32px}
 }
+
+/* HOSP-LANDING-29: questions on grey, demo over photo, smaller logo */
+.hl .hl-mark{font-size:23px;gap:9px;letter-spacing:-.5px}
+.hl .hl-mark svg{width:28px;height:28px}
+.hl .hl-fq.hl-sec{background:#F2F3F5;box-shadow:0 0 0 100vmax #F2F3F5;clip-path:inset(0 -100vmax);margin-top:0;padding-top:72px;padding-bottom:80px}
+.hl .hl-fq .hl-faq-box{max-width:none;display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:64px;align-items:start}
+.hl .hl-faq-side .hl-h2{margin-top:0}
+.hl .hl-faq-side p{font-size:18px;line-height:1.5;color:#5B6270;margin:18px 0 0}
+.hl .hl-faq-side a{display:inline-block;margin-top:22px;padding:13px 22px;border-radius:4px;background:#17171A;color:#fff;font-weight:600;font-size:15px}
+.hl .hl-fq .hl-faq{margin-top:0;border:0;display:grid;gap:12px}
+.hl .hl-fq .hl-faq-item{border:1px solid #E4E6EA;border-radius:8px;background:#fff;padding:0 22px}
+.hl .hl-cta{margin-top:0;padding:96px 0;background:#1B1612 linear-gradient(rgba(12,12,14,.62),rgba(12,12,14,.62)),url(/images/hospitality-who-hotel.jpg) center/cover no-repeat}
+.hl .hl-cta{background-image:linear-gradient(rgba(12,12,14,.62),rgba(12,12,14,.62)),url(/images/hospitality-who-hotel.jpg);background-color:#1B1612;background-position:center;background-size:cover;background-repeat:no-repeat}
+.hl .hl-cta .hl-cta-copy p{color:#D5D5DA}
+@media (max-width:900px){
+  .hl .hl-fq .hl-faq-box{grid-template-columns:minmax(0,1fr);gap:28px}
+}
+@media (max-width:700px){
+  .hl .hl-mark{font-size:19px;gap:8px}
+  .hl .hl-mark svg{width:26px;height:26px}
+  .hl .hl-fq.hl-sec{padding-top:44px;padding-bottom:48px}
+  .hl .hl-faq-side p{font-size:16px;margin-top:12px}
+  .hl .hl-faq-side a{margin-top:16px}
+  .hl .hl-fq .hl-faq-item{padding:0 16px}
+  .hl .hl-cta{padding:44px 0}
+}
