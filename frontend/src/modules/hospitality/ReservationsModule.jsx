@@ -34,6 +34,7 @@ import { ArrowLeft, Plus } from 'lucide-react'
 import RoomsBoard from './RoomsBoard'   // HOSP-8a
 import BookingsTab from './BookingsTab'   // DASH-2
 import { peekNav, clearNav } from './hospNav'
+import { readScreen, writeScreen } from '../../utils/screenCache'   // RES-SPEED-1
 
 const STATUS = { confirmed: 'Booked', held: 'Held', checked_in: 'In house', checked_out: 'Checked out', cancelled: 'Cancelled', no_show: 'No-show' }
 
@@ -47,20 +48,23 @@ function Row({ r, onOpen, onOpenGroup }) {
 }
 
 function TodayTab({ property, refreshKey, onOpen, onOpenGroup, onReviewHolds, counts, canAct, canManage, onChanged, toolSlot, onUsage }) {
-  const [b, setB] = useState(null)
+  const name = `res-today:${property.id}:${isoToday()}`     // RES-SPEED-1: last rows first, fresh ones replace them
+  const lateName = `res-late:${property.id}:${isoToday()}`
+  const [b, setB] = useState(() => readScreen(name))
   const [err, setErr] = useState('')
-  const [lateIds, setLateIds] = useState([])      // guests on the late list are counted there, not under Arriving
+  const [lateIds, setLateIds] = useState(() => readScreen(lateName) || [])      // guests on the late list are counted there, not under Arriving
   const [showLate, setShowLate] = useState(false)
   const phone = useIsMobile()
-  useEffect(() => { getToday(property.id).then((x) => { setB(x); setErr('') }).catch((e) => setErr(hospError(e))) }, [property.id, refreshKey])
+  useEffect(() => { getToday(property.id).then((x) => { setB(x); setErr(''); writeScreen(name, x) }).catch((e) => setErr(hospError(e))) }, [property.id, refreshKey, name])
   useEffect(() => { if (b) onUsage(b.in_house, b.units) }, [b, onUsage])
-  useEffect(() => { getLateArrivals(property.id).then((x) => setLateIds((x.rows || []).map((r) => r.id))).catch(() => setLateIds([])) }, [property.id, refreshKey])
-  if (err) return <div style={{ padding: 14 }}><div style={errBox} role="alert">{err}</div></div>
+  useEffect(() => { getLateArrivals(property.id).then((x) => { const ids = (x.rows || []).map((r) => r.id); setLateIds(ids); writeScreen(lateName, ids) }).catch(() => {}) }, [property.id, refreshKey, lateName])
+  if (err && !b) return <div style={{ padding: 14 }}><div style={errBox} role="alert">{err}</div></div>
   if (!b) return <div style={{ padding: 18, color: ds.gray }}>Loading…</div>
   return (
     <div>
       <style>{'.rs-alerts{display:grid;gap:12px;padding:12px;border-bottom:1px solid ' + ds.border + '}.rs-alerts:empty{display:none}'}</style>
       <div className="rs-alerts">
+      {err && <div style={errBox} role="alert">{err}</div>}
       {counts?.group_holds_ended > 0 && (
         <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', background: '#FBE4E4', border: '1px solid #F2B8B8', borderRadius: 12, padding: '12px 16px', fontFamily: ds.fontDm }}>
           <Chip tone="bad">Needs action</Chip>
@@ -128,9 +132,10 @@ function BlocksTab({ property, canManage }) {
 export default function ReservationsModule() {
   const isMobile = useIsMobile()
   const pad = { padding: isMobile ? 16 : 28, fontFamily: ds.fontDm }
-  const [overview, setOverview] = useState(null)
-  const [properties, setProperties] = useState([])
-  const [propertyId, setPropertyId] = useState('')
+  const [home] = useState(() => readScreen('hotel-home'))   // RES-SPEED-1: shared with the dashboard
+  const [overview, setOverview] = useState(home?.overview ?? null)
+  const [properties, setProperties] = useState(home?.properties ?? [])
+  const [propertyId, setPropertyId] = useState(home?.properties?.[0]?.id || '')
   const [nav, setNav] = useState(() => peekNav('hosp-res'))     // opened from Home with a filter or a booking
   const [tab, setTab] = useState(() => nav?.tab || 'today')
   const [roomsMode, setRoomsMode] = useState('now')     // now | calendar | block
@@ -154,10 +159,10 @@ export default function ReservationsModule() {
   const onUsage = useCallback((a, n) => setUsage((u) => (u && u[0] === a && u[1] === n ? u : [a, n])), [])
 
   useEffect(() => {
-    Promise.all([getOverview(), getProperties()]).then(([o, p]) => { setOverview(o); setProperties(p); setPropertyId(p[0]?.id || '') }).catch((e) => setErr(hospError(e)))
+    Promise.all([getOverview(), getProperties()]).then(([o, p]) => { setOverview(o); setProperties(p); setPropertyId((cur) => (p.some((x) => x.id === cur) ? cur : p[0]?.id || '')); if (p.length) writeScreen('hotel-home', { overview: o, properties: p }) }).catch((e) => setErr(hospError(e)))
   }, [])
 
-  if (err) return <div style={pad}><div style={errBox} role="alert">{err}</div></div>
+  if (err && !overview) return <div style={pad}><div style={errBox} role="alert">{err}</div></div>
   if (!overview) return <div style={{ ...pad, color: ds.gray }}>Loading…</div>
   const property = properties.find((p) => p.id === propertyId)
   if (!property) return <div style={pad}><div style={card}>Set up your property first under Home.</div></div>

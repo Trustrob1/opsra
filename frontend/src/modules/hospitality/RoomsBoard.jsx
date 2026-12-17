@@ -14,6 +14,7 @@ import { getBoard, hospError, markRoomClean, toNaira, niceDay } from '../../serv
 import { useHotelHas } from '../../utils/hotelPlan'
 import ReservationDetail from './ReservationDetail'
 import { sourceLabel } from './sources'
+import { readScreen, writeScreen } from '../../utils/screenCache'   // RES-SPEED-1
 
 const money = (k) => nairaShort(toNaira(k))
 const STATUS = {
@@ -31,9 +32,9 @@ const inRoom = (r) => r.guest?.status === 'checked_in'
 const keep = (r, f) => f === 'all' || (f === 'owing' ? owes(r.guest) : f === 'occupied' ? inRoom(r) : r.status === f)
 
 function useBoard(property) {
-  const [b, setB] = useState(null)
+  const [b, setB] = useState(() => readScreen(`res-rooms:${property.id}:${new Date().toDateString()}`))   // RES-SPEED-1
   const [err, setErr] = useState('')
-  const load = useCallback(() => { getBoard(property.id).then((x) => { setB(x); setErr('') }).catch((e) => setErr(hospError(e))) }, [property.id])
+  const load = useCallback(() => { getBoard(property.id).then((x) => { setB(x); setErr(''); writeScreen(`res-rooms:${property.id}:${new Date().toDateString()}`, x) }).catch((e) => setErr(hospError(e))) }, [property.id])
   useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t) }, [load])
   return { b, err, load }
 }

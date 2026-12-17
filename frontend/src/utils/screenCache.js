@@ -7,6 +7,8 @@ import useAuthStore from '../store/authStore'
 
 const PREFIX = 'opsra_screen:'
 const MAX_AGE_MS = 24 * 60 * 60 * 1000
+// Contact details, ID numbers and notes are never kept in the browser; they arrive with the fresh load.
+const PRIVATE = new Set(['guest_id_number', 'guest_id_type', 'guest_phone', 'guest_email', 'phone', 'email', 'notes', 'id_number'])
 const store = () => (useAuthStore.getState().getKeep() ? localStorage : sessionStorage)
 const keyFor = (name) => {
   const u = useAuthStore.getState().user
@@ -24,6 +26,11 @@ export function readScreen(name) {
 export function writeScreen(name, data) {
   try {
     const k = keyFor(name)
-    if (k) store().setItem(k, JSON.stringify({ at: Date.now(), data }))
+    if (!k) return
+    const s = store()
+    for (const old of Object.keys(s).filter((x) => x.startsWith(PREFIX))) {      // drop what has gone stale
+      try { if (!(Date.now() - JSON.parse(s.getItem(old)).at < MAX_AGE_MS)) s.removeItem(old) } catch { s.removeItem(old) }
+    }
+    s.setItem(k, JSON.stringify({ at: Date.now(), data }, (key, v) => (name !== 'hotel-home' && PRIVATE.has(key) ? undefined : v)))
   } catch { /* storage full or blocked: the screen just loads normally */ }
 }

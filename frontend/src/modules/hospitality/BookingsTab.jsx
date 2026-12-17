@@ -19,6 +19,7 @@ import { Dialog } from './BookingScreenParts'
 import { Drop, QuietTabs, Radios, Segmented, Tag } from './toolbarUi'
 import { bar, outline } from './toolbarStyles'
 import { sourceLabel } from './sources'
+import { readScreen, writeScreen } from '../../utils/screenCache'   // RES-SPEED-1
 import { STATUS_FILTERS, PAYMENTS, balanceOf, byChannel, byPayment, byStay, byType, channelTotals, owingTotal, roomNights, roomTotal, searchRows, toCsv } from './bookingsLogic'
 
 const money = (k) => nairaShort(toNaira(k))
@@ -63,14 +64,17 @@ export default function BookingsTab({ property, view, setView, initial, groupsVi
   const key = `${start}|${end}|${by}`
   const aroundKey = `${property.id}|${refreshKey}`
   const wide = around && around.key === aroundKey ? around.list : null
-  const rows = got && got.key === key ? got.list : null
+  const cacheName = `res-bookings:${property.id}:${key}`     // RES-SPEED-1: only the list the tab opens on is kept
+  const [saved] = useState(() => ({ name: cacheName, list: readScreen(cacheName) }))
+  const rows = got && got.key === key ? got.list : saved.name === cacheName ? saved.list : null
 
   useEffect(() => {
     let live = true
     getReservations(property.id, { start, end, by, bill: true })
-      .then((x) => { if (live) { setGot({ key, list: x }); setErr('') } }).catch((e) => { if (live) { setGot({ key, list: [] }); setErr(hospError(e)) } })
+      .then((x) => { if (live) { setGot({ key, list: x }); setErr(''); if (period === 'near' && by === 'stay') writeScreen(cacheName, x) } })
+      .catch((e) => { if (live) { setGot((g) => (g?.key === key ? g : { key, list: (saved.name === cacheName && saved.list) || [] })); setErr(hospError(e)) } })
     return () => { live = false }
-  }, [property.id, refreshKey, start, end, by, key])
+  }, [property.id, refreshKey, start, end, by, key, period, cacheName, saved])
   useEffect(() => {
     if (!typing || wide) return
     getReservations(property.id, { start: addDays(isoToday(), -90), end: addDays(isoToday(), 270) }).then((list) => setAround({ key: aroundKey, list })).catch(() => setAround({ key: aroundKey, list: [] }))

@@ -68,18 +68,26 @@ def board(db, org_id: str, property_id: Any, day: Optional[date] = None) -> dict
     prop = hosp._property(db, org_id, property_id)
     pid = str(prop["id"])
     day = day or recon.today()
-    units = rs._rows(db.table("units").select("id, number, hk_status, unit_type_id, is_active").eq("org_id", org_id).eq("property_id", pid).eq("is_active", True).execute())[:MAX_ROOMS]
-    types = {str(t["id"]): t.get("name") for t in rs._rows(db.table("unit_types").select("id, name").eq("org_id", org_id).eq("property_id", pid).execute())}
-    photos: dict = {}                                                                   # HOSP-8b: the first photo of each room type, else the hotel's own
-    try:
-        for m in sorted(rs._rows(db.table("hotel_media").select("unit_type_id, url, position, kind").eq("org_id", org_id).eq("property_id", pid).eq("kind", "photo").execute()), key=lambda m: _int(m.get("position"))):
-            photos.setdefault(str(m.get("unit_type_id") or ""), m.get("url"))
-    except Exception:
-        logger.warning("board: photos unavailable", exc_info=True)
-    res = rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", pid).in_("status", ["checked_in", "held", "confirmed"])
-                   .gt("check_out", (day - timedelta(days=1)).isoformat()).execute())   # check_out == today is still in the building
+    def _photos() -> dict:                                                              # HOSP-8b: the first photo of each room type, else the hotel's own
+        found: dict = {}
+        try:
+            for m in sorted(rs._rows(db.table("hotel_media").select("unit_type_id, url, position, kind").eq("org_id", org_id).eq("property_id", pid).eq("kind", "photo").execute()), key=lambda m: _int(m.get("position"))):
+                found.setdefault(str(m.get("unit_type_id") or ""), m.get("url"))
+        except Exception:
+            logger.warning("board: photos unavailable", exc_info=True)
+        return found
+
+    got = rs._side_by_side({                                                            # RES-SPEED-1: independent reads, run together
+        "units": lambda: rs._rows(db.table("units").select("id, number, hk_status, unit_type_id, is_active").eq("org_id", org_id).eq("property_id", pid).eq("is_active", True).execute())[:MAX_ROOMS],
+        "types": lambda: {str(t["id"]): t.get("name") for t in rs._rows(db.table("unit_types").select("id, name").eq("org_id", org_id).eq("property_id", pid).execute())},
+        "photos": _photos,
+        "res": lambda: rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", pid).in_("status", ["checked_in", "held", "confirmed"])
+                                .gt("check_out", (day - timedelta(days=1)).isoformat()).execute()),   # check_out == today is still in the building
+        "in_house": lambda: rs._in_house(db, org_id, pid),
+    })
+    units, types, photos, res = got["units"], got["types"], got["photos"], got["res"]
     seen = {str(r.get("id")) for r in res}                                              # guests past their departure date are still in the room
-    res += [r for r in rs._in_house(db, org_id, pid).values() if str(r.get("id")) not in seen]
+    res += [r for r in got["in_house"].values() if str(r.get("id")) not in seen]
     by_unit: dict = {}
     for r in res:
         by_unit.setdefault(str(r.get("unit_id")), []).append(r)
@@ -88,7 +96,7 @@ def board(db, org_id: str, property_id: Any, day: Optional[date] = None) -> dict
         n = str(u.get("number") or "")
         return (0, int(n), n) if n.isdigit() else (1, 0, n)
 
-    rooms = []
+    rooms, bookings = [], {}
     for u in sorted(units, key=_num):
         mine = sorted(by_unit.get(str(u["id"]), []), key=lambda r: str(r.get("check_in")))
         here = next((r for r in mine if r.get("status") == "checked_in"), None)
@@ -109,9 +117,15 @@ def board(db, org_id: str, property_id: Any, day: Optional[date] = None) -> dict
         else:
             status = "vacant"
         nxt = later[0] if later else None
+        if cur:
+            bookings[str(u["id"])] = cur
         rooms.append({"unit_id": u["id"], "number": u.get("number"), "type": types.get(str(u.get("unit_type_id"))), "photo": photos.get(str(u.get("unit_type_id"))) or photos.get(""), "hk_status": hk, "status": status,
-                      "guest": _guest(db, org_id, cur, day) if cur else None,
+                      "guest": None,
                       "next": ({"name": nxt.get("guest_name"), "check_in": nxt.get("check_in"), "nights": _int(nxt.get("nights"))} if nxt else None)})
+    if bookings:                                                                        # one bill per room with a guest, read side by side
+        guests = rs._side_by_side({k: (lambda r=r: _guest(db, org_id, r, day)) for k, r in bookings.items()})
+        for room in rooms:
+            room["guest"] = guests.get(str(room["unit_id"]))
     counts = {"all": len(rooms)}
     for r in rooms:
         counts[r["status"]] = counts.get(r["status"], 0) + 1

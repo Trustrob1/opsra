@@ -369,19 +369,39 @@ def calendar(db, org_id: str, property_id: Any, start: Any, days: int = 14) -> d
 
 
 
-def _desk_extras(db, org_id: str, property_id: Any, rows: list, units: list) -> dict:
+def _side_by_side(jobs: dict) -> dict:
+    """RES-SPEED-1: run independent reads at the same time. A job that raises re-raises here."""
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=min(8, len(jobs))) as ex:
+        futs = {k: ex.submit(fn) for k, fn in jobs.items()}
+        return {k: f.result() for k, f in futs.items()}
+
+
+def _desk_extras(db, org_id: str, property_id: Any, rows: list, units: list, occupied: Optional[set] = None) -> dict:
     """TODAY-DESK-1: what the front desk needs on each Today row, keyed by reservation id.
     balance_kobo = money still owed (None if the bill could not be read), net_paid_kobo = money received so far,
     room_state = ready | cleaning | occupied (the earlier guest has not left) | out_of_service | None (no room yet)."""
     from app.services import folio_service as folio           # lazy: folio_service imports this module
     by_unit = {str(u["id"]): u for u in units}
-    try:
-        occupied = set(_in_house(db, org_id, str(property_id)).keys())
-    except Exception:
-        logger.warning("today: could not read who is still in a room", exc_info=True)
-        occupied = set()
+    if occupied is None:
+        try:
+            occupied = set(_in_house(db, org_id, str(property_id)).keys())
+        except Exception:
+            logger.warning("today: could not read who is still in a room", exc_info=True)
+            occupied = set()
     out = {}
-    bills = folio.views(db, org_id, rows)                   # TODAY-3: every booking, read in batches
+
+    def _minibar() -> dict:
+        try:
+            from app.services import hospitality_minibar_service as mb   # lazy: it imports this module
+            return mb.check_states(db, org_id, property_id, rows)
+        except Exception:
+            logger.warning("today: mini-bar checks could not be read", exc_info=True)
+            return {}
+
+    both = _side_by_side({"bills": lambda: folio.views(db, org_id, rows),   # TODAY-3: every booking, read in batches
+                          "minibar": _minibar})
+    bills = both["bills"]
     for r in rows:
         extra = {"balance_kobo": None, "net_paid_kobo": None, "room_state": None}
         f = bills.get(str(r["id"]))
@@ -398,13 +418,9 @@ def _desk_extras(db, org_id: str, property_id: Any, rows: list, units: list) -> 
             else:
                 extra["room_state"] = "ready" if u.get("hk_status") in READY_STATES else "cleaning"
         out[str(r["id"])] = extra
-    try:
-        from app.services import hospitality_minibar_service as mb   # lazy: it imports this module
-        for rid, state in mb.check_states(db, org_id, property_id, rows).items():
-            if rid in out:
-                out[rid]["minibar"] = state
-    except Exception:
-        logger.warning("today: mini-bar checks could not be read", exc_info=True)
+    for rid, state in both["minibar"].items():
+        if rid in out:
+            out[rid]["minibar"] = state
     return out
 
 
@@ -423,18 +439,23 @@ def _group_names(db, org_id: str, rows: list) -> dict:
 def today_board(db, org_id: str, property_id: Any, today: Optional[date] = None, can_view_id: bool = False) -> dict:
     prop = _property(db, org_id, property_id)
     today = today or today_for(prop)
-    units = _all_units(db, org_id, prop["id"])
-    types = hosp.list_unit_types(db, org_id, prop["id"])
-    res = _rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", prop["id"])
-                .in_("status", list(ACTIVE)).gt("check_out", (today - timedelta(days=1)).isoformat())
-                .lt("check_in", (today + timedelta(days=1)).isoformat()).execute())
+    got = _side_by_side({                                       # RES-SPEED-1: these four do not depend on each other
+        "units": lambda: _all_units(db, org_id, prop["id"]),
+        "types": lambda: hosp.list_unit_types(db, org_id, prop["id"]),
+        "res": lambda: _rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", prop["id"])
+                             .in_("status", list(ACTIVE)).gt("check_out", (today - timedelta(days=1)).isoformat())
+                             .lt("check_in", (today + timedelta(days=1)).isoformat()).execute()),
+        "in_house": lambda: _in_house(db, org_id, str(prop["id"])),
+    })
+    units, types, res = got["units"], got["types"], got["res"]
     arrivals = [r for r in res if r["status"] in ("confirmed", "held") and _date(r["check_in"], "x") <= today]
-    in_house = list(_in_house(db, org_id, str(prop["id"])).values())      # every guest still checked in, overdue ones too
+    in_house = list(got["in_house"].values())                  # every guest still checked in, overdue ones too
     departures = [r for r in in_house if _date(r["check_out"], "x") <= today]
     active_units = [u for u in units if u.get("is_active", True)]
     staying = sorted([r for r in in_house if r not in departures], key=lambda r: (str(r.get("check_out")), str(r.get("guest_name") or "").lower()))   # TODAY-DESK-1f: in a room tonight, not leaving today
-    extras = _desk_extras(db, org_id, prop["id"], arrivals + departures + staying, units)
-    groups = _group_names(db, org_id, arrivals)
+    more = _side_by_side({"extras": lambda: _desk_extras(db, org_id, prop["id"], arrivals + departures + staying, units, set(got["in_house"].keys())),
+                          "groups": lambda: _group_names(db, org_id, arrivals)})
+    extras, groups = more["extras"], more["groups"]
     dec = lambda rows: [{**x, **extras.get(str(x["id"]), {}), **({"group_name": groups[str(x["group_id"])]} if x.get("group_id") and str(x["group_id"]) in groups else {})}
                         for x in _decorate(rows, units, types, can_view_id)]
     return {"date": today.isoformat(), "arrivals": dec(arrivals), "departures": dec(departures), "staying": dec(staying), "in_house": len(in_house),
