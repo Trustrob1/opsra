@@ -904,7 +904,8 @@
 .hl .hl-stay-card em{flex:none;font-style:normal;font-size:14px;font-weight:600;color:var(--sc);background:#fff;border-radius:6px;padding:9px 12px;box-shadow:0 6px 16px rgba(20,30,60,.09)}
 @media (max-width:1023px){
   .hl .hl-stay{grid-template-columns:minmax(0,1fr);gap:26px;padding-top:48px}
-  .hl .hl-stay-guest{display:none}
+  .hl .hl-stay-guest{width:min(230px,66%);margin:26px auto 0}
+  .hl .hl-stay-guest::before{left:-10px;right:-10px;bottom:-10px;height:26px}
 }
 @media (max-width:560px){
   .hl .hl-stay-sub{font-size:17px}
