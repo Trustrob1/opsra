@@ -248,3 +248,19 @@ def test_who_is_offered_which_plans(vertical, key, fits):
     with patch("app.services.product_mode.get_mode", return_value="full"), \
          patch("app.services.hospitality_service.get_vertical", return_value=vertical):
         assert billing._tier_fits_org(None, ORG, ent.get_config({})["tiers"][key]) is fits
+
+
+# PLAN-HOTEL-2 - who may mark a room clean from the rooms board
+@pytest.mark.parametrize("desk,st,expected", [
+    (True, {"features": {"hospitality"}}, True),
+    (True, {"features": {"hospitality", "hotel_housekeeping"}}, False),
+    (True, None, False),
+    (False, {"features": {"hospitality"}}, False),
+])
+def test_front_desk_marks_clean_only_without_housekeeping(monkeypatch, desk, st, expected):
+    from app.routers import hospitality_housekeeping as r
+    from app.services import hotel_plan_service as hps
+    monkeypatch.setattr(r, "can_front_desk", lambda org: desk)
+    monkeypatch.setattr(r, "_org_id", lambda org: "o1")
+    monkeypatch.setattr(hps, "state", lambda db, org_id: st)
+    assert r._desk_marks_clean(None, {}) is expected

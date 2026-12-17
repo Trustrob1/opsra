@@ -8,11 +8,13 @@ import { ds } from '../../utils/ds'
 const INFO = {
   hotel_hr: ['HR', 'Staff records, roster, leave, clock-in, shift handover and salary advances.', 'It comes with Hotel Operations and Hotel Complete, or as an add-on for ₦15,000 a month.'],
   hotel_accounting: ['Accounting', 'Expenses and approvals, petty cash, supplier bills, end of day and money reports.', 'It comes with Hotel Operations and Hotel Complete, or as an add-on for ₦15,000 a month.'],
+  hotel_housekeeping: ['Housekeeping', 'Cleaning jobs, checklists, inspections, supplies and mini-bar. You can still mark a room clean from Reservations, under Rooms.', 'It comes with Hotel Operations and Hotel Complete, or as an add-on for ₦15,000 a month.'],
   hotel_online_booking: ['Online booking', 'Your own booking page where guests see your rooms and book online.', 'It comes with Hotel Operations and Hotel Complete, or as an add-on for ₦15,000 a month.'],
 }
 
-export default function LockedFeature({ feature, onOpenBilling }) {
-  const [title, what, how] = INFO[feature] || ['Not in your plan', '', 'Open Billing to see the plans.']
+export default function LockedFeature({ feature, staff, onOpenBilling }) {
+  let [title, what, how] = INFO[feature] || ['Not in your plan', '', 'Open Billing to see the plans.']
+  if (staff) [what, how] = ['', 'Ask your manager if you need it.']
   return (
     <div style={{ display: 'flex', justifyContent: 'center', padding: '48px 16px', fontFamily: ds.fontDm }}>
       <div style={{ maxWidth: 460, width: '100%', background: '#fff', border: `1px solid ${ds.border}`, borderRadius: 16, padding: '28px 24px', textAlign: 'center' }}>

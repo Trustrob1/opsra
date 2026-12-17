@@ -10,7 +10,8 @@ import { HAIR } from './toolbarStyles'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { ds } from '../../utils/ds'
 import { lab, btnP, nairaShort, errBox } from '../inventory/stockUi'
-import { getBoard, hospError, toNaira, niceDay } from '../../services/hospitality.service'
+import { getBoard, hospError, markRoomClean, toNaira, niceDay } from '../../services/hospitality.service'
+import { useHotelHas } from '../../utils/hotelPlan'
 import ReservationDetail from './ReservationDetail'
 import { sourceLabel } from './sources'
 
@@ -40,7 +41,23 @@ function useBoard(property) {
 // TOOLBAR-1: what a balance means in words, so money the hotel holds never reads as a minus figure
 const balance = (k) => (k > 0 ? ['Owes', money(k), '#9B1C1C'] : k < 0 ? ['Money left', money(-k), '#136B3A'] : ['Balance', 'Paid', ds.gray])
 
-function Detail({ room, onOpen, inline }) {
+// PLAN-HOTEL-2: a hotel without housekeeping in its plan marks a room clean from here
+function MarkClean({ room, onDone }) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const go = async () => {
+    setBusy(true); setErr('')
+    try { await markRoomClean(room.unit_id, 'Marked clean from the rooms board'); await onDone() } catch (e) { setErr(hospError(e)) } finally { setBusy(false) }
+  }
+  return (
+    <>
+      <button type="button" style={{ ...btnP, justifyContent: 'center', background: '#1F7A44', opacity: busy ? 0.6 : 1 }} disabled={busy} onClick={go}>{busy ? 'Saving…' : 'Mark room clean'}</button>
+      {err && <div role="alert" style={{ color: '#9B2C2C', fontSize: 13.5 }}>{err}</div>}
+    </>
+  )
+}
+
+function Detail({ room, onOpen, inline, canClean, onCleaned }) {
   const g = room.guest
   const row = (a, b, c) => <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 14, color: ds.dark, fontWeight: c ? 700 : 400 }}><span style={{ color: c ? ds.dark : ds.gray }}>{a}</span><span>{b}</span></div>
   return (
@@ -52,6 +69,7 @@ function Detail({ room, onOpen, inline }) {
         <span style={{ ...chip(shown(room)), alignSelf: 'flex-start' }}>{STATUS[shown(room)][0]}</span>
       </div>
       {g && <button type="button" style={{ ...btnP, justifyContent: 'center' }} onClick={() => onOpen(g.reservation_id)}>Open booking and bill</button>}
+      {canClean && ['dirty', 'cleaning', 'inspect'].includes(room.hk_status) && <MarkClean key={room.unit_id} room={room} onDone={onCleaned} />}
       {g ? (
         <>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
@@ -77,6 +95,8 @@ export default function RoomsBoard({ property, canAct, canManage, initialFilter 
   const [f, setF] = useState(initialFilter)
   const [sel, setSel] = useState(initialUnit)
   const [openId, setOpenId] = useState(null)
+  const hkOpen = useHotelHas('hotel_housekeeping')
+  const canClean = !hkOpen && (canAct || canManage)
   useEffect(() => { if (b) onUsage?.(b.rooms.filter(inRoom).length, b.rooms.length) }, [b, onUsage])
   if (err && !b) return <div style={{ padding: 14 }}><div style={errBox} role="alert">{err}</div></div>
   if (!b) return <div style={{ padding: 18, color: ds.gray }}>Loading…</div>
@@ -104,7 +124,7 @@ export default function RoomsBoard({ property, canAct, canManage, initialFilter 
                   </span>
                   <span style={{ display: 'grid', justifyItems: 'end', gap: 4 }}><span style={chip(shown(r))}>{STATUS[shown(r)][0]}</span>{word === 'Owes' && <b style={{ fontSize: 13, color: colour }}>{sum}</b>}</span>
                 </button>
-                {on && <Detail inline room={r} onOpen={setOpenId} />}
+                {on && <Detail inline room={r} onOpen={setOpenId} canClean={canClean} onCleaned={load} />}
               </div>)
           })}
         </div>) : (
@@ -130,7 +150,7 @@ export default function RoomsBoard({ property, canAct, canManage, initialFilter 
                 </button>)
             })}
           </section>
-          <div style={{ flex: '1 1 300px', maxWidth: 380, minWidth: 280, borderLeft: `1px solid ${ds.border}` }}>{chosen && <Detail room={chosen} onOpen={setOpenId} />}</div>
+          <div style={{ flex: '1 1 300px', maxWidth: 380, minWidth: 280, borderLeft: `1px solid ${ds.border}` }}>{chosen && <Detail room={chosen} onOpen={setOpenId} canClean={canClean} onCleaned={load} />}</div>
         </div>)}
       {openId && <ReservationDetail key={openId} id={openId} canAct={canAct} canManage={canManage} onClose={() => setOpenId(null)} onChanged={load} />}
     </div>

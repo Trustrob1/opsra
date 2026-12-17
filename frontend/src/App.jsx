@@ -876,6 +876,8 @@ function AppShell() {
   // MENU-1: in a hotel, staff who are not managers see only the screens of their job.
   const hotelStaff = isHospitality && _userTemplate !== 'affiliate_partner' && !isHotelManager(user)
   const staffScreens = hotelStaff ? hotelScreens(user, { canHr, canAccounts, hasDepartment: !!_departmentId }) : null
+  // PLAN-HOTEL-2: no housekeeping in the plan = not one of their screens (unless it's the only one they have, which then explains why)
+  if (staffScreens && staffScreens.size > 1 && !planOpens(hotelPlan, 'hotel_housekeeping')) staffScreens.delete('hosp-hk')
   const showAdmin = !hotelStaff || canSeeAdmin(user)
   const visibleNav = NAV.filter(item => {
     if (hotelStaff) return staffScreens.has(item.id)
@@ -918,12 +920,12 @@ function AppShell() {
     return true
   }).filter(item => {
     // PLAN-HOTEL-1: what the hotel's plan leaves out is hidden from staff; the owner keeps it, with a padlock
-    const need = { hr: 'hotel_hr', mywork: 'hotel_hr', accounts: 'hotel_accounting' }[item.id]
+    const need = { hr: 'hotel_hr', mywork: 'hotel_hr', accounts: 'hotel_accounting', 'hosp-hk': 'hotel_housekeeping' }[item.id]
     if (!need || planOpens(hotelPlan, need)) return true
     return item.id !== 'mywork' && ['owner', 'ops_manager', 'admin'].includes(_userTemplate)
   }).map(item => (hotelStaff && item.id === 'hr' ? { ...item, label: 'Team' } : item))
     .map(item => {
-      const need = { hr: 'hotel_hr', accounts: 'hotel_accounting' }[item.id]
+      const need = { hr: 'hotel_hr', accounts: 'hotel_accounting', 'hosp-hk': 'hotel_housekeeping' }[item.id]
       return need && !planOpens(hotelPlan, need) ? { ...item, locked: need } : item
     })
 
@@ -1377,7 +1379,10 @@ function AppShell() {
         {view === 'hosp-res' && isHospitality && _userTemplate !== 'affiliate_partner' && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><ReservationsModule /></div>
         )}
-        {view === 'hosp-hk' && isHospitality && _userTemplate !== 'affiliate_partner' && (
+        {view === 'hosp-hk' && isHospitality && _userTemplate !== 'affiliate_partner' && !planOpens(hotelPlan, 'hotel_housekeeping') && (
+          <LockedFeature feature="hotel_housekeeping" staff={hotelStaff} onOpenBilling={canBilling ? () => goTo('billing') : null} />
+        )}
+        {view === 'hosp-hk' && isHospitality && _userTemplate !== 'affiliate_partner' && planOpens(hotelPlan, 'hotel_housekeeping') && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><HousekeepingModule /></div>
         )}
         {view === 'hosp-rb' && isHospitality && _userTemplate !== 'affiliate_partner' && (

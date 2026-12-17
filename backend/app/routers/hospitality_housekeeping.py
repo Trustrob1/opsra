@@ -121,6 +121,15 @@ def can_sign_off(org: dict) -> bool:
     return hosp.can_manage(org) or _perms(org).get("hk_supervisor") is True
 
 
+def _desk_marks_clean(db, org: dict) -> bool:
+    """PLAN-HOTEL-2: a hotel whose plan has no housekeeping has nobody to sign a room off, so the front desk marks it clean."""
+    if not can_front_desk(org):
+        return False
+    from app.services import hotel_plan_service as hotel_plan
+    st = hotel_plan.state(db, _org_id(org))
+    return st is not None and "hotel_housekeeping" not in st["features"]
+
+
 @router.get("/hospitality/properties/{property_id}/housekeeping")
 def board(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
     if not can_clean(org):
@@ -219,7 +228,7 @@ def reject(unit_id: UUID, body: RejectIn, db=Depends(get_supabase), org=Depends(
 
 @router.post("/hospitality/units/{unit_id}/mark-clean")
 def mark_clean(unit_id: UUID, body: MarkCleanIn, db=Depends(get_supabase), org=Depends(get_current_org)):
-    if not can_sign_off(org):
+    if not (can_sign_off(org) or _desk_marks_clean(db, org)):
         return _deny()
     try:
         return ok(data=hk.mark_clean(db, _org_id(org), _user_id(org), unit_id, body.reason))
