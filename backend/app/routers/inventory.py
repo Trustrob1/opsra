@@ -14,6 +14,10 @@ Plan feature: `inventory` (whole router, plan_gate.require).
   GET    /inventory/history?product_id=&variant=&location_id=&limit=&offset=
   GET    /inventory/product-history?product_id=&variant=&location_id=&date_from=&date_to=&as_of=&kind=&page=&page_size=&format=
                                              PRODUCT-HISTORY-1: one product's full history (opening, closing, stock on a date, movements, CSV)
+  GET    /inventory/history-list?location_id=&date_from=&date_to=&as_of=&q=&sort=&page=&page_size=&format=
+                                             HISTORY-LIST-1: every product (and size) with opening, received, sold, adjusted, moved, closing; CSV
+  GET    /inventory/history-feed?location_id=&date_from=&date_to=&kind=&q=&page=&page_size=
+                                             HISTORY-LIST-1: every movement of every product, newest first
   POST   /inventory/receive                  (manager) stock in, one or more lines, optional cost per unit
   POST   /inventory/adjust                   (manager) add / remove / set the count, with a reason
   PATCH  /inventory/items                    (manager) cost price, reorder level, SKU for one product + size
@@ -62,6 +66,7 @@ from app.services import barcode_service as barcodes   # BARCODE-1
 from app.services import product_category_service as pcats   # INV-CAT-1
 from app.services import discount_service as discounts   # DISCOUNT-1
 from app.services import product_history_service as phist   # PRODUCT-HISTORY-1
+from app.services import history_list_service as hlist      # HISTORY-LIST-1
 from app.services import plan_gate_service as plan_gate
 
 logger = logging.getLogger(__name__)
@@ -587,6 +592,43 @@ async def get_product_history(product_id: UUID, variant: Optional[str] = Query(N
     return Response(content=phist.to_csv(data, stock.can_handle(org)).encode("utf-8-sig"), media_type="text/csv", headers={
         "Content-Disposition": f'attachment; filename="history-{name}-{data["period"]["from"]}-to-{data["period"]["to"]}.csv"',
         "Cache-Control": "no-store"})
+
+
+@router.get("/inventory/history-list")
+async def get_history_list(location_id: Optional[UUID] = None, date_from: Optional[date] = None, date_to: Optional[date] = None,
+                           as_of: Optional[date] = None, q: Optional[str] = Query(None, max_length=100),
+                           sort: Literal["name", "most", "drop", "lowest"] = "name", page: int = Query(1, ge=1, le=100_000),
+                           page_size: int = Query(10, ge=10, le=50), format: Literal["json", "csv"] = "json",
+                           org: dict = Depends(get_current_org), db=Depends(get_supabase)):
+    """HISTORY-LIST-1: every product and size for one place and period (or the stock on one date). Cost value only for
+    people who see cost prices."""
+    try:
+        data = hlist.by_product(db, _org_id(org), location_id=str(location_id) if location_id else None, date_from=date_from,
+                                date_to=date_to, as_of=as_of, q=q, sort=sort, page=page, page_size=page_size,
+                                manager=stock.can_handle(org), all_rows=(format == "csv"))
+    except stock.StockError as e:
+        return _fail(e)
+    if format == "json":
+        return ok(data=data)
+    return Response(content=hlist.to_csv(data, stock.can_handle(org)).encode("utf-8-sig"), media_type="text/csv", headers={
+        "Content-Disposition": f'attachment; filename="history-{data["period"]["as_of"] or data["period"]["from"] + "-to-" + data["period"]["to"]}.csv"',
+        "Cache-Control": "no-store"})
+
+
+@router.get("/inventory/history-feed")
+async def get_history_feed(location_id: Optional[UUID] = None, date_from: Optional[date] = None, date_to: Optional[date] = None,
+                           kind: Optional[Literal["recv", "sales", "adj", "move"]] = None, q: Optional[str] = Query(None, max_length=100),
+                           page: int = Query(1, ge=1, le=100_000), page_size: int = Query(10, ge=10, le=50),
+                           org: dict = Depends(get_current_org), db=Depends(get_supabase)):
+    """HISTORY-LIST-1: every movement of every product in the period, newest first. A sales rep does not see other
+    people's customer names (SCOPE-1)."""
+    from app.services import stock_scope
+    try:
+        return ok(data=hlist.activity(db, _org_id(org), location_id=str(location_id) if location_id else None, date_from=date_from,
+                                      date_to=date_to, kind=kind, q=q, page=page, page_size=page_size, manager=stock.can_handle(org),
+                                      hide_customers=stock_scope.own_uid(db, org) is not None))
+    except stock.StockError as e:
+        return _fail(e)
 
 
 @router.post("/inventory/receive")

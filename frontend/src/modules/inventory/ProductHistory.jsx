@@ -34,16 +34,17 @@ const tone = (n) => (n < 0 ? ds.red : n > 0 ? ds.green : ds.gray)
 
 export default function ProductHistory({ product, locations, onBack }) {
   const isMobile = useIsMobile()
-  const [loc, setLoc] = useState('')
-  const [period, setPeriod] = useState('all')
-  const [from, setFrom] = useState('')
-  const [to, setTo] = useState('')
+  const f0 = product.filters || {}                  // HISTORY-LIST-1: the place and dates chosen on the History list
+  const [loc, setLoc] = useState(f0.loc || '')
+  const [period, setPeriod] = useState(f0.asOf ? 'all' : f0.period === '7' || f0.period === '30' ? f0.period : f0.period === 'month' || f0.period === 'custom' ? 'custom' : 'all')
+  const [from, setFrom] = useState(!f0.asOf && (f0.period === 'month' || f0.period === 'custom') ? f0.from || '' : '')
+  const [to, setTo] = useState(!f0.asOf && f0.period === 'custom' ? f0.to || '' : '')
   const [kind, setKind] = useState('')
   const [tab, setTab] = useState('moves')            // moves | sales | price  (PRODUCT-HISTORY-2)
   const [page, setPage] = useState(1)
   const [size, setSize] = useState(10)
-  const [asOfLive, setAsOfLive] = useState(null)     // the slider, instantly
-  const [asOf, setAsOf] = useState(null)             // what is asked of the server, a moment after the slider stops
+  const [asOfLive, setAsOfLive] = useState(f0.asOf || null)     // the slider, instantly
+  const [asOf, setAsOf] = useState(f0.asOf || null)             // what is asked of the server, a moment after the slider stops
   const [data, setData] = useState(null)
   const [busy, setBusy] = useState(true)
   const [err, setErr] = useState('')

@@ -23,7 +23,7 @@ import { getStock, getHolds, getAttention, stockError, isPlanBlocked } from '../
 import { card, inp, btnP, btnG, units, nairaShort, sizeText, th, td } from './stockUi'
 import { ReceiveStock, AdjustStock } from './StockForms'
 import StockItemPanel from './StockItemPanel'
-import StockHistory from './StockHistory'
+import HistoryPage from './HistoryPage'                    // HISTORY-LIST-1
 import ProductHistory from './ProductHistory'               // PRODUCT-HISTORY-1
 import InventorySettings from './InventorySettings'
 import InvoiceStockList from './InvoiceStockList'   // STOCK-2
@@ -180,8 +180,12 @@ export default function InventoryModule() {
         : tab === 'categories' && canSettings ? <ProductCategories onChanged={load} />
         : tab === 'offers' && canSettings ? <ProductOffers />
         : tab === 'records' && enabled ? <MoveRecords locations={locations} />
-        : tab === 'history' && enabled && historyOf ? <ProductHistory key={`${historyOf.product_id}|${historyOf.variant}`} product={historyOf} locations={locations} onBack={() => setHistoryOf(null)} />
-        : tab === 'history' && enabled ? <StockHistory locations={locations} onOpen={setHistoryOf} />
+        : tab === 'history' && enabled ? (
+          <>
+            {historyOf && <ProductHistory key={`${historyOf.product_id}|${historyOf.variant}`} product={historyOf} locations={locations} onBack={() => setHistoryOf(null)} />}
+            <div style={{ display: historyOf ? 'none' : 'block' }}><HistoryPage locations={locations} onOpen={setHistoryOf} /></div>
+          </>
+        )
         : tab === 'report' && enabled && isAdmin ? <InventoryReport locations={locations} />
         : tab === 'approvals' && enabled && canSettings ? <StockApprovals onChanged={load} />
         : tab === 'moves' && enabled ? <StockTransfers canManage={canManage} onChanged={load} reloadKey={moved} />
