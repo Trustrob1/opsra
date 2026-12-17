@@ -537,6 +537,16 @@ function PriceCell({ v, narrow }) {
   return <span className={v === IN ? "hl-pr-inc" : v.startsWith("₦") || v === "Add-on" ? "hl-pr-amt" : "hl-pr-txt"}>{v}</span>;
 }
 
+function PlanHelp() {
+  return (
+    <div className="hl-pr-help">
+      <h3>Not sure which plan fits?</h3>
+      <p>Tell us how many rooms you have and whether you serve food or drinks. We'll tell you which plan to start on.</p>
+      <a href={waHref(SALES_WA, "Hi, I'd like help choosing an Opsra Hospitality plan.")} target="_blank" rel="noopener noreferrer">Chat with us on WhatsApp</a>
+    </div>
+  );
+}
+
 function PricingSection({ demo }) {
   const m = useNarrow();
   const [yearly, setYearly] = useState(false);
@@ -558,7 +568,7 @@ function PricingSection({ demo }) {
           <button type="button" aria-pressed={yearly} onClick={() => setYearly(true)}>Yearly <em>2 months free</em></button>
         </div>
       </div>
-      {m ? (
+      {m ? (<>
         <div className="hl-pr-pin">
           {PLANS.map((p) => (
             <div key={p.name} className={"hl-pr-col" + (p.popular ? " on" : "")}>
@@ -571,9 +581,10 @@ function PricingSection({ demo }) {
             </div>
           ))}
         </div>
-      ) : (
+        <PlanHelp />
+      </>) : (
         <div className="hl-pr-row hl-pr-head">
-          <div />
+          <PlanHelp />
           {PLANS.map((p) => (
             <div key={p.name} className={"hl-pr-plan" + (p.popular ? " on" : "")}>
               <div className="hl-pr-badge">{p.popular && <span className="hl-pr-pop">Most popular</span>}</div>
@@ -603,9 +614,18 @@ function PricingSection({ demo }) {
   );
 }
 
+// Add each page link to href when available; an empty href shows the icon without a link.
+const SOCIALS = [
+  { name: "WhatsApp", href: "", d: "M4 20l1.3-4A8 8 0 1 1 8 18.7zM9 9c0 3 3 6 6 6l1-2-2.5-1-1 1c-1-.5-1.5-1-2-2l1-1-1-2.5z" },
+  { name: "Instagram", href: "", d: "M7 3h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4zM8.5 12a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0M17 7h.01" },
+  { name: "Facebook", href: "", d: "M14 21v-8h3l.5-4H14V7c0-1 .5-2 2-2h2V2h-3c-3 0-5 2-5 5v2H7v4h3v8" },
+  { name: "TikTok", href: "", d: "M14 3v11a4 4 0 1 1-4-4M14 3c0 3 2 5 5 5" },
+  { name: "LinkedIn", href: "", d: "M5 9v11M5 4v.01M10 20V9M10 13c0-5 9-6 9 1v6" },
+];
+
 function Logo({ light }) {
   return (
-    <a className="hl-mark" href="/business" aria-label="Opsra home">
+    <a className="hl-mark" href="/business" aria-label="Opsra Hospitality home">
       <svg width="34" height="34" viewBox="0 0 34 34" fill="none" aria-hidden="true">
         <rect x="1" y="1" width="32" height="32" rx="10" fill={light ? "#2467E3" : "#fff"} />
         <path
@@ -615,7 +635,7 @@ function Logo({ light }) {
           strokeLinejoin="round"
         />
       </svg>
-      Opsra
+      <span className="hl-mark-txt">Opsra <span>Hospitality</span></span>
     </a>
   );
 }
@@ -872,19 +892,64 @@ export default function HospitalityLandingPage() {
       {/* ---------------- FOOTER ---------------- */}
       <footer className="hl-foot">
         <div className="hl-wrap">
-          <div className="hl-foot-row">
-            <Logo light />
-            <nav aria-label="Footer">
-              <a href="#product">Product</a>
-              <a href="#who">Who it's for</a>
-              <a href="#pricing">Pricing</a>
-              <a href="#faq">Questions</a>
-              <a href="/business">Opsra for service businesses</a>
-              <a href="/privacy">Privacy</a>
-              <a href="/terms">Terms</a>
+          <div className="hl-ft-top">
+            <div className="hl-ft-brand">
+              <Logo light />
+              <p className="hl-ft-tag">Run your hotel or shortlet from booking to checkout.</p>
+              <p className="hl-ft-desc">Connected tools for reservations, housekeeping, food and drinks, stock and payments.</p>
+              <div className="hl-ft-btns">
+                <a className="hl-ft-b1" href={demo} target="_blank" rel="noopener noreferrer">Book a demo</a>
+                <a className="hl-ft-b2" href="/">Log in</a>
+              </div>
+            </div>
+            <nav className="hl-ft-cols" aria-label="Footer">
+              <div>
+                <h4>Product</h4>
+                <a href="#product">Reservations</a>
+                <a href="#journey">Online booking</a>
+                <a href="#journey">Housekeeping</a>
+                <a href="#journey">Restaurant and bar</a>
+                <a href="#saves">Stock control</a>
+                <a href="#journey">Guest requests</a>
+                <a href="#pricing">Reports</a>
+              </div>
+              <div>
+                <h4>Who it's for</h4>
+                <a href="#who">Hotels</a>
+                <a href="#who">Restaurants</a>
+                <a href="#who">Bars and lounges</a>
+                <a href="#who">Shortlets</a>
+              </div>
+              <div>
+                <h4>Company</h4>
+                <a href="#pricing">Pricing</a>
+                <a href="#faq">Questions</a>
+                <a href={demo} target="_blank" rel="noopener noreferrer">Book a demo</a>
+                <a href="/business">Opsra for service businesses</a>
+              </div>
+              <div>
+                <h4>Legal</h4>
+                <a href="/privacy">Privacy policy</a>
+                <a href="/terms">Terms of service</a>
+              </div>
             </nav>
           </div>
-          <p className="hl-legal">WhatsApp is a trademark of Meta Platforms, Inc. Opsra is not affiliated with or endorsed by Meta.</p>
+          <div className="hl-ft-contact">
+            <div className="hl-ft-soc">
+              {SOCIALS.map((x) => {
+                const ic = <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={x.d} /></svg>;
+                return x.href
+                  ? <a key={x.name} href={x.href} aria-label={x.name} target="_blank" rel="noopener noreferrer">{ic}</a>
+                  : <span key={x.name} title={x.name}>{ic}</span>;
+              })}
+            </div>
+            <a href="mailto:info@opsra.com.ng">info@opsra.com.ng</a>
+            <span>Lekki, Lagos, Nigeria</span>
+          </div>
+          <div className="hl-ft-bot">
+            <span>&copy; {new Date().getFullYear()} Opsra. All rights reserved.</span>
+            <span>WhatsApp is a trademark of Meta Platforms, Inc. Opsra is not affiliated with or endorsed by Meta.</span>
+          </div>
         </div>
       </footer>
     </div>
