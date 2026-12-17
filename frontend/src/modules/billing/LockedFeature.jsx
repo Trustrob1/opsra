@@ -9,6 +9,7 @@ const INFO = {
   hotel_hr: ['HR', 'Staff records, roster, leave, clock-in, shift handover and salary advances.', 'It comes with Hotel Operations and Hotel Complete, or as an add-on for ₦15,000 a month.'],
   hotel_accounting: ['Accounting', 'Expenses and approvals, petty cash, supplier bills, end of day and money reports.', 'It comes with Hotel Operations and Hotel Complete, or as an add-on for ₦15,000 a month.'],
   hotel_housekeeping: ['Housekeeping', 'Cleaning jobs, checklists, inspections, supplies and mini-bar. You can still mark a room clean from Reservations, under Rooms.', 'It comes with Hotel Operations and Hotel Complete, or as an add-on for ₦15,000 a month.'],
+  hotel_kitchen_prep: ['Kitchen prep', 'Prepared items and batches: what is in the kitchen, what it costs, what to use today and what was thrown away.', 'It comes with Hotel Operations and Hotel Complete.'],
   hotel_online_booking: ['Online booking', 'Your own booking page where guests see your rooms and book online.', 'It comes with Hotel Operations and Hotel Complete, or as an add-on for ₦15,000 a month.'],
 }
 

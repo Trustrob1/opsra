@@ -79,6 +79,7 @@ _RULES = [(re.compile(p), k) for p, k in (
     (r"^/hospitality/housekeeping/(staff|assign-many)$", "hotel_housekeeping"),
     # kitchen screen
     (rf"^/hospitality{_P}/(kitchen|live-orders)$", "hotel_kitchen_screen"),
+    (rf"^/hospitality{_P}/kitchen/prep(-log)?(/|$)", "hotel_kitchen_screen"),
     # guest QR ordering and requests
     (rf"^/hospitality{_P}/(guest-orders|room-codes|table-codes|guest-requests|services|guest-calls|hotel-info)(/|$)", "hotel_guest_qr"),
     (r"^/hospitality/(guest-orders|guest-requests|guest-calls|services)/", "hotel_guest_qr"),

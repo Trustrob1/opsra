@@ -97,7 +97,7 @@ def code(db, method, path):
 
 
 BASE_PATHS = ["/hospitality/properties/p/reservations", "/hospitality/reservations/r/check-out", "/hospitality/units/u/mark-clean",
-              "/hospitality/properties/p/orders", "/hospitality/properties/p/kitchen/prep", "/accounts/reports/sales"]
+              "/hospitality/properties/p/orders", "/accounts/reports/sales"]
 EXTRA_PATHS = {"/hospitality/units/u/start": "hotel_housekeeping", "/hospitality/properties/p/minibar": "hotel_housekeeping",
                "/hospitality/properties/p/online": "hotel_online_booking", "/hr/roster": "hotel_hr", "/expenses": "hotel_accounting",
                "/accounts/bills": "hotel_accounting", "/accounts/reports/end-of-day": "hotel_accounting"}
@@ -264,3 +264,10 @@ def test_front_desk_marks_clean_only_without_housekeeping(monkeypatch, desk, st,
     monkeypatch.setattr(r, "_org_id", lambda org: "o1")
     monkeypatch.setattr(hps, "state", lambda db, org_id: st)
     assert r._desk_marks_clean(None, {}) is expected
+
+
+# PLAN-HOTEL-3 - kitchen prep goes with the kitchen screen
+@pytest.mark.parametrize("path", ["kitchen/prep", "kitchen/prep/abc", "kitchen/prep/abc/make", "kitchen/prep/abc/throw", "kitchen/prep/abc/archive", "kitchen/prep-log"])
+def test_prep_needs_kitchen_screen(path):
+    from app.services import hotel_plan_service as hps
+    assert hps.required_key(f"/api/v1/hospitality/properties/p1/{path}") == "hotel_kitchen_screen"

@@ -6,8 +6,9 @@
  * orders; kitchen staff see tickets. Managers change the menu and tables; managers and the storekeeper add stock.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { Settings, UtensilsCrossed, MapPin, Table2, ShoppingBag, History, ChefHat, Package, BarChart3, CookingPot } from 'lucide-react'
+import { Settings, Lock, UtensilsCrossed, MapPin, Table2, ShoppingBag, History, ChefHat, Package, BarChart3, CookingPot } from 'lucide-react'
 import StockTab from './StockTab'
+import LockedFeature from '../billing/LockedFeature'   // PLAN-HOTEL-3
 import { StoreRequestsTab, AskedTab } from './StoreRequests'
 import useStoreWaiting from './useStoreWaiting'
 import MenuTab from './MenuTab'
@@ -119,7 +120,8 @@ export default function RestaurantModule() {
     ...(canMoney ? [['history', 'Order history']] : []),
     ['stock', 'Stock'], ...(canStock || has('kitchen') ? [['prep', 'Prep']] : []), ['menu', 'Menu'],
     ...(canStock ? [['requests', 'Requests']] : []), ...(canAsk ? [['asked', 'My requests']] : []), ...(canStock ? [['reports', 'Stock reports']] : []), ...(canManage ? [] : [['tables', 'Tables']])]
-  const tabs = allTabs.filter(([id]) => id !== 'kitchen' || kitchenOpen)   // PLAN-HOTEL-1
+  // PLAN-HOTEL-1: no kitchen screen on Starter. PLAN-HOTEL-3: no Prep either - managers see it with a padlock, staff don't see it.
+  const tabs = allTabs.filter(([id]) => (id !== 'kitchen' || kitchenOpen) && (id !== 'prep' || kitchenOpen || canManage))
   const active = (tabs.some(([id]) => id === tab) && tab) || tabs[0]?.[0]
   // PREP-2: two groups of tabs (Orders, Kitchen setup) so the row stays short; one group only means no switch
   const { groups, byGroup } = splitTabs(tabs)
@@ -147,7 +149,7 @@ export default function RestaurantModule() {
               return (
                 <button key={id} type="button" role="tab" aria-selected={on} onClick={() => pick(id)}
                   style={{ ...quiet, flex: 'none', color: on ? ds.dark : ds.gray, fontSize: 14, fontWeight: on ? 800 : 600, borderBottom: `2px solid ${on ? ds.teal : 'transparent'}`, marginBottom: -1 }}>
-                  <TabIcon id={id} />{label}{badge[id] > 0 && <span aria-label={`${badge[id]} waiting`} style={{ fontSize: 12, color: '#B42318', fontWeight: 800 }}>{badge[id] > 99 ? '99+' : badge[id]}</span>}</button>)
+                  <TabIcon id={id} />{label}{id === 'prep' && !kitchenOpen && <Lock size={13} aria-label="Not in your plan" style={{ opacity: 0.75 }} />}{badge[id] > 0 && <span aria-label={`${badge[id]} waiting`} style={{ fontSize: 12, color: '#B42318', fontWeight: 800 }}>{badge[id] > 99 ? '99+' : badge[id]}</span>}</button>)
             })}
           </div>)}
         <span style={{ flex: 1 }} />
@@ -172,7 +174,8 @@ export default function RestaurantModule() {
       {active === 'history' && <OrderHistory key={property.id} property={property} setErr={setErr} />}
       {active === 'take' && <TakeOrders key={property.id} property={property} setErr={setErr} />}
       {active === 'kitchen' && <LiveOrders key={property.id} property={property} setErr={setErr} canOpen={canMoney} canWork={canWork} />}
-      {active === 'prep' && <PrepTab key={property.id} property={property} canManage={canManage} setErr={setErr} onGoStock={() => pick('stock')} onOpenMenu={canManage ? () => pick('menu') : null} />}
+      {active === 'prep' && !kitchenOpen && <LockedFeature feature="hotel_kitchen_prep" />}
+      {active === 'prep' && kitchenOpen && <PrepTab key={property.id} property={property} canManage={canManage} setErr={setErr} onGoStock={() => pick('stock')} onOpenMenu={canManage ? () => pick('menu') : null} />}
       {active === 'menu' && <MenuTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
       {active === 'requests' && canStock && <StoreRequestsTab key={property.id} property={property} setErr={setErr} onCount={setWaitingStore} />}
       {active === 'asked' && canAsk && <AskedTab key={property.id} property={property} setErr={setErr} place={has('kitchen') ? 'kitchen' : 'bar'} canBoth={has('kitchen') && has('pos_cashier')} />}
