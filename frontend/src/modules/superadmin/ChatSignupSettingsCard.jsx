@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { getChatSignupSettings, saveChatSignupSettings } from "../../services/superadmin.service";
 import { ds } from "../../utils/ds";
 
-const card = { background: ds.dark2, border: "1px solid #E1E5EC", borderRadius: 12, padding: "18px 20px", marginBottom: 16 };
+const card = { background: "#FFFFFF", border: "1px solid #E1E5EC", borderRadius: 12, padding: "18px 20px", marginBottom: 16 };
 const field = { minHeight: 36, padding: "6px 10px", background: "#FFFFFF", color: '#1B1F28', border: "1px solid #E1E5EC", borderRadius: 7, fontSize: 13, fontFamily: ds.fontDm, boxSizing: "border-box", width: 120 };
 const lab = { display: "block", fontSize: 12, color: "#5B6270", marginBottom: 4 };
 const errText = (e) => {
@@ -39,7 +39,7 @@ export default function ChatSignupSettingsCard() {
       </div>
       <div style={{ marginTop: 14, display: "flex", gap: 12, alignItems: "center" }}>
         <button type="button" disabled={busy} onClick={save} style={{ background: ds.teal, color: "white", border: "none", borderRadius: 7, padding: "8px 16px", fontSize: 13, fontWeight: 600, cursor: "pointer", minHeight: 36 }}>{busy ? "Saving…" : "Save"}</button>
-        {msg && <span role="status" style={{ color: msg === "Saved." ? "#4ade80" : "#f87171", fontSize: 13 }}>{msg}</span>}
+        {msg && <span role="status" style={{ color: msg === "Saved." ? "#15803D" : "#B91C1C", fontSize: 13 }}>{msg}</span>}
       </div>
     </div>
   );

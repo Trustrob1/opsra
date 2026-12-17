@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { getWaSetupRequests, markWaSetupDone } from "../../services/superadmin.service";
 import { ds } from "../../utils/ds";
 
-const card = { background: ds.dark2, border: "1px solid #E1E5EC", borderRadius: 12, padding: "18px 20px", marginBottom: 16 };
+const card = { background: "#FFFFFF", border: "1px solid #E1E5EC", borderRadius: 12, padding: "18px 20px", marginBottom: 16 };
 const th = { textAlign: "left", fontSize: 11, fontWeight: 600, color: "#3C4352", textTransform: "uppercase", letterSpacing: "1px", padding: "6px 8px" };
 const td = { fontSize: 13, color: "#5B6270", padding: "8px", borderTop: "1px solid #E1E5EC", verticalAlign: "top" };
 const when = (v) => (v ? new Date(v).toLocaleString("en-NG", { dateStyle: "medium", timeStyle: "short" }) : "—");
@@ -23,8 +23,8 @@ export default function WaSetupRequestsCard() {
   const waiting = rows.filter((r) => !r.done).length;
   return (
     <div style={card}>
-      <div style={{ color: "white", fontWeight: 600, marginBottom: 4 }}>Connect-WhatsApp requests {waiting > 0 && <span style={{ background: ds.teal, borderRadius: 10, padding: "1px 8px", fontSize: 12, marginLeft: 6 }}>{waiting} waiting</span>}</div>
-      {err && <p role="alert" style={{ color: "#f87171", fontSize: 13 }}>{err}</p>}
+      <div style={{ color: "#1B1F28", fontWeight: 600, marginBottom: 4 }}>Connect-WhatsApp requests {waiting > 0 && <span style={{ background: ds.teal, color: "white", borderRadius: 10, padding: "1px 8px", fontSize: 12, marginLeft: 6 }}>{waiting} waiting</span>}</div>
+      {err && <p role="alert" style={{ color: "#B91C1C", fontSize: 13 }}>{err}</p>}
       {rows.length === 0 ? <p style={{ color: "#5B6270", fontSize: 13, margin: 0 }}>No requests yet.</p> : (
         <div style={{ overflowX: "auto" }}>
           <table style={{ width: "100%", borderCollapse: "collapse" }}>
@@ -32,7 +32,7 @@ export default function WaSetupRequestsCard() {
             <tbody>
               {rows.map((r) => (
                 <tr key={r.org_id}>
-                  <td style={{ ...td, color: "white" }}>{r.business}</td>
+                  <td style={{ ...td, color: "#1B1F28" }}>{r.business}</td>
                   <td style={td}>{r.phone}</td>
                   <td style={td}>{r.note || "—"}</td>
                   <td style={td}>{when(r.requested_at)}</td>

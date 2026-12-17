@@ -8,15 +8,15 @@ import WaSignupSettingsCard from "./WaSignupSettingsCard.jsx";
 import ChatSignupSettingsCard from "./ChatSignupSettingsCard.jsx";   // WEB-ONLY-1b
 import WaSetupRequestsCard from "./WaSetupRequestsCard.jsx";
 
-const card = { background: ds.dark2, border: "1px solid #E1E5EC", borderRadius: 12, padding: "18px 20px", marginBottom: 16 };
+const card = { background: "#FFFFFF", border: "1px solid #E1E5EC", borderRadius: 12, padding: "18px 20px", marginBottom: 16 };
 const th = { textAlign: "left", fontSize: 11, fontWeight: 600, color: "#3C4352", textTransform: "uppercase", letterSpacing: "1px", padding: "6px 8px" };
 const td = { fontSize: 13, color: "#5B6270", padding: "8px", borderTop: "1px solid #E1E5EC", verticalAlign: "middle" };
 const btn = (on) => ({
-  background: on ? ds.teal : "transparent", color: on ? "white" : "#7A9BAD", border: `1px solid ${on ? ds.teal : "#1e3a4f"}`,
+  background: on ? ds.teal : "transparent", color: on ? "white" : "#3C4352", border: `1px solid ${on ? ds.teal : "#C9CFDA"}`,
   borderRadius: 7, padding: "6px 12px", fontSize: 12, fontWeight: 500, cursor: "pointer", fontFamily: ds.fontDm, minHeight: 32,
 });
 const field = {
-  minHeight: 36, padding: "6px 10px", background: "#FFFFFF", color: "white", border: "1px solid #E1E5EC",
+  minHeight: 36, padding: "6px 10px", background: "#FFFFFF", color: "#1B1F28", border: "1px solid #E1E5EC",
   borderRadius: 7, fontSize: 13, fontFamily: ds.fontDm, boxSizing: "border-box",
 };
 const HOTEL_ADDONS = [["hotel_online_booking", "Online booking page"], ["hotel_housekeeping", "Housekeeping and mini-bar"], ["hotel_hr", "HR"], ["hotel_accounting", "Accounting"], ["hotel_chioma", "Chioma on WhatsApp"], ["hotel_extra_rooms", "10 extra rooms"], ["extra_rep", "Extra staff login"]];   // PLAN-HOTEL-1
@@ -137,7 +137,7 @@ export default function PlansAdminPanel() {
   const rows = data.orgs.filter((o) => `${o.name || ""} ${o.slug || ""}`.toLowerCase().includes(q.trim().toLowerCase()));
   return (
     <div>
-      {error && <div role="alert" style={{ ...card, color: "#f87171", padding: 12 }}>{error}</div>}
+      {error && <div role="alert" style={{ ...card, color: "#B91C1C", padding: 12 }}>{error}</div>}
       <WaSetupRequestsCard />
       <WaSignupSettingsCard />
       <ChatSignupSettingsCard />
