@@ -27,7 +27,7 @@
  *
  * The bottle example is labelled as an illustration. No testimonials, prices or numbers about customers are claimed.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef } from "react";
 import "./HospitalityLandingPage.css";
 
 const SALES_WA = "2348056055896";
@@ -105,13 +105,75 @@ const BOTTLES = [
 const bottleKind = (k) => (k < 35 ? "sold" : k < 45 ? "ev" : k < 50 ? "co" : k < 93 ? "ok" : "miss");
 
 const JOURNEY = [
-  ["01", "blue", "Books", "Reservation recorded."],
-  ["02", "green", "Room readied", "Housekeeping marks it clean."],
-  ["03", "orange", "Checks in", "Reception assigns the room."],
-  ["04", "purple", "Orders dinner", "Kitchen gets it. Stock updates."],
-  ["05", "red", "Pays", "Charges meet on one bill."],
-  ["06", "dark", "You see it all", "Sales and stock, in reports."],
+  { t: "Books", c: "#2467E3", lit: { front: [0, "New booking for Room 204"] }, guest: ["front", "front", "front"] },
+  { t: "Room readied", c: "#1C9A5E", lit: { house: [0, "Room 204 is clean"], room: [2, "Ready for guest"] }, link: "house-room", guest: [null, null, null] },
+  { t: "Checks in", c: "#E08A2E", lit: { front: [0, "Checking in Mr Ade"], room: [2, "Mr Ade has arrived"] }, link: "front-room", guest: ["front", "front", "room"] },
+  { t: "Orders dinner", c: "#7C5CE0", lit: { kitchen: [0, "Grilled fish and 2 drinks"], store: [2, "2 drinks off stock"] }, link: "kitchen-store", guest: ["room", "room", "room"] },
+  { t: "Pays", c: "#DC4B4F", lit: { front: [0, "₦274,000 paid"] }, guest: ["front", "front", "front"] },
+  { t: "You see it all", c: "#17171A", lit: { office: [0, "Today: 18 rooms sold"] }, guest: [null, null, null] },
 ];
+const PLACES = [["front", "Front desk"], ["room", "Room 204"], ["house", "Housekeeping"], ["office", "Your office"], ["store", "Store"], ["kitchen", "Kitchen"]];
+
+function JourneyPlan() {
+  const ref = useRef(null);
+  const [step, setStep] = useState(0);
+  const [phase, setPhase] = useState(0);
+  const [run, setRun] = useState(0);
+  const [visible, setVisible] = useState(false);
+  const [still, setStill] = useState(false);
+
+  useEffect(() => {
+    if (window.matchMedia) setStill(window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    const el = ref.current;
+    if (!el || !("IntersectionObserver" in window)) { setVisible(true); return undefined; }
+    const io = new IntersectionObserver(([e]) => setVisible(e.isIntersecting), { threshold: 0.2 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (still) { setPhase(2); return undefined; }
+    if (!visible) return undefined;
+    setPhase(0);
+    const timers = [
+      setTimeout(() => setPhase(1), 600),
+      setTimeout(() => setPhase(2), 1300),
+      setTimeout(() => { setStep((s) => (s + 1) % JOURNEY.length); setPhase(0); }, 3400),
+    ];
+    return () => timers.forEach(clearTimeout);
+  }, [step, run, visible, still]);
+
+  const cur = JOURNEY[step];
+  const guest = cur.guest[phase];
+  const jump = (i) => { setStep(i); setPhase(still ? 2 : 0); setRun((r) => r + 1); };
+  return (
+    <div ref={ref} className="hl-jp" style={{ "--jc": cur.c }}>
+      <div className="hl-jp-nav" role="group" aria-label="Steps in the guest's stay">
+        {JOURNEY.map((s, i) => (
+          <button key={s.t} type="button" className={i === step ? "hl-on" : ""} aria-pressed={i === step} onClick={() => jump(i)}>{s.t}</button>
+        ))}
+      </div>
+      <div className="hl-jp-plan">
+        {PLACES.map(([id, name]) => {
+          const lit = cur.lit[id];
+          const on = lit && phase >= lit[0];
+          return (
+            <div key={id} className={`hl-jp-cell hl-jp-${id}${on ? " hl-on" : ""}${step === 5 && id !== "office" && phase >= 1 ? " hl-soft" : ""}`}>
+              <span className="hl-jp-name">{name}</span>
+              <div className="hl-jp-msg" aria-hidden={!on}>
+                {lit && <><i>{step + 1} · {cur.t}</i><b>{lit[1]}</b></>}
+              </div>
+              {cur.link && cur.link.startsWith(id + "-") && phase >= 1 && (
+                <span key={`${step}-${run}`} className={`hl-jp-link hl-jp-l-${cur.link}`} aria-hidden="true"><s /></span>
+              )}
+            </div>
+          );
+        })}
+        <span className={`hl-jp-guest hl-jp-at-${guest || "none"}`} aria-hidden="true">Mr Ade</span>
+      </div>
+    </div>
+  );
+}
 
 const TABS = [
   ["reservations", "Reservations", "Every booking and guest in one calendar.", ["Walk-in and online bookings", "One folio per stay", "WhatsApp confirmations"]],
@@ -396,20 +458,7 @@ export default function HospitalityLandingPage() {
         <section className="hl-wrap hl-sec" id="journey">
           <p className="hl-eyebrow hl-blue">How it connects</p>
           <h2 className="hl-h2 hl-wide">One guest. One journey.</h2>
-          <div className="hl-jrow">
-            <div className="hl-jphoto">
-              <Photo slot="arrival" alt="A guest arriving at the hotel lobby" label="Photo: guest arriving at the lobby (4:5)" className="hl-r45 hl-round-xl hl-jimg" />
-            </div>
-            <ol className="hl-jtiles">
-              {JOURNEY.map(([n, tone, t, p]) => (
-                <li key={n} className={`hl-jt hl-t-${tone}`}>
-                  <span>{n}</span>
-                  <h3>{t}</h3>
-                  <p>{p}</p>
-                </li>
-              ))}
-            </ol>
-          </div>
+          <JourneyPlan />
         </section>
 
         {/* ---------------- GUEST-FACING ---------------- */}
