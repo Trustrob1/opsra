@@ -5,6 +5,7 @@
  * STOCK-3 — where website orders take stock from (the website shows that location's numbers) and the daily
  * low-stock alert switch.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { Globe, MapPin, Star } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -89,7 +90,7 @@ export default function InventorySettings({ onChanged }) {
     } catch (e) { setErr(stockError(e, 'Could not add the location.')) } finally { setBusy('') }
   }
 
-  if (!settings) return err ? <p role="alert" style={{ color: ds.red }}>{err}</p> : <p style={{ color: ds.gray }}>Loading…</p>
+  if (!settings) return err ? <p role="alert" style={{ color: ds.red }}>{err}</p> : <p style={{ color: ds.gray }}><Loading icon="inventory" text="Getting your settings…" /></p>
   const reorderOk = /^\d+$/.test(reorder)
   return (
     <div style={{ display: 'grid', gap: 16, maxWidth: 820 }}>

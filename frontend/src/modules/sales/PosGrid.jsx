@@ -3,6 +3,7 @@
  * POS-1 — the till's product grid: search, big tiles with price and what is left here, tap to add. A product that comes
  * in sizes opens the size sheet (POS-2). Pressing Enter with one match adds it (a barcode scanner types and presses Enter).
  */
+import Loading from '../../components/Loading'
 import { useEffect, useRef, useState } from 'react'
 import { Camera, Search } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -139,7 +140,7 @@ export default function PosGrid({ onAdd, onAddPicks, onProducts, left, detail, i
           )}
         </div>
       )}
-      {rows === null && <div style={{ color: ds.gray }}>Loading products…</div>}
+      {rows === null && <div style={{ color: ds.gray }}><Loading list /></div>}
       {rows && rows.length === 0 && <div style={{ color: ds.gray }}>{cat ? `No ${sub || cat} found.` : 'No products found. Add products in Inventory.'}</div>}
       <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${compact ? 150 : 170}px, 1fr))`, gap: 10 }}>
         {(rows || []).map((p) => {

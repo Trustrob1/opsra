@@ -31,6 +31,7 @@
  *
  * Security: org_id never in payload — Pattern 12.
  */
+import Loading from '../../components/Loading'
 import { useState, useEffect, useCallback } from 'react'
 import { createDemoRequest, listDemos, confirmDemo, logDemoOutcome } from '../../services/leads.service'
 import { ds } from '../../utils/ds'
@@ -130,7 +131,7 @@ export default function DemoScheduler({ leadId, leadName, meetingLabel = 'Demo' 
       )}
 
       {loading && !showRequestForm && (
-        <p style={{ color: ds.gray, fontSize: 13, padding: '16px 0' }}>Loading demos…</p>
+        <p style={{ color: ds.gray, fontSize: 13, padding: '16px 0' }}><Loading list /></p>
       )}
 
       {/* Pending section */}

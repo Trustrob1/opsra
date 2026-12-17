@@ -2,6 +2,7 @@
  * frontend/src/modules/inventory/StockHistory.jsx
  * STOCK-1 — every stock change, newest first: what happened, where, how many, what was left, who did it.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { History } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -37,7 +38,7 @@ export default function StockHistory({ locations }) {
         </select>
       </div>
       {err && <p role="alert" style={{ color: ds.red }}>{err}</p>}
-      {rows === null && <p style={{ color: ds.gray }}>Loading…</p>}
+      {rows === null && <p style={{ color: ds.gray }}><Loading list /></p>}
       {rows && rows.length === 0 && !err && (
         <div style={{ ...card, textAlign: 'center', padding: 36 }}>
           <History size={30} color={ds.teal} />

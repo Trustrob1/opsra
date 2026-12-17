@@ -3,6 +3,7 @@
  * HOSP-2a / DASH-2 — Reservations has three tabs: Today (the desk's work), Rooms (now or calendar, with room blocks) and
  * Bookings (every list of bookings). New booking is the button at the top.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import GuestRequests from './GuestRequests'
 import GuestCalls from './GuestCalls'
@@ -59,7 +60,7 @@ function TodayTab({ property, refreshKey, onOpen, onOpenGroup, onReviewHolds, co
   useEffect(() => { if (b) onUsage(b.in_house, b.units) }, [b, onUsage])
   useEffect(() => { getLateArrivals(property.id).then((x) => { const ids = (x.rows || []).map((r) => r.id); setLateIds(ids); writeScreen(lateName, ids) }).catch(() => {}) }, [property.id, refreshKey, lateName])
   if (err && !b) return <div style={{ padding: 14 }}><div style={errBox} role="alert">{err}</div></div>
-  if (!b) return <div style={{ padding: 18, color: ds.gray }}>Loading…</div>
+  if (!b) return <div style={{ padding: 18, color: ds.gray }}><Loading list /></div>
   return (
     <div>
       <style>{'.rs-alerts{display:grid;gap:12px;padding:12px;border-bottom:1px solid ' + ds.border + '}.rs-alerts:empty{display:none}'}</style>
@@ -163,7 +164,7 @@ export default function ReservationsModule() {
   }, [])
 
   if (err && !overview) return <div style={pad}><div style={errBox} role="alert">{err}</div></div>
-  if (!overview) return <div style={{ ...pad, color: ds.gray }}>Loading…</div>
+  if (!overview) return <div style={{ ...pad, color: ds.gray }}><Loading icon="hotel" text="Opening Reservations…" /></div>
   const property = properties.find((p) => p.id === propertyId)
   if (!property) return <div style={pad}><div style={card}>Set up your property first under Home.</div></div>
 

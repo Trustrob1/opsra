@@ -40,6 +40,7 @@
  *   onActionDone()— called after snooze/reassign (NOT after complete/delete)
  */
 
+import Loading from '../../components/Loading'
 import { useState, useEffect, useCallback } from 'react'
 import { ds } from '../../utils/ds'
 import TaskCard from './TaskCard'
@@ -481,7 +482,7 @@ export default function TaskList({
           borderRadius: '50%', animation: 'spin 0.8s linear infinite',
           margin: '0 auto 12px',
         }} />
-        <p style={{ fontSize: 13 }}>Loading tasks…</p>
+        <p style={{ fontSize: 13 }}><Loading list /></p>
       </div>
     )
   }
@@ -621,7 +622,7 @@ export default function TaskList({
               borderRadius: '50%', animation: 'spin 0.8s linear infinite',
               margin: '0 auto 12px',
             }} />
-            <p style={{ fontSize: 13 }}>Loading archived tasks…</p>
+            <p style={{ fontSize: 13 }}><Loading list /></p>
           </div>
         )}
 

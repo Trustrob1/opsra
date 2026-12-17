@@ -1,4 +1,5 @@
 /** ACCOUNTS-1 — one expense: details, receipt, history, and approve / reject / mark paid / cancel. */
+import Loading from '../../components/Loading'
 import { useEffect, useRef, useState } from 'react'
 import { Ban, Check, Clock, X } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -67,7 +68,7 @@ export default function ExpenseDetail({ id, setup, isMobile, onClose, onChanged 
   return (
     <Panel title={x ? `Expense ${x.code}` : 'Expense'} onClose={onClose} isMobile={isMobile} footer={footer}>
       <ErrorBox>{err}</ErrorBox>
-      {!x && !err && <div style={{ color: ds.gray }}>Loading…</div>}
+      {!x && !err && <div style={{ color: ds.gray }}><Loading icon="bill" text="Getting this expense…" /></div>}
       {x && (
         <>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>

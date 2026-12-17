@@ -4,6 +4,7 @@
  * stock), throw away what is left over or spoiled, and the record of both. Owners and managers also see what it all costs;
  * cooks see no money (the server leaves it out).
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { Plus, Search, Pencil, Trash2, CookingPot, Minus, Calendar, TriangleAlert } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -248,7 +249,7 @@ function History({ property, q, days, phone, setErr, head }) {
   const [seen, setSeen] = useState(`${q}|${days}|${kind}`)
   if (seen !== `${q}|${days}|${kind}`) { setSeen(`${q}|${days}|${kind}`); setPage(1) }
   useEffect(() => { getPrepLog(property.id, days).then(setData).catch((e) => setErr(hospError(e))) }, [property.id, days, setErr])
-  if (!data) return <div style={{ color: ds.gray }}>Loading…</div>
+  if (!data) return <div style={{ color: ds.gray }}><Loading list /></div>
   const rows = historyShown(data.rows, kind, q)
   const now = Math.min(page, Math.max(1, Math.ceil(rows.length / PAGE)))
   const part = rows.slice((now - 1) * PAGE, now * PAGE)
@@ -395,7 +396,7 @@ export default function PrepTab({ property, canManage, setErr, onGoStock, onOpen
           {onOpenMenu && <button type="button" style={outline} onClick={onOpenMenu}>Use it in a dish</button>}
         </div>)}
       {view === 'log' ? <History property={property} q={q} days={days} phone={phone} setErr={setErr} head={phone ? null : head} />
-        : !items ? <div style={{ color: ds.gray }}>Loading…</div> : (
+        : !items ? <div style={{ color: ds.gray }}><Loading list /></div> : (
           <>
             {view === 'items' && makeToday(all).length > 0 && <TodayCard items={makeToday(all)} phone={phone} onMake={(i) => open('make', i, i.make_today.batches)} />}
             {all.length === 0 && canManage ? <PathCard hasIngredients={options.length > 0} count={options.length} phone={phone} onStock={onGoStock} onNew={() => open('new')} /> : null}

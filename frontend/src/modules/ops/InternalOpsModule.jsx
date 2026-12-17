@@ -15,6 +15,7 @@
  * Props:
  *   user — current user object from Zustand auth store
  */
+import Loading from '../../components/Loading'
 import { useState, useEffect, useCallback } from 'react'
 import { AlertTriangle, Flag, Edit, CheckCircle, Construction, CalendarDays, X } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -1040,7 +1041,7 @@ export function IssuesTab({ user, isActive }) {
 
       {/* Table */}
       {loading ? (
-        <p style={{ color: '#5B6270', fontSize: 14, padding: '32px 0' }}>Loading issues…</p>
+        <p style={{ color: '#5B6270', fontSize: 14, padding: '32px 0' }}><Loading list /></p>
       ) : issues.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '64px 32px', color: '#5B6270' }}>
           <div style={{ display:"flex",justifyContent:"center",marginBottom:12 }}><Construction size={40} color={ds.teal} strokeWidth={1.5} /></div>
@@ -1527,7 +1528,7 @@ export function ActivityLogTab({ user, isActive }) {
 
       {/* Log list */}
       {loading ? (
-        <p style={{ color: '#5B6270', fontSize: 14, padding: '32px 0' }}>Loading activity logs…</p>
+        <p style={{ color: '#5B6270', fontSize: 14, padding: '32px 0' }}><Loading list /></p>
       ) : visibleLogs.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '64px 32px', color: '#5B6270' }}>
           <div style={{ display:"flex",justifyContent:"center",marginBottom:12 }}><CalendarDays size={40} color={ds.teal} strokeWidth={1.5} /></div>

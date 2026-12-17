@@ -5,6 +5,7 @@
  * The owner approves or rejects; then the Inventory Manager (or a manager) sends the move or delivers the goods.
  * Goods on a move request are held at the warehouse from the moment it is asked for. The server checks every step.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowRight, CheckCircle2, ClipboardCheck, Truck } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -107,7 +108,7 @@ export default function StockRequests({ onChanged, reloadKey }) {
       </div>
       {note && <div role="status" style={{ ...errBox, background: '#EEF9F1', borderColor: '#BFE5CB', color: '#1A7A40' }}>{note}</div>}
       {err && <div role="alert" style={errBox}>{err}</div>}
-      {!data && <p style={{ color: ds.gray }}>Loading…</p>}
+      {!data && <p style={{ color: ds.gray }}><Loading list /></p>}
       {data && list.length === 0 && !err && (
         <div style={{ ...card, textAlign: 'center', padding: 32 }}>
           {status === 'open' ? <CheckCircle2 size={28} color={ds.teal} /> : <ClipboardCheck size={28} color={ds.teal} />}

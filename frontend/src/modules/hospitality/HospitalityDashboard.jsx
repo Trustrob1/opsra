@@ -3,6 +3,7 @@
  * HOSP-7b / DASH-2 - Home for owners and managers: what needs attention, today in one line, hotel performance, and how full the
  * next 7 days are. The front desk's lists live under Reservations. Today's figures refresh every minute.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { card, lab, btnG, nairaShort } from '../inventory/stockUi'
@@ -70,7 +71,7 @@ export function HospitalityDashboard({ property }) {
   return (
     <div style={{ display: 'grid', gap: 14 }}>
       {err && <div role="alert" style={{ color: '#9B2C2C', fontSize: 14 }}>{err}</div>}
-      {!d && !err && <div style={{ color: ds.gray }}>Loading today…</div>}
+      {!d && !err && <div style={{ color: ds.gray }}><Loading icon="hotel" text="Getting today’s numbers…" /></div>}
       {d && <Attention items={attention(d, money, niceDay)} />}
       {d && (
         <section aria-label="Today" style={{ ...card, padding: '12px 18px', display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'center' }}>

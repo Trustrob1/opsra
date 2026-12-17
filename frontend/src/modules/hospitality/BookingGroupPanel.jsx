@@ -5,6 +5,7 @@
  * BOOKING-FLOW-2: when each guest pays their own room it also shows who has paid, the hold deadline, sends each guest their
  * payment details (WhatsApp, SMS or email opens with the message typed), extends the hold, and releases the rooms nobody paid for.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -116,7 +117,7 @@ export default function BookingGroupPanel({ groupId, propertyId, canAct, onClose
         </div>
         {err && <div style={errBox} role="alert">{err}</div>}
         {ok && <div role="status" style={{ background: '#DDF3E6', color: '#136B3A', borderRadius: 10, padding: '10px 14px', marginBottom: 12, fontSize: 14.5 }}>{ok}</div>}
-        {!g && !err && <div style={{ color: ds.gray }}>Loading…</div>}
+        {!g && !err && <div style={{ color: ds.gray }}><Loading icon="hotel" text="Getting this booking…" /></div>}
         {g && (
           <div style={{ display: 'grid', gap: 12 }}>
             <div style={card}>

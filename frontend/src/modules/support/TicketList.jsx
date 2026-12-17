@@ -8,6 +8,7 @@
  *   - 44px minimum tap targets on all interactive elements
  */
 
+import Loading from '../../components/Loading'
 import { useState, useEffect } from 'react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -185,7 +186,7 @@ export default function TicketList({ onSelectTicket }) {
       {/* ── Mobile: card list ───────────────────────────────────── */}
       {isMobile ? (
         loading ? (
-          <div style={{ textAlign: 'center', padding: '48px', color: ds.gray, fontSize: '13px' }}>Loading tickets…</div>
+          <div style={{ textAlign: 'center', padding: '48px', color: ds.gray, fontSize: '13px' }}><Loading list /></div>
         ) : tickets.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '48px', color: ds.gray, fontSize: '13px' }}>No tickets found for the selected filters.</div>
         ) : (
@@ -194,7 +195,7 @@ export default function TicketList({ onSelectTicket }) {
       ) : (
         /* ── Desktop: table ──────────────────────────────────────── */
         loading ? (
-          <div style={{ textAlign: 'center', padding: '48px', color: ds.gray, fontSize: '13px' }}>Loading tickets…</div>
+          <div style={{ textAlign: 'center', padding: '48px', color: ds.gray, fontSize: '13px' }}><Loading list /></div>
         ) : tickets.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '48px', color: ds.gray, fontSize: '13px' }}>No tickets found for the selected filters.</div>
         ) : (

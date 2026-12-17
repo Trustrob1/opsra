@@ -1,4 +1,5 @@
 /** HR-1 — everyone who works here, with or without a login. */
+import Loading from '../../components/Loading'
 import { useEffect, useState } from 'react'
 import { ChevronRight, Plus, Search } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -58,7 +59,7 @@ export default function StaffList({ setup, filters, setFilters, onOpen, onChange
         <Chips label="Show" options={VIEWS} value={view} counts={data?.counts} onPick={(v) => setFilters((f) => ({ ...f, view: v, offset: 0 }))} />
       </div>
       {err && <div style={{ padding: 14 }}><ErrorBox>{err}</ErrorBox></div>}
-      {!data && !err && <div style={{ padding: 24, color: ds.gray }}>Loading…</div>}
+      {!data && !err && <div style={{ padding: 24, color: ds.gray }}><Loading list /></div>}
 
       {!isMobile && items.length > 0 && (
         <div style={{ overflowX: 'auto' }}>

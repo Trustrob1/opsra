@@ -3,6 +3,7 @@
  * STOCK-4 — approved stock movements: moves out of a warehouse and deliveries from a warehouse, for this week,
  * this month or any dates (by the day they were approved), with a CSV download.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { Download, FileText } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -76,7 +77,7 @@ export default function MoveRecords({ locations }) {
           ))}
         </div>
       )}
-      {!data && ready && !err && <p style={{ color: ds.gray }}>Loading…</p>}
+      {!data && ready && !err && <p style={{ color: ds.gray }}><Loading list /></p>}
       {data && rows.length === 0 && (
         <div style={{ ...card, textAlign: 'center', padding: 32 }}>
           <FileText size={28} color={ds.teal} />

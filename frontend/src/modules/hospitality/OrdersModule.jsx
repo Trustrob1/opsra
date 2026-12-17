@@ -6,6 +6,7 @@
  *   Kitchen: the tickets being worked on, per kitchen or bar, with Start / Ready / Served.
  * Managers, front desk and cashiers take and settle orders; kitchen staff only see tickets and move them on.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { MapPin, Martini, CookingPot, Search, Plus, Send, Banknote, Gift, BedDouble, Printer, Check, ChevronDown, ChevronLeft, Ban, X, Trash2 } from 'lucide-react'
 import { pill } from './tabPill'
@@ -97,7 +98,7 @@ export function OrdersTab({ property, setErr, counts = {}, canManage }) {
         <QuietTabs label="Show" items={CHIPS.map(([id, text]) => [id, text, data?.counts?.[id]])} value={state} onChange={(v) => { setState(v); setPage(1); setCurrent('') }} />
       </div>
       <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
-        {!data ? <div style={{ color: ds.gray, padding: 14 }}>Loading…</div> : items.length === 0 && (
+        {!data ? <div style={{ color: ds.gray, padding: 14 }}><Loading list /></div> : items.length === 0 && (
           <p style={{ color: ds.gray, margin: 0, padding: 14 }}>{find ? 'No open order matches that.' : state !== 'all' ? 'None right now.' : `No open orders${point ? ` at ${point.name}` : ''}. Paid and cancelled orders are in Order history.`}</p>)}
         {items.map((o) => {
           const on = !phone && current === o.id
@@ -191,7 +192,7 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
     try { const r = await fn(); if (r?.lines) setOrder((o) => ({ ...o, ...r })); else await reload(); if (after) after(r); onChanged?.() } catch (e) { setFail(hospError(e)); reload() } finally { setBusy(false) }
   }
   const cats = useMemo(() => [...new Set(menu.map((m) => m.category || 'Other'))], [menu])
-  if (!order) return fail ? <div style={errBox} role="alert">{fail}</div> : <div style={{ color: ds.gray }}>Loading…</div>
+  if (!order) return fail ? <div style={errBox} role="alert">{fail}</div> : <div style={{ color: ds.gray }}><Loading icon="sales" text="Getting this order…" /></div>
   const open = order.status === 'open'
   const needle = q.trim().toLowerCase()
   const shown = menu.filter((m) => (!cat || (m.category || 'Other') === cat) && (!needle || String(m.name).toLowerCase().includes(needle)))
@@ -301,7 +302,7 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
         </div>)}
       {open && panel === 'room' && (
         <div style={section}>
-          {guests === null ? <div style={{ color: ds.gray }}>Loading guests…</div> : guests.length === 0
+          {guests === null ? <div style={{ color: ds.gray }}><Loading list /></div> : guests.length === 0
             ? <div style={{ color: ds.gray }}>No guest is checked in right now, so nothing can be charged to a room.</div>
             : <>
               <div><label style={lab} htmlFor="room-guest">Guest</label>

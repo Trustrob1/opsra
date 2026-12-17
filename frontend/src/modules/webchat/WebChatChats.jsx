@@ -3,6 +3,7 @@
  * The Chats tab: every web chat in the period, newest first, including visitors who never left a contact ("Visitor 4F2A").
  * Read-only. Click a chat to read it (side panel). Chats with a contact also live in Conversations; this is the whole picture.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { getWebchatChats, getWebchatChat, getWebchatSettings } from '../../services/webchat.service'
 import { ds } from '../../utils/ds'
@@ -122,7 +123,7 @@ export default function WebChatChats() {
         </div>
         {err && <p role="alert" style={{ color: '#B42318', fontSize: 13 }}>{err}</p>}
         <div style={card}>
-          {!data && busy && <p style={{ padding: 16, margin: 0, fontSize: 13, color: ds.gray }}>Loading chats…</p>}
+          {!data && busy && <p style={{ padding: 16, margin: 0, fontSize: 13, color: ds.gray }}><Loading list /></p>}
           {data && rows.length === 0 && (
             <p style={{ padding: 16, margin: 0, fontSize: 14, color: ds.gray }}>
               {flt === 'all' ? 'No chats in this period yet. When someone opens your chat link, they appear here.' : 'No chats match this filter.'}

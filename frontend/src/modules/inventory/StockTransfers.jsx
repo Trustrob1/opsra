@@ -8,6 +8,7 @@
  * MOVE-FORM-1 — each line picks the product from a dropdown (then size and units), shows what the From location has
  *   available for it, and blocks sending more than that; Add another product adds a line.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowRight, Plus, Trash2, Truck } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -260,7 +261,7 @@ export default function StockTransfers({ canManage, onChanged, reloadKey }) {
         {chip('in_transit', 'On the way')}{chip('done', 'Arrived')}{chip('cancelled', 'Cancelled')}{chip('', 'All')}
       </div>
       {err && <div role="alert" style={errBox}>{err}</div>}
-      {!list && <p style={{ color: ds.gray }}>Loading…</p>}
+      {!list && <p style={{ color: ds.gray }}><Loading list /></p>}
       {list && list.length === 0 && !err && (
         <div style={{ ...card, textAlign: 'center', padding: 32 }}>
           <Truck size={28} color={ds.teal} />

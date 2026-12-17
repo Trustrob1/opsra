@@ -3,6 +3,7 @@
  * BOOKING-FLOW-2e — Bookings > "Not checked in" (was the Reserved rooms tab): every room that is blocked for a guest who has not checked in, in one list, with where each one stands
  * (overdue, waiting for payment, not fully paid, paid). Release one or several; a reason is always needed. Nothing is released by itself.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { card, btnG, errBox, nairaShort } from '../inventory/stockUi'
@@ -37,7 +38,7 @@ export default function ReservedRooms({ property, canAct, refreshKey, onOpen, on
   useEffect(() => { load() }, [load, refreshKey])
 
   if (err) return <div style={errBox} role="alert">{err}</div>
-  if (!data) return <div style={{ color: ds.gray }}>Loading…</div>
+  if (!data) return <div style={{ color: ds.gray }}><Loading list /></div>
   const c = data.counts || {}
   const rows = (data.rows || []).filter((r) => view === 'all' || r.state === view)
   const toggle = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]))

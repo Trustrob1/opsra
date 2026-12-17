@@ -3,6 +3,7 @@
  * STOCK-2b — draft invoices whose rep asked to take stock from another location. Opening one lets an
  * owner / ops manager / admin approve (the invoice is issued) or reject it.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { CheckCircle2 } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -71,7 +72,7 @@ export default function StockApprovals({ onChanged }) {
           {disc.map((r) => <DiscountCard key={r.id} r={r} onError={setErr} onDone={() => { loadDisc(); load(); onChanged?.() }} />)}
         </div>
       )}
-      {rows === null ? <p style={{ color: ds.gray }}>Loading…</p>
+      {rows === null ? <p style={{ color: ds.gray }}><Loading list /></p>
         : rows.length === 0 && disc.length === 0 ? (
           <div style={{ ...card, textAlign: 'center', color: ds.gray }}>
             <CheckCircle2 size={26} color={ds.teal} />

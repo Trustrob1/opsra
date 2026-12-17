@@ -3,6 +3,7 @@
  * DELIVERY-3 — the delivery report: on time / late, couldn't deliver, by driver and by location,
  * delivery costs against sales, and deliveries whose money is still to collect. CSV download.
  */
+import Loading from '../../components/Loading'
 import { useEffect, useState } from 'react'
 import { Download } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -72,7 +73,7 @@ export default function DeliveryReport({ locationId, isMobile }) {
         <button type="button" style={{ ...btnG, marginLeft: isMobile ? 0 : 'auto' }} disabled={busy || !data} onClick={download}><Download size={16} />{busy ? 'Downloading…' : 'Download (CSV)'}</button>
       </div>
       {err && <div role="alert" style={errBox}>{err}</div>}
-      {!data && !err && <p style={{ color: ds.gray }}>Loading…</p>}
+      {!data && !err && <p style={{ color: ds.gray }}><Loading icon="reports" text="Putting your report together…" /></p>}
       {t && <>
         <p style={{ margin: 0, color: ds.gray, fontSize: 13.5 }}>{niceDate(data.start)} to {niceDate(data.end)}. A delivered trip counts on the day it was delivered; the others on the day they were booked for.</p>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>

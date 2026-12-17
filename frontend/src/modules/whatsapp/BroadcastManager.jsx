@@ -8,6 +8,7 @@
  * Shows: broadcast list table, create form, approve/cancel actions.
  */
 
+import Loading from '../../components/Loading'
 import { useState, useEffect, useCallback } from 'react'
 import { ds } from '../../utils/ds'
 import {
@@ -272,7 +273,7 @@ export default function BroadcastManager() {
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={6} style={S.empty}>Loading…</td></tr>
+              <tr><td colSpan={6} style={S.empty}><Loading list /></td></tr>
             ) : broadcasts.length === 0 ? (
               <tr><td colSpan={6} style={S.empty}>No broadcasts yet.</td></tr>
             ) : broadcasts.map(b => (

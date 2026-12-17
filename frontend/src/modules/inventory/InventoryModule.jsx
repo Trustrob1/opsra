@@ -8,6 +8,7 @@
  * STOCK-4 — Requests tab (stock leaving a warehouse waits for the owner) and Records tab (approved movements by week,
  * month or dates). The Inventory Manager works the stock (receive, adjust, move, deliver); settings stay with managers.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { readScreen, writeScreen } from '../../utils/screenCache'   // SCREEN-SPEED-1
 import { Boxes, PackagePlus, Plus, Search, SlidersHorizontal, Truck } from 'lucide-react'
@@ -202,7 +203,7 @@ export default function InventoryModule() {
           </div>
 
           {err && <p role="alert" style={{ color: ds.red }}>{err}</p>}
-          {!data && <p style={{ color: ds.gray }}>Loading…</p>}
+          {!data && <p style={{ color: ds.gray }}><Loading list /></p>}
           {data && data.items.length === 0 && !err && (
             <div style={{ ...card, textAlign: 'center', padding: 36 }}>
               <Boxes size={30} color={ds.teal} />

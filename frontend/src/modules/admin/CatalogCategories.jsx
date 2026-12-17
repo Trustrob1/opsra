@@ -4,6 +4,7 @@
  * choose which products belong to each. One Save button applies everything.
  * Categories become the Storefront menu, the filter buttons and the breadcrumb.
  */
+import Loading from '../../components/Loading'
 import { useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import * as adminSvc from '../../services/admin.service'
@@ -105,7 +106,7 @@ export default function CatalogCategories({ onSaved }) {
     }
   }
 
-  if (!loaded) return <div style={{ padding: 32, fontFamily: ds.fontDm, color: '#5B6270' }}>Loading…</div>
+  if (!loaded) return <div style={{ padding: 32, fontFamily: ds.fontDm, color: '#5B6270' }}><Loading list /></div>
 
   return (
     <div style={{ padding: '4px 0 40px' }}>

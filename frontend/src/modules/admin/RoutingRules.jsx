@@ -11,6 +11,7 @@
  * The existing full-replace PUT is not used here — individual operations
  * give better UX and avoid accidental data loss.
  */
+import Loading from '../../components/Loading'
 import { useState, useEffect, useCallback } from 'react'
 import { ds } from '../../utils/ds'
 import * as adminSvc from '../../services/admin.service'
@@ -92,7 +93,7 @@ export default function RoutingRules() {
 
   const roleName = (id) => roles.find(r => r.id === id)?.name ?? id ?? '—'
 
-  if (loading) return <div style={{ padding: 32, color: '#5B6270', fontSize: 14 }}>Loading routing rules…</div>
+  if (loading) return <div style={{ padding: 32, color: '#5B6270', fontSize: 14 }}><Loading list /></div>
   if (error)   return <div style={{ padding: 32, color: '#DC2626', fontSize: 14 }}>⚠ {error}</div>
 
   return (

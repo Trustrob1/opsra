@@ -3,6 +3,7 @@
  * HOSP-3f - Rooms and prices > Photos and video: up to 12 photos for the property and 10 for each room type, plus one
  * YouTube or Vimeo link each. The first photo is the cover on the booking page. Managers change things; everyone else sees them.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
@@ -106,7 +107,7 @@ export function ScopedMedia({ property, canManage, typeId, title }) {
   const load = useCallback(() => { getMedia(property.id).then(setData).catch((e) => { if (e?.response?.status === 404) setMissing(true); else setErr(hospError(e)) }) }, [property.id])
   useEffect(() => { load() }, [load])
   if (missing) return null
-  if (!data) return err ? <div style={errBox} role="alert">{err}</div> : <div style={{ color: ds.gray, fontSize: 14 }}>Loading photos…</div>
+  if (!data) return err ? <div style={errBox} role="alert">{err}</div> : <div style={{ color: ds.gray, fontSize: 14 }}><Loading icon="hotel" text="Loading photos…" /></div>
   const scope = typeId ? data.types.find((t) => t.id === typeId) : data.property
   if (!scope) return null
   return (

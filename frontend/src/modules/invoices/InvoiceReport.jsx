@@ -4,6 +4,7 @@
  * methods, quote win rate, the best-paying customers, and 12 months of invoiced vs collected (chart or table).
  * Download CSV gives the period's receipts for the accountant.
  */
+import Loading from '../../components/Loading'
 import { useEffect, useMemo, useState } from 'react'
 import { Download } from 'lucide-react'
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts'
@@ -72,7 +73,7 @@ export default function InvoiceReport() {
         <button type="button" style={disabled(btnG, busy)} disabled={busy} onClick={csv}><Download size={16} />{busy ? 'Preparing…' : 'Receipts CSV'}</button>
       </div>
       {err && <p role="alert" style={{ color: ds.red, margin: 0 }}>{err}</p>}
-      {!data && !err && <p style={{ color: ds.gray }}>Loading…</p>}
+      {!data && !err && <p style={{ color: ds.gray }}><Loading icon="reports" text="Putting your report together…" /></p>}
       {data && (
         <>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>

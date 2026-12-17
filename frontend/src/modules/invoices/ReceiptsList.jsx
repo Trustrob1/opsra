@@ -3,6 +3,7 @@
  * INV-4 — the Receipts tab: every receipt the business has given (against an invoice, paid online, or a sale with no
  * invoice), and New receipt for a sale that never had an invoice.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { Plus, Search, ReceiptText } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -50,7 +51,7 @@ export default function ReceiptsList({ isAdmin, onChanged }) {
       {note && <p role="status" style={{ color: ds.tealDark, margin: 0 }}>{note}</p>}
 
       {err && <p role="alert" style={{ color: ds.red, margin: 0 }}>{err}</p>}
-      {rows === null && <p style={{ color: ds.gray }}>Loading…</p>}
+      {rows === null && <p style={{ color: ds.gray }}><Loading list /></p>}
       {rows && rows.length === 0 && !err && (
         <div style={{ ...card, textAlign: 'center', padding: 36 }}>
           <ReceiptText size={30} color={ds.teal} />

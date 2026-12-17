@@ -5,6 +5,7 @@
  * HOSP-6b adds Orders (take an order, send it, pay or charge to a room) and Kitchen (tickets). Managers, front desk and cashiers take
  * orders; kitchen staff see tickets. Managers change the menu and tables; managers and the storekeeper add stock.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { readScreen, writeScreen } from '../../utils/screenCache'   // SCREEN-SPEED-1
 import { Settings, Lock, UtensilsCrossed, MapPin, Table2, ShoppingBag, History, ChefHat, Package, BarChart3, CookingPot } from 'lucide-react'
@@ -50,7 +51,7 @@ function TablesTab({ property, canManage, setErr }) {
   const load = useCallback(() => { getTables(property.id, true).then((x) => { setRows(x); writeScreen(`rb-tables:${property.id}`, x) }).catch((e) => setErr(hospError(e))) }, [property.id, setErr])
   useEffect(() => { load() }, [load])
   const run = async (fn, done) => { setBusy(true); setErr(''); try { await fn(); if (done) done(); load() } catch (e) { setErr(hospError(e)) } finally { setBusy(false) } }
-  if (!rows) return <div style={{ color: ds.gray }}>Loading…</div>
+  if (!rows) return <div style={{ color: ds.gray }}><Loading list /></div>
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       {canManage && (

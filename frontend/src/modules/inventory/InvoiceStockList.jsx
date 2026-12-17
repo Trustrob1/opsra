@@ -6,6 +6,7 @@
  * "Deliver" marks goods delivered (approved, showroom or the owner's own). The Inventory Manager can't open invoices,
  * so for that role every row opens the delivery panel instead.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { Truck, Clock } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -118,7 +119,7 @@ export default function InvoiceStockList({ kind, locations, onChanged }) {
       </div>
       {err && <div role="alert" style={errBox}>{err}</div>}
       {done && <div role="status" style={{ ...errBox, background: '#EEF9F1', borderColor: '#BFE5CB', color: '#1A7A40' }}>{done}</div>}
-      {rows === null ? <p style={{ color: ds.gray }}>Loading…</p>
+      {rows === null ? <p style={{ color: ds.gray }}><Loading list /></p>
         : rows.length === 0 ? (
           <div style={{ ...card, textAlign: 'center', color: ds.gray }}>
             <Icon size={26} color={ds.teal} />

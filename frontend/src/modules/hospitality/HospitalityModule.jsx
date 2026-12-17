@@ -3,6 +3,7 @@
  * HOSP-1 / DASH-2 — Home of a hotel / shortlet business (owners and managers): the dashboard, with Setup behind one button.
  * A business with no property yet (and no finished set-up) is taken to the set-up wizard.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { Settings, Hotel, Globe, CreditCard, SlidersHorizontal, ChevronLeft, Plus } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -51,7 +52,7 @@ export default function HospitalityModule() {
   useEffect(() => { load() }, [load])
 
   if (err && !overview) return <div style={pad}><div style={errBox} role="alert">{err}</div></div>
-  if (!overview) return <div style={{ ...pad, color: ds.gray }}>Loading…</div>
+  if (!overview) return <div style={{ ...pad, color: ds.gray }}><Loading icon="hotel" text="Opening your hotel…" /></div>
 
   const canManage = !!overview.can_manage
   const property = properties.find((p) => p.id === propertyId) || null

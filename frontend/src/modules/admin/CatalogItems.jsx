@@ -4,6 +4,7 @@
  * Pattern 33: client-side search — no ILIKE.
  * Pattern 51: full rewrite only — never sed.
  */
+import Loading from '../../components/Loading'
 import { useState, useEffect, useRef } from 'react'
 import { ds } from '../../utils/ds'
 import * as adminSvc from '../../services/admin.service'
@@ -136,7 +137,7 @@ export default function CatalogItems({ onManageCategories, intent }) {
   }
 
   if (loading) return (
-    <div style={{ padding: 40, textAlign: 'center', color: '#5B6270', fontSize: 14 }}>Loading catalog items…</div>
+    <div style={{ padding: 40, textAlign: 'center', color: '#5B6270', fontSize: 14 }}><Loading list /></div>
   )
 
   return (

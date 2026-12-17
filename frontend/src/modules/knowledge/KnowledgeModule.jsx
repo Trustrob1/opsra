@@ -3,6 +3,7 @@
  * Add a file (PDF, Word, text) or type answers -> see a preview -> "Start using this". Nothing is used by the bot until then.
  * WA-AUTO-4c: websites and Google Docs update themselves weekly; "Not answered" lists what customers asked that the bot could not answer.
  */
+import Loading from '../../components/Loading'
 import { useEffect, useRef, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { listKnowledge, addKnowledgeFile, addKnowledgeText, addKnowledgeWebsite, addKnowledgeGdoc, getKnowledgeSource, activateKnowledge, removeKnowledge, refreshKnowledge, setKnowledgeAutoRefresh, listKnowledgeGaps, answerKnowledgeGap, dismissKnowledgeGap, getKnowledgeCatalog, knowledgeError } from '../../services/knowledge.service'
@@ -161,7 +162,7 @@ export default function KnowledgeModule() {
 
       <div style={card}>
         <h2 style={{ fontSize: 16, margin: '0 0 10px', color: ds.dark }}>In your library</h2>
-        {items === null && <p style={{ color: ds.gray, fontSize: 13.5 }}>Loading…</p>}
+        {items === null && <p style={{ color: ds.gray, fontSize: 13.5 }}><Loading list /></p>}
         {items && items.length === 0 && <p style={{ color: ds.gray, fontSize: 13.5, margin: 0 }}>Nothing added yet.</p>}
         {(items || []).map((s) => (
           <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 0', borderTop: `1px solid ${ds.border}`, flexWrap: 'wrap' }}>

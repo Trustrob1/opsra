@@ -21,6 +21,7 @@
  *   user — current user object from Zustand auth store
  */
 
+import Loading from '../../components/Loading'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { ClipboardList, Handshake, CheckSquare, BarChart2, CalendarDays, AlertTriangle, Zap, Flag, Edit, Trash2, Check, X, FileText, Clock, TrendingUp } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -1968,7 +1969,7 @@ function DailyProgressSection({ contractorId, kpiTargets }) {
 
       {expanded && (
         <div style={{ marginTop: 12 }}>
-          {loading && <div style={{ fontSize: 13, color: '#5B6270' }}>Loading…</div>}
+          {loading && <div style={{ fontSize: 13, color: '#5B6270' }}><Loading list /></div>}
           {!loading && summary && summary.kpi_summaries.map(kpi => (
             <div key={kpi.kpi_key} style={{ marginBottom: 20, padding: '14px 16px', background: '#f6fafb', borderRadius: 10, border: '1px solid #e8edf1' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>

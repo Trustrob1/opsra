@@ -3,6 +3,7 @@
  * INV-2 — the Invoices page: money owed at a glance, every quote and invoice, and (admin) the invoice settings.
  * Shown to every product mode (full, WhatsApp-only, web-chat-only).
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { readScreen, writeScreen } from '../../utils/screenCache'   // SCREEN-SPEED-2
 import { Plus, Search, FileText } from 'lucide-react'
@@ -125,7 +126,7 @@ export default function InvoicesModule() {
           </div>
 
           {err && <p role="alert" style={{ color: ds.red }}>{err}</p>}
-          {rows === null && <p style={{ color: ds.gray }}>Loading…</p>}
+          {rows === null && <p style={{ color: ds.gray }}><Loading list /></p>}
           {rows && rows.length === 0 && !err && (
             <div style={{ ...card, textAlign: 'center', padding: 36 }}>
               <FileText size={30} color={ds.teal} />

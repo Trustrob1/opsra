@@ -15,6 +15,7 @@
  * Pattern 50: all API calls via growth.service.js (axios + _h()).
  * Pattern 51: full rewrite required for any future edit — never sed.
  */
+import Loading from '../../components/Loading'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { ds } from '../../utils/ds'
 import * as growthSvc from '../../services/growth.service'
@@ -674,7 +675,7 @@ function SalesHistory({ refreshTick }) {
 
   return (
     <SectionCard title={`Sales History${total ? ` (${total})` : ''}`}>
-      {loading && <p style={{ fontSize: 13, color: '#5B6270' }}>Loading…</p>}
+      {loading && <p style={{ fontSize: 13, color: '#5B6270' }}><Loading list /></p>}
       {!loading && items.length === 0 && (
         <div style={{ textAlign: 'center', padding: '32px 0', color: '#5B6270', fontSize: 14 }}>No sales logged yet.</div>
       )}

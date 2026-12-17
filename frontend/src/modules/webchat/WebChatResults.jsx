@@ -4,6 +4,7 @@
  * biggest drop marked, sources ranked with bars, a Goals menu (what counts as a win, start counting from now), and the old chat / AI-cost
  * numbers under "More detail". Same data as before (GET /webchat/analytics); nothing new is stored.
  */
+import Loading from '../../components/Loading'
 import { useEffect, useMemo, useState } from 'react'
 import { getWebchatAnalytics, getWebchatSettings, getWebchatProducts, saveWebchatSettings } from '../../services/webchat.service'
 import { ds } from '../../utils/ds'
@@ -110,7 +111,7 @@ export default function WebChatResults() {
       </div>
 
       {err && <p style={{ ...small, color: ds.red }}>{err}</p>}
-      {!an && !err && <p style={small}>Loading…</p>}
+      {!an && !err && <p style={small}><Loading icon="chat" text="Loading results…" /></p>}
       {an && (
         <>
           <div style={card}>

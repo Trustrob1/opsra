@@ -3,6 +3,7 @@
  * REPORTS-4a — Accounts › Reports: End of day, Sales, Money and Customers. Totals on top, one sheet below with
  * sections; every line opens its own records. The server builds the sheet (routers/accounts_reports.py).
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, Calendar, ChevronDown, ChevronLeft, ChevronRight, Download, FileText, Printer, Search, Share2 } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -323,7 +324,7 @@ export default function ReportsView({ setup, isMobile, segment }) {
       </div>
 
       <ErrorBox>{err}</ErrorBox>
-      {!sheet && !err && <div style={{ color: ds.gray, padding: 12 }}>Loading…</div>}
+      {!sheet && !err && <div style={{ color: ds.gray, padding: 12 }}><Loading icon="reports" text="Working out your figures…" /></div>}
 
       {sheet && (
         <div style={{ width: '100%', maxWidth: 1040, margin: '0 auto', display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 12 }}>

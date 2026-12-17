@@ -3,6 +3,7 @@
  * STOCK-1 — one product + size: numbers per location, its recent history, and (managers) cost price, reorder level
  * and SKU, plus shortcuts to Receive and Adjust for it.
  */
+import Loading from '../../components/Loading'
 import { useEffect, useState } from 'react'
 import { Camera, Package } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -106,7 +107,7 @@ export default function StockItemPanel({ row, locations, canManage, canPrice, on
       )}
 
       <div style={{ fontWeight: 700, color: ds.dark, marginBottom: 8 }}>Recent changes</div>
-      {moves === null && <p style={{ color: ds.gray }}>Loading…</p>}
+      {moves === null && <p style={{ color: ds.gray }}><Loading list /></p>}
       {moves && moves.length === 0 && <p style={{ color: ds.gray }}>No changes yet.</p>}
       {moves && moves.length > 0 && (
         <div style={{ display: 'grid', gap: 8 }}>

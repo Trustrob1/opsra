@@ -29,6 +29,7 @@
  *
  * Pattern 51: full rewrite if editing this file — never partial sed.
  */
+import Loading from '../../components/Loading'
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { Trophy, ChevronDown, ChevronUp } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -237,7 +238,7 @@ export default function CommissionsTab({ user, isActive }) {
       </div>
 
       {loading ? (
-        <p style={{ color: '#5B6270', fontSize: 14 }}>Loading…</p>
+        <p style={{ color: '#5B6270', fontSize: 14 }}><Loading list /></p>
       ) : (
         <>
           <div style={{ display: 'flex', gap: 12, marginBottom: 20 }}>

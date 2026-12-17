@@ -4,6 +4,7 @@
  * same-day online bookings, when kitchen and bar stock is deducted, and the optional guest-ID switches.
  * The business decides every one of these; defaults are filled in.
  */
+import Loading from '../../components/Loading'
 import { useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
@@ -53,7 +54,7 @@ export default function HospitalitySettings({ property, canManage }) {
     return () => { live = false }
   }, [property.id])
 
-  if (!f) return err ? <div style={errBox} role="alert">{err}</div> : <div style={{ padding: 24, color: ds.gray }}>Loading…</div>
+  if (!f) return err ? <div style={errBox} role="alert">{err}</div> : <div style={{ padding: 24, color: ds.gray }}><Loading icon="hotel" text="Getting your settings…" /></div>
 
   const set = (k, v) => { setF((x) => ({ ...x, [k]: v })); setMsg('') }
   const setLine = (i, k, v) => set('charge_lines', f.charge_lines.map((c, j) => (j === i ? { ...c, [k]: v } : c)))

@@ -3,6 +3,7 @@
  * POS-1 — Restaurant & Bar › Setup › Sales points: each place the hotel sells from, where its drinks and food are made
  * (the main bar / kitchen, or its own with its own stock place), who may sell there, and where room orders are made.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { MapPin, Martini, CookingPot, Plus, Pencil, X } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -109,7 +110,7 @@ export default function SalesPoints({ property, setErr, onPrices }) {
     getLocations().then((r) => setLocations((r?.locations || []).filter((l) => l.is_active !== false))).catch(() => setLocations([]))
     getMenu(property.id, true).then(setMenu).catch(() => setMenu([]))
   }, [property.id])
-  if (!data) return <div style={{ color: ds.gray }}>Loading…</div>
+  if (!data) return <div style={{ color: ds.gray }}><Loading list /></div>
   const priced = (id) => menu.filter((m) => m.section_prices?.[id]).length
   const placeName = (id) => locations.find((l) => l.id === id)?.name
   const own = (p, key) => p[key] === 'own'

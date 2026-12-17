@@ -5,6 +5,7 @@
  * Role types are expandable. Add / edit / remove KPI per role type.
  * Changes apply to new targets only — existing targets are never retroactively modified.
  */
+import Loading from '../../components/Loading'
 import { useState, useEffect, useCallback } from 'react'
 import { getKpiTemplates, createKpiTemplate, updateKpiTemplate, deleteKpiTemplate } from '../../services/performance.service'
 import { ds } from '../../utils/ds'
@@ -160,7 +161,7 @@ export default function KpiTemplateManager() {
         </p>
       </div>
 
-      {loading && <div style={{ textAlign: 'center', padding: 40, color: '#5B6270', fontSize: 13 }}>Loading templates…</div>}
+      {loading && <div style={{ textAlign: 'center', padding: 40, color: '#5B6270', fontSize: 13 }}><Loading list /></div>}
       {error   && <div style={{ background: '#fee2e2', borderRadius: 8, padding: '10px 14px', color: '#991b1b', fontSize: 13, marginBottom: 16 }}>⚠ {error}</div>}
 
       {!loading && ROLE_TEMPLATES.map(role => {

@@ -17,6 +17,7 @@
  *   F2 — org_id never in any payload; server derives from JWT.
  *   Backend enforces role guards — frontend buttons are UX-only hints.
  */
+import Loading from '../../components/Loading'
 import { useState, useEffect, useCallback } from 'react'
 import { ds } from '../../utils/ds'
 import { getSubscription, updateSubscription, cancelSubscription } from '../../services/renewal.service'
@@ -298,7 +299,7 @@ function LoadingState() {
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: 240 }}>
       <div style={{ textAlign: 'center' }}>
         <div style={{ width: 36, height: 36, border: `4px solid rgba(0,140,160,0.2)`, borderTopColor: ds.teal, borderRadius: '50%', animation: 'spin 0.9s linear infinite', margin: '0 auto 12px' }} />
-        <p style={{ fontSize: 13, color: ds.gray }}>Loading subscription…</p>
+        <p style={{ fontSize: 13, color: ds.gray }}><Loading icon="invoices" text="Loading subscription…" /></p>
       </div>
     </div>
   )

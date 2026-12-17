@@ -3,6 +3,7 @@
  * HOSP-8a - "Rooms and guests": every room as a card (status, guest, stay, balance). Tap a room to see who is in it and open the booking.
  * Reads GET /hospitality/properties/{id}/board. A guest still checked in after the departure date is marked overdue.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { QuietTabs } from './toolbarUi'
@@ -100,7 +101,7 @@ export default function RoomsBoard({ property, canAct, canManage, initialFilter 
   const canClean = !hkOpen && (canAct || canManage)
   useEffect(() => { if (b) onUsage?.(b.rooms.filter(inRoom).length, b.rooms.length) }, [b, onUsage])
   if (err && !b) return <div style={{ padding: 14 }}><div style={errBox} role="alert">{err}</div></div>
-  if (!b) return <div style={{ padding: 18, color: ds.gray }}>Loading…</div>
+  if (!b) return <div style={{ padding: 18, color: ds.gray }}><Loading list /></div>
   const counts = { ...b.counts, occupied: b.rooms.filter(inRoom).length, owing: b.owing.count }
   const rooms = b.rooms.filter((r) => keep(r, f))
   const chosen = b.rooms.find((r) => r.unit_id === sel) || (phone ? null : rooms[0] || b.rooms[0])     // a phone opens a room only when tapped

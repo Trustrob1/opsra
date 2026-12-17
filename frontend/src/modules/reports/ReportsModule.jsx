@@ -17,6 +17,7 @@
  *   user — current user object from Zustand auth store
  */
 
+import Loading from '../../components/Loading'
 import { TrendingUp, DollarSign, User, Users, MessageSquare, Heart, AlertTriangle, Radio, X, Edit, ClipboardList, BarChart2, Calendar, Filter, Lock, RefreshCw, Target, Ticket, CheckSquare } from 'lucide-react'
 import { useState, useEffect, useRef } from 'react'
 import { readScreen, writeScreen } from '../../utils/screenCache'   // SCREEN-SPEED-2
@@ -935,7 +936,7 @@ function ScheduleModal({ open, onClose, defaultSections }) {
           Active Schedules {schedules.length > 0 && `(${schedules.length})`}
         </h3>
         {loadingList ? (
-          <p style={{ fontSize: 13, color: '#9CA3AF' }}>Loading…</p>
+          <p style={{ fontSize: 13, color: '#9CA3AF' }}><Loading icon="reports" text="Putting your report together…" /></p>
         ) : schedules.length === 0 ? (
           <p style={{ fontSize: 13, color: '#9CA3AF' }}>No scheduled reports yet.</p>
         ) : (

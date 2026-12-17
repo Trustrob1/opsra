@@ -5,6 +5,7 @@
  * Cleaners start, tick and finish a room (on a phone: CleanerPhone.jsx); front desk marks rooms dirty; supervisors and managers approve, send back,
  * mark clean, take a room out of sale and resolve reports. The server decides; the buttons just follow it.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { readScreen, writeScreen } from '../../utils/screenCache'   // SCREEN-SPEED-1
 import { Settings, Boxes, BedDouble } from 'lucide-react'
@@ -240,7 +241,7 @@ function SuppliesTab({ property, setErr, onChanged }) {
     setBusy(true); setErr(''); setMsg('')
     try { await fn(); done(); load(); if (onChanged) onChanged() } catch (e) { setErr(hospError(e)) } finally { setBusy(false) }
   }
-  if (!data) return <div style={{ color: ds.gray }}>Loading…</div>
+  if (!data) return <div style={{ color: ds.gray }}><Loading list /></div>
   if (!data.location_id) return <div style={card}><p style={{ margin: 0, color: ds.dark }}>Choose where cleaning supplies are kept first: Home › Setup › Hotel settings › Housekeeping › Cleaning supplies come from.</p></div>
   return (
     <div style={{ display: 'grid', gap: 12 }}>
@@ -429,7 +430,7 @@ export default function HousekeepingModule() {
               onClick={() => { setView(k); setFlash('') }}>{v}</button>))}
         </div>)}
 
-      {tab === 'rooms' && (!board ? <div style={{ color: ds.gray }}>Loading…</div> : showMine ? (
+      {tab === 'rooms' && (!board ? <div style={{ color: ds.gray }}><Loading list /></div> : showMine ? (
         <>
           {flash && <div role="status" style={{ background: '#E3F5E9', color: '#1F6F43', borderRadius: 12, padding: '10px 14px', fontSize: 14, marginBottom: 12 }}>{flash}</div>}
           {(doneToday > 0 || toDo > 0) && <div style={{ color: ds.gray, fontSize: 14, marginBottom: 10 }}>{doneToday} of {doneToday + toDo} done today</div>}

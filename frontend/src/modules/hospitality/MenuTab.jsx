@@ -3,6 +3,7 @@
  * Restaurant & Bar > Menu (HOSP-6a, moved out of RestaurantModule). KITCHEN-1: one table with what each plate costs to cook,
  * what you make on it and the cost as a share of the price (owners and managers only), with search, filters and pages.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { readScreen, writeScreen } from '../../utils/screenCache'   // SCREEN-SPEED-1
 import { Plus, Search, ChevronDown, ChevronUp } from 'lucide-react'
@@ -139,7 +140,7 @@ export default function MenuTab({ property, canManage, setErr }) {
     getStockItems(property.id).then((r) => setOptions(r.filter((i) => i.kind !== 'consumable'))).catch(() => {})
   }, [property.id, setErr])
   useEffect(() => { load() }, [load])
-  if (!menu) return <div style={{ color: ds.gray }}>Loading…</div>
+  if (!menu) return <div style={{ color: ds.gray }}><Loading list /></div>
   if (edit) return <MenuForm key={edit.id || 'new'} property={property} item={edit === 'new' ? null : edit} options={options} setErr={setErr} onCancel={() => setEdit(null)} onDone={() => { setEdit(null); load() }} />
   const hide = (m) => updateMenuItem(m.id, { is_active: !m.is_active }).then(load).catch((e) => setErr(hospError(e)))
   const money = canManage

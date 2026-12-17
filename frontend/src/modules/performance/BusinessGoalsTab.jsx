@@ -5,6 +5,7 @@
  * Owner / ops_manager can set, edit, and remove org-level goals.
  * Live progress computed by the backend from existing data.
  */
+import Loading from '../../components/Loading'
 import { useState, useEffect, useCallback } from 'react'
 import {
   getBusinessGoals,
@@ -226,7 +227,7 @@ export default function BusinessGoalsTab() {
         />
       )}
 
-      {loading && <div style={{ textAlign: 'center', padding: 40, color: '#5B6270', fontSize: 13 }}>Loading goals…</div>}
+      {loading && <div style={{ textAlign: 'center', padding: 40, color: '#5B6270', fontSize: 13 }}><Loading list /></div>}
       {error   && <div style={{ background: '#fee2e2', borderRadius: 8, padding: '10px 14px', color: '#991b1b', fontSize: 13, marginBottom: 16 }}>⚠ {error}</div>}
 
       {!loading && goals.length === 0 && !showForm && (

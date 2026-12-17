@@ -3,6 +3,7 @@
  * POS stage 2: where is the order for? Table tiles (free, ready, not sent...), checked-in rooms for delivery, or no table.
  * A free one starts an order, a busy one opens it. Used by the order taker's screen and by "New order".
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { Plus, Search } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -49,7 +50,7 @@ export default function TablePicker({ property, point, info, preferRooms, phone,
         <Search size={16} aria-hidden="true" color={ds.gray} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)' }} />
         <input aria-label={rooms ? 'Find a room or guest' : 'Find a table'} placeholder={rooms ? 'Room or guest' : 'Find a table'} value={q} maxLength={60} onChange={(e) => setQ(e.target.value)} style={{ ...inp, width: '100%', minHeight: 44, boxSizing: 'border-box', paddingLeft: 36 }} />
       </div>
-      {!floor ? <div style={{ color: ds.gray }}>Loading…</div> : rooms ? (
+      {!floor ? <div style={{ color: ds.gray }}><Loading list /></div> : rooms ? (
         <div style={{ display: 'grid', gap: 8 }}>
           {guests.length === 0 && <p style={{ color: ds.gray, margin: 0 }}>{needle ? 'No checked-in guest matches that.' : 'No guest is checked in right now.'}</p>}
           {guests.map((g) => (

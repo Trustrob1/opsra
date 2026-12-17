@@ -9,6 +9,7 @@
  * M01-4 addition: Sending Mode section (full_approval / review_window / auto_send)
  * M01-7 addition: Demo Offer Setting toggle (qualification_demo_offer_enabled)
  */
+import Loading from '../../components/Loading'
 import { useState, useEffect } from 'react'
 import { ds } from '../../utils/ds'
 import * as adminSvc from '../../services/admin.service'
@@ -215,7 +216,7 @@ export default function QualificationBot() {
     },
   }
 
-  if (loading) return <p style={{ fontSize: 13, color: ds.gray, padding: 8 }}>Loading…</p>
+  if (loading) return <p style={{ fontSize: 13, color: ds.gray, padding: 8 }}><Loading icon="admin" text="Getting your settings…" /></p>
 
   if (!config) return (
     <p style={{ fontSize: 13, color: '#e53e3e', padding: 8 }}>

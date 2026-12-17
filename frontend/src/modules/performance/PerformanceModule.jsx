@@ -10,6 +10,7 @@
  * Pattern 26 — mount-and-hide tabs (never conditional render).
  * Pattern 56 — authStore: user id at user?.id, roles at user?.roles?.template.
  */
+import Loading from '../../components/Loading'
 import { useState, useEffect } from 'react'
 import { Link, X, Check, Lock, Unlock, AlertTriangle, Lightbulb, BarChart2, TrendingUp } from 'lucide-react'
 import useAuthStore from '../../store/authStore'
@@ -132,7 +133,7 @@ function OwnerDashboardDrawer({ onClose }) {
 
         <div style={{ padding: '20px 24px', flex: 1 }}>
           {loading && (
-            <div style={{ textAlign: 'center', padding: 40, color: '#9ca3af', fontSize: 13 }}>Loading…</div>
+            <div style={{ textAlign: 'center', padding: 40, color: '#9ca3af', fontSize: 13 }}><Loading icon="reports" text="Getting performance…" /></div>
           )}
 
           {!loading && (

@@ -1,4 +1,5 @@
 /** HR-4 — salary advances. Only the owner and managers get this tab (the server checks too). */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { ChevronDown, ChevronRight, Download, Plus, Search } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -265,7 +266,7 @@ export default function AdvancesTab({ team }) {
             <div>Person</div><div style={{ textAlign: 'right' }}>Advance</div><div style={{ textAlign: 'right' }}>Paid back</div><div style={{ textAlign: 'right' }}>Left</div><div style={{ textAlign: 'right' }}>This month</div><div />
           </div>
         )}
-        {data?.view !== view && !err && <Empty>Loading…</Empty>}
+        {data?.view !== view && !err && <Empty><Loading list /></Empty>}
         {items.map((a) => {
           const on = openId === a.id
           const [tag, tone] = advanceTag(a, month)

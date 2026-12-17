@@ -4,6 +4,7 @@
  * HR people see everything; a department head sees Today, Roster, Time off, Attendance and Handover for their own department.
  * (Departments & Teams moved here from Admin.)
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { readMemory, writeMemory } from '../../utils/screenCache'   // SCREEN-SPEED-2
 import { ArrowLeftRight, Banknote, Boxes, CalendarDays, Clock, House, Sun, UsersRound, Users } from 'lucide-react'
@@ -46,7 +47,7 @@ export default function HrModule() {
   }, [load, fail])
 
   const wrap = (children) => <div style={{ padding: 'clamp(12px, 2.5vw, 28px)', display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 14, fontFamily: ds.fontDm, color: ds.dark, alignContent: 'start' }}>{children}</div>
-  const loading = wrap(err ? <ErrorBox>{err}</ErrorBox> : <div style={{ color: ds.gray }}>Loading…</div>)
+  const loading = wrap(err ? <ErrorBox>{err}</ErrorBox> : <div style={{ color: ds.gray }}><Loading icon="hr" text="Opening HR…" /></div>)
   if (!who) return loading
   if (!who.manage && !who.head_of.length) return wrap(<div style={{ ...card, color: ds.gray }}>You don’t have access to HR.</div>)
   if (!team || (who.manage && !setup)) return loading

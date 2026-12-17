@@ -1,4 +1,5 @@
 /** ACCOUNTS-2 — one supplier bill: approve or reject, record a payment (in full or part), cancel. */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { Check, ReceiptText, X } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -51,7 +52,7 @@ export default function BillDetail({ id, setup, isMobile, onClose, onChanged }) 
       </>
     }>
       <ErrorBox>{err}</ErrorBox>
-      {!b && !err && <div style={{ color: ds.gray }}>Loading…</div>}
+      {!b && !err && <div style={{ color: ds.gray }}><Loading icon="bill" text="Getting this bill…" /></div>}
       {b && (
         <>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 10 }}>

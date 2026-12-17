@@ -4,6 +4,7 @@
  * and put products into them. All optional: a product with no category works exactly as before. Independent of the Catalog
  * and the storefront, so a business that only uses Opsra for stock and sales can organise its goods here.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -117,7 +118,7 @@ export default function ProductCategories({ onChanged }) {
           <button type="button" style={btnP} onClick={() => setEdit({ parent_id: null, name: '' })}><Plus size={16} />New category</button>
         </div>
         {form(null)}
-        {tree === null && <div style={{ color: ds.gray }}>Loading…</div>}
+        {tree === null && <div style={{ color: ds.gray }}><Loading list /></div>}
         {tree && tree.length === 0 && !edit && <div style={{ color: ds.gray, padding: '8px 0' }}>No categories yet. Add one to start, or skip this and add products without any.</div>}
         {(tree || []).map((c) => (
           <div key={c.id}>
@@ -134,7 +135,7 @@ export default function ProductCategories({ onChanged }) {
           <div style={{ color: ds.gray, fontSize: 13.5 }}>Tick the products, choose where they go, then apply. Choose “No category” to take them out.</div>
         </div>
         <input style={inp} aria-label="Search products" placeholder="Search products or categories" value={q} maxLength={100} onChange={(e) => setQ(e.target.value)} />
-        {items === null && <div style={{ color: ds.gray }}>Loading products…</div>}
+        {items === null && <div style={{ color: ds.gray }}><Loading list /></div>}
         {items && items.length === 0 && <div style={{ color: ds.gray }}>No products yet. Use Add product on the Stock tab.</div>}
         {shown.length > 0 && (
           <div style={{ maxHeight: 340, overflowY: 'auto', border: `1px solid ${ds.border}`, borderRadius: 10 }}>

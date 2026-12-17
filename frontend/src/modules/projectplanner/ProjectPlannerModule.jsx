@@ -1,3 +1,4 @@
+import Loading from '../../components/Loading'
 import { useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -251,7 +252,7 @@ export default function ProjectPlannerModule() {
       {error && <ErrorBanner message={error} onDismiss={() => setError('')} />}
 
       {loading ? (
-        <p style={{ fontFamily: ds.fontDm, fontSize: 14, color: ds.gray }}>Loading…</p>
+        <p style={{ fontFamily: ds.fontDm, fontSize: 14, color: ds.gray }}><Loading icon="tasks" text="Opening your plan…" /></p>
       ) : (
         <div>
           {PHASES.map(phase => {

@@ -3,6 +3,7 @@
  * REPORT-1 — the inventory report (owners and admins): stock now per product + size, value at cost, running low,
  * paid orders waiting delivery and stock moves in the period, for one location or all, with PDF / CSV downloads.
  */
+import Loading from '../../components/Loading'
 import { useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { getInventoryReport, downloadInventoryReport, stockError } from '../../services/inventory.service'
@@ -42,7 +43,7 @@ export default function InventoryReport({ locations }) {
         <DownloadButtons onDownload={(format) => downloadInventoryReport(params, format)} />
       </div>
       {err && <p role="alert" style={{ color: ds.red, margin: 0 }}>{err}</p>}
-      {!data && !err && <p style={{ color: ds.gray }}>Loading…</p>}
+      {!data && !err && <p style={{ color: ds.gray }}><Loading icon="reports" text="Putting your report together…" /></p>}
       {data && <>
         <Tiles tiles={[['Products and sizes', units(s.lines)], ['Units on hand', units(s.units_on_hand)],
           ['Value at cost', naira(s.stock_value)], ['Running low', units(s.low)]]} />

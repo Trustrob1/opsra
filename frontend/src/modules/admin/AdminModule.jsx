@@ -28,6 +28,7 @@
  *
  * Pattern 51: full rewrite only — never sed.
  */
+import Loading from '../../components/Loading'
 import { useState, useEffect } from 'react'
 import {
   Users, Shield, GitBranch, Plug, Smartphone,
@@ -528,7 +529,7 @@ export default function AdminModule({ user, waOnly = false, chatOnly = false }) 
                 onOpenSettings={() => changeCatalogTab('catalog-config')}
               />
             ) : (
-              <div style={{ padding: 32, textAlign: 'center', color: '#5B6270', fontSize: 14 }}>Loading…</div>
+              <div style={{ padding: 32, textAlign: 'center', color: '#5B6270', fontSize: 14 }}><Loading list /></div>
             ))}
             <div style={{ display: activeCatalogTab === 'catalog-config' ? 'block' : 'none' }}><CatalogConfig /></div>
             <div style={{ display: activeCatalogTab === 'catalog-items'  ? 'block' : 'none' }}><CatalogItems key={catalogItemsKey} intent={itemsIntent} onManageCategories={() => changeCatalogTab('catalog-categories')} /></div>

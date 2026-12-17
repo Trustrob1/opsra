@@ -4,6 +4,7 @@
  * rooms, then holds about to end. Each card shows the same facts in the same places (who, rooms, dates, payment progress, deadline) and
  * offers the one action that fits where the group stands. Tap the card to open it.
  */
+import Loading from '../../components/Loading'
 import { useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { card, btnP, btnG, errBox, nairaShort } from '../inventory/stockUi'
@@ -49,7 +50,7 @@ export default function GroupsList({ property, refreshKey, initialView = 'open',
         {VIEWS.map(([k, l]) => <button key={k} type="button" aria-pressed={view === k} style={pill(view === k)} onClick={() => setView(k)}>{l}{data ? ` · ${k === 'all' ? c.all : c[k]}` : ''}</button>)}
       </div>
       {err && <div style={errBox} role="alert">{err}</div>}
-      {!data && !err && <div style={{ color: ds.gray }}>Loading…</div>}
+      {!data && !err && <div style={{ color: ds.gray }}><Loading list /></div>}
       {data && data.groups.length === 0 && <div style={{ ...card, color: ds.gray }}>{empty}</div>}
       {data && data.groups.map((g) => {
         const [tone, label] = LOOK[g.status] || LOOK.open

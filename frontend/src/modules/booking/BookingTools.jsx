@@ -5,6 +5,7 @@
  *   <BookingRowActions> Reschedule / Cancel for one booking
  * Times are shown in the organisation's timezone.
  */
+import Loading from '../../components/Loading'
 import { useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import SlotPicker, { fmtFull } from './SlotPicker'
@@ -57,7 +58,7 @@ export function SlotModal({ title, serviceId, tz, confirmLabel, onPick, onClose 
 
   return (
     <Modal title={title} onClose={onClose}>
-      {slots === null ? <p style={{ color: ds.gray }}>Loading open times…</p> : <SlotPicker slots={slots} tz={zone} value={picked} onChange={setPicked} />}
+      {slots === null ? <p style={{ color: ds.gray }}><Loading icon="booking" text="Loading open times…" /></p> : <SlotPicker slots={slots} tz={zone} value={picked} onChange={setPicked} />}
       <p className="bk-tz">Times shown in {zone}</p>
       {err && <p className="bk-err" role="alert">{err}</p>}
       <div className="bk-actions">

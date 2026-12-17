@@ -18,6 +18,7 @@
  * All colours from ds.js — no hardcoded hex.
  */
 
+import Loading from '../../components/Loading'
 import { useState, useEffect, useCallback } from 'react'
 import { ds } from '../../utils/ds'
 import { getCustomerAttentionSummary } from '../../services/customers.service'
@@ -305,7 +306,7 @@ export default function CustomerList({ onSelectCustomer }) {
             {loading ? (
               <tr>
                 <td colSpan={6} style={S.empty}>
-                  <span style={{ color: ds.teal }}>Loading customers…</span>
+                  <span style={{ color: ds.teal }}><Loading list /></span>
                 </td>
               </tr>
             ) : customers.length === 0 ? (

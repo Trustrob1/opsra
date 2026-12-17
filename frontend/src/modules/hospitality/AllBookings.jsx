@@ -3,6 +3,7 @@
  * REPORT-2 — Reservations > Bookings: the table of bookings. BOOKINGS-FILTER-1: BookingsTab reads and filters; this only
  * draws the rows, with what each booking owes. On a phone each booking is a short card.
  */
+import Loading from '../../components/Loading'
 import { ArrowDown, ArrowUp, ChevronRight } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -36,7 +37,7 @@ const cols = { display: 'grid', gridTemplateColumns: 'minmax(0,1.7fr) minmax(0,1
 
 export default function AllBookings({ rows, dir = 1, onSort, onOpen, onOpenGroup, empty, onClear }) {
   const phone = useIsMobile()
-  if (!rows) return <div style={{ padding: 18, color: ds.gray }}>Loading…</div>
+  if (!rows) return <div style={{ padding: 18, color: ds.gray }}><Loading list /></div>
   if (!rows.length) return (
     <div style={{ padding: '28px 16px', textAlign: 'center', color: ds.gray }}>
       {empty}{onClear && <div style={{ marginTop: 10 }}><button type="button" style={{ ...btnG, minHeight: 38 }} onClick={onClear}>Clear filters</button></div>}

@@ -45,6 +45,7 @@
  *
  * Pattern 51: full rewrite if editing this file — never partial sed.
  */
+import Loading from '../../components/Loading'
 import { useState, useEffect } from 'react'
 import {
   UploadCloud, RotateCcw, CheckCircle2, AlertTriangle, Loader2, Table2,
@@ -399,7 +400,7 @@ function SheetsSyncCard() {
   if (loadingConfig) {
     return (
       <div style={CARD}>
-        <p style={{ fontSize: 13, color: '#5B6270' }}>Loading region config…</p>
+        <p style={{ fontSize: 13, color: '#5B6270' }}><Loading icon="ops" text="Loading region config…" /></p>
       </div>
     )
   }

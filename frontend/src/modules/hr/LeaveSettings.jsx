@@ -1,4 +1,5 @@
 /** HR-2 — leave types, rules and public holidays. */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -56,7 +57,7 @@ export default function LeaveSettings({ onBack }) {
       <button type="button" style={{ ...btnG, minHeight: 36, justifySelf: 'start' }} onClick={onBack}><ArrowLeft size={15} />Time off</button>
       <ErrorBox>{err}</ErrorBox>
       <div style={{ background: ds.mint, color: ds.tealDark, borderRadius: 10, padding: '9px 12px', fontSize: 13.5, fontWeight: 600 }}>These are starting suggestions. Change them to match your own policy and the law that applies to you.</div>
-      {!data ? !err && <div style={{ color: ds.gray }}>Loading…</div> : <>
+      {!data ? !err && <div style={{ color: ds.gray }}><Loading icon="hr" text="Getting leave settings…" /></div> : <>
         <Section title="Leave types and days allowed" action={<button type="button" style={{ ...btnP, minHeight: 34 }} onClick={() => setForm({})}><Plus size={15} />Add leave type</button>}>
           {data.types.map((t) => (
             <Row key={t.id}>

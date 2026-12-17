@@ -2,6 +2,7 @@
 // CREDITS-3 — superadmin view of the credits system: per-business wallets with the metering switch,
 // adjustments and refunds (a written reason is required), the margin report, and the reconcile check.
 // Rendered inside HealthDashboard (same superadmin login).
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from "react";
 import {
   getCreditOrgs, getCreditMargin, getCreditReconcile, setCreditMetering, adjustCredit,
@@ -116,7 +117,7 @@ function Businesses() {
     try { await setCreditMetering(o.org_id, next); await load(); } catch (e) { setError(errText(e)); } finally { setBusyId(""); }
   };
 
-  if (!orgs && !error) return <div style={{ color: "#5B6270", fontSize: 13 }}>Loading…</div>;
+  if (!orgs && !error) return <div style={{ color: "#5B6270", fontSize: 13 }}><Loading icon="admin" text="Getting credits…" /></div>;
   return (
     <div style={card}>
       {error && <div role="alert" style={{ color: "#ef4444", fontSize: 12, marginBottom: 8 }}>{error}</div>}
@@ -167,7 +168,7 @@ function Margin() {
         {[7, 30, 90, 365].map((d) => <button key={d} type="button" style={btn(days === d)} onClick={() => setDays(d)}>{d === 365 ? "1 year" : `${d} days`}</button>)}
       </div>
       {error && <div role="alert" style={{ color: "#ef4444", fontSize: 12 }}>{error}</div>}
-      {!data && !error && <div style={{ color: "#5B6270", fontSize: 13 }}>Loading…</div>}
+      {!data && !error && <div style={{ color: "#5B6270", fontSize: 13 }}><Loading icon="admin" text="Getting credits…" /></div>}
       {data && (
         <>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 10, marginBottom: 14 }}>

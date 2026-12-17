@@ -3,6 +3,7 @@
  * HOSP-9d - Restaurant & Bar > Order history (was All orders). POS-2: a table, a page at a time, grouped by day, with the count and total of
  * everything that matches the filters, and a download of the same. Tap an order to open it beside the list.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Search, Download, X } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -124,7 +125,7 @@ export default function OrderHistory({ property, setErr }) {
           </Drop>)}
         <button type="button" style={{ ...outline(false), opacity: saving || !data?.total ? 0.5 : 1 }} disabled={saving || !data?.total} onClick={download}><Download size={14} aria-hidden="true" />{saving ? 'Preparing…' : 'Download'}</button>
       </div>
-      {!data ? <div style={{ color: ds.gray }}>Loading…</div> : (
+      {!data ? <div style={{ color: ds.gray }}><Loading list /></div> : (
         <ListFrame height={phone ? null : 'max(420px, calc(100dvh - 230px))'}>
           {!phone && <div style={headRow(GRID)}><span>No.</span><span>Time</span><span>Where</span><span>Items</span><span>Taken by</span><span>Status</span><span style={{ textAlign: 'right' }}>Total</span></div>}
           <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>

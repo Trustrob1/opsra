@@ -5,6 +5,7 @@
  * logged_by is always derived server-side from JWT — never sent in payload (Pattern 12).
  */
 
+import Loading from '../../components/Loading'
 import { useState, useEffect, useCallback } from 'react'
 import { ds } from '../../utils/ds'
 import { createInteractionLog, listInteractionLogs } from '../../services/support.service'
@@ -258,7 +259,7 @@ export default function InteractionLogPanel({ defaultCustomerId, defaultLeadId, 
         {listError && <div style={{ color: '#C0392B', fontSize: '13px', marginBottom: '10px' }}>{listError}</div>}
 
         {loadingLogs ? (
-          <div style={{ textAlign: 'center', padding: '32px', color: ds.gray, fontSize: '13px' }}>Loading logs…</div>
+          <div style={{ textAlign: 'center', padding: '32px', color: ds.gray, fontSize: '13px' }}><Loading list /></div>
         ) : logs.length === 0 ? (
           <div style={{ textAlign: 'center', padding: '40px', color: ds.gray, fontSize: '13px', background: 'white', border: `1px solid ${ds.border}`, borderRadius: '14px' }}>
             No interaction logs yet. Log your first interaction.

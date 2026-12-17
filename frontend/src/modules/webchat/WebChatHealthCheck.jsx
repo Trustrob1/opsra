@@ -4,6 +4,7 @@
  * newest first, with score, priority and where the follow-up emails are. Click one to see every answer and the fixes
  * that were emailed. Read-only. Owner, operations manager and admin only (the server checks again).
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { getAssessments, getAssessment } from '../../services/webchat.service'
 import { ds } from '../../utils/ds'
@@ -142,7 +143,7 @@ export default function WebChatHealthCheck({ onOpenLead }) {
         </div>
         {err && <p role="alert" style={{ color: '#B42318', fontSize: 13 }}>{err}</p>}
         <div style={card}>
-          {!data && busy && <p style={{ padding: 16, margin: 0, fontSize: 13, color: ds.gray }}>Loading results…</p>}
+          {!data && busy && <p style={{ padding: 16, margin: 0, fontSize: 13, color: ds.gray }}><Loading icon="chat" text="Loading results…" /></p>}
           {data && rows.length === 0 && (
             <p style={{ padding: 16, margin: 0, fontSize: 14, color: ds.gray }}>
               {flt === 'all' ? 'No one has taken your Business Health Check in this period yet. Results appear here as soon as someone finishes it.' : 'No results match this filter.'}

@@ -11,6 +11,7 @@
  *
  * Totals shown while typing are a preview; the server works out the real ones on every save.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { X, Plus, Trash2, Download, Search, Package, CheckCircle2, XCircle, FileText, Ban, Sparkles, Pencil } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -305,7 +306,7 @@ export default function InvoiceEditor({ docId: startId = null, initial = null, o
 
         <div ref={bodyRef} style={{ flex: 1, overflowY: 'auto', padding: isMobile ? 16 : 22 }}>
           {err && <div role="alert" style={{ background: '#FFF5F5', border: '1px solid #F5C2C2', color: '#9B2C2C', borderRadius: 10, padding: '10px 14px', marginBottom: 14, fontSize: 14 }}>{err}</div>}
-          {!form && !err && <p style={{ color: ds.gray }}>Loading…</p>}
+          {!form && !err && <p style={{ color: ds.gray }}><Loading icon="invoices" text="Getting this document…" /></p>}
           {form && editable && doc?.stock_approval === 'rejected' && (
             <div role="status" style={{ background: '#FFF5F5', border: '1px solid #F5C2C2', color: '#9B2C2C', borderRadius: 10, padding: '10px 14px', marginBottom: 14, fontSize: 14 }}>
               Taking stock from another location was not approved{doc.stock_decision_note ? `: ${doc.stock_decision_note}` : '.'} Change the invoice and issue it again.
@@ -603,7 +604,7 @@ export function ProductPicker({ onPick }) {   // SALE-1: also used by Make a sal
         <button type="button" style={btnG} onClick={() => { setOpen(false); setQ('') }}>Done</button>
       </div>
       <div style={{ maxHeight: 220, overflowY: 'auto', marginTop: 8 }}>
-        {rows === null && <p style={{ color: ds.gray, fontSize: 14, margin: 6 }}>Loading…</p>}
+        {rows === null && <p style={{ color: ds.gray, fontSize: 14, margin: 6 }}><Loading list /></p>}
         {rows && rows.length === 0 && <p style={{ color: ds.gray, fontSize: 14, margin: 6 }}>No products found. Type the line yourself with Custom item.</p>}
         {rows && rows.map((p) => (
           <button key={p.id} type="button" onClick={() => onPick(p)}

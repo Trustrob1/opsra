@@ -1,4 +1,5 @@
 /** HR-3 — a department's handovers day by day, what is still open, and its checklist. */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { ChevronDown, ChevronLeft, ChevronRight, ListChecks, Plus, Trash2 } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -90,7 +91,7 @@ export default function HandoverTab({ team, start }) {
       <ErrorBox>{err}</ErrorBox>
       <div style={{ display: 'grid', gap: 14, gridTemplateColumns: isMobile ? 'minmax(0,1fr)' : 'minmax(0,1.5fr) minmax(0,1fr)', alignItems: 'start' }}>
         <Section title="Handovers">
-          {!data && !err && <Empty>Loading…</Empty>}
+          {!data && !err && <Empty><Loading list /></Empty>}
           {data && !data.on && <Empty>This department is not asked for a handover. Turn it on under Checklist.</Empty>}
           {data?.handovers.map((h, i) => {
             const key = h.id || `s${h.shift_id}`

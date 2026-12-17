@@ -10,6 +10,7 @@
  * Also added AI Behaviour column to article table.
  */
 
+import Loading from '../../components/Loading'
 import { useState, useEffect, useCallback } from 'react'
 import { ds } from '../../utils/ds'
 import {
@@ -429,7 +430,7 @@ export default function KBManager({ user, externalTick = 0 }) {
       {listError && <div style={{ color: '#C0392B', marginBottom: '12px', fontSize: '13px' }}>{listError}</div>}
 
       {loading ? (
-        <div style={{ textAlign: 'center', padding: '48px', color: ds.gray, fontSize: '13px' }}>Loading articles...</div>
+        <div style={{ textAlign: 'center', padding: '48px', color: ds.gray, fontSize: '13px' }}><Loading list /></div>
       ) : articles.length === 0 ? (
         <div style={{ textAlign: 'center', padding: '48px', color: ds.gray, fontSize: '13px' }}>
           No articles found. {catFilter ? 'Try a different category or ' : ''}Create your first KB article.

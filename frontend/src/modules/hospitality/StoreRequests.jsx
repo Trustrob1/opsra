@@ -7,6 +7,7 @@
  *   StoreReport     what was asked, given and declined (with Excel)
  * Phone: cards and a bottom sheet. Laptop: tables and a side panel. Giving moves the stock at once; nobody approves.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { X, Download, Search } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -67,7 +68,7 @@ export function AskDialog({ property, place: first, canBoth, preset, onClose, on
       <Fail text={fail} />
       {canBoth && <div role="tablist" style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
         {['kitchen', 'bar'].map((p) => <button key={p} type="button" role="tab" aria-selected={place === p} style={pill(place === p)} onClick={() => switchPlace(p)}>{PLACE[p]}</button>)}</div>}
-      {!items && !fail ? <div style={{ color: ds.gray }}>Loading…</div> : (
+      {!items && !fail ? <div style={{ color: ds.gray }}><Loading list /></div> : (
         <div style={{ display: 'grid', gap: 10 }}>
           {rows.map((r, n) => {
             const it = find(r.product_id)
@@ -114,7 +115,7 @@ export function MyRequests({ property, setErr, reload = 0 }) {
   const phone = useIsMobile()
   const [d, setD] = useState(null)
   useEffect(() => { getStoreRequests(property.id, 'mine').then(setD).catch((e) => setErr(hospError(e))) }, [property.id, reload, setErr])
-  if (!d) return <div style={{ color: ds.gray }}>Loading…</div>
+  if (!d) return <div style={{ color: ds.gray }}><Loading list /></div>
   if (d.items.length === 0) return <div style={{ ...card, color: ds.gray }}>You have not asked the store for anything yet.</div>
   if (phone) {
     return (
@@ -206,7 +207,7 @@ export function StoreRequestsTab({ property, setErr, onCount }) {
       <div role="tablist" style={{ display: 'flex', gap: 6 }}>
         {[['open', `Open${d?.waiting ? ` (${d.waiting})` : ''}`], ['all', 'Recent']].map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={scope === k} style={pill(scope === k)} onClick={() => { setScope(k); setPick(null); setMsg('') }}>{l}</button>)}</div>
       {msg && <div role="status" style={{ color: ds.tealDark, fontSize: 14 }}>{msg}</div>}
-      {!d ? <div style={{ color: ds.gray }}>Loading…</div> : (
+      {!d ? <div style={{ color: ds.gray }}><Loading list /></div> : (
         <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
           <div style={{ flex: 1, minWidth: 0 }}>
             {list.length === 0 && <div style={{ ...card, color: ds.gray }}>{scope === 'open' ? 'Nothing is waiting. The kitchen and the bar ask here.' : 'Nothing in the last two weeks.'}</div>}
@@ -266,7 +267,7 @@ export function StoreReport({ property, setErr }) {
           <input aria-label="Find an item or a person" placeholder="Find an item or a person" value={q} maxLength={60} onChange={(e) => setQ(e.target.value)} style={{ ...inp, width: '100%', minHeight: 38, boxSizing: 'border-box', paddingLeft: 36 }} /></div>
         <button type="button" style={disabled({ ...small, minHeight: 40 }, busy || !d)} disabled={busy || !d} onClick={download}><Download size={15} aria-hidden="true" />Download as Excel</button>
       </div>
-      {!d ? <div style={{ color: ds.gray }}>Loading…</div> : (
+      {!d ? <div style={{ color: ds.gray }}><Loading list /></div> : (
         <>
           <div style={{ display: 'grid', gridTemplateColumns: `repeat(${phone ? 2 : 4}, 1fr)`, gap: 10 }}>
             {[['Asked', t.asked], ['Given', t.given], ['Declined', t.declined], ['Waiting', t.waiting]].map(([l, n]) => (

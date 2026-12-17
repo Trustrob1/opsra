@@ -52,6 +52,7 @@
  *   - CSV import can land leads in any stage, so it refreshes-and-merges every column.
  *   - The old single-fetch useLeads({}, 3000) hook is no longer used by this component.
  */
+import Loading from '../../components/Loading'
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react'
 import {
   LayoutGrid, List, Calendar, Leaf, Upload, Plus,
@@ -243,7 +244,7 @@ function LeadListView({ filterScore, filterSource, filterSearch, onOpenLead, pip
             <button key={s.key} onClick={() => setFilterStage(filterStage === s.key ? '' : s.key)} style={{ padding: '6px 12px', borderRadius: 20, border: `1.5px solid ${filterStage === s.key ? ds.teal : ds.border}`, background: filterStage === s.key ? ds.mint : 'white', color: filterStage === s.key ? ds.teal : ds.gray, fontSize: 11, fontWeight: 600, fontFamily: ds.fontSyne, cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 }}>{s.label}</button>
           ))}
         </div>
-        {loading && <p style={{ textAlign: 'center', color: ds.gray, fontSize: 13, padding: '20px 0' }}>Loading…</p>}
+        {loading && <p style={{ textAlign: 'center', color: ds.gray, fontSize: 13, padding: '20px 0' }}><Loading list /></p>}
         {error   && <p style={{ color: ds.red, fontSize: 13 }}>{error}</p>}
         {!loading && rawLeads.map(lead => (
           <MobileLeadCard key={lead.id} lead={lead} onOpenLead={onOpenLead} pipelineStages={pipelineStages} attention={attentionMap[lead.id] ?? null} demoEnabled={demoEnabled} />
@@ -274,7 +275,7 @@ function LeadListView({ filterScore, filterSource, filterSearch, onOpenLead, pip
           </thead>
           <tbody>
             {loading && (
-              <tr><td colSpan={8} style={{ textAlign: 'center', padding: '32px', color: ds.gray }}>Loading…</td></tr>
+              <tr><td colSpan={8} style={{ textAlign: 'center', padding: '32px', color: ds.gray }}><Loading list /></td></tr>
             )}
             {!loading && rawLeads.length === 0 && (
               <tr><td colSpan={8} style={{ textAlign: 'center', padding: '32px', color: ds.gray }}>No leads found.</td></tr>

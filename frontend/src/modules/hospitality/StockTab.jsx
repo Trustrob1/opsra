@@ -3,6 +3,7 @@
  * Restaurant & Bar > Stock. POS-2: one table, 25 to a page, with quiet filters; adding, receiving, moving, editing, archiving
  * and "where it went" open in a window. Kitchen ingredients and bar drinks only (housekeeping supplies live in Housekeeping).
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { readScreen, writeScreen } from '../../utils/screenCache'   // SCREEN-SPEED-1
 import { Plus, Search, Pencil, Archive, RotateCcw, History, ArrowRightLeft, ArrowDownUp, MapPin } from 'lucide-react'
@@ -303,7 +304,7 @@ export default function StockTab({ property, canStock, canAsk = false, setErr })
       {point && <div style={{ color: ds.gray, fontSize: 13.5 }}>What {point.name} keeps itself. Move stock here from the main bar or kitchen, or add a delivery straight to it.</div>}
       {missing.length > 0 && <div style={{ color: '#9A4B00', fontSize: 14 }}>Choose the {missing.join(' and ')} stock place in Home › Setup › Hotel settings to see and add stock there.</div>}
       {view === 'active' && !at && <ExpiryPanel property={property} canStock={canStock} setErr={setErr} refreshKey={bump} onChanged={load} />}
-      {!items ? <div style={{ color: ds.gray }}>Loading…</div> : (
+      {!items ? <div style={{ color: ds.gray }}><Loading list /></div> : (
         <ListFrame height={phone ? null : 'max(420px, calc(100dvh - 230px))'}>
           {!phone && <div style={headRow(grid)}><span>Item</span><span>Type</span><span>In stock</span>{costs && <><span style={{ textAlign: 'right' }}>Average cost</span><span style={{ textAlign: 'right' }}>Worth</span></>}<span /></div>}
           <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>

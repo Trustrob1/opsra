@@ -1,4 +1,5 @@
 /** HR-2 — a person's own shifts, time off and requests. */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -32,7 +33,7 @@ export default function MyWork() {
   const act = (p) => { setErr(''); p.then(again).catch((e) => { setErr(hrError(e)); again() }) }
 
   const wrap = (children) => <div style={{ padding: 'clamp(12px, 2.5vw, 28px)', display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 14, fontFamily: ds.fontDm, color: ds.dark, alignContent: 'start' }}>{children}</div>
-  if (!data) return wrap(err ? <ErrorBox>{err}</ErrorBox> : <div style={{ color: ds.gray }}>Loading…</div>)
+  if (!data) return wrap(err ? <ErrorBox>{err}</ErrorBox> : <div style={{ color: ds.gray }}><Loading icon="hr" text="Getting your work…" /></div>)
   if (!data.staff) return wrap(<div style={{ ...card, color: ds.gray }}>You don’t have a staff record yet. Ask HR to add you.</div>)
 
   const [label, hours] = box(data.now.cell, data.now.leave)

@@ -3,6 +3,7 @@
  * HOSP-7c / REPORT-2 - Reports > Hotel performance (managers): the main figures against the period before, room revenue by day,
  * where the money and the bookings came from, top sellers, and stock and cleaning. Download as PDF or email it.
  */
+import Loading from '../../components/Loading'
 import { useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -139,7 +140,7 @@ export default function HotelReport({ property }) {
       </div>
       {err && <div style={errBox} role="alert">{err}</div>}
       {note && <div role="status" style={{ color: '#17714A', fontSize: 14 }}>{note}</div>}
-      {!d ? (!err && <div style={{ color: ds.gray }}>Loading…</div>) : (
+      {!d ? (!err && <div style={{ color: ds.gray }}><Loading icon="reports" text="Putting your report together…" /></div>) : (
         <>
           <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fit, minmax(${isMobile ? 150 : 210}px, 1fr))`, gap: 12 }}>
             <Kpi label="Total revenue" value={money(d.revenue.total_kobo)} delta={p && change(d.revenue.total_kobo, p.revenue.total_kobo)} note={vs} />

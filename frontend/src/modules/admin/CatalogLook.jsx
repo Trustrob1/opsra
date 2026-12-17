@@ -6,6 +6,7 @@
  * STOREFRONT-2: the logo (both looks) and the Storefront banner photo are uploaded here and saved straight away;
  * the banner headline and text save with the rest of the look.
  */
+import Loading from '../../components/Loading'
 import { useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import * as adminSvc from '../../services/admin.service'
@@ -141,7 +142,7 @@ export default function CatalogLook() {
     }
   }
 
-  if (!loaded) return <div style={{ padding: 32, fontFamily: ds.fontDm, color: '#5B6270' }}>Loading…</div>
+  if (!loaded) return <div style={{ padding: 32, fontFamily: ds.fontDm, color: '#5B6270' }}><Loading icon="admin" text="Getting your settings…" /></div>
 
   const isStore = look.template === 'storefront'
 

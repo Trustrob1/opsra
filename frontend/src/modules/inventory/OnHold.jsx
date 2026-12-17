@@ -4,6 +4,7 @@
  * on the count but can't be sold, with the reason (paid to deliver, unpaid invoice, move waiting for the owner) and
  * stock on the way. The check line proves the records add up to the stock totals. CSV download.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Download, PauseCircle } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -122,7 +123,7 @@ export default function OnHold({ locations = [], filter = null, reason: startRea
       </div>
       {data?.scope === 'own' && <p style={{ margin: 0, color: ds.gray, fontSize: 13.5 }}>Showing your own sales only.</p>}
       {err && <div role="alert" style={errBox}>{err}</div>}
-      {data === null ? <p style={{ color: ds.gray }}>Loading…</p>
+      {data === null ? <p style={{ color: ds.gray }}><Loading list /></p>
         : rows.length === 0 ? (
           <div style={{ ...card, textAlign: 'center', color: ds.gray }}><PauseCircle size={26} color={ds.teal} />
             <p style={{ margin: '8px 0 0' }}>Nothing on hold{reason ? ' for this reason' : ''}. Everything on the count is available to sell.</p></div>

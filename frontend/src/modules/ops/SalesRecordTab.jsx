@@ -58,6 +58,7 @@
  *
  * Pattern 51: full rewrite if editing this file — never partial sed.
  */
+import Loading from '../../components/Loading'
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -624,7 +625,7 @@ export default function SalesRecordTab({ isActive }) {
       {error && <p style={{ color: '#DC2626', fontSize: 13, marginBottom: 14 }}>{error}</p>}
 
       {loading && summary.length === 0 ? (
-        <p style={{ color: '#5B6270', fontSize: 14 }}>Loading…</p>
+        <p style={{ color: '#5B6270', fontSize: 14 }}><Loading list /></p>
       ) : (
         <>
           <div style={{ display: 'flex', gap: 12, marginBottom: 16 }}>

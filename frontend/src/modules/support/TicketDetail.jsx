@@ -15,6 +15,7 @@
  *   closed    → Reopen
  */
 
+import Loading from '../../components/Loading'
 import { useState, useEffect, useCallback } from 'react'
 import { ds } from '../../utils/ds'
 import {
@@ -297,7 +298,7 @@ export default function TicketDetail({ ticketId, onBack, onUpdated, onKBArticleP
     }
   }
 
-  if (loading) return <div style={{ padding: '48px', textAlign: 'center', color: ds.gray }}>Loading ticket…</div>
+  if (loading) return <div style={{ padding: '48px', textAlign: 'center', color: ds.gray }}><Loading icon="support" text="Loading ticket…" /></div>
   if (error)   return <div style={{ padding: '24px', color: '#C0392B' }}>{error}</div>
   if (!ticket) return null
 
@@ -380,7 +381,7 @@ export default function TicketDetail({ ticketId, onBack, onUpdated, onKBArticleP
         {tasksOpen && (
           <div style={{ marginTop: '14px' }}>
             {tasksLoading && (
-              <div style={{ fontSize: '13px', color: ds.gray, padding: '8px 0' }}>Loading tasks…</div>
+              <div style={{ fontSize: '13px', color: ds.gray, padding: '8px 0' }}><Loading list rows={2} /></div>
             )}
             {!tasksLoading && tasks.length === 0 && (
               <div style={{ fontSize: '13px', color: ds.gray, padding: '8px 0' }}>

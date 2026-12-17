@@ -3,6 +3,7 @@
  * HOSP-5b - Restaurant & Bar > Stock reports: what the stock is worth, what was wasted, and stocktakes (bar count, kitchen count).
  * Also TrailPanel, the "where it went" view for one item (opened from Stock). Money fields are only present for managers.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { pill } from './tabPill'
@@ -33,7 +34,7 @@ function Table({ head, rows }) {
 function ValueTab({ property, setErr }) {
   const [d, setD] = useState(null)
   useEffect(() => { getStockValue(property.id).then(setD).catch((e) => setErr(hospError(e))) }, [property.id, setErr])
-  if (!d) return <div style={{ color: ds.gray }}>Loading…</div>
+  if (!d) return <div style={{ color: ds.gray }}><Loading icon="reports" text="Putting your report together…" /></div>
   const money = d.total !== undefined
   return (
     <div style={{ display: 'grid', gap: 12 }}>
@@ -57,7 +58,7 @@ function WastageTab({ property, setErr }) {
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>{[[7, '7 days'], [30, '30 days'], [90, '90 days']].map(([n, l]) => <button key={n} type="button" style={pill(days === n)} onClick={() => { setD(null); setDays(n) }}>{l}</button>)}</div>
-      {!d ? <div style={{ color: ds.gray }}>Loading…</div> : d.events === 0 ? <div style={{ ...card, color: ds.gray }}>Nothing was wasted, damaged, expired or lost in the last {d.days} days.</div> : (
+      {!d ? <div style={{ color: ds.gray }}><Loading icon="reports" text="Putting your report together…" /></div> : d.events === 0 ? <div style={{ ...card, color: ds.gray }}>Nothing was wasted, damaged, expired or lost in the last {d.days} days.</div> : (
         <>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             {money && <Stat label="Lost to wastage" value={nairaShort(d.total)} note={`${d.events} time${d.events === 1 ? '' : 's'} in ${d.days} days`} />}
@@ -85,7 +86,7 @@ function ReconTab({ property, setErr }) {
     <div style={{ display: 'grid', gap: 12 }}>
       <div style={{ color: ds.gray, fontSize: 14 }}>For each day: what orders explain against what really left the shelf. Stock taken out by hand with no reason, or found short at a count, shows as unexplained.</div>
       <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>{[[0, 'Today'], [1, 'Yesterday'], [2, '2 days ago'], [3, '3 days ago'], [6, '6 days ago']].map(([k, l]) => <button key={k} type="button" style={pill(n === k)} onClick={() => { setD(null); setN(k) }}>{l}</button>)}</div>
-      {!d ? <div style={{ color: ds.gray }}>Loading…</div> : d.places.length === 0 && d.no_recipe.length === 0 ? <div style={{ ...card, color: ds.gray }}>No stock moved on this day.</div> : (
+      {!d ? <div style={{ color: ds.gray }}><Loading icon="reports" text="Putting your report together…" /></div> : d.places.length === 0 && d.no_recipe.length === 0 ? <div style={{ ...card, color: ds.gray }}>No stock moved on this day.</div> : (
         <>
           {d.places.map((p) => (
             <div key={p.kind} style={card}>
@@ -113,7 +114,7 @@ function CountSheet({ property, id, setErr, onClose }) {
   const [sure, setSure] = useState(false)
   const load = useCallback(() => getStocktake(property.id, id).then(setC).catch((e) => setErr(hospError(e))), [property.id, id, setErr])
   useEffect(() => { load() }, [load])
-  if (!c) return <div style={{ color: ds.gray }}>Loading…</div>
+  if (!c) return <div style={{ color: ds.gray }}><Loading icon="reports" text="Putting your report together…" /></div>
   const open = c.status === 'open'
   const money = c.short_value !== undefined
   const run = async (fn) => { setBusy(true); setErr(''); try { setC(await fn()); setVals({}) } catch (e) { setErr(hospError(e)) } finally { setBusy(false) } }
@@ -175,7 +176,7 @@ function StocktakeTab({ property, setErr }) {
   useEffect(() => { load() }, [load])
   const begin = async (kind, pointId) => { setBusy(true); setErr(''); try { const c = await startStocktake(property.id, kind, pointId); setOpenId(c.id); load() } catch (e) { setErr(hospError(e)) } finally { setBusy(false) } }
   if (openId) return <CountSheet key={openId} property={property} id={openId} setErr={setErr} onClose={() => { setOpenId(''); load() }} />
-  if (!list) return <div style={{ color: ds.gray }}>Loading…</div>
+  if (!list) return <div style={{ color: ds.gray }}><Loading icon="reports" text="Putting your report together…" /></div>
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       <div style={{ ...card, display: 'grid', gap: 8 }}>
@@ -223,7 +224,7 @@ export function TrailPanel({ property, item, setErr, onClose }) {
         <span style={{ display: 'flex', gap: 6 }}>{[[30, '30 days'], [90, '90 days']].map(([n, l]) => <button key={n} type="button" style={pill(days === n)} onClick={() => { setD(null); setDays(n) }}>{l}</button>)}
           <button type="button" style={{ ...btnG, minHeight: 36 }} onClick={onClose}>Close</button></span>
       </div>
-      {!d ? <div style={{ color: ds.gray }}>Loading…</div> : d.moves.length === 0 ? <div style={{ color: ds.gray }}>Nothing has moved in the last {d.days} days. {d.now_label} in stock.</div> : (
+      {!d ? <div style={{ color: ds.gray }}><Loading icon="reports" text="Putting your report together…" /></div> : d.moves.length === 0 ? <div style={{ color: ds.gray }}>Nothing has moved in the last {d.days} days. {d.now_label} in stock.</div> : (
         <>
           <div style={{ fontSize: 14.5, color: ds.dark, lineHeight: 1.7 }}>
             Started with <b>{d.opening_label}</b>

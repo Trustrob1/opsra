@@ -5,6 +5,7 @@
  * Each row: the exact question shown on the ad, what happens (bot answers + catalogue link, or straight to a rep),
  * and the reply the customer gets. Pattern 50: service calls via admin.service.js only.
  */
+import Loading from '../../components/Loading'
 import { useState, useEffect } from 'react'
 import { ds } from '../../utils/ds'
 import * as adminSvc from '../../services/admin.service'
@@ -55,7 +56,7 @@ export default function AdQuestionsConfig() {
     setSaving(false)
   }
 
-  if (loading) return <div style={{ padding: 32, color: '#5B6270', fontSize: 13 }}>Loading…</div>
+  if (loading) return <div style={{ padding: 32, color: '#5B6270', fontSize: 13 }}><Loading icon="admin" text="Getting your settings…" /></div>
 
   return (
     <div style={{ maxWidth: 720, fontFamily: ds.fontDm }}>

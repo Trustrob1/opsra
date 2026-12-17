@@ -1,4 +1,5 @@
 /** ACCOUNTS-2 — Accounts > Bills: what you owe suppliers. */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { Plus, ReceiptText, Search } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -84,7 +85,7 @@ export default function BillsView({ setup, isMobile, segment, onStats, openBillI
           {!isMobile && select('department', 'Department', setup.departments.map((d) => [d, d]))}
         </div>
         {err && <div style={{ padding: 14 }}><ErrorBox>{err}</ErrorBox></div>}
-        {!data && !err && <div style={{ padding: 24, color: ds.gray }}>Loading…</div>}
+        {!data && !err && <div style={{ padding: 24, color: ds.gray }}><Loading list /></div>}
 
         {!isMobile && items.length > 0 && (
           <div style={{ overflowX: 'auto' }}>

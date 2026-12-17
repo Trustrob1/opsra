@@ -3,6 +3,7 @@
  * HOSP-2a — the room chart: rooms down the side, days across, one bar per booking. 7, 14 or 30 days.
  * Click a bar to open the booking; click an empty day to start a booking from that day.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -25,7 +26,7 @@ export default function ReservationCalendar({ property, refreshKey, onOpen, onBo
   useEffect(() => { load() }, [load, refreshKey])
 
   if (err) return <div style={errBox} role="alert">{err}</div>
-  if (!data) return <div style={{ color: ds.gray }}>Loading…</div>
+  if (!data) return <div style={{ color: ds.gray }}><Loading list /></div>
 
   const today = isoToday()
   const end = addDays(start, days)

@@ -22,6 +22,7 @@
  * Full rewrite (not incremental) per this file's own established convention
  * — Pattern 51: full rewrite if editing this file — never partial sed.
  */
+import Loading from '../../components/Loading'
 import { useState, useEffect, useCallback } from 'react'
 import { ds } from '../../utils/ds'
 import {
@@ -558,7 +559,7 @@ export default function TeamsConfig() {
   }
 
   if (loading) {
-    return <div style={{ padding: 32, color: '#5B6270', fontSize: 14 }}>Loading departments and teams…</div>
+    return <div style={{ padding: 32, color: '#5B6270', fontSize: 14 }}><Loading list /></div>
   }
 
   const activeDepartments = departments.filter(d => d.is_active)

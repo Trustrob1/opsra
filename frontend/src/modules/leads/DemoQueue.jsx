@@ -24,6 +24,7 @@
  * Pattern 12: org_id never in payload.
  * Pattern 51: full file, no sed edits.
  */
+import Loading from '../../components/Loading'
 import { useState, useEffect, useCallback } from 'react'
 import { getPendingDemos, confirmDemo } from '../../services/leads.service'
 import { getPipelineStages } from '../../services/admin.service'
@@ -205,7 +206,7 @@ export default function DemoQueue({ onBack, onOpenLead, meetingLabel: meetingLab
             {loading ? (
               <tr>
                 <td colSpan={6} style={S.emptyCell}>
-                  <span style={{ color: ds.teal }}>Loading {meetingLabel.toLowerCase()} queue…</span>
+                  <span style={{ color: ds.teal }}><Loading list /></span>
                 </td>
               </tr>
             ) : demos.length === 0 ? (

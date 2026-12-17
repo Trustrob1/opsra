@@ -1,4 +1,5 @@
 /** ACCOUNTS-3 — Repeating expenses: rent, salaries, subscriptions. On each due day an expense is made and waits for approval. */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { Check, Pause, Play, Plus, Repeat, Square } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -140,7 +141,7 @@ export default function RecurringView({ setup, isMobile, segment, switcher, onCo
       </div>
       {note && <div role="status" style={{ padding: '10px 14px', fontWeight: 600 }}>{note}</div>}
       {err && <div style={{ padding: 14 }}><ErrorBox>{err}</ErrorBox></div>}
-      {!data && !err && <div style={{ padding: 24, color: ds.gray }}>Loading…</div>}
+      {!data && !err && <div style={{ padding: 24, color: ds.gray }}><Loading list /></div>}
       {data && items.length === 0 && (
         <div style={{ padding: '36px 16px', textAlign: 'center', color: ds.gray, fontSize: 14.5 }}>
           Nothing repeats yet. Add rent, salaries or subscriptions here so they are never forgotten.

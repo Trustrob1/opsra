@@ -1,4 +1,5 @@
 /** HR-2 — requests to answer, who is away, and the leave rules. */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, Paperclip, Plus, Settings } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -67,7 +68,7 @@ export default function TimeOffTab({ team }) {
           <div style={{ display: 'flex', padding: '8px 14px', borderBottom: `1px solid ${ds.border}` }}>
             <Chips label="Show" options={[['waiting', 'Waiting'], ['approved', 'Approved'], ['declined', 'Declined']]} value={status} onPick={(v) => { setStatus(v); setOffset(0); setData(null) }} />
           </div>
-          {!data && !err && <Empty>Loading…</Empty>}
+          {!data && !err && <Empty><Loading list /></Empty>}
           {data?.items.map((r) => (
             <div key={r.id} style={{ padding: '11px 16px', borderBottom: '1px solid #EEF0F4' }}>
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>

@@ -6,6 +6,7 @@
  * managers, cashiers and the front desk can open the full order.
  * Phone: one list, tap a stage to narrow it, the order opens in a sheet from the bottom. Laptop: three columns and the order opens beside them.
  */
+import Loading from '../../components/Loading'
 import { useEffect, useRef, useState } from 'react'
 import { Check, Search, X } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -169,7 +170,7 @@ export default function LiveOrders({ property, setErr, canOpen = false, canWork 
           </div>)}
         <span style={{ color: ds.gray, fontSize: 13, marginLeft: phone ? 0 : 'auto' }}>Oldest first · updates by itself</span>
       </div>
-      {!data ? <div style={{ color: ds.gray }}>Loading…</div> : orders.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>Nothing waiting. New orders show up here by themselves.</p> : phone ? (
+      {!data ? <div style={{ color: ds.gray }}><Loading list /></div> : orders.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>Nothing waiting. New orders show up here by themselves.</p> : phone ? (
         <div style={{ display: 'grid', gap: 10 }}>
           {list.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>Nothing matches.</p> : list.map(card)}
         </div>) : (

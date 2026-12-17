@@ -3,6 +3,7 @@
  * HOSP-3 - Hotel & Shortlets > Online booking: the public page guests book and pay on, and the "tell me if one opens up" list.
  * Managers turn it on (needs a web address and the Paystack keys from Integrations); everyone else can see it.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import BookingBranding from './BookingBranding'
@@ -44,7 +45,7 @@ export default function OnlineBooking({ property, canManage }) {
     try { await navigator.clipboard.writeText(on.url); setCopied(true); setTimeout(() => setCopied(false), 2000) } catch { /* the link is shown on screen to copy by hand */ }
   }
 
-  if (!on) return err ? <div style={errBox}>{err}</div> : <div style={{ color: ds.gray }}>Loading…</div>
+  if (!on) return err ? <div style={errBox}>{err}</div> : <div style={{ color: ds.gray }}><Loading icon="booking" text="Getting online booking…" /></div>
   const details = { slug: slug.trim().toLowerCase(), description: desc, hold_minutes: Number(mins) || 30 }
 
   return (

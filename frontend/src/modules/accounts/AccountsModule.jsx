@@ -3,6 +3,7 @@
  * ACCOUNTS-1/2 — Accounts: expenses, supplier bills, cash (petty cash and bank deposits) and settings.
  * The server decides who may do what; the tabs shown follow the same permissions.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { readMemory, writeMemory } from '../../utils/screenCache'   // SCREEN-SPEED-2
 import { BarChart3, ChevronLeft, ChevronRight, Download, FileText, Plus, ReceiptText, Search, Settings, Wallet } from 'lucide-react'
@@ -90,7 +91,7 @@ export default function AccountsModule() {
   const pick = (k) => (e) => { setFilters((f) => ({ ...f, [k]: e.target.value })); setOffset(0) }
 
   if (fatal && !setup) return <div style={{ padding: 24, fontFamily: ds.fontDm }}><div style={{ ...card, color: ds.gray }}>{fatal}</div></div>
-  if (!setup) return <div style={{ padding: 24, fontFamily: ds.fontDm, color: ds.gray }}>Loading…</div>
+  if (!setup) return <div style={{ padding: 24, fontFamily: ds.fontDm, color: ds.gray }}><Loading icon="accounts" text="Opening Accounts…" /></div>
 
   const { me } = setup
   const stats = data?.stats
@@ -221,7 +222,7 @@ export default function AccountsModule() {
             {chips}{isMobile ? <>{select('source', 'Source', SOURCES)}{select('month', 'When', MONTHS)}</> : dropdowns}
           </div>
           {err && <div style={{ padding: 14 }}><ErrorBox>{err}</ErrorBox></div>}
-          {!data && !err && <div style={{ padding: 24, color: ds.gray }}>Loading…</div>}
+          {!data && !err && <div style={{ padding: 24, color: ds.gray }}><Loading list /></div>}
 
           {!isMobile && items.length > 0 && (
             <div style={{ overflowX: 'auto' }}>

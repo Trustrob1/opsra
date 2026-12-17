@@ -19,6 +19,7 @@
  * Pattern 51: full rewrite required for any edit — never sed.
  */
 
+import Loading from '../../components/Loading'
 import { useState, useEffect, useCallback } from 'react'
 import { ds } from '../../utils/ds'
 import { getDripSequence, updateDripSequence, listTemplates } from '../../services/whatsapp.service'
@@ -321,7 +322,7 @@ export default function DripSequenceConfig({ isOwner = false }) {
       )}
 
       {loading ? (
-        <div style={{ padding: 32, color: ds.teal }}>Loading sequence…</div>
+        <div style={{ padding: 32, color: ds.teal }}><Loading icon="chat" text="Loading sequence…" /></div>
       ) : (
         <div style={S.seqCard}>
           {/* Header row */}

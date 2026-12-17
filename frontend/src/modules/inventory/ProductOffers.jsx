@@ -3,6 +3,7 @@
  * DISCOUNT-1 — Inventory > Offers (owners and operations managers): the standing discount on each item or size.
  * The till sells at the offer price with no approval. Type 10% or an amount like 50000; clear the box to remove it.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { getOffers, setOffer, stockError } from '../../services/inventory.service'
@@ -58,7 +59,7 @@ export default function ProductOffers() {
       </p>
       <input style={inp} aria-label="Search products" placeholder="Search products" value={q} onChange={(e) => setQ(e.target.value)} />
       {err && <div role="alert" style={errBox}>{err}</div>}
-      {items === null ? <p style={{ color: ds.gray }}>Loading…</p>
+      {items === null ? <p style={{ color: ds.gray }}><Loading list /></p>
         : items.length === 0 ? <div style={{ ...card, textAlign: 'center', color: ds.gray }}>No products found.</div>
         : items.map((p) => (
           <div key={p.id} style={{ ...card, display: 'grid', gap: 10 }}>

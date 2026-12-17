@@ -5,6 +5,7 @@
  * Submit locks the form for the day (manager can still override).
  * Acknowledge Targets button visible at month start if not yet acknowledged.
  */
+import Loading from '../../components/Loading'
 import { useState, useEffect, useCallback } from 'react'
 import { AlertTriangle, ClipboardList, FileEdit, Check } from 'lucide-react'
 import useAuthStore from '../../store/authStore'
@@ -134,7 +135,7 @@ export default function MyPerformanceView({ user }) {
     finally { setAckLoading(false) }
   }
 
-  if (loading) return <div style={{ textAlign: 'center', padding: 40, color: '#5B6270', fontSize: 13 }}>Loading your performance data…</div>
+  if (loading) return <div style={{ textAlign: 'center', padding: 40, color: '#5B6270', fontSize: 13 }}><Loading icon="reports" text="Loading your performance data…" /></div>
   if (error)   return <div style={{ background: '#fee2e2', borderRadius: 8, padding: '10px 14px', color: '#991b1b', fontSize: 13 }}><span style={{display:"inline-flex",alignItems:"center",gap:5}}><AlertTriangle size={13} />{error}</span></div>
 
   return (

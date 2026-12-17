@@ -5,6 +5,7 @@
  *   1 Dates  2 Rooms needed (one or several)  3 Choose rooms (type, then the actual room number)  4 Guests
  *   5 Payment (who pays, discount, deposit)  6 Review and save
  */
+import Loading from '../../components/Loading'
 import { useState } from 'react'
 import { Plus, BedDouble, BedSingle, Sparkles, Check, X } from 'lucide-react'
 import ViaIcon from './ViaIcon'
@@ -136,7 +137,7 @@ export function StepRooms({ b }) {
       <Guide n={3} title={b.mode === 'many' ? 'Choose each room' : 'Choose the room'}
         text={`Pick a type, then tap the room number the guest will have. Only rooms that are free for ${niceDay(b.ci)} to ${niceDay(b.co)} are shown.`} />
       {b.cleared && !b.slots.some((x) => x.unitId) && <div role="status" style={note('warn')}>You changed the dates, so the rooms you picked before were cleared. Rooms free on the new dates may be different. Choose them again.</div>}
-      {!av && <p style={{ color: ds.gray }}>Loading the rooms…</p>}
+      {!av && <p style={{ color: ds.gray }}><Loading icon="hotel" text="Checking the rooms…" /></p>}
       {av && av.types.length === 0 && <p style={{ color: ds.gray }}>No room types yet. Add some under Home › Setup › Rooms and prices.</p>}
       {av && (
         <div style={{ display: 'grid', gap: 12 }}>

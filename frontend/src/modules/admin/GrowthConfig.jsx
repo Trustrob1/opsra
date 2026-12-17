@@ -10,6 +10,7 @@
  * Pattern 50: all API calls via growth.service.js (axios + _h()).
  * Pattern 51: full rewrite only.
  */
+import Loading from '../../components/Loading'
 import { useState, useEffect, useCallback } from 'react'
 import { ds } from '../../utils/ds'
 import * as growthSvc from '../../services/growth.service'
@@ -226,7 +227,7 @@ function GrowthTeams({ teams, loading, onRefresh }) {
       </div>
 
       {loading ? (
-        <div style={{ padding: 24, color: '#5B6270', fontSize: 13 }}>Loading…</div>
+        <div style={{ padding: 24, color: '#5B6270', fontSize: 13 }}><Loading icon="admin" text="Getting your settings…" /></div>
       ) : teams.length === 0 ? (
         <EmptyState message='No teams configured yet. Add your first team to start tracking attribution across campaigns.' />
       ) : (
@@ -482,7 +483,7 @@ function CampaignSpend({ teams, onRefresh }) {
       </div>
 
       {loading ? (
-        <div style={{ padding: 24, color: '#5B6270', fontSize: 13 }}>Loading…</div>
+        <div style={{ padding: 24, color: '#5B6270', fontSize: 13 }}><Loading icon="admin" text="Getting your settings…" /></div>
       ) : entries.length === 0 ? (
         <EmptyState message='No spend logged yet. Log campaign spend to calculate CAC and cost per lead.' />
       ) : (

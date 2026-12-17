@@ -2,6 +2,7 @@
  * frontend/src/modules/invoices/LeadInvoices.jsx
  * INV-2 — the Invoices tab on a lead: this lead's quotes and invoices, and buttons to start new ones for them.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -26,7 +27,7 @@ export default function LeadInvoices({ leadId }) {
         <button type="button" style={btnP} onClick={() => setEditor({ initial: { doc_type: 'invoice', lead_id: leadId } })}><Plus size={16} />New invoice</button>
       </div>
       {err && <p role="alert" style={{ color: ds.red }}>{err}</p>}
-      {rows === null && <p style={{ color: ds.gray }}>Loading…</p>}
+      {rows === null && <p style={{ color: ds.gray }}><Loading list /></p>}
       {rows && rows.length === 0 && !err && <p style={{ color: ds.gray }}>No quotes or invoices for this lead yet.</p>}
       {rows && rows.map((r) => (
         <button key={r.id} type="button" onClick={() => setEditor({ docId: r.id })}

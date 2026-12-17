@@ -9,6 +9,7 @@
  * Those are Opsra team concerns (Phase 10). A note directs client admins
  * to contact Opsra support for reconnection.
  */
+import Loading from '../../components/Loading'
 import { useState, useEffect, useCallback } from 'react'
 import { ds } from '../../utils/ds'
 import * as adminSvc from '../../services/admin.service'
@@ -61,7 +62,7 @@ export default function IntegrationStatus() {
 
   useEffect(() => { load() }, [load])
 
-  if (loading) return <div style={{ padding: 32, color: '#5B6270', fontSize: 14 }}>Loading integrations…</div>
+  if (loading) return <div style={{ padding: 32, color: '#5B6270', fontSize: 14 }}><Loading icon="admin" text="Loading integrations…" /></div>
   if (error)   return (
     <div style={{ padding: 32, color: '#DC2626', fontSize: 14 }}>
       ⚠ {error}

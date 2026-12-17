@@ -4,6 +4,7 @@
  * (draft, or placed straight away), receive a delivery in parts (adds the stock at the order's location), close an order
  * whose rest is not coming, or cancel one before anything arrived. Also keeps the supplier list.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { Mail, MessageCircle, Plus, Printer, Trash2, Wand2 } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -67,7 +68,7 @@ export default function PurchaseOrders({ locations, onChanged }) {
         <div style={head}>Purchase orders</div>
         <button type="button" style={btnP} onClick={() => { setMode('new'); setSel(''); setDetail(null); setErr(''); setMsg('') }}><Plus size={16} />New purchase order</button>
         <button type="button" style={btnG} onClick={() => { setMode('suppliers'); setErr('') }}>Suppliers ({activeSuppliers.length})</button>
-        {list === null && <small style={{ color: ds.gray }}>Loading…</small>}
+        {list === null && <small style={{ color: ds.gray }}><Loading list /></small>}
         {list && list.length === 0 && <small style={{ color: ds.gray }}>No orders yet. Make one when you order from a supplier, then receive it when the goods arrive.</small>}
         {(list || []).map((o) => (
           <button key={o.id} type="button" onClick={() => open(o.id)} aria-current={sel === o.id && mode !== 'new' ? 'true' : undefined}

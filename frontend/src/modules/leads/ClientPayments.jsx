@@ -3,6 +3,7 @@
  * Managers record money received in the company account for a lead.
  * Recording a payment creates the realtor's commission and tells them on WhatsApp.
  */
+import Loading from '../../components/Loading'
 import { useState, useEffect, useCallback } from 'react'
 import { getLeadPayments, recordLeadPayment } from '../../services/leads.service'
 import { ds } from '../../utils/ds'
@@ -70,7 +71,7 @@ export default function ClientPayments({ leadId }) {
         <p style={{ margin: '0 0 10px', fontWeight: 700, fontFamily: ds.fontSyne, fontSize: 14 }}>
           Payments{rows.length ? ` · ${naira(data.total_ngn)} total` : ''}
         </p>
-        {loading && <p style={{ color: ds.gray, fontSize: 13, margin: 0 }}>Loading…</p>}
+        {loading && <p style={{ color: ds.gray, fontSize: 13, margin: 0 }}><Loading list /></p>}
         {!loading && rows.length === 0 && <p style={{ color: ds.gray, fontSize: 13, margin: 0 }}>No payments recorded yet. Use the form above when money reaches the company account.</p>}
         {rows.map((p) => (
           <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '8px 0', borderTop: '1px solid #EEF2F6', fontSize: 13 }}>

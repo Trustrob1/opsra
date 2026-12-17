@@ -1,4 +1,5 @@
 /** HR — who is on duty, who is late or missing, and what needs a look. */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { readMemory, writeMemory } from '../../utils/screenCache'   // SCREEN-SPEED-2
 import { ChevronDown, ChevronRight, Phone, QrCode } from 'lucide-react'
@@ -28,7 +29,7 @@ export default function TodayTab({ onGo }) {
     .catch((e) => setErr(hrError(e, 'Could not load today.'))), [])
   useEffect(() => { load() }, [load])
   const closeCode = useCallback(() => setCode(false), [])
-  if (!data || !duty) return <><ErrorBox>{err}</ErrorBox>{!err && <div style={{ color: ds.gray }}>Loading…</div>}</>
+  if (!data || !duty) return <><ErrorBox>{err}</ErrorBox>{!err && <div style={{ color: ds.gray }}><Loading icon="hr" text="Getting today’s team…" /></div>}</>
 
   const people = duty.departments.flatMap((d) => d.people)
   const act = (a) => {

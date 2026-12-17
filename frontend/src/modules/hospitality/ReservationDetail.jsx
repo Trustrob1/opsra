@@ -5,6 +5,7 @@
  * LEDGER-4: it fills the whole screen. A fixed header carries the main actions and a More menu; the money is across the top, the
  * statement beside the guest, stay and history cards. Phones: the main buttons sit at the bottom. Forms open in a box on top.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowLeft, ChevronDown, MoreHorizontal } from 'lucide-react'
@@ -258,7 +259,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
         <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
           <div style={{ maxWidth: 1240, margin: '0 auto', boxSizing: 'border-box', padding: phone ? 12 : 24, display: 'grid', gap: phone ? 12 : 16 }}>
             {err && !mode && <div style={{ ...errBox, marginBottom: 0 }} role="alert">{err}</div>}
-            {!r && !err && <div style={{ color: ds.gray }}>Loading…</div>}
+            {!r && !err && <div style={{ color: ds.gray }}><Loading icon="hotel" text="Getting this reservation…" /></div>}
             {r && parts && (<>
               {parts.summary}
               {parts.notices}

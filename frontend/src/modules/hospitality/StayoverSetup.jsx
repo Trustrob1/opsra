@@ -4,6 +4,7 @@
  * every N days at a set time, so housekeeping sees them and cleans them. Off until a manager switches it on.
  * Only the stay-over choices are sent when saving; the rest of the hotel settings stay as they are.
  */
+import Loading from '../../components/Loading'
 import { useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, disabled } from '../inventory/stockUi'
@@ -35,7 +36,7 @@ export default function StayoverSetup({ property, canManage, setErr }) {
       setMsg('Saved.')
     } catch (e) { setErr(hospError(e, 'Could not save.')) } finally { setBusy(false) }
   }
-  if (!f) return <div style={{ color: ds.gray }}>Loading…</div>
+  if (!f) return <div style={{ color: ds.gray }}><Loading icon="hotel" text="Getting your settings…" /></div>
   const off = !canManage
   const n = Number(f.days)
   return (

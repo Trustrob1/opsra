@@ -10,6 +10,7 @@
  * Pattern 51: full rewrite required for any edit — never sed.
  */
 
+import Loading from '../../components/Loading'
 import { useState, useEffect, useCallback } from 'react'
 import { ds } from '../../utils/ds'
 import {
@@ -270,7 +271,7 @@ export default function DripBusinessTypesConfig() {
       )}
 
       {loading ? (
-        <div style={{ padding: 32, color: ds.teal }}>Loading…</div>
+        <div style={{ padding: 32, color: ds.teal }}><Loading icon="admin" text="Getting your settings…" /></div>
       ) : (
         <div style={S.card}>
           {/* Header */}

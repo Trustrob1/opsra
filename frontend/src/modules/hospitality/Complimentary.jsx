@@ -3,6 +3,7 @@
  * REPORTS-4a — giving food, drinks or room nights free. A manager gives them at once; anyone else asks and a manager
  * approves (CompApprovals, on Today and on Orders).
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { Gift } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -107,7 +108,7 @@ export function RoomComp({ reservation, phone, onClose, onDone }) {
     <Dialog title="Which nights are free?" subtitle={reservation.guest_name} phone={phone} onClose={onClose}>
       <div style={{ display: 'grid', gap: 12 }}>
         {err && <div style={errBox} role="alert">{err}</div>}
-        {!data && !err && <div style={{ color: ds.gray }}>Loading…</div>}
+        {!data && !err && <div style={{ color: ds.gray }}><Loading list /></div>}
         {data && (
           <>
             <div>

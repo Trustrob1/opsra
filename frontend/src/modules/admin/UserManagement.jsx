@@ -10,6 +10,7 @@
  *   - Force Logout per active user (inline confirm step)
  *   - Deactivate / Reactivate toggle per row
  */
+import Loading from '../../components/Loading'
 import { useState, useEffect, useCallback } from 'react'
 import { ds } from '../../utils/ds'
 import * as adminSvc from '../../services/admin.service'
@@ -121,7 +122,7 @@ export default function UserManagement() {
     setConfirmLogout(null)
   }
 
-  if (loading) return <div style={{ padding: 32, color: '#5B6270', fontSize: 14 }}>Loading users…</div>
+  if (loading) return <div style={{ padding: 32, color: '#5B6270', fontSize: 14 }}><Loading list /></div>
   if (error)   return <div style={{ padding: 32, color: '#DC2626', fontSize: 14 }}>⚠ {error} <button onClick={load} style={{ ...GHOST_BTN, marginLeft: 10 }}>Retry</button></div>
 
   return (

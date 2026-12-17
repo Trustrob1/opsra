@@ -1,4 +1,5 @@
 /** HR-1 — one person: details, documents, items issued, notes and what has happened. */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { ArrowLeft, FileText, Pencil, Phone, Plus, X } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -82,7 +83,7 @@ export default function StaffPage({ setup, staffId, onBack, onChanged }) {
   }
 
   const back = <button type="button" style={{ ...btnG, minHeight: 36, alignSelf: 'start', justifySelf: 'start' }} onClick={onBack}><ArrowLeft size={15} />All staff</button>
-  if (!p) return <>{back}<ErrorBox>{err}</ErrorBox>{!err && <div style={{ color: ds.gray }}>Loading…</div>}</>
+  if (!p) return <>{back}<ErrorBox>{err}</ErrorBox>{!err && <div style={{ color: ds.gray }}><Loading icon="hr" text="Getting this profile…" /></div>}</>
 
   const [words, tone] = standing(p)
   const working = p.status === 'active'

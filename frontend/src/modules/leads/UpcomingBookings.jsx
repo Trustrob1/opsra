@@ -6,6 +6,7 @@
  * grouped Today / This week / Later, with Past 7 days below. Each row opens the lead.
  * Read-only: changing, cancelling or moving a booking is still done from the lead or the Admin > Booking calendar.
  */
+import Loading from '../../components/Loading'
 import { useState, useEffect, useCallback } from 'react'
 import { getBookingsFeed, listBookingServices, apiError } from '../../services/booking.service'
 import { ds } from '../../utils/ds'
@@ -83,7 +84,7 @@ export default function UpcomingBookings({ onOpenLead }) {
         <button type="button" onClick={load} style={{ marginLeft: 'auto', background: '#fff', color: ds.teal, border: `1.5px solid ${ds.teal}`, borderRadius: ds.radius.md, padding: '6px 12px', fontSize: 12, fontWeight: 600, cursor: 'pointer' }}>Refresh</button>
       </div>
       {err && <p style={{ color: ds.red }}>⚠ {err}</p>}
-      {rows === null && <p style={{ color: ds.gray }}>Loading…</p>}
+      {rows === null && <p style={{ color: ds.gray }}><Loading list /></p>}
       {rows && !err && upcoming.length === 0 && (
         <div style={{ ...card, color: ds.gray, fontSize: 14 }}>Nothing booked in the next 60 days. Bookings made from WhatsApp, a booking link or by your team appear here.</div>
       )}

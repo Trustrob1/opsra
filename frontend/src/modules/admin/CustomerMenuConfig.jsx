@@ -12,6 +12,7 @@
  * Pattern 51: full rewrite if editing later.
  * Colors: ds.teal for all accents.
  */
+import Loading from '../../components/Loading'
 import { useState, useEffect } from 'react'
 import { ds } from '../../utils/ds'
 import { getTriageConfig, updateTriageConfig } from '../../services/admin.service'
@@ -428,7 +429,7 @@ export default function CustomerMenuConfig() {
   }
 
   if (loading) {
-    return <div style={{ padding: 32, color: '#5B6270', fontSize: 13 }}>Loading triage config…</div>
+    return <div style={{ padding: 32, color: '#5B6270', fontSize: 13 }}><Loading icon="admin" text="Loading triage config…" /></div>
   }
 
   return (

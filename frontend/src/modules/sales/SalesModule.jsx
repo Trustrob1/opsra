@@ -5,6 +5,7 @@
  * The records themselves are ordinary invoices and receipts, so they also show in Invoices.
  * REPORT-1 — Report tab (owners and admins); people the business named as payment confirmers see Payments to confirm.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { readScreen, writeScreen } from '../../utils/screenCache'   // SCREEN-SPEED-1
 import { Search } from 'lucide-react'
@@ -90,7 +91,7 @@ function SalesList({ onOpen }) {
         <input style={{ ...inp, paddingLeft: 34 }} placeholder="Search by customer or number" aria-label="Search sales" maxLength={100} value={q} onChange={(e) => setQ(e.target.value)} />
       </div>
       {err && <p role="alert" style={{ color: ds.red, margin: 0 }}>{err}</p>}
-      {rows === null && <p style={{ color: ds.gray }}>Loading…</p>}
+      {rows === null && <p style={{ color: ds.gray }}><Loading list /></p>}
       {rows && rows.length === 0 && !err && <div style={{ ...card, color: ds.gray }}>No sales yet. Make one from the Make a sale tab.</div>}
       {rows && rows.length > 0 && (
         <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
@@ -134,7 +135,7 @@ function Approvals({ manager, onChanged }) {
         ))}
       </div>
       {err && <p role="alert" style={{ color: ds.red, margin: 0 }}>{err}</p>}
-      {data === null && <p style={{ color: ds.gray }}>Loading…</p>}
+      {data === null && <p style={{ color: ds.gray }}><Loading list /></p>}
       {data && items.length === 0 && !err && <div style={{ ...card, color: ds.gray }}>{empty}</div>}
       {items.length > 0 && (
         <div style={{ ...card, display: 'grid', gap: 2, paddingTop: 8 }}>

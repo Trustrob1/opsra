@@ -3,6 +3,7 @@
  * RETURNS-1 — returns and refunds. ReturnsPanel sits in a paid invoice's window (earlier returns + "Return or refund");
  * ReturnsList is the Sales > Returns tab (managers approve or reject; reps see their own requests).
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { Undo2 } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -73,7 +74,7 @@ export function ReturnsList({ onChanged }) {
         ))}
       </div>
       {err && <div role="alert" style={{ background: '#FFF5F5', border: '1px solid #F5C2C2', color: '#9B2C2C', borderRadius: 10, padding: '10px 14px', fontSize: 14 }}>{err}</div>}
-      {rows === null && !err && <div style={{ color: ds.gray }}>Loading…</div>}
+      {rows === null && !err && <div style={{ color: ds.gray }}><Loading list /></div>}
       {rows && rows.length === 0 && <div style={{ ...card, color: ds.gray }}>No returns here. To start one, open a paid invoice and choose Return or refund.</div>}
       {(rows || []).map((r) => (
         <ReturnRow key={r.id} r={r} manager={manager} mine busy={busy}

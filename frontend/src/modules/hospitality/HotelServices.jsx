@@ -3,6 +3,7 @@
  * HOSP-9b - the hotel's own services (laundry, car wash, anything else). Switch on only what the hotel offers: guests see just those tiles
  * on the page they open from the QR code in their room. Each service has a price (per item, one price, or "on request") and optional choices.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, btnG, disabled, naira } from '../inventory/stockUi'
@@ -44,7 +45,7 @@ export default function HotelServices({ property, setErr }) {
           {Object.keys(KIND).map((k) => <button key={k} type="button" style={{ ...btnG, ...tap }} onClick={() => setF(blank(k))}>Add {KIND[k].toLowerCase()}</button>)}
         </div>}
       </div>
-      {list === null && <div style={{ marginTop: 10, color: ds.gray }}>Loading…</div>}
+      {list === null && <div style={{ marginTop: 10, color: ds.gray }}><Loading list /></div>}
       {list && list.length === 0 && !f && <p style={{ color: ds.gray, margin: '10px 0 0' }}>No services yet. Guests can still order food, ask for housekeeping and report problems.</p>}
       {list && list.map((s) => (
         <div key={s.id} style={{ borderTop: `1px solid ${ds.border}`, marginTop: 10, paddingTop: 10, display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', alignItems: 'center', opacity: s.is_active ? 1 : 0.6 }}>

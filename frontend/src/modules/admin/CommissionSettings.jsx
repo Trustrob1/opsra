@@ -12,6 +12,7 @@
  *
  * Reads from and writes to GET/PATCH /api/v1/admin/commission-settings
  */
+import Loading from '../../components/Loading'
 import { useState, useEffect } from 'react'
 import { ds } from '../../utils/ds'
 import * as adminSvc from '../../services/admin.service'
@@ -85,7 +86,7 @@ export default function CommissionSettings() {
     }
   }
 
-  if (loading) return <div style={{ padding: 32, color: '#5B6270', fontSize: 14 }}>Loading settings…</div>
+  if (loading) return <div style={{ padding: 32, color: '#5B6270', fontSize: 14 }}><Loading icon="admin" text="Loading settings…" /></div>
   if (!settings) return null
 
   return (

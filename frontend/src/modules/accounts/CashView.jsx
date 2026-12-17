@@ -1,4 +1,5 @@
 /** ACCOUNTS-2 — Accounts > Cash: the petty cash box and cash taken to the bank. */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { Check, Landmark, Plus, ReceiptText, Search, X } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -118,7 +119,7 @@ export default function CashView({ setup, isMobile, segment }) {
           {select('When', month, setMonth, [['this', 'This month'], ['last', 'Last month'], ['all', 'All time']])}
         </div>
         {err && <div style={{ padding: 14 }}><ErrorBox>{err}</ErrorBox></div>}
-        {loading && <div style={{ padding: 24, color: ds.gray }}>Loading…</div>}
+        {loading && <div style={{ padding: 24, color: ds.gray }}><Loading list /></div>}
 
         {!isMobile && sub === 'box' && items.length > 0 && (
           <div style={{ overflowX: 'auto' }}><div style={{ minWidth: 760 }}>

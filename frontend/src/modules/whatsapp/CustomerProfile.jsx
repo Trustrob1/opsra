@@ -24,6 +24,7 @@
  *   onBack     — callback to return to CustomerList
  */
 
+import Loading from '../../components/Loading'
 import { useState, useEffect, useCallback } from 'react'
 import {
   Phone, MessageSquare,
@@ -396,7 +397,7 @@ export default function CustomerProfile({ customerId, onBack }) {
   if (loading) return (
     <div style={S.wrap}>
       <button style={S.backBtn} onClick={onBack}>← Back</button>
-      <div style={{ color: ds.teal, padding: 32 }}>Loading customer profile…</div>
+      <div style={{ color: ds.teal, padding: 32 }}><Loading icon="chat" text="Loading customer profile…" /></div>
     </div>
   )
 
@@ -971,7 +972,7 @@ export default function CustomerProfile({ customerId, onBack }) {
           )}
 
           {contactsLoading ? (
-            <div style={S.empty}>Loading contacts…</div>
+            <div style={S.empty}><Loading list /></div>
           ) : contacts.length === 0 ? (
             <div style={S.empty}>No contacts linked to this customer yet.</div>
           ) : (

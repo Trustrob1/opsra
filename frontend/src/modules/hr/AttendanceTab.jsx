@@ -1,4 +1,5 @@
 /** HR-3 — the month's attendance: one line per person, opened to see the days. */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { ChevronDown, ChevronLeft, ChevronRight, Download, Search, SlidersHorizontal } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -27,7 +28,7 @@ function Days({ person, month, tick, onEdit }) {
   return (
     <div style={{ background: '#F7FAFF', borderBottom: '1px solid #E3EBFA' }}>
       <ErrorBox>{err}</ErrorBox>
-      {!days && !err && <Empty>Loading…</Empty>}
+      {!days && !err && <Empty><Loading list /></Empty>}
       {days?.slice(offset, offset + DAYS).map((d) => (
         <Row key={d.day}>
           <span style={{ minWidth: 0 }}><b>{dayLong(d.day)}</b>
@@ -135,7 +136,7 @@ export default function AttendanceTab({ team }) {
             <div>Person</div>{['Shifts worked', 'Late', 'Absent', 'No clock out', 'Hours'].map((h) => <div key={h} style={{ textAlign: 'center' }}>{h}</div>)}
           </div>
         )}
-        {!data && !err && <Empty>Loading…</Empty>}
+        {!data && !err && <Empty><Loading list /></Empty>}
         {data?.items.map((p) => {
           const on = openId === p.id
           const who = (

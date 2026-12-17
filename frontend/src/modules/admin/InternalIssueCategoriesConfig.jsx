@@ -8,6 +8,7 @@
  * Follows same pattern as TicketCategoriesConfig.
  * Pattern 51: full rewrite if editing — never partial sed.
  */
+import Loading from '../../components/Loading'
 import { useState, useEffect, useCallback } from 'react'
 import { ds } from '../../utils/ds'
 import { getInternalIssueCategories, updateInternalIssueCategories } from '../../services/admin.service'
@@ -104,7 +105,7 @@ export default function InternalIssueCategoriesConfig() {
   }
 
   if (loading) {
-    return <div style={{ padding: 32, color: '#5B6270', fontSize: 14 }}>Loading categories…</div>
+    return <div style={{ padding: 32, color: '#5B6270', fontSize: 14 }}><Loading list /></div>
   }
 
   return (

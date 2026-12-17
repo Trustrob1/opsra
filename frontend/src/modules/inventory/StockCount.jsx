@@ -3,6 +3,7 @@
  * COUNT-1 — Inventory > Count: pick a location, count what is really there (type, or scan a barcode: each scan adds one),
  * then Finish and adjust. Lines left empty are not counted and stay as they are. Saves as you go.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Camera, Printer, ScanLine } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -46,7 +47,7 @@ export default function StockCount({ locations, onChanged }) {
           <option value="">Choose a location</option>{active.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select>
         <button type="button" style={disabled(btnP, !loc || busy)} disabled={!loc || busy} onClick={begin}>{busy ? 'Starting…' : 'Start count'}</button>
       </div>
-      {list === null && !err && <p style={{ color: ds.gray }}>Loading…</p>}
+      {list === null && !err && <p style={{ color: ds.gray }}><Loading list /></p>}
       {list && list.length === 0 && <div style={{ ...card, color: ds.gray }}>No counts yet. A count compares what is on your shelves with what Opsra says, then fixes the difference.</div>}
       {(list || []).map((c) => (
         <div key={c.id} style={{ ...card, display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>

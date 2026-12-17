@@ -10,6 +10,7 @@
  * DELIVERY-MENU-1: the sections are a tab bar with line icons (same style as the Opsra menu): fixed above the
  *   main menu on phones, one row at the top on computers. A driver who doesn't manage deliveries sees no bar.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Truck, CalendarPlus, CalendarCheck, AlertTriangle, PackageCheck, UserRound, BarChart3, Image as ImageIcon } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -185,7 +186,7 @@ export default function DeliveriesModule() {
   const body = () => {
     if (tab === 'report') return <DeliveryReport locationId={locationId} isMobile={isMobile} />   // DELIVERY-3
     if (tab === 'mine') return <MyDeliveries data={mine} isOwner={!!data?.is_owner} onChanged={changed} />
-    if (!data) return <p style={{ color: ds.gray }}>Loading…</p>
+    if (!data) return <p style={{ color: ds.gray }}><Loading list /></p>
     if (tab === 'waiting') return lists.waiting.length ? [
       counts.overdue ? <div key="od" style={{ color: '#C05A00', fontSize: 13.5, fontWeight: 600 }}>{counts.overdue} paid and waiting {data?.overdue_days || 3}+ days</div> : null,
       ...lists.waiting.map(waitingCard)] : empty('Nothing is waiting to be scheduled.')

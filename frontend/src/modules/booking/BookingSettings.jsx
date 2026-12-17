@@ -2,6 +2,7 @@
  * frontend/src/modules/booking/BookingSettings.jsx
  * BOOKING-1 — Admin > Booking: Calendar view + Settings (switch, label, cancel cut-off, services, weekly hours, time off).
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import * as adminSvc from '../../services/admin.service'
@@ -30,7 +31,7 @@ export default function BookingSettings() {
 
   useEffect(() => { getBookingSettings().then((r) => setCfg(r.data)).catch((e) => setErr(e?.response?.data?.detail?.code === 'PLAN_REQUIRED' ? 'Booking is not included in this plan.' : apiError(e, 'Could not load booking settings. Please refresh and try again.'))) }, [])
   if (err) return <p style={{ color: ds.red, padding: 24 }}>⚠ {err}</p>
-  if (!cfg) return <p style={{ color: ds.gray, padding: 24 }}>Loading booking…</p>
+  if (!cfg) return <p style={{ color: ds.gray, padding: 24 }}><Loading icon="booking" text="Loading booking…" /></p>
 
   const tabBtn = (id, text) => (
     <button key={id} onClick={() => setTab(id)} aria-pressed={tab === id}
@@ -88,7 +89,7 @@ function CalendarView({ label, perStaff }) {
         )}
       </div>
       {err && <p style={{ color: ds.red }}>⚠ {err}</p>}
-      {rows === null && <p style={{ color: ds.gray }}>Loading…</p>}
+      {rows === null && <p style={{ color: ds.gray }}><Loading list /></p>}
       {rows && days.map((d) => {
         const key = ymd(d)
         const todays = rows.filter((r) => r.scheduled_at && ymd(new Date(r.scheduled_at)) === key && r.status !== 'rescheduled' && (!who || r.assigned_to === who))
@@ -306,7 +307,7 @@ function Hours() {
   const [rows, setRows] = useState(null)   // [{weekday,start_time,end_time}]
   const [msg, setMsg] = useState(null)
   useEffect(() => { getBookingHours().then((r) => setRows((r.data || []).map((x) => ({ weekday: x.weekday, start_time: String(x.start_time).slice(0, 5), end_time: String(x.end_time).slice(0, 5) })))) .catch((e) => setMsg({ ok: false, t: apiError(e) })) }, [])
-  if (!rows) return <div style={card}><p style={title}>Weekly hours</p><p style={{ color: ds.gray }}>Loading…</p></div>
+  if (!rows) return <div style={card}><p style={title}>Weekly hours</p><p style={{ color: ds.gray }}><Loading list /></p></div>
   const upd = (i, k, v) => setRows((r) => r.map((x, j) => (j === i ? { ...x, [k]: v } : x)))
   const del = (i) => setRows((r) => r.filter((_, j) => j !== i))
   const add = (w) => setRows((r) => [...r, { weekday: w, start_time: '09:00', end_time: '17:00' }])
@@ -397,7 +398,7 @@ function CalendlyCard() {
     <div style={card}>
       <p style={title}>Calendly</p>
       <p style={{ fontSize: 13, color: ds.gray, marginTop: 0 }}>Already use Calendly? Connect it and every Calendly booking shows up here, gets a WhatsApp confirmation and reminders, and blocks the same time on your Opsra calendar. Needs a paid Calendly plan.</p>
-      {st === null ? <p style={{ fontSize: 13, color: ds.gray }}>Loading…</p> : st.connected ? (
+      {st === null ? <p style={{ fontSize: 13, color: ds.gray }}><Loading icon="booking" text="Checking your calendar…" /></p> : st.connected ? (
         <div>
           <p style={{ fontSize: 13.5, margin: '0 0 10px' }}><b>Connected</b>{st.calendly_user ? ` as ${st.calendly_user}` : ''}.{st.scope === 'user' ? ' Only this person’s Calendly events are included. Use an admin’s token to include the whole team.' : ''}</p>
           <p style={{ fontSize: 12, color: ds.gray, margin: '0 0 10px' }}>Cancelling a Calendly booking here also cancels it in Calendly. To move one, the customer uses the reschedule link in their Calendly email.</p>

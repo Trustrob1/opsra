@@ -13,6 +13,7 @@
  *
  * SECURITY: org_id never in payload — derived from JWT server-side.
  */
+import Loading from '../../components/Loading'
 import { useState, useEffect, useCallback } from 'react'
 import { getNurtureQueue } from '../../services/leads.service'
 import { ds, SCORE_STYLE } from '../../utils/ds'
@@ -143,7 +144,7 @@ export default function NurtureQueue({ onOpenLead }) {
             {loading ? (
               <tr>
                 <td colSpan={8} style={emptyCellStyle}>
-                  <span style={{ color: ds.teal }}>Loading nurture queue…</span>
+                  <span style={{ color: ds.teal }}><Loading list /></span>
                 </td>
               </tr>
             ) : leads.length === 0 ? (

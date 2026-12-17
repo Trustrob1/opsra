@@ -3,6 +3,7 @@
  * HOSP-1 — the set-up wizard for a hotel or shortlet business. Progress is saved on the server after every step,
  * every step can be skipped, and "Finish" builds the property, room types, rooms and stock places (safe to repeat).
  */
+import Loading from '../../components/Loading'
 import { useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
@@ -68,7 +69,7 @@ export default function HospitalityOnboarding({ onDone }) {
     try { await saveOnboarding(7, toAnswers(s)); await applyOnboarding(); onDone() } catch (e) { setErr(hospError(e, 'Could not finish the set-up.')) } finally { setBusy(false) }
   }
 
-  if (!loaded) return <div style={{ padding: 24, color: ds.gray }}>Loading…</div>
+  if (!loaded) return <div style={{ padding: 24, color: ds.gray }}><Loading icon="hotel" text="Getting your setup…" /></div>
 
   const needName = step === 1 && !s.property.name.trim()
   const totalRooms = s.types.reduce((n, t) => n + (t.name.trim() ? (t.numbering === 'floor' ? (Number(t.floors) || 0) * (Number(t.per_floor) || 0) : Number(t.count) || 0) : 0), 0)

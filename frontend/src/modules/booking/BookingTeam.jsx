@@ -4,6 +4,7 @@
  *   <TeamView>        who takes bookings, their weekly hours and time off, and which services each person serves
  *   <ReassignButton>  manager action on a calendar row: hand a booking to another person
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { Modal } from './BookingTools'
@@ -32,7 +33,7 @@ export default function TeamView() {
       .catch((e) => { setErr(apiError(e)); setStaff([]) })
   }, [])
   useEffect(() => { load() }, [load])
-  if (staff === null) return <p style={{ color: ds.gray }}>Loading team…</p>
+  if (staff === null) return <p style={{ color: ds.gray }}><Loading list /></p>
   const accepting = staff.filter((s) => s.accepts_bookings).length
   return (
     <div>

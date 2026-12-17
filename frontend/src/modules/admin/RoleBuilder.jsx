@@ -12,6 +12,7 @@
  * User Overrides: per-role panel to list, add, and remove individual overrides.
  *   Requires users in that role — loaded lazily when panel opens.
  */
+import Loading from '../../components/Loading'
 import { useState, useEffect, useCallback } from 'react'
 import { ds } from '../../utils/ds'
 import * as adminSvc from '../../services/admin.service'
@@ -163,7 +164,7 @@ export default function RoleBuilder() {
     if (failed) window.alert(failed)
   }
 
-  if (loading) return <div style={{ padding: 32, color: '#5B6270', fontSize: 14 }}>Loading roles…</div>
+  if (loading) return <div style={{ padding: 32, color: '#5B6270', fontSize: 14 }}><Loading list rows={2} /></div>
   if (error)   return <div style={{ padding: 32, color: '#DC2626', fontSize: 14 }}>⚠ {error}</div>
 
   return (
@@ -310,7 +311,7 @@ function OverridesPanel({ role }) {
     } catch { /* silent */ }
   }
 
-  if (loading) return <p style={{ fontSize: 13, color: '#5B6270' }}>Loading overrides…</p>
+  if (loading) return <p style={{ fontSize: 13, color: '#5B6270' }}><Loading list rows={2} /></p>
 
   return (
     <div>

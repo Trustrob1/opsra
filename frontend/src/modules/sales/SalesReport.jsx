@@ -3,6 +3,7 @@
  * REPORT-1 — the sales report (owners and admins): a period, optional region / location / rep, the totals, money
  * received by method, by rep / region / location / product and size, part-paid invoices, and PDF / CSV downloads.
  */
+import Loading from '../../components/Loading'
 import { useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { getSalesReport, downloadSalesReport, apiError } from '../../services/invoices.service'
@@ -49,7 +50,7 @@ export default function SalesReport() {
         <DownloadButtons onDownload={(format) => downloadSalesReport(params, format)} />
       </div>
       {err && <p role="alert" style={{ color: ds.red, margin: 0 }}>{err}</p>}
-      {!data && !err && <p style={{ color: ds.gray }}>Loading…</p>}
+      {!data && !err && <p style={{ color: ds.gray }}><Loading icon="reports" text="Putting your report together…" /></p>}
       {data && <>
         <Tiles tiles={[['Sales', t.count], ['Sales value', naira(t.value)], ['Money received', naira(t.received)], ['Still owed', naira(t.owed)]]} />
         <ReportTable title="Money received by method" head={['Method', 'Amount']} right={[1]}

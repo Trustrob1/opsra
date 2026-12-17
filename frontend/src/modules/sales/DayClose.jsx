@@ -4,6 +4,7 @@
  * expenses paid from the till, ACCOUNTS-1), what was counted,
  * the difference and why, then Close the day. Owners and operations managers; only an owner reopens a closed day.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { getDayClose, getDayHistory, closeDay, reopenDay, apiError } from '../../services/invoices.service'
@@ -38,7 +39,7 @@ export default function DayClose() {
   }, [day, region])
   useEffect(() => { load() }, [load])
 
-  if (!data) return <div style={{ display: 'grid', gap: 12 }}>{err ? <div role="alert" style={{ ...card, color: '#9B2C2C' }}>{err}</div> : <div style={{ color: ds.gray }}>Loading…</div>}</div>
+  if (!data) return <div style={{ display: 'grid', gap: 12 }}>{err ? <div role="alert" style={{ ...card, color: '#9B2C2C' }}>{err}</div> : <div style={{ color: ds.gray }}><Loading icon="sales" text="Getting today’s sales…" /></div>}</div>
 
   const closed = data.closing
   const lines = closed ? closed.lines : data.lines

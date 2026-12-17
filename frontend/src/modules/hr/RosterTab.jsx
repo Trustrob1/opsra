@@ -1,4 +1,5 @@
 /** HR-2 — the week's roster for one department: draft it, then publish it. */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, Copy, Printer, Search, Send, Share2 } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -151,7 +152,7 @@ export default function RosterTab({ team, start }) {
             <input style={{ ...inp, paddingLeft: 34 }} aria-label="Find a person" placeholder="Find a person" value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
         </div>
-        {!view && !err && <div style={{ padding: 24, color: ds.gray }}>Loading…</div>}
+        {!view && !err && <div style={{ padding: 24, color: ds.gray }}><Loading list /></div>}
         {view && !view.people.length && <Empty>Nobody is in this department yet. Add them under Staff.</Empty>}
 
         {view && !isMobile && view.people.length > 0 && (

@@ -3,6 +3,7 @@
  * POS stage 2: the order taker's screen (waiters, housekeepers). Two things only: take a new order, and see the orders they
  * took with what is ready to carry. No money here: a cashier takes payment.
  */
+import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { Check, List, Plus, Send } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -64,7 +65,7 @@ export default function TakeOrders({ property, setErr }) {
     try { await fn() } catch (e) { setErr(hospError(e)) } finally { await load(); setBusy(false) }
   }
   if (current) return <OrderScreen key={current.id} orderId={current.id} property={property} taker startAdding={current.adding} onBack={back} onDeleted={back} onChanged={load} />
-  if (!info) return <div style={{ color: ds.gray }}>Loading…</div>
+  if (!info) return <div style={{ color: ds.gray }}><Loading icon="sales" text="Getting the till ready…" /></div>
   const ready = (mine || []).filter((o) => o.state === 'ready').length
   return (
     <div style={{ display: 'grid', gap: 10, maxWidth: view === 'mine' ? 560 : 900 }}>
@@ -76,7 +77,7 @@ export default function TakeOrders({ property, setErr }) {
           {points.length > 1 && <QuietTabs label="Sales point" phone={phone} items={points.map((p) => [p.id, p.name])} value={point?.id || ''} onChange={(id) => { setChosen(id); rememberPoint(property.id, id) }} />}
           <TablePicker property={property} point={point} info={info} phone={phone} preferRooms={user?.roles?.permissions?.housekeeping === true} onOpen={open} />
         </>
-      ) : !mine ? <div style={{ color: ds.gray }}>Loading…</div> : mine.length === 0
+      ) : !mine ? <div style={{ color: ds.gray }}><Loading list /></div> : mine.length === 0
         ? <p style={{ color: ds.gray, margin: 0 }}>You have no open orders.</p>
         : <div style={{ display: 'grid', gap: 10 }}>{mine.map((o) => <MyOrder key={o.id} o={o} busy={busy} onOpen={open} onAct={act} />)}</div>}
     </div>)

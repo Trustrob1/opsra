@@ -8,6 +8,7 @@
  * Valid categories (from Tech Spec): marketing | utility | authentication
  */
 
+import Loading from '../../components/Loading'
 import { useState, useEffect, useCallback } from 'react'
 import { ds } from '../../utils/ds'
 import {
@@ -268,7 +269,7 @@ export default function TemplateManager() {
           </thead>
           <tbody>
             {loading ? (
-              <tr><td colSpan={5} style={S.empty}>Loading…</td></tr>
+              <tr><td colSpan={5} style={S.empty}><Loading list /></td></tr>
             ) : templates.length === 0 ? (
               <tr><td colSpan={5} style={S.empty}>No templates yet. Create your first template above.</td></tr>
             ) : templates.map(t => (

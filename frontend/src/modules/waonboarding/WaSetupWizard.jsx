@@ -4,6 +4,7 @@
  * Teaching the bot from documents, websites and stores arrives with the knowledge phase; until then the answers from step 1
  * are what the bot knows (they are saved where the bot already reads).
  */
+import Loading from '../../components/Loading'
 import { useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { connectWhatsApp } from '../../services/admin.service'
@@ -84,7 +85,7 @@ export default function WaSetupWizard({ onDone, onSkip, onOpenBilling }) {
   }, [step])
   const finish = () => run(async () => { await completeWaOnboarding(); onDone && onDone() })
 
-  if (!st && !err) return <div style={{ padding: 28, color: ds.gray }}>Loading…</div>
+  if (!st && !err) return <div style={{ padding: 28, color: ds.gray }}><Loading icon="chat" text="Getting your WhatsApp setup…" /></div>
 
   return (
     <div style={{ padding: '24px 16px' }}>
