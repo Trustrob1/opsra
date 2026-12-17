@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { readMemory, writeMemory } from '../../utils/screenCache'   // SCREEN-SPEED-2
 import { BarChart3, ChevronLeft, ChevronRight, Download, FileText, Plus, ReceiptText, Search, Settings, Wallet } from 'lucide-react'
 import { ds } from '../../utils/ds'
+import { NavSections } from '../../components/navSections'   // NAV-3
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { card, inp, btnP, btnG, disabled } from '../invoices/invoiceUi'
 import { getExpenseSetup, listExpenses, exportExpenses, expError } from '../../services/expenses.service'
@@ -103,7 +104,10 @@ export default function AccountsModule() {
     ...(me.cash_view ? [['cash', 'Cash', Wallet]] : []), ...(me.reports ? [['reports', 'Reports', BarChart3]] : []), ...(me.settings ? [['settings', 'Settings', Settings]] : [])]
   const tab = tabs.some(([id]) => id === picked) ? picked : tabs[0]?.[0]
 
-  const segment = tabs.length > 1 && (
+  const navSections = <NavSections value={tab} onChange={(id) => { setBillToOpen(null); setTab(id) }}
+    groups={[{ items: tabs.map(([id, label, icon]) => ({ key: id, label, icon,
+      n: id === 'expenses' ? (me.approve ? stats?.waiting.count : 0) : id === 'bills' ? (billStats?.overdue.count || 0) + (me.approve ? billStats?.waiting || 0 : 0) : 0 })) }]} />
+  const segment = isMobile && tabs.length > 1 && (
     <div role="tablist" style={{ display: 'flex', gap: 2, padding: 3, background: '#EEF0F4', borderRadius: 10, flex: isMobile ? '1 1 100%' : 'none', minWidth: 0 }}>
       {tabs.map(([id, label, icon]) => {
         const Icon = icon
@@ -198,6 +202,7 @@ export default function AccountsModule() {
         </div>
       )}
 
+      {navSections}
       {tab === 'settings' && me.settings ? (
         <>
           <div style={{ display: 'flex' }}>{segment}</div>

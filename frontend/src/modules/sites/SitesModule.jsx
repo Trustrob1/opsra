@@ -12,7 +12,7 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { LayoutDashboard, Globe, Users, LayoutTemplate, Settings, Server, ClipboardList, CalendarClock, Handshake, Layers } from 'lucide-react'
-import { useIsMobile } from '../../hooks/useIsMobile'
+import SideMenu from '../../components/SideMenu'
 import { getSiteSettings, getSitesOverview } from '../../services/sites.service'
 import { Toast } from './sitesUi'
 import { T, useSitesStyles, useToast } from './sitesKit'
@@ -26,7 +26,6 @@ import SitesSettingsTab from './SitesSettingsTab'
 import SitesOrdersTab from './SitesOrdersTab'
 import SitesHostingTab from './SitesHostingTab'
 import SitesDomainsTab from './SitesDomainsTab'
-import { CountPill } from './sitesOpsUi'
 
 const TABS = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
@@ -43,7 +42,6 @@ const TABS = [
 
 export default function SitesModule({ user }) {
   useSitesStyles()
-  const isMobile = useIsMobile()
   const role = user?.roles?.template ?? ''
   const canEdit = ['owner', 'ops_manager'].includes(role)
   const canApprove = role === 'owner' // spec §17 — approve / reject / record refund
@@ -74,35 +72,22 @@ export default function SitesModule({ user }) {
     .catch(() => setCounts(null)), []) // the pills are a convenience — never block the tabs on them
   useEffect(() => { if (enabled) loadCounts() }, [enabled, tab, loadCounts])
 
+  const item = (id) => {
+    const t = TABS.find((x) => x.id === id)
+    const n = id === 'orders' ? (counts?.approval || 0) + (counts?.refunds || 0) : id === 'hosting' ? counts?.overdue || counts?.jobs || 0 : 0
+    return { key: id, label: t.label, icon: t.icon, n }
+  }
+  const groups = [
+    { label: 'Home', items: [item('overview')] },
+    { label: 'Work to do', items: ['orders', 'hosting', 'domains'].map(item) },
+    { label: 'Websites', items: ['sites', 'templates', 'options'].map(item) },
+    { label: 'People', items: ['builders', 'partners'].map(item) },
+    { label: 'Setup', items: [item('settings')] },
+  ]
+
   return (
-    <div className="sts" style={{ fontFamily: 'inherit', padding: isMobile ? '16px 14px 24px' : '24px 28px 40px' }}>
-      <header style={{ marginBottom: 20 }}>
-        <h1 style={{ margin: 0, fontSize: isMobile ? 21 : 24, fontWeight: 700, color: T.ink }}>Sites</h1>
-        <p style={{ margin: '4px 0 0', fontSize: 13, color: T.muted, maxWidth: 560 }}>
-          The WhatsApp website builder: one-page ordering sites for builders' clients — from preview to paid order, hosting and renewal.
-        </p>
-      </header>
-
-      <nav role="tablist" aria-label="Sites sections" style={{ display: 'flex', gap: 4, borderBottom: `1px solid ${T.line}`, marginBottom: 18, overflowX: 'auto', scrollbarWidth: 'none' }}>
-        {TABS.map((t) => {
-          const on = tab === t.id
-          const Icon = t.icon
-          const pill = t.id === 'orders' ? { n: (counts?.approval || 0) + (counts?.refunds || 0), tone: 'warn', label: 'orders need you' }
-            : t.id === 'hosting' ? { n: counts?.overdue || counts?.jobs || 0, tone: counts?.overdue ? 'bad' : 'warn',
-              label: counts?.overdue ? 'jobs overdue' : 'open jobs' } : null
-          return (
-            <button key={t.id} type="button" role="tab" aria-selected={on} onClick={() => setTab(t.id)}
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 7, minHeight: 44, padding: '0 14px', border: 'none', background: 'none',
-                borderBottom: `2px solid ${on ? T.teal : 'transparent'}`, marginBottom: -1, color: on ? T.teal : T.soft, fontWeight: on ? 700 : 500,
-                fontSize: 13.5, fontFamily: 'inherit', cursor: 'pointer', whiteSpace: 'nowrap' }}>
-              <Icon size={15} strokeWidth={on ? 2.3 : 1.9} aria-hidden="true" />
-              {t.label}
-              {pill && <CountPill n={pill.n} tone={pill.tone} label={pill.label} />}
-            </button>
-          )
-        })}
-      </nav>
-
+    <div className="sts" style={{ fontFamily: 'inherit' }}>
+    <SideMenu title="Sites" icon={Globe} value={tab} onChange={setTab} groups={groups}>
       <Panel on={tab === 'overview'}>
         <SitesOverviewTab isActive={tab === 'overview'} enabled={!!enabled} onGoSettings={() => setTab('settings')} onGoTab={setTab} />
       </Panel>
@@ -135,6 +120,7 @@ export default function SitesModule({ user }) {
       <Panel on={tab === 'settings'}>
         <SitesSettingsTab isActive={tab === 'settings'} canEdit={canEdit} isOwner={canApprove} showToast={showToast} onEnabledChange={setEnabled} />
       </Panel>
+    </SideMenu>
 
       <Toast t={toast} />
     </div>

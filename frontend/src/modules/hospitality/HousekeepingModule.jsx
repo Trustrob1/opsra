@@ -8,7 +8,7 @@
 import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { readScreen, writeScreen } from '../../utils/screenCache'   // SCREEN-SPEED-1
-import { Settings, Boxes, BedDouble } from 'lucide-react'
+import { Settings, Boxes, BedDouble, Wrench, Wine } from 'lucide-react'
 import { pill } from './tabPill'
 import { MinibarTab } from './MinibarTab'
 import { useHotelHas } from '../../utils/hotelPlan'   // PLAN-HOTEL-1
@@ -17,6 +17,7 @@ import { Segmented } from './toolbarUi'
 import { bar } from './toolbarStyles'
 import { KINDS } from './hkLogic'
 import { ds } from '../../utils/ds'
+import { NavSections } from '../../components/navSections'   // NAV-3
 import { useIsMobile } from '../../hooks/useIsMobile'
 import useAuthStore from '../../store/authStore'
 import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
@@ -412,11 +413,16 @@ export default function HousekeepingModule() {
 
       {/* MB-UI-1: the tabs sit in one toolbar and stay put; Problems and Mini-bar are lists inside the same card */}
       <div style={{ background: '#fff', border: `1px solid ${ds.border}`, borderRadius: 14, marginBottom: tab === 'rooms' ? 14 : 0 }}>
-        <div style={{ ...bar(isMobile), ...(tab === 'rooms' ? { borderBottom: 0 } : {}) }}>
-          <Segmented tabs label="Housekeeping" grow={isMobile} value={tab} onChange={setTab} items={[
+        <NavSections value={tab} onChange={setTab} groups={[{ items: [
+          { key: 'rooms', label: 'Rooms', icon: BedDouble, n: (counts.hk_requests || 0) + (counts.minibar_asks || 0) },
+          { key: 'issues', label: 'Problems', icon: Wrench, n: openCount },
+          { key: 'minibar', label: 'Mini-bar', icon: Wine, show: !!(perms.canClean && hkOpen) },
+        ] }]} />
+        <div style={{ ...bar(isMobile), ...(tab === 'rooms' ? { borderBottom: 0 } : {}), ...(!isMobile && tab === 'rooms' ? { padding: 0 } : {}) }}>
+          {isMobile && <Segmented tabs label="Housekeeping" grow={isMobile} value={tab} onChange={setTab} items={[
             ['rooms', 'Rooms', <PendingBadge key="n" n={(counts.hk_requests || 0) + (counts.minibar_asks || 0)} />],
             ['issues', 'Problems', openCount > 0 && <span key="n" aria-label={`${openCount} open`} style={{ background: '#C53030', color: '#fff', borderRadius: 999, fontSize: 12, fontWeight: 700, minWidth: 20, height: 20, padding: '0 6px', marginLeft: 6, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{openCount}</span>],
-            ...(perms.canClean && hkOpen ? [['minibar', 'Mini-bar']] : [])]} />
+            ...(perms.canClean && hkOpen ? [['minibar', 'Mini-bar']] : [])]} />}
           <div ref={setSlot} style={{ display: showMine && tab === 'rooms' ? 'none' : 'flex', flex: isMobile ? '1 1 100%' : '1 1 260px', minWidth: 0, gap: 10, alignItems: 'center' }} />
         </div>
         {tab === 'minibar' && perms.canClean && hkOpen && <MinibarTab key={property.id} property={property} canManage={canManage} toolSlot={slot} />}

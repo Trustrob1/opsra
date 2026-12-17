@@ -15,8 +15,8 @@ import { StoreRequestsTab, AskedTab } from './StoreRequests'
 import useStoreWaiting from './useStoreWaiting'
 import MenuTab from './MenuTab'
 import PrepTab from './PrepTab'
-import { Segmented } from './toolbarUi'
-import { GROUP_LABEL, groupOf, splitTabs, tabFor } from './moduleGroups'
+import SideMenu from '../../components/SideMenu'
+import { groupOf } from './moduleGroups'
 import { num } from './stockUnits'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -84,7 +84,6 @@ function TablesTab({ property, canManage, setErr }) {
 }
 
 const TAB_ICON = { take: ShoppingBag, orders: ShoppingBag, history: History, kitchen: ChefHat, menu: UtensilsCrossed, prep: CookingPot, stock: Package, reports: BarChart3, tables: Table2, requests: Package, asked: Package }
-function TabIcon({ id }) { const Icon = TAB_ICON[id]; return Icon ? <Icon size={15} aria-hidden="true" /> : null }
 
 export default function RestaurantModule() {
   const isMobile = useIsMobile()
@@ -126,41 +125,24 @@ export default function RestaurantModule() {
   // PLAN-HOTEL-1: no kitchen screen on Starter. PLAN-HOTEL-3: no Prep either - managers see it with a padlock, staff don't see it.
   const tabs = allTabs.filter(([id]) => (id !== 'kitchen' || kitchenOpen) && (id !== 'prep' || kitchenOpen || canManage))
   const active = (tabs.some(([id]) => id === tab) && tab) || tabs[0]?.[0]
-  // PREP-2: two groups of tabs (Orders, Kitchen setup) so the row stays short; one group only means no switch
-  const { groups, byGroup } = splitTabs(tabs)
-  const group = groupOf(active)
-  const shownTabs = groups.length > 1 ? byGroup[group] || tabs : tabs
   const badge = { orders: (counts.guest_orders || 0) + (counts.table_calls || 0), kitchen: (counts.kitchen || 0) + (counts.bar || 0), requests: waitingStore }
   const quiet = { border: 0, background: 'none', cursor: 'pointer', fontFamily: ds.fontDm, display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44, whiteSpace: 'nowrap', padding: 0 }
   const setupButton = canManage && !setup && <button type="button" style={{ ...quiet, color: ds.gray, fontSize: 13.5, fontWeight: 700 }} onClick={() => { setSetup(true); setErr('') }}><Settings size={15} aria-hidden="true" />Setup</button>
+  const item = (id) => { const t = tabs.find((x) => x[0] === id); return t ? [{ key: id, label: t[1], icon: TAB_ICON[id] || UtensilsCrossed, n: badge[id] || 0, locked: id === 'prep' && !kitchenOpen }] : [] }
+  const menuGroups = [
+    { label: 'Service', items: ['orders', 'take', 'kitchen', 'history'].flatMap(item) },
+    { label: 'Kitchen and stock', items: ['stock', 'prep', 'requests', 'asked', 'reports'].flatMap(item) },
+    { label: 'Setup', items: ['menu', 'tables'].flatMap(item) },
+  ]
   return (
-    <div style={{ ...pad, paddingTop: isMobile ? 10 : 12 }}>
-      <div style={{ display: 'flex', alignItems: 'center', columnGap: 22, flexWrap: 'wrap', marginBottom: 14, borderBottom: setup ? 0 : `1px solid ${ds.border}` }}>
-        <h1 style={{ margin: 0, fontSize: 19, color: ds.dark, whiteSpace: 'nowrap', minHeight: 44, display: 'flex', alignItems: 'center', ...(isMobile ? { flex: 1 } : {}) }}>Restaurant &amp; Bar</h1>
-        {isMobile && setupButton}
-        {!setup && groups.length > 1 && (
-          <div style={{ ...(isMobile ? { flex: '1 1 100%' } : { minWidth: 260 }), padding: isMobile ? '0 0 6px' : 0 }}>
-            <Segmented label="Part of Restaurant & Bar" grow={isMobile} value={group}
-              items={groups.map((g) => [g, GROUP_LABEL[g], byGroup[g].reduce((n, t) => n + (badge[t[0]] || 0), 0) > 0
-                ? <span aria-label="something waiting" style={{ marginLeft: 6, fontSize: 12, color: '#B42318', fontWeight: 800 }}>{byGroup[g].reduce((n, t) => n + (badge[t[0]] || 0), 0)}</span> : null])}
-              onChange={(g) => pick(tabFor(g, byGroup, lastTab))} />
-          </div>)}
-        {!setup && shownTabs.length > 1 && (
-          <div role="tablist" style={{ display: 'flex', gap: 20, overflowX: 'auto', overflowY: 'hidden', maxWidth: '100%', ...(isMobile ? { flex: '1 1 100%' } : {}) }}>
-            {shownTabs.map(([id, label]) => {
-              const on = active === id
-              return (
-                <button key={id} type="button" role="tab" aria-selected={on} onClick={() => pick(id)}
-                  style={{ ...quiet, flex: 'none', color: on ? ds.dark : ds.gray, fontSize: 14, fontWeight: on ? 800 : 600, borderBottom: `2px solid ${on ? ds.teal : 'transparent'}`, marginBottom: -1 }}>
-                  <TabIcon id={id} />{label}{id === 'prep' && !kitchenOpen && <Lock size={13} aria-label="Not in your plan" style={{ opacity: 0.75 }} />}{badge[id] > 0 && <span aria-label={`${badge[id]} waiting`} style={{ fontSize: 12, color: '#B42318', fontWeight: 800 }}>{badge[id] > 99 ? '99+' : badge[id]}</span>}</button>)
-            })}
-          </div>)}
-        <span style={{ flex: 1 }} />
+    <SideMenu title="Restaurant & Bar" icon={UtensilsCrossed} value={active} groups={menuGroups}
+      onChange={(id) => { setSetup(false); pick(id) }}
+      actions={<>
         {properties.length > 1 && (
           <select aria-label="Property" value={propertyId} onChange={(e) => setPropertyId(e.target.value)} style={{ minHeight: 36, borderRadius: 9, border: `1px solid ${ds.border}`, padding: '0 10px', fontSize: 13.5, background: '#fff' }}>
             {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
-        {!isMobile && setupButton}
-      </div>
+        {setupButton}
+      </>}>
       {setup && canManage ? (
         <>
           {err && <div style={errBox} role="alert">{err}</div>}
@@ -187,6 +169,6 @@ export default function RestaurantModule() {
       {active === 'tables' && <TablesTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
       </>
       )}
-    </div>
+    </SideMenu>
   )
 }

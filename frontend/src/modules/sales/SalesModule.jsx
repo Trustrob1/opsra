@@ -8,7 +8,9 @@
 import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { readScreen, writeScreen } from '../../utils/screenCache'   // SCREEN-SPEED-1
-import { Search } from 'lucide-react'
+import { Search, ShoppingCart, List, Clock, Undo2, Moon, BarChart3 } from 'lucide-react'
+import { useIsMobile } from '../../hooks/useIsMobile'
+import { NavSections } from '../../components/navSections'   // NAV-3
 import { ds } from '../../utils/ds'
 import useAuthStore from '../../store/authStore'
 import { listSales, listPaymentApprovals, getInvoiceSummary, apiError, isPlanBlocked } from '../../services/invoices.service'
@@ -30,6 +32,7 @@ export default function SalesModule() {
   const reports = isAdmin   // owners count as admins
   const [canConfirm, setCanConfirm] = useState(manager)
   const [tab, setTab] = useState('new')
+  const isMobile = useIsMobile()
   const [openId, setOpenId] = useState(null)
   const [waiting, setWaiting] = useState(0)
   const [blocked, setBlocked] = useState(false)
@@ -50,7 +53,10 @@ export default function SalesModule() {
   return (
     <div style={{ padding: 'clamp(14px, 3vw, 28px)', maxWidth: tab === 'new' ? 1320 : 1000, margin: '0 auto', display: 'grid', gap: 16, fontFamily: ds.fontDm }}>
       <h1 style={{ margin: 0, fontSize: 24, color: ds.dark }}>Sales</h1>
-      <div role="tablist" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', borderBottom: `1px solid ${ds.border}` }}>
+      <NavSections value={tab} onChange={setTab} groups={[{ items: tabs.map(([id, label]) => ({ key: id,
+        label: id === 'waiting' ? (canConfirm ? 'Payments to confirm' : 'Waiting for an admin') : label, n: id === 'waiting' ? waiting : 0,
+        icon: { new: ShoppingCart, mine: List, waiting: Clock, returns: Undo2, day: Moon, report: BarChart3 }[id] })) }]} />
+      {isMobile && <div role="tablist" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', borderBottom: `1px solid ${ds.border}` }}>
         {tabs.map(([id, label]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
             style={{ border: 'none', background: 'none', padding: '10px 12px', minHeight: 44, cursor: 'pointer', fontFamily: ds.fontDm, fontSize: 14.5,
@@ -58,7 +64,7 @@ export default function SalesModule() {
             {label}
           </button>
         ))}
-      </div>
+      </div>}
       {tab === 'new' && <SaleForm onOpenInvoice={setOpenId} onSaved={refresh} />}
       {tab === 'mine' && <SalesList key={tick} onOpen={setOpenId} />}
       {tab === 'waiting' && <Approvals key={tick} manager={canConfirm} onChanged={refresh} />}

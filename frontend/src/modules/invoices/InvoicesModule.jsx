@@ -6,9 +6,10 @@
 import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { readScreen, writeScreen } from '../../utils/screenCache'   // SCREEN-SPEED-2
-import { Plus, Search, FileText } from 'lucide-react'
+import { Plus, Search, FileText, Receipt, BarChart3, Settings } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import useAuthStore from '../../store/authStore'
+import { NavSections } from '../../components/navSections'   // NAV-3
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { listDocs, getInvoiceSummary, apiError, isPlanBlocked } from '../../services/invoices.service'
 import { naira, nairaShort, niceDate, TYPE_LABEL, card, inp, btnP, btnG } from './invoiceUi'
@@ -92,12 +93,16 @@ export default function InvoicesModule() {
         <button type="button" style={btnP} onClick={() => setEditor({ initial: { doc_type: 'invoice' } })}><Plus size={16} />New invoice</button>
       </div>
 
-      <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
+      <NavSections value={tab} onChange={setTab} groups={[{ items: [
+        { key: 'docs', label: 'Documents', icon: FileText }, { key: 'receipts', label: 'Receipts', icon: Receipt },
+        { key: 'report', label: 'Report', icon: BarChart3 }, { key: 'settings', label: 'Settings', icon: Settings, show: !!isAdmin },
+      ] }]} />
+      {isMobile && <div style={{ display: 'flex', gap: 8, marginBottom: 16, overflowX: 'auto' }}>
         {chip(tab === 'docs', 'Documents', () => setTab('docs'))}
         {chip(tab === 'receipts', 'Receipts', () => setTab('receipts'))}
         {chip(tab === 'report', 'Report', () => setTab('report'))}
         {isAdmin && chip(tab === 'settings', 'Settings', () => setTab('settings'))}
-      </div>
+      </div>}
 
       {tab === 'settings' && isAdmin ? <InvoiceSettings /> : tab === 'receipts' ? <ReceiptsList isAdmin={isAdmin} onChanged={loadSummary} />
         : tab === 'report' ? <InvoiceReport /> : (

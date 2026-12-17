@@ -94,6 +94,7 @@ import BillingModule from './modules/billing/BillingModule'             // ACCOU
 import BillingBanner from './modules/billing/BillingBanner'             // ACCOUNT-PLANS AP-3
 import PlanNotice from './modules/billing/PlanNotice'                   // ACCOUNT-PLANS AP-6
 import OpsraMark from './components/OpsraMark'
+import AppSidebar from './components/AppSidebar'   // NAV-3
 import {
   Target, MessageSquare, MessageCircle, Ticket, RefreshCw, BarChart2,
   CheckSquare, Briefcase, ClipboardList, Settings, Bell, Circle,
@@ -1059,6 +1060,7 @@ function AppShell() {
   // ── UI-REDESIGN-1 shell: light sidebar (no module numbers), light top bar, mobile bottom tab bar + More sheet ──
   const collapsed = !isMobile && sidebarCollapsed   // desktop-only collapse
   const [moreOpen, setMoreOpen] = useState(false)
+  const [drawerOpen, setDrawerOpen] = useState(false)   // NAV-3: the sidebar as a drawer, on phones
   // The Setup checklist's floating tab is gone; the checklist opens from the Admin section instead.
   const [setupAvailable, setSetupAvailable] = useState(false)
   useEffect(() => {
@@ -1084,66 +1086,18 @@ function AppShell() {
     return () => window.removeEventListener('opsra:goto', go)
   }, [])
   const NAV_INK = '#3C4352'
-  // Hotel businesses get the dark navy menu from the approved hospitality mockups; everyone else keeps the light menu.
-  const darkNav = isHospitality && !isMobile
-  const DARK = darkNav ? { ink: '#C9D3E0', activeInk: '#FFFFFF', activeBg: '#2467E3', label: '#9AA7B8', line: 'rgba(255,255,255,0.14)', bg: '#0F1B2D', btnBg: '#17263B', btnLine: '#26364D' } : null
-
-  const navRow = (key, label, Icon, isActive, onClick, disabled, locked) => (
-    <button
-      key={key} type="button" onClick={onClick}
-      title={disabled ? 'Coming soon' : (collapsed ? label : undefined)}
-      aria-current={isActive ? 'page' : undefined}
-      style={{
-        display: 'flex', alignItems: 'center', gap: collapsed ? 0 : 12,
-        justifyContent: collapsed ? 'center' : 'flex-start',
-        width: 'calc(100% - 16px)', margin: '1px 8px', padding: collapsed ? 0 : '0 12px', minHeight: 42,
-        borderRadius: 10, border: 'none', cursor: disabled ? 'default' : 'pointer',
-        fontFamily: ds.fontDm, fontSize: 14.5, fontWeight: isActive ? 600 : 500, textAlign: 'left',
-        color: DARK ? (isActive ? DARK.activeInk : DARK.ink) : (isActive ? ds.tealDark : NAV_INK), background: isActive ? (DARK ? DARK.activeBg : ds.mint) : 'transparent',
-        opacity: disabled ? 0.5 : 1, transition: 'background 0.15s',
-      }}
-    >
-      {Icon && <Icon size={19} strokeWidth={isActive ? 2.2 : 1.8} style={{ flexShrink: 0 }} />}
-      {!collapsed && <span style={{ flex: 1, lineHeight: 1.3 }}>{label}</span>}
-      {!collapsed && locked && <Lock size={14} aria-label="Not in your plan" style={{ flexShrink: 0, opacity: 0.75 }} />}
-    </button>
-  )
-  const groupLabel = (text) => (
-    <div style={{ padding: '14px 20px 4px', fontSize: 11.5, fontWeight: 600, color: DARK ? DARK.label : ds.gray, textTransform: 'uppercase', letterSpacing: '0.06em' }}>{text}</div>
-  )
-
-  const sidebarContent = (
-    <>
-      <div style={{ paddingTop: 8 }}>
-        {NAV_GROUPS.map(group => {
-          const itemsInGroup = visibleNav.filter(item => item.group === group.id)
-          if (itemsInGroup.length === 0) return null   // e.g. Insights entirely hidden for a role
-          return (
-            <div key={group.id}>
-              {!collapsed && groupLabel(group.label)}
-              {collapsed && group.id !== 'sales_marketing' && <div style={{ height: 1, background: DARK ? DARK.line : ds.border, margin: '10px 12px 4px' }} />}
-              {itemsInGroup.map(item => navRow(item.id, item.label, NAV_ICONS[item.id], activeNav === item.id, () => handleNavClick(item.id), !item.active, !!item.locked))}
-            </div>
-          )
-        })}
-        {!collapsed && (canBilling || showAdmin) && groupLabel('Admin')}
-        {collapsed && <div style={{ height: 1, background: DARK ? DARK.line : ds.border, margin: '14px 12px 4px' }} />}
-        {canBilling && navRow('billing', 'Billing', CreditCard, activeNav === 'billing', () => goTo('billing'))}
-        {showAdmin && navRow('admin', 'Admin Dashboard', Settings, activeNav === 'admin', () => goTo('admin'))}
-        {setupAvailable && !hotelStaff && navRow('setup', 'Setup checklist', CheckSquare, false, openSetup)}
-      </div>
-      <div style={{ marginTop: 'auto', padding: 12 }}>
-        <button
-          type="button" onClick={toggleSidebarCollapsed}
-          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          style={{ width: '100%', minHeight: 40, border: `1px solid ${DARK ? DARK.btnLine : ds.border}`, borderRadius: 10, background: DARK ? DARK.btnBg : 'white', color: DARK ? DARK.ink : NAV_INK, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontFamily: ds.fontDm, fontSize: 14, fontWeight: 600 }}
-        >
-          {collapsed ? <ChevronRight size={16} /> : <><ChevronLeft size={16} />Collapse menu</>}
-        </button>
-      </div>
-    </>
-  )
+  // NAV-3: hotel businesses get the dark menu, every other business the light one. Each module's sections open inside it.
+  const sideItems = [
+    ...NAV_GROUPS.flatMap(g => visibleNav.filter(item => item.group === g.id)).map(item => ({
+      id: item.id, label: item.label, group: item.group, icon: NAV_ICONS[item.id], locked: !!item.locked, disabled: !item.active,
+      go: () => handleNavClick(item.id),
+    })),
+    ...(canBilling ? [{ id: 'billing', label: 'Billing', group: 'admin', icon: CreditCard, go: () => goTo('billing') }] : []),
+    ...(showAdmin ? [{ id: 'admin', label: 'Admin Dashboard', group: 'admin', icon: Settings, go: () => goTo('admin') }] : []),
+    ...(setupAvailable && !hotelStaff ? [{ id: 'setup', label: 'Setup checklist', group: 'admin', icon: CheckSquare, go: openSetup }] : []),
+  ]
+  const sideW = sidebarCollapsed ? SIDEBAR_W_CLOSED : SIDEBAR_W_OPEN
+  const lightShell = !isMobile && !isHospitality
 
   // Mobile bottom tabs: the same modules the drawer showed, in the same role rules, with the rest under More.
   const TAB_ORDER = ['leads', 'conversations', 'tasks', 'support']
@@ -1163,19 +1117,25 @@ function AppShell() {
   const pillBtn = { ...topbarBtn }
 
   return (
-    <div style={{ fontFamily: ds.fontDm, background: ds.light, minHeight: '100vh' }}>
+    <div style={{ fontFamily: ds.fontDm, background: lightShell ? '#EEF1F6' : ds.light, minHeight: '100vh' }}>
 
       {/* ── Topbar ─────────────────────────────────────────────────────────── */}
       <header style={{
-        position: 'fixed', top: 0, left: 0, right: 0,
-        height: 60, background: 'white', zIndex: ds.z.topbar,
-        borderBottom: `1px solid ${ds.border}`,
-        display: 'flex', alignItems: 'center', padding: isMobile ? '0 8px 0 16px' : '0 20px', gap: 12,
+        position: 'fixed', top: 0, left: isMobile ? 0 : sideW, right: 0,
+        height: 60, background: lightShell ? '#EEF1F6' : 'white', zIndex: ds.z.topbar,
+        borderBottom: lightShell ? 'none' : `1px solid ${ds.border}`, transition: 'left 0.2s ease',
+        display: 'flex', alignItems: 'center', padding: isMobile ? '0 8px 0 6px' : '0 20px', gap: isMobile ? 4 : 12,
       }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontFamily: ds.fontSyne, fontWeight: 700, fontSize: isMobile ? 18 : 19, letterSpacing: '-0.03em', color: ds.dark, flex: isMobile ? 1 : undefined }}>
+        {isMobile && (
+          <button type="button" onClick={() => { setMoreOpen(false); setDrawerOpen(true) }} aria-label="Open menu" aria-expanded={drawerOpen}
+            style={{ width: 44, height: 44, border: 'none', borderRadius: 12, background: 'transparent', color: NAV_INK, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <Menu size={23} />
+          </button>
+        )}
+        {isMobile && <div style={{ display: 'flex', alignItems: 'center', gap: 10, fontFamily: ds.fontSyne, fontWeight: 700, fontSize: isMobile ? 18 : 19, letterSpacing: '-0.03em', color: ds.dark, flex: isMobile ? 1 : undefined }}>
           <OpsraMark size={isMobile ? 28 : 32} />
           Opsra
-        </div>
+        </div>}
 
         <div style={{ marginLeft: isMobile ? 0 : 'auto', display: 'flex', alignItems: 'center', gap: isMobile ? 4 : 14 }}>
           {!isMobile && (
@@ -1232,20 +1192,11 @@ function AppShell() {
         </div>
       </header>
 
-      {/* ── Sidebar (desktop) ─────────────────────────────────────────────── */}
-      {!isMobile && (
-        <nav aria-label="Main" style={{
-          position: 'fixed', top: 60, left: 0, bottom: 0,
-          width: sidebarCollapsed ? SIDEBAR_W_CLOSED : SIDEBAR_W_OPEN,
-          background: DARK ? DARK.bg : 'white',
-          borderRight: `1px solid ${DARK ? DARK.bg : ds.border}`,
-          overflowY: 'auto', overflowX: 'hidden', zIndex: ds.z.sidebar,
-          display: 'flex', flexDirection: 'column',
-          transition: 'width 0.2s ease',
-        }}>
-          {sidebarContent}
-        </nav>
-      )}
+      {/* ── Sidebar (NAV-3): fixed on a laptop, a drawer on a phone ────────── */}
+      <AppSidebar dark={isHospitality} items={sideItems} activeId={activeNav}
+        onPick={(item) => { item.go(); if (item.id === 'setup') setDrawerOpen(false) }}
+        collapsed={sidebarCollapsed} onToggle={toggleSidebarCollapsed} width={sideW}
+        mobile={isMobile} open={drawerOpen} onClose={() => setDrawerOpen(false)} />
 
       {/* ── Mobile: bottom tab bar + More sheet ───────────────────────────── */}
       {isMobile && (
@@ -1320,8 +1271,9 @@ function AppShell() {
 
       {/* ── Main content ──────────────────────────────────────────────────── */}
       <main style={{
-        marginLeft:   isMobile ? 0 : (sidebarCollapsed ? SIDEBAR_W_CLOSED : SIDEBAR_W_OPEN),
+        marginLeft:   isMobile ? 0 : sideW,
         marginTop:    60,
+        ...(lightShell ? { background: ds.light, borderTopLeftRadius: 18, borderTop: '1px solid #E1E6EF', borderLeft: '1px solid #E1E6EF', overflowX: 'clip' } : {}),
         minHeight:    'calc(100vh - 60px)',
         transition:   isMobile ? undefined : 'margin-left 0.2s ease',
         // Bottom padding on mobile to not clip content behind potential bottom bars

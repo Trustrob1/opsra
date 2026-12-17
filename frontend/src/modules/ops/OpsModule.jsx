@@ -19,6 +19,8 @@
  */
 
 import { useState } from 'react'
+import { useIsMobile } from '../../hooks/useIsMobile'
+import { NavSections } from '../../components/navSections'   // NAV-3
 import { LayoutDashboard, MessageSquare, Building2, Users, TrendingUp } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import useOps from '../../hooks/useOps'
@@ -151,12 +153,14 @@ export default function OpsModule({ user, setView, setActiveNav }) {
   // Sales agents land on internal tab; all others land on dashboard
   const defaultTab = role === SALES_AGENT_ROLE ? 'internal' : 'dashboard'
   const [activeTab, setActiveTab] = useState(defaultTab)
+  const isMobile = useIsMobile()
   const { metrics, loading, error, refresh, ask } = useOps()
 
   return (
     <div style={{ minHeight: 'calc(100vh - 60px)', background: ds.light }}>
       <ModuleHeader />
-      <TabBar active={activeTab} onChange={setActiveTab} tabs={tabs} />
+      <NavSections value={activeTab} onChange={setActiveTab} groups={[{ items: tabs.map(t => ({ key: t.id, label: t.label, icon: TAB_ICONS[t.id] })) }]} />
+      {isMobile && <TabBar active={activeTab} onChange={setActiveTab} tabs={tabs} />}
 
       {/* Pattern 26: mount-and-hide — all panels stay in the DOM */}
       {/* Dashboard — manager only */}

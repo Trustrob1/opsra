@@ -18,6 +18,7 @@ import { useCallback, useEffect, useState } from 'react'
 import {
   ArrowLeft, Plus, CalendarClock, LayoutDashboard, Users, UserCheck, MessageSquareText, Megaphone, Settings,
 } from 'lucide-react'
+import { NavSections } from '../../components/navSections'   // NAV-3
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { listFunnels, getFunnel, getOverview, errorMessage } from '../../services/funnels.service'
 import { Card, Button, Badge, Spinner, Empty, Notice, Toast } from './funnelUi'
@@ -177,7 +178,8 @@ function FunnelDetail({ id, canEdit, isMobile, showToast, onBack, onOpenLead, on
         </Notice>
       )}
 
-      <nav role="tablist" aria-label="Funnel sections" style={{ display: 'flex', gap: 4, borderBottom: `1px solid ${T.line}`, marginBottom: 18, overflowX: 'auto', scrollbarWidth: 'none' }}>
+      <NavSections value={tab} onChange={setTab} groups={[{ items: TABS.map((t) => ({ key: t.id, label: t.label, icon: t.icon, n: t.id === 'leads' ? needsYou : 0 })) }]} />
+      {isMobile && <nav role="tablist" aria-label="Funnel sections" style={{ display: 'flex', gap: 4, borderBottom: `1px solid ${T.line}`, marginBottom: 18, overflowX: 'auto', scrollbarWidth: 'none' }}>
         {TABS.map((t) => {
           const on = tab === t.id
           const Icon = t.icon
@@ -194,7 +196,7 @@ function FunnelDetail({ id, canEdit, isMobile, showToast, onBack, onOpenLead, on
             </button>
           )
         })}
-      </nav>
+      </nav>}
 
       <Panel on={tab === 'overview'}>
         <FunnelOverviewTab funnel={funnel} isActive={tab === 'overview'} canEdit={canEdit} isMobile={isMobile}

@@ -12,6 +12,9 @@
  */
 
 import { useState } from 'react'
+import { Ticket, BookOpen, Phone } from 'lucide-react'
+import { useIsMobile } from '../../hooks/useIsMobile'
+import { NavSections } from '../../components/navSections'   // NAV-3
 import { ds } from '../../utils/ds'
 import useAuthStore from '../../store/authStore'
 import TicketList         from './TicketList'
@@ -31,6 +34,7 @@ export default function SupportModule({ user }) {
   const isAffiliate  = useAuthStore.getState().getRoleTemplate() === 'affiliate_partner'
   const visibleTabs  = isAffiliate ? TABS.filter(t => t.id !== 'kb') : TABS
   const [tab, setTab]                       = useState('tickets')
+  const isMobile = useIsMobile()
   const [selectedTicketId, setSelectedTicketId] = useState(null)
   const [kbTick, setKbTick] = useState(0)
   const refreshKB = useCallback(() => setKbTick(t => t + 1), [])
@@ -67,8 +71,9 @@ export default function SupportModule({ user }) {
         </div>
       </div>
 
-      {/* Tab bar */}
-      <div style={{ display: 'flex', gap: '4px', borderBottom: `2px solid ${ds.border}`, marginBottom: '26px' }}>
+      <NavSections value={tab} onChange={(id) => { setTab(id); if (id !== 'tickets') setSelectedTicketId(null) }}
+        groups={[{ items: visibleTabs.map(t => ({ key: t.id, label: { tickets: 'Tickets', kb: 'Knowledge Base', interactions: 'Interaction Logs' }[t.id], icon: { tickets: Ticket, kb: BookOpen, interactions: Phone }[t.id] })) }]} />
+      {isMobile && <div style={{ display: 'flex', gap: '4px', borderBottom: `2px solid ${ds.border}`, marginBottom: '26px', overflowX: 'auto' }}>
         {visibleTabs.map(t => (
           <button
             key={t.id}
@@ -90,7 +95,7 @@ export default function SupportModule({ user }) {
             {t.label}
           </button>
         ))}
-      </div>
+      </div>}
 
       {/* Tab panels — mount-and-hide (Pattern 26) */}
 

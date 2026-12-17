@@ -12,6 +12,7 @@ import { Badge } from './PendingBadge'
 import { Segmented } from './toolbarUi'     // TOOLBAR-1
 import { bar } from './toolbarStyles'
 import { ds } from '../../utils/ds'
+import { NavSections } from '../../components/navSections'   // NAV-3
 import { useIsMobile } from '../../hooks/useIsMobile'
 import useAuthStore from '../../store/authStore'
 import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
@@ -31,7 +32,7 @@ import { Chip, GroupChip } from './TodayRow'
 import TodayBoard from './TodayBoard'     // TODAY-3
 import { Dialog } from './BookingScreenParts'
 import ReservationSearch from './ReservationSearch'     // TODAY-DESK-1d
-import { ArrowLeft, Plus } from 'lucide-react'
+import { ArrowLeft, Plus, Sun, BedDouble, CalendarCheck } from 'lucide-react'
 import RoomsBoard from './RoomsBoard'   // HOSP-8a
 import BookingsTab from './BookingsTab'   // DASH-2
 import { peekNav, clearNav } from './hospNav'
@@ -182,6 +183,11 @@ export default function ReservationsModule() {
 
   return (
     <div style={pad}>
+      <NavSections value={tab} onChange={openTab} groups={[{ items: [
+        { key: 'today', label: 'Today', icon: Sun, n: (counts.desk_requests || 0) + (counts.reception_calls || 0) + (counts.late_arrivals || 0) },
+        { key: 'rooms', label: 'Rooms', icon: BedDouble },
+        { key: 'bookings', label: 'Bookings', icon: CalendarCheck, n: counts.group_holds_ended || 0 },
+      ] }]} />
       <div style={{ display: 'flex', alignItems: 'baseline', gap: '4px 12px', flexWrap: 'wrap', marginBottom: isMobile ? 12 : 16 }}>
         <h1 style={{ margin: 0, fontSize: 22, color: ds.dark }}>Reservations</h1>
         <span style={{ color: ds.gray, fontSize: 14 }}>{niceDay(isoToday())} · {property.name}{usage && !isMobile ? ` · ${usage[0]} of ${usage[1]} rooms in use` : ''}</span>
@@ -205,8 +211,8 @@ export default function ReservationsModule() {
         <div style={{ background: '#fff', border: `1px solid ${ds.border}`, borderRadius: 14 }}>
           {/* TOOLBAR-1: the tabs, the search and New booking sit on the list itself and stay put from tab to tab */}
           <div style={bar(isMobile)}>
-            <Segmented tabs label="Reservations" grow={isMobile} value={tab} onChange={openTab}
-              items={[['today', 'Today', <Badge key="n" n={(counts.desk_requests || 0) + (counts.reception_calls || 0) + (counts.late_arrivals || 0)} />], ['rooms', 'Rooms'], ['bookings', 'Bookings', <Badge key="n" n={counts.group_holds_ended || 0} />]]} />
+            {isMobile && <Segmented tabs label="Reservations" grow={isMobile} value={tab} onChange={openTab}
+              items={[['today', 'Today', <Badge key="n" n={(counts.desk_requests || 0) + (counts.reception_calls || 0) + (counts.late_arrivals || 0)} />], ['rooms', 'Rooms'], ['bookings', 'Bookings', <Badge key="n" n={counts.group_holds_ended || 0} />]]} />}
             <ReservationSearch key={property.id} property={property} canAct={canAct} refreshKey={bump} onOpen={openBooking}
               filtering={filtering} value={filtering ? query : undefined} onType={filtering ? setQuery : undefined} placeholder={isMobile ? 'Search guest or room' : undefined} />
             {tab === 'today' && <span ref={setFloorSlot} style={{ display: 'contents' }} />}

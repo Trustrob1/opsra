@@ -122,46 +122,45 @@ export default function InventoryModule() {
       style={{ border: 'none', background: 'none', padding: 0, color: ds.teal, fontWeight: 700, fontSize: 14, cursor: 'pointer', textDecoration: 'underline', fontFamily: ds.fontDm }}>{units(n)}</button>
   )
 
+  const groups = [
+    { label: 'Stock', items: [
+      { key: 'stock', label: 'Stock', icon: Boxes },
+      { key: 'held', label: 'Held', icon: Hand, show: enabled },
+      { key: 'hold', label: 'On hold', icon: PauseCircle, show: enabled },
+      { key: 'moves', label: 'Moves', icon: ArrowLeftRight, n: att.moves || 0, show: enabled && locations.length > 1 },
+    ] },
+    { label: 'Work to do', items: [
+      { key: 'deliver', label: 'To deliver', icon: PackageCheck, n: att.to_deliver || 0, show: enabled },
+      { key: 'requests', label: 'Requests', icon: Inbox, n: isOwner ? waiting : toSend, show: enabled && (canManage || isOwner) },
+      { key: 'approvals', label: 'Approvals', icon: CheckCheck, n: att.approvals || 0, show: enabled && canSettings },
+      { key: 'count', label: 'Count', icon: Calculator, n: att.counts || 0, show: enabled && canManage },
+      { key: 'orders', label: 'Orders', icon: ShoppingCart, n: att.orders || 0, show: enabled && canManage },
+    ] },
+    { label: 'Products', items: [
+      { key: 'categories', label: 'Categories', icon: Tags, show: canSettings },
+      { key: 'offers', label: 'Offers', icon: Percent, show: canSettings },
+      { key: 'barcodes', label: 'Barcodes', icon: Barcode, show: enabled && canManage },
+    ] },
+    { label: 'Look back', items: [
+      { key: 'history', label: 'History', icon: History, show: enabled },
+      { key: 'records', label: 'Records', icon: FileText, show: enabled && (canManage || isOwner) },
+      { key: 'report', label: 'Report', icon: BarChart3, show: enabled && isAdmin },
+    ] },
+    { label: 'Setup', items: [
+      { key: 'settings', label: 'Settings', icon: Settings, show: canSettings },
+    ] },
+  ]
+
   return (
-    <div style={{ padding: isMobile ? 16 : 28, fontFamily: ds.fontDm }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
-        <h1 style={{ margin: 0, fontSize: 22, color: ds.dark, flex: 1 }}>Inventory</h1>
+    <>
+      <SideMenu title="Inventory" icon={Boxes} value={tab} onChange={setTab} groups={groups} actions={<>
         {canSettings && <button type="button" style={btnG} onClick={() => setForm({ kind: 'product' })}><Plus size={16} />Add product</button>}
         {canManage && enabled && <>
           <button type="button" style={btnG} onClick={() => setForm({ kind: 'adjust' })}><SlidersHorizontal size={16} />Adjust</button>
           {locations.filter((l) => l.is_active).length > 1 && <button type="button" style={btnG} onClick={() => setForm({ kind: 'move' })}><Truck size={16} />Move stock</button>}
           <button type="button" style={btnP} onClick={() => setForm({ kind: 'receive' })}><PackagePlus size={16} />Receive stock</button>
         </>}
-      </div>
-
-      <SideMenu label="Inventory sections" value={tab} onChange={setTab} groups={[
-        { label: 'Stock', items: [
-          { key: 'stock', label: 'Stock', icon: Boxes },
-          { key: 'held', label: 'Held', icon: Hand, show: enabled },
-          { key: 'hold', label: 'On hold', icon: PauseCircle, show: enabled },
-          { key: 'moves', label: 'Moves', icon: ArrowLeftRight, n: att.moves || 0, show: enabled && locations.length > 1 },
-        ] },
-        { label: 'Work to do', items: [
-          { key: 'deliver', label: 'To deliver', icon: PackageCheck, n: att.to_deliver || 0, show: enabled },
-          { key: 'requests', label: 'Requests', icon: Inbox, n: isOwner ? waiting : toSend, show: enabled && (canManage || isOwner) },
-          { key: 'approvals', label: 'Approvals', icon: CheckCheck, n: att.approvals || 0, show: enabled && canSettings },
-          { key: 'count', label: 'Count', icon: Calculator, n: att.counts || 0, show: enabled && canManage },
-          { key: 'orders', label: 'Orders', icon: ShoppingCart, n: att.orders || 0, show: enabled && canManage },
-        ] },
-        { label: 'Products', items: [
-          { key: 'categories', label: 'Categories', icon: Tags, show: canSettings },
-          { key: 'offers', label: 'Offers', icon: Percent, show: canSettings },
-          { key: 'barcodes', label: 'Barcodes', icon: Barcode, show: enabled && canManage },
-        ] },
-        { label: 'Look back', items: [
-          { key: 'history', label: 'History', icon: History, show: enabled },
-          { key: 'records', label: 'Records', icon: FileText, show: enabled && (canManage || isOwner) },
-          { key: 'report', label: 'Report', icon: BarChart3, show: enabled && isAdmin },
-        ] },
-        { label: 'Setup', items: [
-          { key: 'settings', label: 'Settings', icon: Settings, show: canSettings },
-        ] },
-      ]}>
+      </>}>
       {enabled && isOwner && waiting > 0 && tab !== 'requests' && (
         <button type="button" onClick={() => setTab('requests')}
           style={{ ...card, width: '100%', textAlign: 'left', cursor: 'pointer', marginBottom: 14, padding: '12px 16px', background: '#FFF8EE', borderColor: '#F3D2A6', color: '#8A4B00', fontWeight: 600, fontSize: 14, fontFamily: ds.fontDm }}>
@@ -267,7 +266,6 @@ export default function InventoryModule() {
           ))}
         </>
       )}
-
       </SideMenu>
 
       {holdOf && (
@@ -282,6 +280,6 @@ export default function InventoryModule() {
       {form?.kind === 'receive' && <ReceiveStock locations={locations} preset={form.preset} onClose={() => setForm(null)} onDone={done} />}
       {form?.kind === 'move' && <MoveStock locations={locations} isOwner={isOwner} onClose={() => setForm(null)} onDone={(text, asked) => { done(text); setTab(asked ? 'requests' : 'moves') }} />}
       {form?.kind === 'adjust' && <AdjustStock locations={locations} preset={form.preset} onClose={() => setForm(null)} onDone={done} />}
-    </div>
+    </>
   )
 }

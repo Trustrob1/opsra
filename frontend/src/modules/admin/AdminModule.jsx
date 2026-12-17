@@ -41,6 +41,7 @@ import {
 } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import * as adminSvc from '../../services/admin.service'
+import { NavSections } from '../../components/navSections'   // NAV-3
 import UserManagement          from './UserManagement'
 import RoleBuilder             from './RoleBuilder'
 import RoutingRules            from './RoutingRules'
@@ -337,9 +338,11 @@ export default function AdminModule({ user, waOnly = false, chatOnly = false }) 
 
   return (
     <div style={{ display: 'flex', minHeight: '100%' }}>
+      <NavSections value={tab} onChange={handleTabChange}
+        groups={visibleGroups.map(g => ({ label: g.section, items: g.tabs.map(t => ({ key: t.id, label: t.label, icon: t.Icon })) }))} />
 
-      {/* ── Collapsible Sidebar ── */}
-      <div style={{
+      {/* ── Sections: in the main sidebar on a laptop; this folding menu is for phones ── */}
+      {isMobile && <div style={{
         width: sidebarW,
         minWidth: sidebarW,
         background: '#FFFFFF',
@@ -462,7 +465,7 @@ export default function AdminModule({ user, waOnly = false, chatOnly = false }) 
             </div>
           ))}
         </div>
-      </div>
+      </div>}
 
       {/* ── Main content area ── */}
       <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
