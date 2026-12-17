@@ -6,6 +6,7 @@
  * orders; kitchen staff see tickets. Managers change the menu and tables; managers and the storekeeper add stock.
  */
 import { useCallback, useEffect, useState } from 'react'
+import { readScreen, writeScreen } from '../../utils/screenCache'   // SCREEN-SPEED-1
 import { Settings, Lock, UtensilsCrossed, MapPin, Table2, ShoppingBag, History, ChefHat, Package, BarChart3, CookingPot } from 'lucide-react'
 import StockTab from './StockTab'
 import LockedFeature from '../billing/LockedFeature'   // PLAN-HOTEL-3
@@ -41,12 +42,12 @@ function Row({ children }) { return <div style={{ display: 'flex', gap: 8, flexW
 
 /* ------------------------------------------------------------------ tables */
 function TablesTab({ property, canManage, setErr }) {
-  const [rows, setRows] = useState(null)
+  const [rows, setRows] = useState(() => readScreen(`rb-tables:${property.id}`))
   const [f, setF] = useState({ name: '', area: '', section_id: '', seats: '' })
   const [sections, setSections] = useState([])
   const [busy, setBusy] = useState(false)
   useEffect(() => { getSections(property.id).then(setSections).catch(() => setSections([])) }, [property.id])
-  const load = useCallback(() => { getTables(property.id, true).then(setRows).catch((e) => setErr(hospError(e))) }, [property.id, setErr])
+  const load = useCallback(() => { getTables(property.id, true).then((x) => { setRows(x); writeScreen(`rb-tables:${property.id}`, x) }).catch((e) => setErr(hospError(e))) }, [property.id, setErr])
   useEffect(() => { load() }, [load])
   const run = async (fn, done) => { setBusy(true); setErr(''); try { await fn(); if (done) done(); load() } catch (e) { setErr(hospError(e)) } finally { setBusy(false) } }
   if (!rows) return <div style={{ color: ds.gray }}>Loading…</div>
@@ -87,9 +88,10 @@ function TabIcon({ id }) { const Icon = TAB_ICON[id]; return Icon ? <Icon size={
 export default function RestaurantModule() {
   const isMobile = useIsMobile()
   const pad = { padding: isMobile ? 16 : 28, fontFamily: ds.fontDm }
-  const [overview, setOverview] = useState(null)
-  const [properties, setProperties] = useState([])
-  const [propertyId, setPropertyId] = useState('')
+  const [home] = useState(() => readScreen('hotel-home'))   // SCREEN-SPEED-1
+  const [overview, setOverview] = useState(home?.overview ?? null)
+  const [properties, setProperties] = useState(home?.properties ?? [])
+  const [propertyId, setPropertyId] = useState(home?.properties?.[0]?.id || '')
   const [tab, setTab] = useState('')
   const [lastTab, setLastTab] = useState({})          // PREP-2: the tab last used in each group
   const pick = (id) => { setTab(id); setLastTab((l) => ({ ...l, [groupOf(id)]: id })); setErr('') }
@@ -99,7 +101,7 @@ export default function RestaurantModule() {
   const kitchenOpen = useHotelHas('hotel_kitchen_screen')   // PLAN-HOTEL-1
   const counts = usePending(propertyId, ['guest_orders', 'table_calls', 'kitchen', 'bar'])
   const [waitingStore, setWaitingStore] = useStoreWaiting(propertyId, !!overview && (!!overview.can_manage || useAuthStore.getState().hasPermission('storekeeper')))   // STOREREQ-1: requests waiting for the store
-  useEffect(() => { Promise.all([getOverview(), getProperties()]).then(([o, p]) => { setOverview(o); setProperties(p); setPropertyId(p[0]?.id || '') }).catch((e) => setErr(hospError(e))) }, [])
+  useEffect(() => { Promise.all([getOverview(), getProperties()]).then(([o, p]) => { setOverview(o); setProperties(p); setPropertyId((cur) => (p.some((x) => x.id === cur) ? cur : p[0]?.id || '')); if (p.length) writeScreen('hotel-home', { overview: o, properties: p }) }).catch((e) => setErr(hospError(e))) }, [])
   if (!overview) return <div style={{ ...pad, color: ds.gray }}>{err ? <div style={errBox} role="alert">{err}</div> : 'Loading…'}</div>
   const property = properties.find((p) => p.id === propertyId)
   if (!property) return <div style={pad}><div style={card}>Set up your property first under Home.</div></div>

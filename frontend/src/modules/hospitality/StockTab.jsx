@@ -4,6 +4,7 @@
  * and "where it went" open in a window. Kitchen ingredients and bar drinks only (housekeeping supplies live in Housekeeping).
  */
 import { useCallback, useEffect, useState } from 'react'
+import { readScreen, writeScreen } from '../../utils/screenCache'   // SCREEN-SPEED-1
 import { Plus, Search, Pencil, Archive, RotateCcw, History, ArrowRightLeft, ArrowDownUp, MapPin } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -229,7 +230,7 @@ function ArchiveItem({ item, phone, onClose, onDone }) {
 
 export default function StockTab({ property, canStock, canAsk = false, setErr }) {
   const phone = useIsMobile()
-  const [items, setItems] = useState(null)
+  const [items, setItems] = useState(() => readScreen(`rb-stock:${property.id}`))
   const [chip, setChip] = useState('all')
   const [q, setQ] = useState('')
   const [sort, setSort] = useState('name')
@@ -244,7 +245,7 @@ export default function StockTab({ property, canStock, canAsk = false, setErr })
   const [atStore, setAtStore] = useState({})            // product id -> what the main store holds (storekeeper and managers)
   useEffect(() => { getSalesPoints(property.id).then((d) => setOwnPoints((d?.points || []).filter((p) => p.drinks_source === 'own' || p.food_source === 'own'))).catch(() => setOwnPoints([])) }, [property.id])
   const load = useCallback(() => {
-    getStockItems(property.id, undefined, view === 'archived', at || null).then(setItems).catch((e) => setErr(hospError(e)))
+    getStockItems(property.id, undefined, view === 'archived', at || null).then((x) => { setItems(x); if (view === 'active' && !at) writeScreen(`rb-stock:${property.id}`, x) }).catch((e) => setErr(hospError(e)))
     if (canStock && !at) getStoreStock(property.id).then((all) => setAtStore(Object.fromEntries(all.filter((x) => x.store_label).map((x) => [x.product_id, x.store_label])))).catch(() => setAtStore({}))
   }, [property.id, setErr, view, at, canStock])
   useEffect(() => { load() }, [load])

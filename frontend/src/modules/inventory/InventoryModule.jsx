@@ -9,6 +9,7 @@
  * month or dates). The Inventory Manager works the stock (receive, adjust, move, deliver); settings stay with managers.
  */
 import { useCallback, useEffect, useState } from 'react'
+import { readScreen, writeScreen } from '../../utils/screenCache'   // SCREEN-SPEED-1
 import { Boxes, PackagePlus, Plus, Search, SlidersHorizontal, Truck } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -42,7 +43,7 @@ export default function InventoryModule() {
   const [dq, setDq] = useState('')
   const [locationId, setLocationId] = useState('')
   const [low, setLow] = useState(false)
-  const [data, setData] = useState(null)
+  const [data, setData] = useState(() => readScreen('inv-stock'))   // SCREEN-SPEED-1
   const [err, setErr] = useState('')
   const [blocked, setBlocked] = useState(false)
   const [panel, setPanel] = useState(null)        // a row
@@ -57,6 +58,7 @@ export default function InventoryModule() {
   const load = useCallback(() => getStock({ ...(dq ? { q: dq } : {}), ...(locationId ? { location_id: locationId } : {}), ...(low ? { low: true } : {}) })
     .then((r) => {
       setData(r); setErr('')
+      if (!dq && !locationId && !low) writeScreen('inv-stock', r)
       if (r?.settings?.enabled) getHolds(locationId ? { location_id: locationId } : {}).then((h) => setCheck(h?.check || null)).catch(() => setCheck(null))
     })
     .catch((e) => {

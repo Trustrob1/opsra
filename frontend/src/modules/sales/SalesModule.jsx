@@ -6,6 +6,7 @@
  * REPORT-1 — Report tab (owners and admins); people the business named as payment confirmers see Payments to confirm.
  */
 import { useCallback, useEffect, useState } from 'react'
+import { readScreen, writeScreen } from '../../utils/screenCache'   // SCREEN-SPEED-1
 import { Search } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import useAuthStore from '../../store/authStore'
@@ -71,14 +72,15 @@ export default function SalesModule() {
 function SalesList({ onOpen }) {
   const [q, setQ] = useState('')
   const [dq, setDq] = useState('')
-  const [rows, setRows] = useState(null)
+  const [rows, setRows] = useState(() => readScreen('sales-list'))   // SCREEN-SPEED-1
   const [more, setMore] = useState(false)
   const [err, setErr] = useState('')
   useEffect(() => { const t = setTimeout(() => setDq(q.trim()), 300); return () => clearTimeout(t) }, [q])
   const load = useCallback((offset = 0) => listSales({ limit: PAGE, offset, ...(dq ? { q: dq } : {}) }).then((r) => {
     const items = r?.items || []
     setErr(''); setRows((prev) => (offset ? [...(prev || []), ...items] : items)); setMore(items.length === PAGE)
-  }).catch((e) => { setErr(apiError(e, 'Could not load sales. Please refresh.')); setRows([]) }), [dq])
+    if (!offset && !dq) writeScreen('sales-list', items)
+  }).catch((e) => { setErr(apiError(e, 'Could not load sales. Please refresh.')); setRows((prev) => prev || []) }), [dq])
   useEffect(() => { load(0) }, [load])
 
   return (

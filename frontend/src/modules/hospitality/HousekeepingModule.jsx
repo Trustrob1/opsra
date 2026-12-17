@@ -6,6 +6,7 @@
  * mark clean, take a room out of sale and resolve reports. The server decides; the buttons just follow it.
  */
 import { useCallback, useEffect, useState } from 'react'
+import { readScreen, writeScreen } from '../../utils/screenCache'   // SCREEN-SPEED-1
 import { Settings, Boxes, BedDouble } from 'lucide-react'
 import { pill } from './tabPill'
 import { MinibarTab } from './MinibarTab'
@@ -303,16 +304,17 @@ function SuppliesTab({ property, setErr, onChanged }) {
 export default function HousekeepingModule() {
   const isMobile = useIsMobile()
   const pad = { padding: isMobile ? 16 : 28, fontFamily: ds.fontDm }
-  const [overview, setOverview] = useState(null)
-  const [properties, setProperties] = useState([])
-  const [propertyId, setPropertyId] = useState('')
+  const [home] = useState(() => readScreen('hotel-home'))   // SCREEN-SPEED-1
+  const [overview, setOverview] = useState(home?.overview ?? null)
+  const [properties, setProperties] = useState(home?.properties ?? [])
+  const [propertyId, setPropertyId] = useState(home?.properties?.[0]?.id || '')
   const [tab, setTab] = useState('rooms')
   const [setup, setSetup] = useState(false)       // UI-REDESIGN-3: the supply list is set up once, so it lives behind Setup
   const [setupTab, setSetupTab] = useState('')      // STAYOVER-2: Setup has Stay-over cleaning (managers) and Cleaning supplies
   const hkOpen = useHotelHas('hotel_housekeeping')   // PLAN-HOTEL-1
   const counts = usePending(propertyId, ['hk_requests', 'minibar_asks'])
   const [filter, setFilter] = useState('all')
-  const [board, setBoard] = useState(null)
+  const [board, setBoard] = useState(() => (home?.properties?.[0] ? readScreen(`hk-board:${home.properties[0].id}:${isoToday()}`) : null))
   const [staff, setStaff] = useState([])
   const [err, setErr] = useState('')
   const [slot, setSlot] = useState(null)         // HK-VIEW-2 / MB-UI-1: each tab puts its search and main button in the toolbar
@@ -321,11 +323,11 @@ export default function HousekeepingModule() {
   const [flash, setFlash] = useState('')
 
   useEffect(() => {
-    Promise.all([getOverview(), getProperties()]).then(([o, p]) => { setOverview(o); setProperties(p); setPropertyId(p[0]?.id || '') }).catch((e) => setErr(hospError(e)))
+    Promise.all([getOverview(), getProperties()]).then(([o, p]) => { setOverview(o); setProperties(p); setPropertyId((cur) => (p.some((x) => x.id === cur) ? cur : p[0]?.id || '')); if (p.length) writeScreen('hotel-home', { overview: o, properties: p }) }).catch((e) => setErr(hospError(e)))
   }, [])
   const reload = useCallback(() => {
     if (!propertyId) return
-    getHousekeeping(propertyId).then((b) => { setBoard(b); setErr('') }).catch((e) => setErr(hospError(e)))
+    getHousekeeping(propertyId).then((b) => { setBoard(b); setErr(''); writeScreen(`hk-board:${propertyId}:${isoToday()}`, b) }).catch((e) => setErr(hospError(e)))
   }, [propertyId])
   useEffect(() => { reload() }, [reload])
   useEffect(() => {                        // others change rooms all day: read the board again quietly

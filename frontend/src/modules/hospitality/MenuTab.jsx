@@ -4,6 +4,7 @@
  * what you make on it and the cost as a share of the price (owners and managers only), with search, filters and pages.
  */
 import { useCallback, useEffect, useState } from 'react'
+import { readScreen, writeScreen } from '../../utils/screenCache'   // SCREEN-SPEED-1
 import { Plus, Search, ChevronDown, ChevronUp } from 'lucide-react'
 import { UNIT_CHOICES, num } from './stockUnits'
 import { ds } from '../../utils/ds'
@@ -120,7 +121,7 @@ function stockLine(m) {
 
 export default function MenuTab({ property, canManage, setErr }) {
   const phone = useIsMobile()
-  const [menu, setMenu] = useState(null)
+  const [menu, setMenu] = useState(() => readScreen(`rb-menu:${property.id}`))
   const [options, setOptions] = useState([])
   const [edit, setEdit] = useState(null)   // null | 'new' | item
   const [sections, setSections] = useState([])
@@ -134,7 +135,7 @@ export default function MenuTab({ property, canManage, setErr }) {
   const [open, setOpen] = useState('')
   const load = useCallback(() => {
     getSections(property.id).then(setSections).catch(() => setSections([]))
-    getMenu(property.id, true).then(setMenu).catch((e) => setErr(hospError(e)))
+    getMenu(property.id, true).then((x) => { setMenu(x); writeScreen(`rb-menu:${property.id}`, x) }).catch((e) => setErr(hospError(e)))
     getStockItems(property.id).then((r) => setOptions(r.filter((i) => i.kind !== 'consumable'))).catch(() => {})
   }, [property.id, setErr])
   useEffect(() => { load() }, [load])

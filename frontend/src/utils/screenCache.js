@@ -8,7 +8,7 @@ import useAuthStore from '../store/authStore'
 const PREFIX = 'opsra_screen:'
 const MAX_AGE_MS = 24 * 60 * 60 * 1000
 // Contact details, ID numbers and notes are never kept in the browser; they arrive with the fresh load.
-const PRIVATE = new Set(['guest_id_number', 'guest_id_type', 'guest_phone', 'guest_email', 'phone', 'email', 'notes', 'id_number'])
+const PRIVATE = new Set(['guest_id_number', 'guest_id_type', 'guest_phone', 'guest_email', 'customer_phone', 'customer_email', 'customer_address', 'address', 'phone', 'email', 'notes', 'id_number'])
 const store = () => (useAuthStore.getState().getKeep() ? localStorage : sessionStorage)
 const keyFor = (name) => {
   const u = useAuthStore.getState().user
