@@ -177,10 +177,11 @@ const WHO = [
   ["apartment", "Serviced apartment", "APARTMENTS AND SHORTLETS", "Fill your units and look after guests from your phone.", ["Online booking", "Guest requests", "Cleaning jobs"]],
 ];
 
+// Each step carries three example rows; `done` rows show a green "Added" tag.
 const STEPS = [
-  ["1", "We learn your business", "How you run things today."],
-  ["2", "We set it up", "Rooms, menus, stock."],
-  ["3", "We train your team", "Each person, their own workflow."],
+  ["1", "We learn your business", "How you run things today.", [["How do guests book?", "WhatsApp"], ["Who takes payment?", "Front desk"], ["How do you count stock?", "A notebook"]]],
+  ["2", "We set it up", "Rooms, menus, stock.", [["24 rooms", "Added"], ["86 menu items", "Added"], ["Bar and kitchen stock", "Added"]], true],
+  ["3", "We train your team", "Each person, their own workflow.", [["Front desk", "Bookings"], ["Kitchen", "Orders"], ["Housekeeping", "Room list"]]],
 ];
 
 const FAQ = [
@@ -771,13 +772,20 @@ export default function HospitalityLandingPage() {
         <WhoSection />
 
         {/* ---------------- STEPS ---------------- */}
-        <section className="hl-wrap hl-sec">
+        <section className="hl-wrap hl-sec hl-sw">
+          <p className="hl-eyebrow hl-blue">Getting started</p>
           <h2 className="hl-h2 hl-wide">Switching shouldn't stop your operations.</h2>
-          <ol className="hl-steps">
-            {STEPS.map(([n, t, p]) => (
+          <ol className="hl-sw-grid">
+            {STEPS.map(([n, t, p, rows, done]) => (
               <li key={n}>
-                <span>{n}</span>
-                <div><h3>{t}</h3><p>{p}</p></div>
+                <p className="hl-eyebrow hl-blue">Step {n}</p>
+                <h3>{t}</h3>
+                <p className="hl-sw-p">{p}</p>
+                <div className="hl-sw-ui" aria-hidden="true">
+                  {rows.map(([k, v]) => (
+                    <div key={k}><span>{k}</span>{done ? <i>{v}</i> : <b>{v}</b>}</div>
+                  ))}
+                </div>
               </li>
             ))}
           </ol>
