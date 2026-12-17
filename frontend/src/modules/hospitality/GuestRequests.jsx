@@ -4,6 +4,7 @@
  * scope "desk": hotel services (laundry, car wash, ...) for the front desk; "Done" adds the price to the guest's room bill.
  * scope "housekeeping": towels, a clean room and so on for housekeeping. Nothing here is charged.
  */
+import { useHotelHas } from '../../utils/hotelPlan'
 import { useCallback, useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, btnG, btnDanger, disabled, naira } from '../inventory/stockUi'
@@ -13,7 +14,7 @@ const tap = { minHeight: 44 }
 const money = (k) => naira(toNaira(k))
 const ago = (iso) => { if (!iso) return ''; const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000)); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ago` }
 
-export default function GuestRequests({ property, scope, setErr, onChanged, signal }) {
+function GuestRequestsOpen({ property, scope, setErr, onChanged, signal }) {
   const [list, setList] = useState(null)
   const [busy, setBusy] = useState('')
   const [declining, setDeclining] = useState('')
@@ -62,4 +63,9 @@ export default function GuestRequests({ property, scope, setErr, onChanged, sign
       </div>
     </div>
   )
+}
+
+// PLAN-HOTEL-1: guest QR ordering and requests are not in every hotel plan
+export default function GuestRequests(props) {
+  return useHotelHas('hotel_guest_qr') ? <GuestRequestsOpen {...props} /> : null
 }

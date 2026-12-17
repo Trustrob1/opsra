@@ -33,6 +33,7 @@ class GrantBody(BaseModel):
     until: Optional[datetime] = None
     source: Literal["staff", "grandfathered"] = "staff"
     picks: Optional[list[str]] = None
+    quantity: Optional[int] = Field(default=None, ge=1, le=500)
 
 
 class StatusBody(BaseModel):
@@ -84,7 +85,7 @@ def one_org(org_id: str, db=Depends(get_supabase), sa=Depends(require_superadmin
 @router.post("/superadmin/plans/orgs/{org_id}/grant")
 def grant(org_id: str, body: GrantBody, db=Depends(get_supabase), sa=Depends(require_superadmin)):
     try:
-        out = acc.grant(db, org_id, _actor(sa), body.kind, body.key, until=body.until, source=body.source, picks=body.picks)
+        out = acc.grant(db, org_id, _actor(sa), body.kind, body.key, until=body.until, source=body.source, picks=body.picks, quantity=body.quantity)
         if body.kind == "tier":
             _credit_now(db, org_id)
         return ok(out, message="Plan updated")

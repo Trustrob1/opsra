@@ -16,7 +16,7 @@ export function planMessage(error) {
   if (!res || res.status !== 403) return null
   const d = res.data && (res.data.detail || res.data.error || res.data)
   const code = d && typeof d === 'object' ? d.code : null
-  if (code !== 'PLAN_REQUIRED') return null
+  if (code !== 'PLAN_REQUIRED' && code !== 'PLAN_READ_ONLY') return null
   return (d && d.message) || PLAN_FALLBACK
 }
 

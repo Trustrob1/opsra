@@ -145,8 +145,8 @@ def _public_property(db, slug: str) -> tuple:
     if not prop or not prop.get("online_booking_enabled") or prop.get("is_active") is False:
         raise _err(404, "NOT_FOUND", "This booking page is not available.")
     org_id = str(prop["org_id"])
-    from app.services import plan_gate_service as plan_gate
-    if not plan_gate.allowed(db, org_id, "hospitality"):
+    from app.services import hotel_plan_service as hotel_plan   # PLAN-HOTEL-1
+    if not hotel_plan.allowed(db, org_id, "hotel_online_booking"):
         raise _err(404, "NOT_FOUND", "This booking page is not available.")
     return prop, org_id, {**hosp.SETTING_DEFAULTS, **hosp.ensure_settings(db, org_id, prop["id"])}
 

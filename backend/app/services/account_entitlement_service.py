@@ -267,7 +267,8 @@ def _org_exists(db: Any, org_id: str) -> dict:
 
 
 def grant(db: Any, org_id: str, actor: str, kind: str, key: str, *, until: Optional[datetime] = None,
-          source: str = "staff", picks: Optional[list] = None, now: Optional[datetime] = None) -> dict:
+          source: str = "staff", picks: Optional[list] = None, quantity: Optional[int] = None,
+          now: Optional[datetime] = None) -> dict:
     """Staff switch a tier or add-on on for an organisation with no payment. source is 'staff' or 'grandfathered'.
     `until` None = no end date. An organisation has one tier: granting a different tier replaces the current one."""
     now = now or _now()
@@ -289,6 +290,11 @@ def grant(db: Any, org_id: str, actor: str, kind: str, key: str, *, until: Optio
     config: dict = {}
     if kind == "tier":
         config["picks"] = ent._clean_picks(defs[key], picks)
+    elif key in reg.QUANTITY_ADDONS or key == "extra_rep":   # PLAN-HOTEL-1: how many (rooms packs, extra logins)
+        qty = 1 if quantity is None else quantity
+        if not isinstance(qty, int) or isinstance(qty, bool) or not (1 <= qty <= 500):
+            raise EntitlementError("How many must be a whole number from 1 to 500.")
+        config["quantity"] = qty
     fields = {"status": "active", "source": source, "paid_until": _iso(until) if until else None,
               "grace_until": None, "next_reminder_at": None, "config": config, "updated_at": _iso(now)}
     q = db.table("org_plans").select("*").eq("org_id", org_id).eq("kind", kind).neq("status", "cancelled")
@@ -363,6 +369,8 @@ def overview(db: Any, now: Optional[datetime] = None) -> dict:
         tier = next((r for r in rows if r["kind"] == "tier"), None)
         eff = ent.effective_status(tier, cfg, now) if tier else None
         addons = [r["key"] for r in rows if r["kind"] == "addon"]
+        addon_rows = [{"id": r.get("id"), "key": r["key"], "quantity": (r.get("config") or {}).get("quantity") or 1}
+                      for r in rows if r["kind"] == "addon"]   # PLAN-HOTEL-1: Superadmin shows and removes add-ons
         if o.get("plans_enforced"):
             enforced += 1
         if tier and eff in LIVE_STATES and tier.get("source") == "paid":
@@ -371,5 +379,5 @@ def overview(db: Any, now: Optional[datetime] = None) -> dict:
                     "enforced": bool(o.get("plans_enforced")), "vertical": o.get("vertical") or "general",   # HOSP-1
                     "tier": tier["key"] if tier else None, "status": eff, "source": tier.get("source") if tier else None,
                     "paid_until": tier.get("paid_until") if tier else None, "plan_id": tier.get("id") if tier else None,
-                    "addons": addons})
+                    "addons": addons, "addon_rows": addon_rows})
     return {"orgs": out, "totals": {"businesses": len(out), "enforced": enforced, "monthly_value_ngn": value}}

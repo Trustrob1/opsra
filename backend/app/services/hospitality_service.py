@@ -533,6 +533,8 @@ def create_units(db, org_id: str, property_id: Any, type_id: Any, body: dict) ->
     taken = {str(u["number"]).lower() for u in _rows(db.table("units").select("number").eq("org_id", org_id)
                                                     .eq("property_id", prop["id"]).execute())}
     new = [n for n in numbers if n.lower() not in taken]
+    from app.services import hotel_plan_service as hotel_plan   # PLAN-HOTEL-1: rooms the plan includes
+    hotel_plan.check_room_limit(db, org_id, len(new))
     created = []
     for n in new:
         created.append(_rows(db.table("units").insert({
@@ -564,6 +566,9 @@ def update_unit(db, org_id: str, unit_id: Any, body: dict) -> dict:
         patch["floor"] = _text(body.get("floor"), "floor", 20)
     if body.get("is_active") is not None:
         patch["is_active"] = bool(body["is_active"])
+        if patch["is_active"] and unit.get("is_active") is False:   # PLAN-HOTEL-1: bringing a room back counts
+            from app.services import hotel_plan_service as hotel_plan
+            hotel_plan.check_room_limit(db, org_id, 1)
     if not patch:
         return unit
     patch["updated_at"] = _now()

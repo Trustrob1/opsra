@@ -87,6 +87,9 @@ def _room(db, token: str) -> tuple:
     if not u:
         raise hosp._missing("Room")
     org_id = str(u[0]["org_id"])
+    from app.services import hotel_plan_service as hotel_plan   # PLAN-HOTEL-1
+    if not hotel_plan.allowed(db, org_id, "hotel_guest_qr"):
+        raise hosp._missing("Room")
     return u[0], org_id, hosp._property(db, org_id, u[0]["property_id"])
 
 
@@ -361,6 +364,9 @@ def _table(db, token: str) -> tuple:
     if not t or t[0].get("is_active") is False:
         raise hosp._missing("Table")
     org_id = str(t[0]["org_id"])
+    from app.services import hotel_plan_service as hotel_plan   # PLAN-HOTEL-1
+    if not hotel_plan.allowed(db, org_id, "hotel_guest_qr"):
+        raise hosp._missing("Table")
     return t[0], org_id, hosp._property(db, org_id, t[0]["property_id"])
 
 

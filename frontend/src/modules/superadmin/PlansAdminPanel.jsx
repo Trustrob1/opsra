@@ -19,7 +19,10 @@ const field = {
   minHeight: 36, padding: "6px 10px", background: "#FFFFFF", color: "white", border: "1px solid #E1E5EC",
   borderRadius: 7, fontSize: 13, fontFamily: ds.fontDm, boxSizing: "border-box",
 };
-const TIERS = [["chioma", "Chioma (web chat only)"], ["automate", "Chat Basic (WhatsApp only)"], ["convert", "Growth"], ["grow", "Essential"], ["scale", "Scale"], ["capture", "Capture (website entry plan)"]];
+const HOTEL_ADDONS = [["hotel_online_booking", "Online booking page"], ["hotel_housekeeping", "Housekeeping and mini-bar"], ["hotel_hr", "HR"], ["hotel_accounting", "Accounting"], ["hotel_chioma", "Chioma on WhatsApp"], ["hotel_extra_rooms", "10 extra rooms"], ["extra_rep", "Extra staff login"]];   // PLAN-HOTEL-1
+const ADDON_NAME = Object.fromEntries(HOTEL_ADDONS);
+const COUNTED = ["hotel_extra_rooms", "extra_rep"];
+const TIERS = [["hotel_starter", "Hotel Starter (15 rooms)"], ["hotel_operations", "Hotel Operations (40 rooms)"], ["hotel_complete", "Hotel Complete (80 rooms)"], ["chioma", "Chioma (web chat only)"], ["automate", "Chat Basic (WhatsApp only)"], ["convert", "Growth"], ["grow", "Essential"], ["scale", "Scale"], ["capture", "Capture (website entry plan)"]];
 const TIER_NAME = Object.fromEntries(TIERS.map(([k, l]) => [k, l.replace(/ \(.*\)$/, "")]));
 const errText = (e) => {
   const d = e?.response?.data?.detail;
@@ -35,6 +38,13 @@ function Row({ o, onChanged, onError }) {
   const [until, setUntil] = useState("");
   const [source, setSource] = useState("staff");
   const [busy, setBusy] = useState(false);
+  const [addon, setAddon] = useState(HOTEL_ADDONS[0][0]);
+  const [qty, setQty] = useState(1);
+  const giveAddon = () => run(() => grantOrgPlan(o.org_id, {
+    kind: "addon", key: addon, source, until: until ? new Date(`${until}T23:59:59Z`).toISOString() : null,
+    ...(COUNTED.includes(addon) ? { quantity: Math.max(1, parseInt(qty, 10) || 1) } : {}),
+  }));
+  const dropAddon = (id) => run(() => setOrgPlanStatus(o.org_id, { plan_id: id, action: "cancel" }));
 
   const run = async (fn) => {
     setBusy(true); onError("");
@@ -84,6 +94,26 @@ function Row({ o, onChanged, onError }) {
                 </>
               )}
             </div>
+            {isHotel && (
+              <div style={{ marginTop: 14, paddingTop: 12, borderTop: "1px solid #E1E5EC" }}>
+                <div style={{ fontSize: 12, fontWeight: 600, color: "#3C4352", marginBottom: 8 }}>Add-ons</div>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                  <select aria-label="Add-on" style={{ ...field, color: "#1B1F28" }} value={addon} onChange={(e) => setAddon(e.target.value)}>
+                    {HOTEL_ADDONS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+                  </select>
+                  {COUNTED.includes(addon) && (
+                    <input aria-label="How many" type="number" min="1" max="500" style={{ ...field, width: 80, color: "#1B1F28" }} value={qty} onChange={(e) => setQty(e.target.value)} />
+                  )}
+                  <button type="button" style={btn(true)} disabled={busy} onClick={giveAddon}>Give this add-on</button>
+                </div>
+                {(o.addon_rows || []).map((a) => (
+                  <div key={a.id} style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 8 }}>
+                    <span>{ADDON_NAME[a.key] || a.key}{COUNTED.includes(a.key) ? ` \u00d7 ${a.quantity}` : ""}</span>
+                    <button type="button" style={btn(false)} disabled={busy} onClick={() => dropAddon(a.id)}>Remove</button>
+                  </div>
+                ))}
+              </div>
+            )}
             <div style={{ fontSize: 11, color: "#5B6270", marginTop: 8 }}>
               Leave the end date blank for no end date. Switching enforcement on makes the plan decide what this business can use; off puts it back exactly as before.
             </div>

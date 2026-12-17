@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import BookingBranding from './BookingBranding'
 import BookingShare from './BookingShare'
+import { useHotelHas } from '../../utils/hotelPlan'   // PLAN-HOTEL-1
 import RoomCodes from './RoomCodes'
 import HotelServices from './HotelServices'
 import HotelInfo from './HotelInfo'
@@ -93,9 +94,9 @@ export default function OnlineBooking({ property, canManage }) {
 
       {on.slug && <BookingBranding property={property} canManage={canManage} style={gap} onColor={setBrandColor} />}
       {on.slug && <BookingShare property={property} canManage={canManage} color={brandColor} style={gap} />}
-      {canManage && <div style={gap}><RoomCodes property={property} setErr={setErr} /></div>}
-      {canManage && <div style={gap}><HotelServices property={property} setErr={setErr} /></div>}
-      {canManage && <div style={gap}><HotelInfo property={property} setErr={setErr} /></div>}
+      {canManage && qrOpen && <div style={gap}><RoomCodes property={property} setErr={setErr} /></div>}
+      {canManage && qrOpen && <div style={gap}><HotelServices property={property} setErr={setErr} /></div>}
+      {canManage && qrOpen && <div style={gap}><HotelInfo property={property} setErr={setErr} /></div>}
       {canManage && on.slug && <div style={gap}><ChiomaChatCard /></div>}
 
       <div style={{ ...card, ...gap }}>

@@ -128,7 +128,11 @@ def _tier_fits_org(db: Any, org_id: str, d: dict) -> bool:
         return bool(d.get("wa_only"))
     if mode == pmode.WEB_CHAT:
         return bool(d.get("chat_only"))
-    return not d.get("wa_only") and not d.get("chat_only")
+    if d.get("wa_only") or d.get("chat_only"):
+        return False
+    # PLAN-HOTEL-1: a hotel business is offered the three hotel plans and nothing else; nobody else is offered them.
+    from app.services import hospitality_service as hosp
+    return bool(d.get("hotel")) == (hosp.get_vertical(db, org_id) == "hospitality")
 
 
 def quote_for(db: Any, org_id: str, cfg: dict, key: str, now: datetime, row: Optional[dict] = None, interval: str = "month") -> dict:

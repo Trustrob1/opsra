@@ -48,16 +48,47 @@ def http_error():
 
 def require(key: str):
     """FastAPI dependency for a whole router: every call needs `key` in the caller's plan, else 403 PLAN_REQUIRED.
-    Usage: router = APIRouter(dependencies=[Depends(plan_gate_service.require("team_tasks"))])"""
-    from fastapi import Depends
+    Usage: router = APIRouter(dependencies=[Depends(plan_gate_service.require("team_tasks"))])
+    PLAN-HOTEL-1: a business on a hotel plan is checked by hotel_plan_service (finer keys, read-only when unpaid)."""
+    from fastapi import Depends, Request
     from app.database import get_supabase
     from app.dependencies import get_current_org
 
-    async def _check(org: dict = Depends(get_current_org), db=Depends(get_supabase)) -> None:
+    async def _check(request: Request = None, org: dict = Depends(get_current_org), db=Depends(get_supabase)) -> None:
         org_id = (org or {}).get("org_id")
-        if org_id and not allowed(db, org_id, key):
+        if not org_id:
+            return
+        from app.services import hotel_plan_service as hotel
+        st = hotel.state(db, org_id)
+        if st is not None:
+            hotel.check_request(st, request.method if request else "GET", request.url.path if request else "", key)
+            return
+        if not allowed(db, org_id, key):
             raise http_error()
 
+    _check.__annotations__["request"] = Request
+    return _check
+
+
+def require_hotel():
+    """PLAN-HOTEL-1: router dependency for areas that only a hotel plan locks (HR, accounting, Ask Opsra). Every other
+    business passes untouched. Which feature a call needs comes from hotel_plan_service.required_key()."""
+    from fastapi import Depends, Request
+    from app.database import get_supabase
+    from app.dependencies import get_current_org
+
+    async def _check(request: Request = None, org: dict = Depends(get_current_org), db=Depends(get_supabase)) -> None:
+        org_id = (org or {}).get("org_id")
+        if not org_id:
+            return
+        from app.services import hotel_plan_service as hotel
+        if hotel.required_key(request.url.path) is None:
+            return
+        st = hotel.state(db, org_id)
+        if st is not None:
+            hotel.check_request(st, request.method, request.url.path, None)
+
+    _check.__annotations__["request"] = Request
     return _check
 
 

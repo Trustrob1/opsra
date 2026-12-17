@@ -33,7 +33,8 @@ from app.services import expense_service as exp
 from app.services import recurring_expense_service as recurring
 from app.services import invoice_service as inv
 
-router = APIRouter()
+from app.services import plan_gate_service as _plan_gate_hotel   # PLAN-HOTEL-1
+router = APIRouter(dependencies=[Depends(_plan_gate_hotel.require_hotel())])
 
 PaidFrom = Literal["till_cash", "petty_cash", "bank_transfer", "card"]
 

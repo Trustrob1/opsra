@@ -13,6 +13,7 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import { btnP, btnG, nairaShort } from '../inventory/stockUi'
 import { checkInGuest, checkOutGuest, hospError, niceDay, toNaira } from '../../services/hospitality.service'
 import { MinibarAsk } from './MinibarCheck'
+import { useHotelHas } from '../../utils/hotelPlan'   // PLAN-HOTEL-1
 import StatementSend from './StatementSend'
 import { Dialog } from './BookingScreenParts'
 import { arriving, floorsOf, isBlocked, isOverdue, leaving, staying } from './todayLogic'
@@ -134,7 +135,9 @@ function Line({ room, muted, name, status, tone, amount, quick, busy, open, onTo
 const openFrame = (open) => (open ? { background: '#F5F7FB', boxShadow: `inset 3px 0 0 ${ds.teal}`, borderTop: `1px solid ${LINE}` } : { borderTop: `1px solid ${LINE}` })
 const primaryStyle = (phone) => ({ ...btnP, width: '100%', minHeight: phone ? 44 : 40, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 })
 
-function GuestLine({ kind, r, ctx }) {
+function GuestLine({ kind, r: row, ctx }) {
+  const mbOpen = useHotelHas('hotel_housekeeping')   // PLAN-HOTEL-1: no mini-bar prompts without it
+  const r = mbOpen || !row.minibar ? row : { ...row, minibar: null }
   const key = `${kind}:${r.id}`
   const open = ctx.openKey === key
   const phone = ctx.phone

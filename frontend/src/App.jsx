@@ -87,6 +87,8 @@ import AccountsModule from './modules/accounts/AccountsModule'   // ACCOUNTS-1
 import HrModule from './modules/hr/HrModule'   // HR-1
 import MyWork from './modules/hr/MyWork'   // HR-2
 import { getHrMe } from './services/hr.service'   // HR-2
+import { setHotelPlan, useHotelPlan, planOpens } from './utils/hotelPlan'   // PLAN-HOTEL-1
+import LockedFeature from './modules/billing/LockedFeature'   // PLAN-HOTEL-1
 import { getWebchatSettings } from './services/webchat.service'          // WEBCHAT-RESULTS-1: is the chat switched on (the Web chat menu item)
 import BillingModule from './modules/billing/BillingModule'             // ACCOUNT-PLANS AP-3
 import BillingBanner from './modules/billing/BillingBanner'             // ACCOUNT-PLANS AP-3
@@ -838,10 +840,11 @@ function AppShell() {
   }, [isWaOnly, user?.id])
   useEffect(() => {
     let live = true
-    if (!user) { setIsPlatformOrg(false); return undefined }
+    if (!user) { setIsPlatformOrg(false); setHotelPlan(null); return undefined }
     getPlatformStatus().then((r) => {
       if (!live) return
       setIsPlatformOrg(!!r?.is_platform)
+      setHotelPlan(r?.hotel_plan || null)   // PLAN-HOTEL-1
       const m = r?.product_mode === 'wa_automation' || r?.product_mode === 'web_chat' ? r.product_mode : 'full'
       setProductMode(m)
       try { localStorage.setItem('opsra_product_mode', m) } catch {}
@@ -851,6 +854,7 @@ function AppShell() {
     }).catch(() => { if (live) setIsPlatformOrg(false) })
     return () => { live = false }
   }, [user?.id])
+  const hotelPlan = useHotelPlan()   // PLAN-HOTEL-1
   const [hrMe, setHrMe] = useState(null)   // HR-2: my shifts menu, and heads of department
   useEffect(() => {
     let live = true
@@ -912,7 +916,16 @@ function AppShell() {
         || useAuthStore.getState().hasPermission('is_admin')
     }
     return true
+  }).filter(item => {
+    // PLAN-HOTEL-1: what the hotel's plan leaves out is hidden from staff; the owner keeps it, with a padlock
+    const need = { hr: 'hotel_hr', mywork: 'hotel_hr', accounts: 'hotel_accounting' }[item.id]
+    if (!need || planOpens(hotelPlan, need)) return true
+    return item.id !== 'mywork' && ['owner', 'ops_manager', 'admin'].includes(_userTemplate)
   }).map(item => (hotelStaff && item.id === 'hr' ? { ...item, label: 'Team' } : item))
+    .map(item => {
+      const need = { hr: 'hotel_hr', accounts: 'hotel_accounting' }[item.id]
+      return need && !planOpens(hotelPlan, need) ? { ...item, locked: need } : item
+    })
 
   const [view, setView]                     = useState('leads')
   // STOCK-4: the Inventory Manager always lands on (and stays on) Inventory.
@@ -1073,7 +1086,7 @@ function AppShell() {
   const darkNav = isHospitality && !isMobile
   const DARK = darkNav ? { ink: '#C9D3E0', activeInk: '#FFFFFF', activeBg: '#2467E3', label: '#9AA7B8', line: 'rgba(255,255,255,0.14)', bg: '#0F1B2D', btnBg: '#17263B', btnLine: '#26364D' } : null
 
-  const navRow = (key, label, Icon, isActive, onClick, disabled) => (
+  const navRow = (key, label, Icon, isActive, onClick, disabled, locked) => (
     <button
       key={key} type="button" onClick={onClick}
       title={disabled ? 'Coming soon' : (collapsed ? label : undefined)}
@@ -1090,6 +1103,7 @@ function AppShell() {
     >
       {Icon && <Icon size={19} strokeWidth={isActive ? 2.2 : 1.8} style={{ flexShrink: 0 }} />}
       {!collapsed && <span style={{ flex: 1, lineHeight: 1.3 }}>{label}</span>}
+      {!collapsed && locked && <Lock size={14} aria-label="Not in your plan" style={{ flexShrink: 0, opacity: 0.75 }} />}
     </button>
   )
   const groupLabel = (text) => (
@@ -1106,7 +1120,7 @@ function AppShell() {
             <div key={group.id}>
               {!collapsed && groupLabel(group.label)}
               {collapsed && group.id !== 'sales_marketing' && <div style={{ height: 1, background: DARK ? DARK.line : ds.border, margin: '10px 12px 4px' }} />}
-              {itemsInGroup.map(item => navRow(item.id, item.label, NAV_ICONS[item.id], activeNav === item.id, () => handleNavClick(item.id), !item.active))}
+              {itemsInGroup.map(item => navRow(item.id, item.label, NAV_ICONS[item.id], activeNav === item.id, () => handleNavClick(item.id), !item.active, !!item.locked))}
             </div>
           )
         })}
@@ -1268,7 +1282,7 @@ function AppShell() {
               }}>
                 <div style={{ width: 40, height: 5, borderRadius: 999, background: ds.border, margin: '0 auto 14px' }} />
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '14px 6px' }}>
-                  {visibleNav.map(item => tile(item.id, item.label, NAV_ICONS[item.id] ?? Settings, () => { if (item.active) goTo(item.id) }))}
+                  {visibleNav.map(item => tile(item.id, item.label, item.locked ? Lock : (NAV_ICONS[item.id] ?? Settings), () => { if (item.active) goTo(item.id) }))}
                 </div>
                 <div style={{ fontSize: 11.5, fontWeight: 600, color: ds.gray, textTransform: 'uppercase', letterSpacing: '0.06em', margin: '18px 0 8px', display: canBilling || showAdmin ? 'block' : 'none' }}>Admin</div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '14px 6px' }}>
@@ -1311,6 +1325,11 @@ function AppShell() {
         // Bottom padding on mobile to not clip content behind potential bottom bars
         paddingBottom: isMobile ? (hideTabs ? 0 : 'calc(84px + env(safe-area-inset-bottom))') : 0,
       }}>
+        {hotelPlan?.mode === 'read_only' && (
+          <div role="status" style={{ background: '#FDECEC', color: '#7A1F1F', borderBottom: '1px solid #F5C2C2', padding: '10px 16px', fontSize: 14, fontFamily: ds.fontDm, display: 'flex', gap: 12, alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap' }}>
+            <span><strong>Your subscription has ended.</strong> You can still see your records, but nothing can be changed until it&rsquo;s renewed.</span>
+            {canBilling && <button type="button" onClick={() => goTo('billing')} style={{ minHeight: 36, padding: '0 14px', borderRadius: 8, border: 0, background: '#9B2C2C', color: '#fff', fontWeight: 700, fontFamily: ds.fontDm, cursor: 'pointer' }}>Renew</button>}
+          </div>)}
         <BillingBanner role={_userTemplate} onOpen={() => { setActiveNav('billing'); setView('billing') }} />
         <PlanNotice role={_userTemplate} onOpenBilling={() => { setActiveNav('billing'); setView('billing') }} />
         {view === 'leads' && !isHospitality && (
@@ -1373,13 +1392,19 @@ function AppShell() {
         {view === 'sales' && _userTemplate !== 'affiliate_partner' && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><SalesModule /></div>
         )}
-        {view === 'accounts' && canAccounts && (
+        {view === 'accounts' && canAccounts && !planOpens(hotelPlan, 'hotel_accounting') && (
+          <LockedFeature feature="hotel_accounting" onOpenBilling={canBilling ? () => goTo('billing') : null} />
+        )}
+        {view === 'accounts' && canAccounts && planOpens(hotelPlan, 'hotel_accounting') && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><AccountsModule /></div>
         )}
-        {view === 'hr' && canHr && (
+        {view === 'hr' && canHr && !planOpens(hotelPlan, 'hotel_hr') && (
+          <LockedFeature feature="hotel_hr" onOpenBilling={canBilling ? () => goTo('billing') : null} />
+        )}
+        {view === 'hr' && canHr && planOpens(hotelPlan, 'hotel_hr') && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><HrModule /></div>
         )}
-        {view === 'mywork' && hrMe?.my_work && (
+        {view === 'mywork' && hrMe?.my_work && planOpens(hotelPlan, 'hotel_hr') && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><MyWork /></div>
         )}
         {view === 'tasks' && (
@@ -1396,7 +1421,7 @@ function AppShell() {
           <div style={{ animation: 'fadeIn 0.25s ease' }}>
             {isWaOnly && waWizard === 'show'
               ? <WaSetupWizard onDone={() => setWaWizard('hide')} onSkip={() => setWaWizard('hide')} onOpenBilling={() => { setWaWizard('hide'); setActiveNav('billing'); setView('billing') }} />
-              : <ConversationsModule user={user} simple={isNoCrm} onOpenBilling={() => { setActiveNav('billing'); setView('billing') }} onOpenAria={hotelStaff ? undefined : () => setAriaOpen(true)} />}
+              : <ConversationsModule user={user} simple={isNoCrm} onOpenBilling={() => { setActiveNav('billing'); setView('billing') }} onOpenAria={hotelStaff || !planOpens(hotelPlan, 'hotel_ask_opsra') ? undefined : () => setAriaOpen(true)} />}
           </div>
         )}
         {view === 'webchat' && webchatOn && (

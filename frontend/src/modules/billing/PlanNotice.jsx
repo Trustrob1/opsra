@@ -38,7 +38,7 @@ export default function PlanNotice({ role, onOpenBilling }) {
   }, [msg, close])
 
   if (!msg) return null
-  const text = canBill ? msg : "This isn't included in your plan. Ask your account owner to upgrade."
+  const text = canBill || /subscription has ended/i.test(msg) ? msg : "This isn't included in your plan. Ask your account owner to upgrade."
   return (
     <div role="status" aria-live="polite" style={{
       position: 'fixed', left: 16, right: 16, bottom: 16, margin: '0 auto', maxWidth: 520, zIndex: 3000,

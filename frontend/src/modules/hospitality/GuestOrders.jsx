@@ -3,6 +3,7 @@
  * HOSP-3k - orders guests placed from the QR code in their room, waiting for staff. One tap sends the order to the kitchen or bar
  * (charged to the room, or recorded as paid if the guest paid online); decline gives the guest a reason (and refunds an online payment).
  */
+import { useHotelHas } from '../../utils/hotelPlan'
 import { useCallback, useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { card, btnP, btnG, btnDanger, disabled, naira } from '../inventory/stockUi'
@@ -13,7 +14,7 @@ const PAY = { room: 'Charge to room', paystack: 'Paid online', table: 'Pays at t
 const money = (k) => naira(toNaira(k))
 const ago = (iso) => { if (!iso) return ''; const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000)); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ago` }
 
-export default function GuestOrders({ property, setErr, onChanged, signal }) {
+function GuestOrdersOpen({ property, setErr, onChanged, signal }) {
   const [list, setList] = useState(null)
   const [busy, setBusy] = useState('')
   const [declining, setDeclining] = useState('')
@@ -54,4 +55,9 @@ export default function GuestOrders({ property, setErr, onChanged, signal }) {
       </div>
     </div>
   )
+}
+
+// PLAN-HOTEL-1: guest QR ordering and requests are not in every hotel plan
+export default function GuestOrders(props) {
+  return useHotelHas('hotel_guest_qr') ? <GuestOrdersOpen {...props} /> : null
 }

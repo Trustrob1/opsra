@@ -51,7 +51,8 @@ from app.services.ai_service import _log_claude_usage
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter()
+from app.services import plan_gate_service as _plan_gate_hotel   # PLAN-HOTEL-1
+router = APIRouter(dependencies=[Depends(_plan_gate_hotel.require_hotel())])
 
 
 # ─── Pydantic models ──────────────────────────────────────────────────────────

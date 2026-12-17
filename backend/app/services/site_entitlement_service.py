@@ -151,7 +151,7 @@ def get_config(settings: Optional[dict]) -> dict:
     tiers: dict = {}
     for key in reg.TIER_KEYS:
         raw = tiers_raw.get(key) if isinstance(tiers_raw.get(key), dict) else {}
-        monthly = _int(raw.get("monthly_ngn"), 0, 0)
+        monthly = _int(raw.get("monthly_ngn"), reg.DEFAULT_MONTHLY_NGN.get(key, 0), 0)
         tiers[key] = {
             "key": key,
             "label": (str(raw.get("label")).strip() if isinstance(raw.get("label"), str) and raw.get("label").strip()
@@ -166,12 +166,13 @@ def get_config(settings: Optional[dict]) -> dict:
             "hidden": bool(raw.get("hidden")),
             "wa_only": key in reg.WA_ONLY_TIERS,
             "chat_only": key in reg.CHAT_ONLY_TIERS,
+            "hotel": key in reg.HOTEL_TIERS,
             "recommended": reg.RECOMMENDED_START.get(key),
         }
     addons: dict = {}
     for key in reg.ADDON_KEYS:
         raw = addons_raw.get(key) if isinstance(addons_raw.get(key), dict) else {}
-        monthly = _int(raw.get("monthly_ngn"), 0, 0)
+        monthly = _int(raw.get("monthly_ngn"), reg.DEFAULT_MONTHLY_NGN.get(key, 0), 0)
         caps = _caps(raw.get("caps")) if "caps" in raw else dict(reg.DEFAULT_ADDON_CAPS.get(key, {}))
         addons[key] = {
             "key": key,
@@ -181,6 +182,7 @@ def get_config(settings: Optional[dict]) -> dict:
             "features": _features(raw.get("features"), reg.DEFAULT_ADDON_FEATURES.get(key, [key])),
             "caps": caps,
             "sellable": monthly > 0,
+            "hotel": key.startswith("hotel_") and key != "hotel_branding",   # PLAN-HOTEL-1
         }
     rd = bill_raw.get("reminder_days")
     reminder_days = ([n for n in (_int(x, -1, 0, 60) for x in rd) if n >= 0] if isinstance(rd, list) else None)
@@ -236,7 +238,7 @@ def validate_pricing(pricing) -> None:
     if "tiers" in pricing:
         t = pricing["tiers"]
         if not isinstance(t, dict) or any(k not in reg.TIER_KEYS for k in t):
-            raise EntitlementError("Tier settings must use the tiers Capture, Convert, Grow, Scale, Chat Basic and Chioma.")
+            raise EntitlementError("Tier settings must use the tiers Capture, Convert, Grow, Scale, Chat Basic, Chioma and the three hotel plans.")
         for k, v in t.items():
             check_item(v, reg.DEFAULT_LABELS[k], True)
     if "addons" in pricing:
@@ -295,7 +297,11 @@ def _row_grant(row: dict, cfg: dict) -> tuple:
     d = cfg["addons"].get(row.get("key"))
     if not d:
         return set(), {}
-    return set(d["features"]), dict(d["caps"])
+    caps = dict(d["caps"])
+    if row.get("key") in reg.QUANTITY_ADDONS:   # PLAN-HOTEL-1: e.g. 2 x "10 extra rooms"
+        qty = _int((row.get("config") or {}).get("quantity"), 1, 1)
+        caps = {k: v * qty for k, v in caps.items()}
+    return set(d["features"]), caps
 
 
 def _compute(db: Any, org_id: str, site_id: str, now: datetime) -> dict:

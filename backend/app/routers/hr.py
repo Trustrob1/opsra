@@ -35,7 +35,8 @@ from app.models.common import ok
 from app.services import hr_service as hr
 from app.services import invoice_service as inv
 
-router = APIRouter()
+from app.services import plan_gate_service as _plan_gate_hotel   # PLAN-HOTEL-1
+router = APIRouter(dependencies=[Depends(_plan_gate_hotel.require_hotel())])
 
 
 class _Strict(BaseModel):

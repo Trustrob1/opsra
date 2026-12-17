@@ -32,7 +32,8 @@ from app.routers.expenses import PaidFrom, ReasonIn, _run, _Strict
 from app.services import cash_service as cash
 from app.services import supplier_bill_service as bills
 
-router = APIRouter()
+from app.services import plan_gate_service as _plan_gate_hotel   # PLAN-HOTEL-1
+router = APIRouter(dependencies=[Depends(_plan_gate_hotel.require_hotel())])
 Month = Literal["this", "last", "all"]
 
 

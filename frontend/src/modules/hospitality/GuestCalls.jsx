@@ -3,6 +3,7 @@
  * HOSP-9c - one-tap calls from guests: "call a waiter" and "ask for the bill" from a restaurant table (scope restaurant),
  * "ask reception to get in touch" from a room (scope reception). Tap Done when handled. Nothing is charged here.
  */
+import { useHotelHas } from '../../utils/hotelPlan'
 import { useCallback, useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { card, btnP, disabled } from '../inventory/stockUi'
@@ -10,7 +11,7 @@ import { getGuestCalls, doneGuestCall, hospError } from '../../services/hospital
 
 const ago = (iso) => { if (!iso) return ''; const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000)); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : `${Math.floor(m / 60)} h ago` }
 
-export default function GuestCalls({ property, scope, setErr, signal, style }) {
+function GuestCallsOpen({ property, scope, setErr, signal, style }) {
   const [list, setList] = useState(null)
   const [busy, setBusy] = useState('')
   const load = useCallback(() => { getGuestCalls(property.id, scope).then(setList).catch(() => setList([])) }, [property.id, scope])
@@ -35,4 +36,9 @@ export default function GuestCalls({ property, scope, setErr, signal, style }) {
       </div>
     </div>
   )
+}
+
+// PLAN-HOTEL-1: guest QR ordering and requests are not in every hotel plan
+export default function GuestCalls(props) {
+  return useHotelHas('hotel_guest_qr') ? <GuestCallsOpen {...props} /> : null
 }

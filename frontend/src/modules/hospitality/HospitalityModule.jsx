@@ -15,6 +15,8 @@ import HospitalitySettings from './HospitalitySettings'
 import HospitalityAccounts from './HospitalityAccounts'   // HOSP-2c
 import { HospitalityDashboard } from './HospitalityDashboard'   // HOSP-7b
 import OnlineBooking from './OnlineBooking'
+import LockedFeature from '../billing/LockedFeature'   // PLAN-HOTEL-1
+import { useHotelHas } from '../../utils/hotelPlan'
 
 // UI-REDESIGN-3: everything that is set up once lives behind one Setup button.
 const SETUP_GROUPS = [
@@ -32,6 +34,8 @@ export default function HospitalityModule() {
   const [wizard, setWizard] = useState(false)
   const [err, setErr] = useState('')
   const isMobile = useIsMobile()
+  const onlineOpen = useHotelHas('hotel_online_booking')   // PLAN-HOTEL-1
+  const qrOpen = useHotelHas('hotel_guest_qr')
   const pad = { padding: isMobile ? 16 : 28, fontFamily: ds.fontDm }
 
   const load = useCallback(() => {
@@ -95,7 +99,8 @@ export default function HospitalityModule() {
               {!property && <div style={card}>No property yet. Use “Add a property” to start.</div>}
               {property && setupTab === 'rooms' && <HospitalityRooms key={property.id} property={property} canManage={canManage} />}
               {property && setupTab === 'settings' && <HospitalitySettings key={property.id} property={property} canManage={canManage} />}
-              {property && setupTab === 'online' && <OnlineBooking key={property.id} property={property} canManage={canManage} />}
+              {property && setupTab === 'online' && !onlineOpen && !qrOpen && <LockedFeature feature="hotel_online_booking" />}
+              {property && setupTab === 'online' && (onlineOpen || qrOpen) && <OnlineBooking key={property.id} property={property} canManage={canManage} />}
               {property && setupTab === 'accounts' && <HospitalityAccounts key={property.id} property={property} canManage={canManage} />}
             </div>
           </div>

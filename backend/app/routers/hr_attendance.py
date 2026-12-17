@@ -28,7 +28,8 @@ from app.routers.hr import _Strict, _run
 from app.services import hr_attendance_service as svc
 from app.services import invoice_service as inv
 
-router = APIRouter()
+from app.services import plan_gate_service as _plan_gate_hotel   # PLAN-HOTEL-1
+router = APIRouter(dependencies=[Depends(_plan_gate_hotel.require_hotel())])
 HHMM = r"^([01]\d|2[0-3]):[0-5]\d$"
 MONTH = r"^20\d\d-(0[1-9]|1[0-2])$"
 

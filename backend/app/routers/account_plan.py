@@ -155,4 +155,14 @@ def platform_status(db=Depends(get_supabase), org=Depends(get_current_org)):
     from app.services import hospitality_service as _hosp   # HOSP-1
     return ok({"is_platform": platform_guard.is_platform(db, org.get("org_id")),
                "product_mode": product_mode.get_mode(db, org.get("org_id")),   # WA-AUTO-1
-               "vertical": _hosp.get_vertical(db, org.get("org_id"))})   # HOSP-1
+               "vertical": _hosp.get_vertical(db, org.get("org_id")),   # HOSP-1
+               "hotel_plan": _hotel_plan(db, org.get("org_id"))})   # PLAN-HOTEL-1
+
+
+def _hotel_plan(db, org_id):
+    """PLAN-HOTEL-1: what the app should lock. None = nothing (switch off, or not on a hotel plan)."""
+    from app.services import hotel_plan_service as hotel
+    st = hotel.state(db, org_id)
+    if st is None:
+        return None
+    return {"tier": st["tier"], "mode": st["mode"], "features": sorted(st["features"])}

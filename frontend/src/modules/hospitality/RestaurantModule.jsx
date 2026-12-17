@@ -24,6 +24,7 @@ import LiveOrders from './LiveOrders'
 import TakeOrders from './TakeOrders'
 import TableCodes from './TableCodes'
 import GuestCalls from './GuestCalls'
+import { useHotelHas } from '../../utils/hotelPlan'   // PLAN-HOTEL-1
 import OrderHistory from './OrderHistory'
 import usePending from './usePending'
 import SetupShell from './SetupShell'
@@ -74,7 +75,7 @@ function TablesTab({ property, canManage, setErr }) {
               <option value="">No sales point</option>{sections.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
             <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => run(() => updateTable(t.id, { is_active: !t.is_active }))}>{t.is_active ? 'Hide' : 'Show'}</button></div>}
         </div>))}
-      {canManage && rows.length > 0 && <TableCodes property={property} setErr={setErr} />}
+      {canManage && qrOpen && rows.length > 0 && <TableCodes property={property} setErr={setErr} />}
     </div>
   )
 }
@@ -94,6 +95,7 @@ export default function RestaurantModule() {
   const [setup, setSetup] = useState(false)
   const [setupTab, setSetupTab] = useState('points')
   const [err, setErr] = useState('')
+  const kitchenOpen = useHotelHas('hotel_kitchen_screen')   // PLAN-HOTEL-1
   const counts = usePending(propertyId, ['guest_orders', 'table_calls', 'kitchen', 'bar'])
   const [waitingStore, setWaitingStore] = useStoreWaiting(propertyId, !!overview && (!!overview.can_manage || useAuthStore.getState().hasPermission('storekeeper')))   // STOREREQ-1: requests waiting for the store
   useEffect(() => { Promise.all([getOverview(), getProperties()]).then(([o, p]) => { setOverview(o); setProperties(p); setPropertyId(p[0]?.id || '') }).catch((e) => setErr(hospError(e))) }, [])
@@ -113,11 +115,12 @@ export default function RestaurantModule() {
   const takerOnly = taker && !has('kitchen') && !has('storekeeper')
   // KITCHEN-MERGE-1: Kitchen & bar is the one board for everything not served yet (it took over Live orders); All orders is now Order history
   const canWork = has('kitchen') && !canManage                       // only kitchen and bar staff press Start and Ready; everyone else sees the board read only
-  const tabs = takerOnly ? [['take', 'Take orders'], ['kitchen', 'Kitchen & bar']] : [...(canMoney ? [['orders', 'Orders']] : []), ...(taker ? [['take', 'Take orders']] : []), ...(canKitchen || taker ? [['kitchen', 'Kitchen & bar']] : []),
+  const allTabs = takerOnly ? [['take', 'Take orders'], ['kitchen', 'Kitchen & bar']] : [...(canMoney ? [['orders', 'Orders']] : []), ...(taker ? [['take', 'Take orders']] : []), ...(canKitchen || taker ? [['kitchen', 'Kitchen & bar']] : []),
     ...(canMoney ? [['history', 'Order history']] : []),
     ['stock', 'Stock'], ...(canStock || has('kitchen') ? [['prep', 'Prep']] : []), ['menu', 'Menu'],
     ...(canStock ? [['requests', 'Requests']] : []), ...(canAsk ? [['asked', 'My requests']] : []), ...(canStock ? [['reports', 'Stock reports']] : []), ...(canManage ? [] : [['tables', 'Tables']])]
-  const active = tab || tabs[0][0]
+  const tabs = allTabs.filter(([id]) => id !== 'kitchen' || kitchenOpen)   // PLAN-HOTEL-1
+  const active = (tabs.some(([id]) => id === tab) && tab) || tabs[0]?.[0]
   // PREP-2: two groups of tabs (Orders, Kitchen setup) so the row stays short; one group only means no switch
   const { groups, byGroup } = splitTabs(tabs)
   const group = groupOf(active)

@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Settings, Boxes, BedDouble } from 'lucide-react'
 import { pill } from './tabPill'
 import { MinibarTab } from './MinibarTab'
+import { useHotelHas } from '../../utils/hotelPlan'   // PLAN-HOTEL-1
 import ProblemsTab from './ProblemsTab'
 import { Segmented } from './toolbarUi'
 import { bar } from './toolbarStyles'
@@ -96,6 +97,7 @@ function RoomCard({ unit, perms, reload, setErr, setup, staff, meId }) {
   const [supplies, setSupplies] = useState(() => (used.length ? [] : setup?.defaults || []).map((x) => ({ product_id: x.product_id, variant: x.variant || '', quantity: String(x.quantity), label: x.label })))
   const [busy, setBusy] = useState(false)
   const [declining, setDeclining] = useState(false)      // STAYOVER-1
+  const hkOpen = useHotelHas('hotel_housekeeping')       // PLAN-HOTEL-1: without it a room is simply marked clean
   const t = unit.task
   const run = async (fn, after) => {
     setBusy(true); setErr('')
@@ -124,7 +126,7 @@ function RoomCard({ unit, perms, reload, setErr, setup, staff, meId }) {
         {t?.note && <span>{t.note}</span>}
       </div>
 
-      {canSign && (t ? ['open', 'cleaning'].includes(t.status) : unit.hk_status === 'dirty') && mode === '' && staff.length > 0 && (
+      {hkOpen && canSign && (t ? ['open', 'cleaning'].includes(t.status) : unit.hk_status === 'dirty') && mode === '' && staff.length > 0 && (
         <div style={{ marginTop: 10, maxWidth: 280 }}>
           <label style={lab} htmlFor={`as-${unit.id}`}>Assign to</label>
           <select id={`as-${unit.id}`} style={{ ...inp, ...tap }} disabled={busy} value={t?.assigned_to || ''}
@@ -136,7 +138,7 @@ function RoomCard({ unit, perms, reload, setErr, setup, staff, meId }) {
         <div style={{ marginTop: 10 }}><button type="button" style={{ ...btnG, ...tap }} disabled={busy} onClick={() => setDeclining(true)}>Guest declined service</button></div>)}
       {declining && <StayoverDecline unit={unit} onClose={() => setDeclining(false)} onDone={() => { setDeclining(false); reload() }} />}
 
-      {unit.hk_status === 'dirty' && canClean && mode === '' && (
+      {hkOpen && unit.hk_status === 'dirty' && canClean && mode === '' && (
         <div style={{ marginTop: 10 }}>
           <button type="button" style={disabled({ ...btnP, ...tap }, busy || !t?.assigned_to)} disabled={busy || !t?.assigned_to}
             onClick={() => run(() => startCleaning(unit.id), () => setMode('checklist'))}>Start cleaning</button>
@@ -307,6 +309,7 @@ export default function HousekeepingModule() {
   const [tab, setTab] = useState('rooms')
   const [setup, setSetup] = useState(false)       // UI-REDESIGN-3: the supply list is set up once, so it lives behind Setup
   const [setupTab, setSetupTab] = useState('')      // STAYOVER-2: Setup has Stay-over cleaning (managers) and Cleaning supplies
+  const hkOpen = useHotelHas('hotel_housekeeping')   // PLAN-HOTEL-1
   const counts = usePending(propertyId, ['hk_requests', 'minibar_asks'])
   const [filter, setFilter] = useState('all')
   const [board, setBoard] = useState(null)
@@ -332,7 +335,7 @@ export default function HousekeepingModule() {
     return () => { alive = false; clearInterval(t) }
   }, [propertyId])
   const canAssign = !!overview && (!!overview.can_manage || useAuthStore.getState().hasPermission('hk_supervisor'))
-  useEffect(() => { if (canAssign) getHkStaff().then(setStaff).catch(() => setStaff([])) }, [canAssign])
+  useEffect(() => { if (canAssign && hkOpen) getHkStaff().then(setStaff).catch(() => setStaff([])) }, [canAssign, hkOpen])
 
   if (!overview) return <div style={{ ...pad, color: ds.gray }}>{err ? <div style={errBox} role="alert">{err}</div> : 'Loading…'}</div>
   const property = properties.find((p) => p.id === propertyId)
@@ -402,7 +405,7 @@ export default function HousekeepingModule() {
       {err && <div style={errBox} role="alert">{err}</div>}
       {perms.canClean && <div style={{ marginBottom: 16 }}><GuestRequests property={property} scope="housekeeping" setErr={setErr} onChanged={reload} signal={counts.hk_requests} /></div>}
 
-      {perms.canClean && <MinibarAsks key={`asks-${property.id}`} property={property} setErr={setErr} signal={counts.minibar_asks} />}
+      {perms.canClean && hkOpen && <MinibarAsks key={`asks-${property.id}`} property={property} setErr={setErr} signal={counts.minibar_asks} />}
 
       {/* MB-UI-1: the tabs sit in one toolbar and stay put; Problems and Mini-bar are lists inside the same card */}
       <div style={{ background: '#fff', border: `1px solid ${ds.border}`, borderRadius: 14, marginBottom: tab === 'rooms' ? 14 : 0 }}>
@@ -410,10 +413,10 @@ export default function HousekeepingModule() {
           <Segmented tabs label="Housekeeping" grow={isMobile} value={tab} onChange={setTab} items={[
             ['rooms', 'Rooms', <PendingBadge key="n" n={(counts.hk_requests || 0) + (counts.minibar_asks || 0)} />],
             ['issues', 'Problems', openCount > 0 && <span key="n" aria-label={`${openCount} open`} style={{ background: '#C53030', color: '#fff', borderRadius: 999, fontSize: 12, fontWeight: 700, minWidth: 20, height: 20, padding: '0 6px', marginLeft: 6, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>{openCount}</span>],
-            ...(perms.canClean ? [['minibar', 'Mini-bar']] : [])]} />
+            ...(perms.canClean && hkOpen ? [['minibar', 'Mini-bar']] : [])]} />
           <div ref={setSlot} style={{ display: showMine && tab === 'rooms' ? 'none' : 'flex', flex: isMobile ? '1 1 100%' : '1 1 260px', minWidth: 0, gap: 10, alignItems: 'center' }} />
         </div>
-        {tab === 'minibar' && perms.canClean && <MinibarTab key={property.id} property={property} canManage={canManage} toolSlot={slot} />}
+        {tab === 'minibar' && perms.canClean && hkOpen && <MinibarTab key={property.id} property={property} canManage={canManage} toolSlot={slot} />}
         {tab === 'issues' && <ProblemsTab key={property.id} property={property} units={board?.units || []} canSign={perms.canSign} canReport={perms.canClean} onChanged={reload} toolSlot={slot} />}
       </div>
 
@@ -430,7 +433,7 @@ export default function HousekeepingModule() {
           {(doneToday > 0 || toDo > 0) && <div style={{ color: ds.gray, fontSize: 14, marginBottom: 10 }}>{doneToday} of {doneToday + toDo} done today</div>}
           <CleanerRooms units={mine} onOpen={(id) => { setJobId(id); setFlash('') }} reload={reload} setErr={setErr} />
         </>
-      ) : perms.canSign ? (
+      ) : perms.canSign && hkOpen ? (
         <SupervisorBoard key={property.id} board={board} staff={staff} isMobile={isMobile} slot={slot} reload={reload} setErr={setErr} err={err}
           renderRoom={(u) => <RoomCard key={`${u.id}-${u.hk_status}-${u.task?.status || ''}`} unit={u} perms={perms} reload={reload} setErr={setErr} setup={board.supplies} staff={staff} meId={meId} />} />
       ) : (

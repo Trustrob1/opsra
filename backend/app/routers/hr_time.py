@@ -31,7 +31,8 @@ from app.services import hr_attendance_service as attendance
 from app.services import hr_service as hr
 from app.services import hr_time_service as svc
 
-router = APIRouter()
+from app.services import plan_gate_service as _plan_gate_hotel   # PLAN-HOTEL-1
+router = APIRouter(dependencies=[Depends(_plan_gate_hotel.require_hotel())])
 
 
 class CellIn(_Strict):

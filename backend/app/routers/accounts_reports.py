@@ -29,7 +29,8 @@ from app.services import report_customer_service as people
 from app.services import report_export_service as export
 from app.services import report_sheet_service as sheets
 
-router = APIRouter()
+from app.services import plan_gate_service as _plan_gate_hotel   # PLAN-HOTEL-1
+router = APIRouter(dependencies=[Depends(_plan_gate_hotel.require_hotel())])
 Dept = Literal["", "room", "restaurant", "bar", "extras", "other"]
 Method = Literal["", "cash", "bank_transfer", "pos", "ussd", "paystack", "other"]
 Sort = Literal["spent", "visits", "recent", "name"]
