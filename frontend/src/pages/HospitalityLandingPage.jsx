@@ -25,7 +25,7 @@
  *   hospitality-shot-reservations.jpg, -housekeeping.jpg, -restaurant.jpg, -inventory.jpg, -billing.jpg, -reports.jpg [16:10]
  *     real Opsra screenshots for the department explorer. Use screenshots with no real guest names or amounts unless you have permission.
  *
- * The bottle example is labelled as an illustration. No testimonials, prices or numbers about customers are claimed.
+ * The bottle example is labelled as an illustration. No testimonials or numbers about customers are claimed; plan prices are in PLANS and PRICE_SECTIONS.
  */
 import { useEffect, useState, useRef } from "react";
 import "./HospitalityLandingPage.css";
@@ -188,7 +188,7 @@ const FAQ = [
   ["What is Opsra?", "One platform to run a hotel or shortlet end to end: reservations, rooms, housekeeping, food and drinks, stock and payments. You use the parts you need."],
   ["Does it cover my restaurant and bar?", "Yes. Menus, orders, recipe costing, stock and billing are built in."],
   ["Will my staff need training?", "We train each team on the workflows they use."],
-  ["How much does it cost?", "It depends on the size of your hotel or shortlet. Book a demo and we'll agree a plan with you."],
+  ["How much does it cost?", "Plans start at ₦40,000 a month for up to 15 rooms. Setup and training are agreed with you separately."],
   ["How do we start?", "Book a 15-minute walkthrough. We'll show you the platform on your own workflows."],
 ];
 
@@ -510,6 +510,107 @@ function WhoSection() {
   );
 }
 
+/* Pricing: three plans compared in one table; on phones the plans become tabs. */
+const PLANS = [
+  { name: "Starter", who: "Shortlets and guesthouses", month: "40,000", year: "400,000", rooms: 15, logins: 5 },
+  { name: "Operations", who: "Hotels with a restaurant or bar", month: "85,000", year: "850,000", rooms: 40, logins: 15, popular: true },
+  { name: "Complete", who: "Larger, busier hotels", month: "150,000", year: "1,500,000", rooms: 80, logins: 30 },
+];
+const ALL = [true, true, true], UPPER = [false, true, true], TOP = [false, false, true], EXTRA = ["Add-on", true, true];
+const IN = "Included";
+const same = (names, v) => names.map((n) => [n, v]);
+const PRICE_SECTIONS = [
+  { title: "What's included", note: "Rooms, sales, stock, reports", open: true, rows: [
+    ["Rooms", PLANS.map((p) => `Up to ${p.rooms}`)], ["Staff logins", PLANS.map((p) => String(p.logins))],
+    ...same(["Walk-in bookings, check-in and check-out", "Billing and payments", "Food and drink sales", "Store and inventory", "Reports"], ALL),
+    ...same(["Guest QR ordering and requests", "Kitchen screen for orders"], UPPER) ] },
+  { title: "HR", note: "Roster, leave, attendance", open: true, rows: same(["Staff records and departments", "Roster", "Leave management", "Attendance and clock-in", "Shift handover", "Salary advances"], EXTRA) },
+  { title: "Accounting", note: "Expenses, cash, supplier bills", open: true, rows: same(["Expenses and approvals", "Cash and petty cash", "Supplier bills", "End of day and money reports"], EXTRA) },
+  { title: "Fill your hotel", note: "Get more guests and bring past ones back", open: true, rows: same(["Enquiry tracking", "WhatsApp campaigns to past guests", "Ask Opsra, answers about your hotel", "Staff tasks and performance", "₦15,000 message credit every month", "Priority support"], TOP) },
+  { title: "Add-ons", note: "From ₦5,000 a month", mobileTitle: "Add-ons, per month", open: true, rows: [
+    ["Online booking page", ["₦15,000", IN, IN]], ["Housekeeping and mini-bar", ["₦15,000", IN, IN]], ["HR", ["₦15,000", IN, IN]], ["Accounting", ["₦15,000", IN, IN]], ["Chioma on WhatsApp", ["₦25,000", "₦25,000", IN]],
+    ["10 extra rooms", "₦15,000 a month, on any plan", "₦15,000"], ["Extra staff login", "₦5,000 a month, on any plan", "₦5,000"] ] },
+  { title: "Good to know", note: "Setup, credit, larger hotels", open: false, rows: [
+    ["Setup and training", "Not included. We agree this with you separately"], ["WhatsApp messages and AI replies", "Paid from prepaid credit"], ["Over 80 rooms or several properties", "Custom plan, from ₦250,000 a month"] ] },
+];
+
+function PriceCell({ v }) {
+  if (v === true) return <span className="hl-pr-yes" role="img" aria-label="Included">✓</span>;
+  if (v === false) return <span className="hl-pr-no" role="img" aria-label="Not included">–</span>;
+  return <span className={v === IN ? "hl-pr-inc" : v.startsWith("₦") || v === "Add-on" ? "hl-pr-amt" : "hl-pr-txt"}>{v}</span>;
+}
+
+function PricingSection({ demo }) {
+  const m = useNarrow();
+  const [yearly, setYearly] = useState(false);
+  const [tab, setTab] = useState(1);
+  const plan = (p) => (
+    <>
+      <div className="hl-pr-price"><b>₦{yearly ? p.year : p.month}</b><small>{yearly ? "/year" : "/month"}</small></div>
+      <a className={"hl-pr-btn" + (p.popular ? " on" : "")} href={demo} target="_blank" rel="noopener noreferrer">Book a demo</a>
+    </>
+  );
+  return (
+    <section className="hl-wrap hl-sec hl-pr" id="pricing">
+      <div className="hl-pr-top">
+        <div>
+          <p className="hl-eyebrow hl-blue">Pricing</p>
+          <h2 className="hl-h2">Start with what you need. Add the rest later.</h2>
+        </div>
+        <div className="hl-pr-sw" role="group" aria-label="Billing period">
+          <button type="button" aria-pressed={!yearly} onClick={() => setYearly(false)}>Monthly</button>
+          <button type="button" aria-pressed={yearly} onClick={() => setYearly(true)}>Yearly <em>2 months free</em></button>
+        </div>
+      </div>
+      {m ? (
+        <>
+          <div className="hl-pr-tabs" role="group" aria-label="Plan">
+            {PLANS.map((p, i) => <button type="button" key={p.name} aria-pressed={tab === i} onClick={() => setTab(i)}>{p.name}</button>)}
+          </div>
+          <div className={"hl-pr-card" + (PLANS[tab].popular ? " on" : "")}>
+            <h3>{PLANS[tab].name}{PLANS[tab].popular && <span className="hl-pr-pop">Most popular</span>}</h3>
+            <p>{PLANS[tab].who}</p>
+            {plan(PLANS[tab])}
+          </div>
+        </>
+      ) : (
+        <div className="hl-pr-row hl-pr-head">
+          <div />
+          {PLANS.map((p) => (
+            <div key={p.name} className={"hl-pr-plan" + (p.popular ? " on" : "")}>
+              <div className="hl-pr-badge">{p.popular && <span className="hl-pr-pop">Most popular</span>}</div>
+              <h3>{p.name}</h3>
+              <p>{p.who}</p>
+              {plan(p)}
+            </div>
+          ))}
+        </div>
+      )}
+      {PRICE_SECTIONS.map((sec) => (
+        <details key={sec.title} className="hl-pr-sec" open={sec.open}>
+          <summary><b>{m ? sec.mobileTitle || sec.title : sec.title}</b>{!m && <span>{sec.note}</span>}<i aria-hidden="true" /></summary>
+          {sec.rows.map(([name, v, short]) => (
+            m ? (
+              <div key={name} className={"hl-pr-line" + (Array.isArray(v) || short ? "" : " tall")}>
+                <span>{name}</span>
+                {Array.isArray(v) ? <PriceCell v={v[tab]} /> : <span className="hl-pr-amt">{short || v}</span>}
+              </div>
+            ) : (
+              <div key={name} className="hl-pr-row hl-pr-line">
+                <span>{name}</span>
+                {Array.isArray(v)
+                  ? v.map((x, i) => <div key={i} className={i === 1 ? "on" : ""}><PriceCell v={x} /></div>)
+                  : <div className="hl-pr-span"><span className="hl-pr-amt">{v}</span></div>}
+              </div>
+            )
+          ))}
+        </details>
+      ))}
+      <p className="hl-pr-foot">Setup and training not included.</p>
+    </section>
+  );
+}
+
 function Logo({ light }) {
   return (
     <a className="hl-mark" href="/business" aria-label="Opsra home">
@@ -625,6 +726,7 @@ export default function HospitalityLandingPage() {
               <a href="#product">Product</a>
               <a href="#journey">How it connects</a>
               <a href="#who">Who it's for</a>
+              <a href="#pricing">Pricing</a>
               <a href="#faq">Questions</a>
               <a href="/">Log in</a>
               <a className="hl-btn hl-btn-blue hl-sm" href={demo} target="_blank" rel="noopener noreferrer">Book a demo</a>
@@ -791,6 +893,9 @@ export default function HospitalityLandingPage() {
           </ol>
         </section>
 
+        {/* ---------------- PRICING ---------------- */}
+        <PricingSection demo={demo} />
+
         {/* ---------------- FAQ ---------------- */}
         <section className="hl-wrap hl-sec" id="faq">
           <div className="hl-faq-box">
@@ -843,6 +948,7 @@ export default function HospitalityLandingPage() {
             <nav aria-label="Footer">
               <a href="#product">Product</a>
               <a href="#who">Who it's for</a>
+              <a href="#pricing">Pricing</a>
               <a href="#faq">Questions</a>
               <a href="/business">Opsra for service businesses</a>
               <a href="/privacy">Privacy</a>
