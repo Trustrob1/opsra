@@ -21,6 +21,7 @@
  *   hospitality-stockroom.jpg [3:2]   storekeeper counting stock (dark section)
  *   hospitality-guest-ade.webp        seated guest, transparent (how it connects)
  *   hospitality-owner-phone.webp      owner with phone, transparent (what it saves you)
+ *   hospitality-manager-busy.webp     manager with notebook, transparent (five places)
  *   hospitality-arrival.jpg [4:5]     guest arriving at the lobby (journey)
  *   hospitality-owner.jpg [4:5]       owner reviewing on a phone
  *   hospitality-who-hotel.jpg, -restaurant.jpg, -bar.jpg, -apartment.jpg [4:3]
@@ -786,26 +787,19 @@ export default function HospitalityLandingPage() {
 
       <main>
         {/* ---------------- FIVE PLACES ---------------- */}
-        <section className="hl-wrap hl-sec" id="product">
+        <section className="hl-wrap hl-sec hl-one" id="product">
           <p className="hl-eyebrow hl-blue">One place</p>
           <h2 className="hl-h2 hl-wide">Your business shouldn't live in five places.</h2>
           <div className="hl-five">
-            <div className="hl-five-from">
-              {GATHER.map(([a, b]) => (
-                <div key={a} className="hl-five-chip"><b>{a}</b><small>{b}</small></div>
+            <div className="hl-five-vis">
+              <span className="hl-five-floor" aria-hidden="true" />
+              <img src="/images/hospitality-manager-busy.webp" alt="A hotel manager on the phone, juggling a notebook and a pile of receipts" width="520" height="1397" />
+              {GATHER.map(([x, y], i) => (
+                <div key={x} className={`hl-five-chip hl-five-c${i}`}><b>{x}</b><small>{y}</small></div>
               ))}
             </div>
-            <svg className="hl-five-lines" viewBox="0 0 230 500" fill="none" stroke="#5E8DF0" strokeWidth="2" aria-hidden="true">
-              {[42, 146, 250, 354, 458].map((y) => (
-                <g key={y}>
-                  <path d={`M0 ${y} C115 ${y} 115 250 222 250`} />
-                  <circle cx="4" cy={y} r="4" fill="#5E8DF0" stroke="none" />
-                </g>
-              ))}
-              <path d="M214 241 L227 250 L214 259" />
-            </svg>
-            <svg className="hl-five-down" viewBox="0 0 350 62" fill="none" stroke="#5E8DF0" strokeWidth="2" aria-hidden="true">
-              <path d="M70 0 C70 34 175 22 175 56" /><path d="M175 0 V56" /><path d="M280 0 C280 34 175 22 175 56" /><path d="M167 46 L175 58 L183 46" />
+            <svg className="hl-five-arrow" viewBox="0 0 48 24" fill="none" stroke="#2467E3" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M2 12H45M34 2L45 12L34 22" />
             </svg>
             <div className="hl-five-rec">
               <div className="hl-five-head"><b>Room 204</b><span>Ms Ade · 3 nights</span></div>
