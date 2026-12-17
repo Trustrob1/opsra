@@ -407,6 +407,76 @@ function TeamSection() {
   );
 }
 
+// Owner section: a phone that slides up once, counts the day's sales and fills the rooms bar.
+const OWNER_SALES = 1284500;
+const OWNER_LOW = [["Chapman", "12 left"], ["Tilapia", "3 left"], ["Bath towels", "9 left"]];
+const OWNER_BARS = [40, 55, 48, 70, 62, 100, 84];
+
+function OwnerSection() {
+  const ref = useRef(null);
+  const [on, setOn] = useState(false);
+  const [sales, setSales] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    if (!("IntersectionObserver" in window)) { setOn(true); return undefined; }
+    const io = new IntersectionObserver(([e]) => {
+      if (e.isIntersecting) { setOn(true); io.disconnect(); }
+    }, { threshold: 0.3 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+  useEffect(() => {
+    if (!on) return undefined;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { setSales(OWNER_SALES); return undefined; }
+    let raf = 0, t0 = 0;
+    const tick = (t) => {
+      if (!t0) t0 = t;
+      const k = Math.min(1, Math.max(0, (t - t0 - 500) / 1400));
+      setSales(Math.round(OWNER_SALES * (1 - Math.pow(1 - k, 3))));
+      if (k < 1) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [on]);
+  return (
+    <section className="hl-wrap hl-sec">
+      <div ref={ref} className={`hl-own${on ? " hl-own-in" : ""}`}>
+        <div className="hl-own-copy">
+          <p className="hl-eyebrow">For owners and managers</p>
+          <h2>Can't be everywhere? You'll still know.</h2>
+          <p className="hl-own-lead">Check your hotel from your phone, the way you check your bank app.</p>
+          <ul className="hl-own-rows">
+            {OWNER_ROWS.map((r) => <li key={r}>{r}</li>)}
+          </ul>
+        </div>
+        <div className="hl-own-stage" aria-hidden="true">
+          <div className="hl-own-phone">
+            <small>Thursday, 9:42 pm</small>
+            <b className="hl-own-title">Today at your hotel</b>
+            <div className="hl-own-card">
+              <small>Sales today</small>
+              <b className="hl-own-big">₦{sales.toLocaleString("en-NG")}</b>
+              <div className="hl-own-bars">
+                {OWNER_BARS.map((h, i) => <i key={i} className={h === 100 ? "hl-own-peak" : ""} style={{ height: `${h}%` }} />)}
+              </div>
+            </div>
+            <div className="hl-own-card">
+              <small>Rooms ready</small>
+              <b className="hl-own-big">18 of 24</b>
+              <div className="hl-own-track"><i /></div>
+            </div>
+            <div className="hl-own-card">
+              <small>Running low</small>
+              {OWNER_LOW.map(([a, b]) => <div key={a} className="hl-own-line"><span>{a}</span><b>{b}</b></div>)}
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function Logo({ light }) {
   return (
     <a className="hl-mark" href="/business" aria-label="Opsra home">
@@ -663,20 +733,7 @@ export default function HospitalityLandingPage() {
         <TeamSection />
 
         {/* ---------------- OWNER ---------------- */}
-        <section className="hl-wrap hl-sec">
-          <div className="hl-owner">
-            <div className="hl-owner-photo">
-              <Photo slot="owner" alt="A hotel owner reviewing information on a phone" label="Photo: owner reviewing on phone (4:5)" tone="white" className="hl-r45 hl-round-lg hl-oimg" />
-            </div>
-            <div className="hl-owner-copy">
-              <p className="hl-eyebrow hl-blue-deep">For owners and managers</p>
-              <h2>Can't be everywhere? You'll still know.</h2>
-              <div className="hl-owner-rows">
-                {OWNER_ROWS.map((r) => <div key={r}>{r}</div>)}
-              </div>
-            </div>
-          </div>
-        </section>
+        <OwnerSection />
 
         {/* ---------------- WHO ---------------- */}
         <section className="hl-wrap hl-sec" id="who">
