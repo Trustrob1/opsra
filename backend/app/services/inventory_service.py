@@ -706,7 +706,7 @@ def adjust_many(db, org_id: str, user_id: Optional[str], body: dict) -> dict:
     return {"location_id": loc["id"], "lines": done}
 
 
-def update_item(db, org_id: str, body: dict) -> dict:
+def update_item(db, org_id: str, body: dict, user_id: Optional[str] = None) -> dict:
     """Cost price, reorder level, SKU and barcode for one product + size. Creates the item row if it isn't there yet."""
     prod = _product(db, org_id, body.get("product_id"))
     variant = clean_variant(prod, body.get("variant"))
@@ -726,8 +726,9 @@ def update_item(db, org_id: str, body: dict) -> dict:
             if any((c["product_id"], c.get("variant") or "") != (prod["id"], variant) for c in clash):
                 raise StockError("VALIDATION_ERROR", "Another product or size already uses that barcode.", 422, "barcode")
         patch["barcode"] = code
-    rows = _rows(db.table("stock_items").select("id").eq("org_id", org_id).eq("product_id", prod["id"])
+    rows = _rows(db.table("stock_items").select("*").eq("org_id", org_id).eq("product_id", prod["id"])
                  .eq("variant", variant).limit(1).execute())
+    before = dict(rows[0]) if rows else {}
     if rows:
         db.table("stock_items").update(patch).eq("id", rows[0]["id"]).eq("org_id", org_id).execute()
         item_id = rows[0]["id"]
@@ -742,6 +743,9 @@ def update_item(db, org_id: str, body: dict) -> dict:
                 raise
             item_id = again[0]["id"]
             db.table("stock_items").update(patch).eq("id", item_id).eq("org_id", org_id).execute()
+    from app.services import product_audit_service as audit        # PRODUCT-HISTORY-3
+    audit.record_diff(db, org_id, user_id, prod["id"], "product.stock_item_updated", before, patch,
+                      ("cost_price", "reorder_level", "sku", "barcode"), size=variant or None)
     return _rows(db.table("stock_items").select("*").eq("id", item_id).limit(1).execute())[0]
 
 

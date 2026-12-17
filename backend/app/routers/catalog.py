@@ -34,6 +34,7 @@ from app.services.catalog_service import (
 )
 
 logger = logging.getLogger(__name__)
+from app.services import product_audit_service as _audit   # PRODUCT-HISTORY-3
 from app.services import plan_gate_service as _plan_gate  # AP-5: the plan decides whether this screen is available
 router = APIRouter(dependencies=[Depends(_plan_gate.require("selling_catalog"))])
 
@@ -679,6 +680,8 @@ async def patch_item(
 
     try:
         updated = update_catalog_item(db, org_id, item_id, updates)
+        _audit.record_diff(db, org_id, current_org.get("id") or current_org.get("user_id"), item_id, "product.updated",
+                           item, updates, ("title", "price", "variants", "available", "catalog_visible"))     # PRODUCT-HISTORY-3
         return {"item": updated}
     except SlugConflictError as exc:
         raise HTTPException(status_code=409, detail=str(exc))
@@ -714,6 +717,8 @@ async def delete_item(
             "catalog_visible": False,
             "updated_at":      datetime.now(timezone.utc).isoformat(),
         }).eq("org_id", org_id).eq("id", item_id).execute()
+        _audit.record(db, org_id, current_org.get("id") or current_org.get("user_id"), item_id, "product.removed_from_catalog",
+                      {"catalog_visible": True}, {"catalog_visible": False})                      # PRODUCT-HISTORY-3
     except Exception as exc:
         logger.warning("delete_item failed org=%s item=%s: %s", org_id, item_id, exc)
         raise HTTPException(status_code=500, detail="Failed to delete item.")

@@ -19,6 +19,7 @@ from typing import Any, Optional
 
 from app.services import hospitality_service as hosp
 from app.services import inventory_service as stock
+from app.services import product_audit_service as audit      # PRODUCT-HISTORY-3
 from app.services import reservation_service as rs
 
 logger = logging.getLogger(__name__)
@@ -433,12 +434,13 @@ def update_item(db, org_id: str, user_id: Optional[str], product_id: Any, body: 
     if "low_at" in body:                  # POS-2: warn when the stock is at or below this; blank turns the warning off
         raw = body.get("low_at")
         level = None if raw in (None, "", 0, "0") else to_base(raw, body.get("low_unit") or new_unit, new_unit)
-        _stock_call(stock.update_item, db, org_id, {"product_id": prod["id"], "variant": "", "reorder_level": level})
+        _stock_call(stock.update_item, db, org_id, {"product_id": prod["id"], "variant": "", "reorder_level": level}, user_id=user_id)
         low_changed = True
     if not patch:
         return {"product_id": prod["id"], "label": prod.get("title"), "kind": m["kind"], "unit": m["unit"], "changed": low_changed}
     patch["updated_at"] = rs._now()
     db.table("products").update(patch).eq("org_id", org_id).eq("id", prod["id"]).execute()
+    audit.record_diff(db, org_id, user_id, prod["id"], "product.updated", prod, patch, ("title",))     # PRODUCT-HISTORY-3
     return {"product_id": prod["id"], "label": patch.get("title", prod.get("title")), "kind": new_kind, "unit": new_unit, "changed": True}
 
 
@@ -451,6 +453,7 @@ def archive_item(db, org_id: str, user_id: Optional[str], product_id: Any) -> di
     if _hk_uses(db, org_id, prod["id"]):
         raise hosp._bad("It is in the usual housekeeping supplies. Take it out in Settings first.", "product_id")
     db.table("products").update({"is_active": False, "status": "archived", "updated_at": rs._now()}).eq("org_id", org_id).eq("id", prod["id"]).execute()
+    audit.record(db, org_id, user_id, prod["id"], "product.archived", {"is_active": True}, {"is_active": False})   # PRODUCT-HISTORY-3
     return {"product_id": prod["id"], "label": prod.get("title"), "archived": True}
 
 
@@ -459,4 +462,5 @@ def restore_item(db, org_id: str, user_id: Optional[str], product_id: Any) -> di
     if _name_taken(db, org_id, str(prod.get("title") or "")):
         raise hosp._bad("You already have an item with this name. Rename one of them first.", "name")
     db.table("products").update({"is_active": True, "status": "active", "updated_at": rs._now()}).eq("org_id", org_id).eq("id", prod["id"]).execute()
+    audit.record(db, org_id, user_id, prod["id"], "product.restored", {"is_active": False}, {"is_active": True})   # PRODUCT-HISTORY-3
     return {"product_id": prod["id"], "label": prod.get("title"), "archived": False}

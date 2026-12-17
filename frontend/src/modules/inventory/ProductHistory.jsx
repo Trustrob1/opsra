@@ -224,6 +224,57 @@ export default function ProductHistory({ product, locations, onBack }) {
       </div>
     )
   }
+  const showVal = (f, v) => {
+    if (v == null || v === '') return 'empty'
+    if (f === 'price' || f === 'cost_price') return naira(v)
+    if (f === 'is_active' || f === 'catalog_visible' || f === 'available') return v ? 'Yes' : 'No'
+    if (f === 'variants') return Array.isArray(v) ? v.map((x) => `${x.title}${x.price != null ? ` ${naira(x.price)}` : ''}`).join(', ') || 'none' : String(v)
+    return String(v)
+  }
+  const stamp = (iso) => {
+    const d = new Date(iso)
+    return Number.isNaN(d.getTime()) ? { day: '', time: '' } : {
+      day: d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Africa/Lagos' }),
+      time: d.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lagos' }),
+    }
+  }
+  const editsView = () => {
+    const e = data.edits
+    if (e.unavailable) return <div style={{ ...card, color: ds.gray }}>The edit log could not be loaded right now. Please try again in a moment.</div>
+    if (!e.rows.length) {
+      return (
+        <div style={{ ...card, textAlign: 'center', padding: 32 }}>
+          <p style={{ color: ds.dark, fontWeight: 600, margin: '0 0 4px' }}>No edits recorded yet</p>
+          <p style={{ color: ds.gray, margin: 0 }}>From now on, every change to this product's price, cost, name, low stock level, SKU or barcode is listed here with who made it. Changes made before this started are not in the log.</p>
+        </div>
+      )
+    }
+    return (
+      <div style={{ ...card, padding: 0 }}>
+        {e.rows.map((r, i) => {
+          const t = stamp(r.created_at)
+          return (
+            <div key={r.id || i} style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 18px', padding: '14px 16px', borderTop: i ? `1px solid ${ds.border}` : 'none' }}>
+              <div style={{ flex: '0 0 170px', minWidth: 0 }}>
+                <b style={{ color: ds.dark }}>{t.day}</b>
+                <div style={{ color: ds.gray, fontSize: 12.5 }}>{t.time}{r.by ? ` · ${r.by}` : ''}</div>
+              </div>
+              <div style={{ flex: '1 1 260px', minWidth: 0, display: 'grid', gap: 4 }}>
+                {r.size ? <span style={{ justifySelf: 'start', background: ds.light, borderRadius: 999, padding: '2px 10px', fontSize: 12.5, color: '#334155' }}>{r.size}</span> : null}
+                {r.changes.map((c) => (
+                  <div key={c.field} style={{ fontSize: 14, color: '#334155' }}>
+                    {r.action === 'product.archived' ? <b style={{ color: ds.dark }}>Put out of use</b>
+                      : r.action === 'product.restored' ? <b style={{ color: ds.dark }}>Brought back into use</b>
+                      : r.action === 'product.removed_from_catalog' ? <b style={{ color: ds.dark }}>Removed from the catalog</b>
+                      : <><b style={{ color: ds.dark }}>{c.label}</b>: <span style={{ color: ds.gray }}>{showVal(c.field, c.from)}</span> → <b>{showVal(c.field, c.to)}</b></>}
+                  </div>))}
+              </div>
+            </div>)
+        })}
+        {e.total > e.rows.length && <p style={{ color: ds.gray, fontSize: 12.5, margin: 0, padding: '10px 16px', borderTop: `1px solid ${ds.border}` }}>Showing the latest {e.rows.length} of {units(e.total)}.</p>}
+      </div>
+    )
+  }
   const detail = (r) => [r.invoice_number && (r.customer ? `${r.invoice_number} · ${r.customer}` : r.invoice_number), r.reason, r.ref].filter(Boolean).join(' · ')
 
   return (
@@ -335,7 +386,7 @@ export default function ProductHistory({ product, locations, onBack }) {
 
           {data.sales && (
             <div role="tablist" aria-label="History views" style={{ display: 'flex', gap: 4, borderBottom: `1px solid ${ds.border}`, marginBottom: 14, overflowX: 'auto' }}>
-              {[['moves', 'Movements'], ['sales', 'Sales'], ['price', 'Price & cost']].map(([k, t]) => (
+              {[['moves', 'Movements'], ['sales', 'Sales'], ['price', 'Price & cost'], ['edits', 'Edits']].map(([k, t]) => (
                 <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
                   style={{ border: 'none', background: 'none', padding: '10px 16px', minHeight: 44, fontWeight: 700, fontSize: 14.5, cursor: 'pointer', whiteSpace: 'nowrap', fontFamily: ds.fontDm,
                     color: tab === k ? ds.tealDark : ds.gray, borderBottom: `3px solid ${tab === k ? ds.teal : 'transparent'}`, marginBottom: -1 }}>{t}</button>))}
@@ -344,6 +395,7 @@ export default function ProductHistory({ product, locations, onBack }) {
 
           {tab === 'sales' && data.sales && salesView()}
           {tab === 'price' && data.price_cost && priceView()}
+          {tab === 'edits' && data.edits && editsView()}
           {(tab === 'moves' || !data.sales) && (
           <>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 10 }}>

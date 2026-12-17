@@ -617,7 +617,7 @@ async def post_adjust(body: AdjustIn, org: dict = Depends(_handler), db=Depends(
 @router.patch("/inventory/items")
 async def patch_item(body: ItemPatch, org: dict = Depends(_handler), db=Depends(get_supabase)):
     try:
-        return ok(data=stock.update_item(db, _org_id(org), body.model_dump(mode="json", exclude_unset=True)))
+        return ok(data=stock.update_item(db, _org_id(org), body.model_dump(mode="json", exclude_unset=True), user_id=_uid(org)))
     except stock.StockError as e:
         return _fail(e)
 

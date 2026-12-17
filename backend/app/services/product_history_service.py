@@ -5,6 +5,8 @@ PRODUCT-HISTORY-1 - one product's full stock history, read straight from stock_m
 PRODUCT-HISTORY-2 - adds Sales (what was delivered, at what price and cost) and Price & cost (how the selling price and
 the average cost changed over time), plus the purchase order / stock count behind a move. These use the columns added by
 the PRODUCT-HISTORY-2 SQL (unit_price, avg_cost_after, po_id, count_id); moves made before it show "not recorded".
+PRODUCT-HISTORY-3 - adds Edits: who changed the product's price, cost, name, reorder level, SKU, barcode or archived it
+(product_audit_service, from the audit_logs table that already exists).
 
 Every stock change already stores the balances after it (on hand, held, to deliver) for its product size + location, so
 this module only reads and adds up:
@@ -28,6 +30,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 
 from app.services import inventory_service as stock
+from app.services import product_audit_service as audit
 
 StockError = stock.StockError
 WAT = timezone(timedelta(hours=1))
@@ -252,8 +255,9 @@ def product_history(db, org_id: str, product_id: str, variant: Optional[str] = N
     sizes = {i["id"]: i.get("variant") or "" for i in items}
     sales = None if hide_customers else _sales(db, org_id, in_range, loc_names, sizes, manager)      # SCOPE-1: reps see no sales
     price_cost = None if hide_customers else _price_cost(ev, manager)
+    edits = None if hide_customers else audit.history(db, org_id, product_id, variant, manager)      # PRODUCT-HISTORY-3
 
-    return {"sales": sales, "price_cost": price_cost, "product": product, "locations": [{"id": l["id"], "name": l["name"], "is_active": l.get("is_active")} for l in locations],
+    return {"sales": sales, "price_cost": price_cost, "edits": edits, "product": product, "locations": [{"id": l["id"], "name": l["name"], "is_active": l.get("is_active")} for l in locations],
             "period": {"from": lo.isoformat(), "to": hi.isoformat(), "first_move": first_day.isoformat() if ev else None},
             "summary": summary, "series": series, "as_of": as_of_out,
             "rows": rows, "total_rows": total_rows, "page": page, "pages": pages, "page_size": page_size,
