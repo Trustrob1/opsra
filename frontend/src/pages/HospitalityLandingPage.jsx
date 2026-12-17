@@ -477,6 +477,38 @@ function OwnerSection() {
   );
 }
 
+function WhoSection() {
+  const [at, setAt] = useState(0);
+  const onScroll = (e) => {
+    const el = e.currentTarget;
+    const max = el.scrollWidth - el.clientWidth;
+    setAt(max > 0 ? Math.round((el.scrollLeft / max) * (WHO.length - 1)) : 0);
+  };
+  return (
+    <section className="hl-wrap hl-sec" id="who">
+      <p className="hl-eyebrow hl-blue">Who it's for</p>
+      <h2 className="hl-h2 hl-wide">Made for people who host.</h2>
+      <ul className="hl-swipe hl-who" onScroll={onScroll}>
+        {WHO.map(([slot, alt, ey, h, list]) => (
+          <li className="hl-wcard" key={slot}>
+            <Photo slot={`who-${slot}`} alt={alt} className="hl-wphoto" />
+            <div className="hl-wcard-body">
+              <p className="hl-eyebrow hl-blue">{ey}</p>
+              <h3>{h}</h3>
+              <ul>
+                {list.map((x) => <li key={x}><b aria-hidden="true">✓</b>{x}</li>)}
+              </ul>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <div className="hl-who-dots" aria-hidden="true">
+        {WHO.map((w, i) => <i key={w[0]} className={i === at ? "hl-on" : ""} />)}
+      </div>
+    </section>
+  );
+}
+
 function Logo({ light }) {
   return (
     <a className="hl-mark" href="/business" aria-label="Opsra home">
@@ -736,23 +768,7 @@ export default function HospitalityLandingPage() {
         <OwnerSection />
 
         {/* ---------------- WHO ---------------- */}
-        <section className="hl-wrap hl-sec" id="who">
-          <h2 className="hl-h2 hl-wide">Made for people who host.</h2>
-          <ul className="hl-swipe hl-who">
-            {WHO.map(([slot, alt, ey, h, list]) => (
-              <li className="hl-wcard" key={slot}>
-                <Photo slot={`who-${slot}`} alt={alt} className="hl-r43" />
-                <div className="hl-wcard-body">
-                  <p className="hl-eyebrow hl-blue">{ey}</p>
-                  <h3>{h}</h3>
-                  <ul>
-                    {list.map((x) => <li key={x}><b aria-hidden="true">✓</b>{x}</li>)}
-                  </ul>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
+        <WhoSection />
 
         {/* ---------------- STEPS ---------------- */}
         <section className="hl-wrap hl-sec">
