@@ -101,7 +101,6 @@ function SlipsSection() {
   return (
     <section className="hl-wrap hl-sec hl-slip" id="saves">
       <div className="hl-slip-head">
-        <p className="hl-eyebrow hl-blue">What it saves you</p>
         <h2 className="hl-h2">When everything is in one place, nothing slips.</h2>
         <p className="hl-slip-sub">Opsra notices the small things that cost a hotel money every week.</p>
       </div>
@@ -148,7 +147,6 @@ function StaySection() {
   return (
     <section className="hl-wrap hl-sec hl-stay" id="journey">
       <div className="hl-stay-l">
-        <p className="hl-eyebrow hl-blue">How it connects</p>
         <h2 className="hl-h2">One guest, from booking to check-out.</h2>
         <p className="hl-stay-sub">Follow Ms Ade's stay. Nobody has to call anybody.</p>
         <div className="hl-stay-guest">
@@ -309,7 +307,6 @@ function GuestSection() {
   ];
   return (
     <section className="hl-wrap hl-sec">
-      <p className="hl-eyebrow hl-blue">For your guests</p>
       <h2 className="hl-h2 hl-wide">Fewer calls to reception. More orders.</h2>
       <div className="hl-bn-grid">
         {cards.map(([span, bg, t, p, art]) => (
@@ -399,7 +396,6 @@ function TeamSection() {
   return (
     <section className="hl-bn-team">
       <div className="hl-wrap">
-        <p className="hl-eyebrow hl-blue">For your team</p>
         <h2 className="hl-h2 hl-wide">Everything your team needs.</h2>
         <div className="hl-bn-grid hl-bn-swipe" onScroll={m ? onScroll : undefined}>
           {cards.map(([span, bg, t, p, art]) => (
@@ -452,7 +448,6 @@ function OwnerSection() {
     <section className="hl-wrap hl-sec">
       <div ref={ref} className={`hl-own${on ? " hl-own-in" : ""}`}>
         <div className="hl-own-copy">
-          <p className="hl-eyebrow">For owners and managers</p>
           <h2>Can't be everywhere? You'll still know.</h2>
           <p className="hl-own-lead">Check your hotel from your phone, the way you check your bank app.</p>
           <ul className="hl-own-rows">
@@ -495,14 +490,13 @@ function WhoSection() {
   };
   return (
     <section className="hl-wrap hl-sec" id="who">
-      <p className="hl-eyebrow hl-blue">Who it's for</p>
       <h2 className="hl-h2 hl-wide">Made for people who host.</h2>
       <ul className="hl-swipe hl-who" onScroll={onScroll}>
         {WHO.map(([slot, alt, ey, h, list]) => (
           <li className="hl-wcard" key={slot}>
             <Photo slot={`who-${slot}`} alt={alt} className="hl-wphoto" />
             <div className="hl-wcard-body">
-              <p className="hl-eyebrow hl-blue">{ey}</p>
+              <p className="hl-eyebrow hl-ey-card">{ey}</p>
               <h3>{h}</h3>
               <ul>
                 {list.map((x) => <li key={x}><b aria-hidden="true">✓</b>{x}</li>)}
@@ -563,7 +557,6 @@ function PricingSection({ demo }) {
     <section className="hl-wrap hl-sec hl-pr" id="pricing">
       <div className="hl-pr-top">
         <div>
-          <p className="hl-eyebrow hl-blue">Pricing</p>
           <h2 className="hl-h2">Start with what you need. Add the rest later.</h2>
         </div>
         <div className="hl-pr-sw" role="group" aria-label="Billing period">
@@ -788,7 +781,6 @@ export default function HospitalityLandingPage() {
       <main>
         {/* ---------------- FIVE PLACES ---------------- */}
         <section className="hl-wrap hl-sec hl-one" id="product">
-          <p className="hl-eyebrow hl-blue">One place</p>
           <h2 className="hl-h2 hl-wide">Your business shouldn't live in five places.</h2>
           <div className="hl-five">
             <div className="hl-five-vis">
@@ -811,7 +803,7 @@ export default function HospitalityLandingPage() {
               ))}
             </div>
           </div>
-          <p className="hl-charge">You stay in charge. Opsra shows you what's happening.</p>
+          <p className="hl-charge"><b>You stay in charge.</b> Opsra shows you what's happening.</p>
         </section>
 
         <StaySection />
@@ -829,12 +821,11 @@ export default function HospitalityLandingPage() {
 
         {/* ---------------- STEPS ---------------- */}
         <section className="hl-wrap hl-sec hl-sw">
-          <p className="hl-eyebrow hl-blue">Getting started</p>
           <h2 className="hl-h2 hl-wide">Switching shouldn't stop your operations.</h2>
           <ol className="hl-sw-grid">
             {STEPS.map(([n, t, p, rows, done]) => (
               <li key={n}>
-                <p className="hl-eyebrow hl-blue">Step {n}</p>
+                <p className="hl-eyebrow hl-ey-card">Step {n}</p>
                 <h3>{t}</h3>
                 <p className="hl-sw-p">{p}</p>
                 <div className="hl-sw-ui" aria-hidden="true">

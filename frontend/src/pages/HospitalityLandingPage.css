@@ -970,3 +970,9 @@
   .hl .hl-slip-card b{font-size:13px}.hl .hl-slip-card span{font-size:12px}.hl .hl-slip-card small{font-size:10px}
   .hl .hl-slip-c0{left:-6px;top:178px}.hl .hl-slip-c1{right:-6px;top:266px}.hl .hl-slip-c2{left:-2px;top:362px}
 }
+
+/* HOSP-LANDING-26: no section labels, dark closing line */
+.hl .hl-ey-card{color:#6B6B73}
+.hl .hl-charge{color:#5C5C66;font-weight:400}
+.hl .hl-charge b{color:#17171A;font-weight:600}
+.hl .hl-h2:first-child,.hl .hl-slip-head .hl-h2,.hl .hl-own-copy h2:first-child{margin-top:0}
