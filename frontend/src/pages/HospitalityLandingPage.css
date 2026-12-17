@@ -976,3 +976,15 @@
 .hl .hl-charge{color:#5C5C66;font-weight:400}
 .hl .hl-charge b{color:#17171A;font-weight:600}
 .hl .hl-h2:first-child,.hl .hl-slip-head .hl-h2,.hl .hl-own-copy h2:first-child{margin-top:0}
+
+/* HOSP-LANDING-27: still hero, four businesses with dividers */
+.hl .hl-strip{padding:14px 0}
+.hl .hl-strip .hl-strip-row{display:block}
+.hl .hl-strip .hl-aud{display:grid;width:100%;margin:0;padding:0;overflow:visible;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;font-size:16px;font-weight:400;letter-spacing:0;color:#C9C9D0}
+.hl .hl-strip .hl-aud span{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;text-align:center;padding:10px 6px;border:0;border-radius:0}
+.hl .hl-strip .hl-aud span+span{border-left:1px solid #2E2E34}
+.hl .hl-strip .hl-aud-ic{width:32px;height:32px;color:#fff}
+@media (max-width:700px){
+  .hl .hl-strip .hl-aud{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:18px;font-size:14px}
+  .hl .hl-strip .hl-aud span:nth-child(3){border-left:0}
+}

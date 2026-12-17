@@ -1,6 +1,6 @@
 /**
  * frontend/src/pages/HospitalityLandingPage.jsx
- * HOSP-LANDING-1 — public landing page for Opsra's hospitality product (hotels, restaurants, bars, serviced apartments, shortlets).
+ * HOSP-LANDING-1 — public landing page for Opsra's hospitality product (hotels, restaurants, bars, shortlets).
  * Registered in App.jsx at `/hospitality`. Standalone page (no AppShell, no staff auth).
  * Styles: HospitalityLandingPage.css, scoped under `.hl`, every class prefixed `hl-`.
  * Look (HOSP-LANDING-2): charcoal hero with the product on a monitor and an iPhone (drawn in CSS), Hanken Grotesk, neutral cards, squared buttons.
@@ -59,20 +59,14 @@ function Photo({ slot, alt, className = "" }) {
 }
 
 // The hero animation: a guest orders on the phone and these three updates follow.
-const HERO_STEPS = [
-  ["New order from Room 204", "Grilled fish and 2 drinks"],
-  ["Kitchen is preparing it", "Stock updated"],
-  ["₦18,500 added to the bill", "Ready for checkout"],
-];
 
 const STRIP_ICONS = [
-  "M2 20V8a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12M2 17h20M4 10V4a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v6M12 6v4",
-  "M3 2v7a2 2 0 0 0 2 2h4a2 2 0 0 0 2-2V2M7 2v20M21 15V2a5 5 0 0 0-5 5v6a2 2 0 0 0 2 2h3zm0 0v7",
-  "M8 22h8M12 11v11M19 3l-7 8-7-8z",
-  "M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18zM6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2M10 6h4M10 10h4M10 14h4M10 18h4",
-  "M15.5 7.5l2.3 2.3a1 1 0 0 0 1.4 0l2.1-2.1a1 1 0 0 0 0-1.4L19 4M21 2l-9.6 9.6M13 15.5a5.5 5.5 0 1 1-11 0 5.5 5.5 0 0 1 11 0z",
+  "M3 19V6M3 15h18v4M21 15v-3a3 3 0 0 0-3-3h-7v6M5.4 11a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0-3.2 0",
+  "M6 3v6a2 2 0 0 0 4 0V3M8 11v10M18 21V3c-2.5 1.5-4 4.5-4 9h4",
+  "M4 4h16l-8 9zM12 13v7M8 20h8",
+  "M3.5 15a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0-9 0M11.2 11.8L20 3M16 7l3 3",
 ];
-const STRIP = ["Hotels", "Restaurants", "Bars and lounges", "Serviced apartments", "Shortlets"];
+const STRIP = ["Hotels", "Restaurants", "Bars and lounges", "Shortlets"];
 
 const GATHER = [
   ["Bookings", "in a notebook", "New booking", "Room 204, 3 nights"],
@@ -180,7 +174,7 @@ const WHO = [
   ["hotel", "Boutique hotel", "HOTELS", "Run the front desk and every floor from one screen.", ["Reservations and check-in", "Housekeeping", "One bill per stay"]],
   ["restaurant", "Hotel restaurant", "HOTEL RESTAURANTS", "Take orders and know what each plate costs you.", ["Table and room service orders", "Recipe costing", "Charge to the room"]],
   ["bar", "Lounge bar", "BARS AND LOUNGES", "Sell drinks and keep count of every bottle.", ["Bar orders", "Stock counts", "Daily close"]],
-  ["apartment", "Serviced apartment", "APARTMENTS AND SHORTLETS", "Fill your units and look after guests from your phone.", ["Online booking", "Guest requests", "Cleaning jobs"]],
+  ["apartment", "Shortlet", "SHORTLETS", "Fill your units and look after guests from your phone.", ["Online booking", "Guest requests", "Cleaning jobs"]],
 ];
 
 // Each step carries three example rows; `done` rows show a green "Added" tag.
@@ -752,19 +746,9 @@ export default function HospitalityLandingPage() {
             </div>
             <div className="hl-phone">
               <i className="hl-phone-island" />
-              <i className="hl-tap" aria-hidden="true" />
               <div className="hl-phone-screen">
                 <img src={IMG("hero-phone")} alt="Opsra guest page with food, laundry, car wash and housekeeping options" width="485" height="931" />
               </div>
-            </div>
-            <i className="hl-dot" aria-hidden="true" />
-            <div className="hl-toasts" aria-hidden="true">
-              {HERO_STEPS.map(([t, sub], i) => (
-                <div key={t} className={`hl-toast hl-toast${i + 1}`}>
-                  <i>{i + 1}</i>
-                  <span><b>{t}</b><small>{sub}</small></span>
-                </div>
-              ))}
             </div>
           </div>
         </div>
