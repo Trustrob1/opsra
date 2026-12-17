@@ -6,7 +6,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { card, lab, btnG, nairaShort } from '../inventory/stockUi'
-import { getDashboard, hospError, toNaira, niceDay } from '../../services/hospitality.service'
+import { getDashboard, hospError, isoToday, toNaira, niceDay } from '../../services/hospitality.service'
+import { readScreen, writeScreen } from '../../utils/screenCache'   // DASH-SPEED-1
 import HotelReport from './HotelReport'
 import { goHosp } from './hospNav'
 import { attention } from './attention'
@@ -59,9 +60,11 @@ function Fact({ label, value, note }) {
 }
 
 export function HospitalityDashboard({ property }) {
-  const [d, setD] = useState(null)
+  const [d, setD] = useState(() => readScreen(`hotel-today:${property.id}:${isoToday()}`))   // DASH-SPEED-1: last figures first
   const [err, setErr] = useState('')
-  const load = useCallback(() => { getDashboard(property.id).then((x) => { setD(x); setErr('') }).catch((e) => setErr(hospError(e))) }, [property.id])
+  const load = useCallback(() => {
+    getDashboard(property.id).then((x) => { setD(x); setErr(''); writeScreen(`hotel-today:${property.id}:${isoToday()}`, x) }).catch((e) => setErr(hospError(e)))
+  }, [property.id])
   useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t) }, [load])
   const tonight = d?.forecast?.[0]?.pct
   return (

@@ -78,13 +78,20 @@ def _arrival_rows(db, org_id: str, arrivals: list) -> list:
     types = {str(t["id"]): t.get("name") for t in rs._rows(db.table("unit_types").select("id, name").eq("org_id", org_id).execute())}
     units = {str(u["id"]): u["number"] for u in rs._rows(db.table("units").select("id, number").eq("org_id", org_id).execute())}
     out = []
-    for r in sorted(arrivals, key=lambda r: str(r.get("guest_name") or ""))[:8]:
-        paid = "unpaid"
+    shown = sorted(arrivals, key=lambda r: str(r.get("guest_name") or ""))[:8]
+
+    def _paid(rid: Any) -> str:
         try:
-            f = folio.get_folio(db, org_id, r["id"])
-            paid = "paid" if f["balance_kobo"] <= 0 else "deposit" if f["net_paid_kobo"] > 0 else "unpaid"
+            f = folio.get_folio(db, org_id, rid)
+            return "paid" if f["balance_kobo"] <= 0 else "deposit" if f["net_paid_kobo"] > 0 else "unpaid"
         except Exception:
             logger.warning("dashboard: folio for arrival failed", exc_info=True)
+            return "unpaid"
+
+    # DASH-SPEED-1: one bill per arrival, read side by side
+    bills = _par({str(r["id"]): (lambda rid=r["id"]: _paid(rid)) for r in shown}) if shown else {}
+    for r in shown:
+        paid = bills[str(r["id"])]
         out.append({"reservation_id": r["id"], "guest_name": r.get("guest_name"), "unit_type": types.get(str(r.get("unit_type_id"))),
                     "room": units.get(str(r.get("unit_id"))), "nights": _int(r.get("nights")), "source": r.get("source"),
                     "status": r.get("status"), "payment": paid})
@@ -181,9 +188,22 @@ def dashboard(db, org_id: str, property_id: Any, day: Optional[date] = None, wit
     pid = str(prop["id"])
     day = day or recon.today()
     # The page used to run ~30 lookups one after another (3-4 s). These groups do not depend on each other.
+    # DASH-SPEED-1: only arrivals, forecast and revenue need the rooms and stays, so they follow those inside "core";
+    # everything else starts at once.
+    def core():
+        base = _par({"units": lambda: _units(db, org_id, pid), "stays": lambda: _stay_rows(db, org_id, pid, day)})
+        u, s = base["units"], base["stays"]
+        rest = _par({
+            "arrivals": lambda: _arrival_rows(db, org_id, s["arrivals"]),
+            "forecast": lambda: _safe("forecast", lambda: _forecast(db, org_id, pid, day, len(u)), []),
+            "revenue": lambda: (_safe("revenue", lambda: _revenue(db, org_id, pid, day, s["tonight"]), {"total_kobo": 0, "departments": []}) if with_money else None),
+        })
+        return {**base, **rest}
+
     first = _par({
-        "units": lambda: _units(db, org_id, pid),
-        "stays": lambda: _stay_rows(db, org_id, pid, day),
+        "core": core,
+        "left_owing": lambda: _safe("left owing", lambda: _left_owing(db, org_id, pid, with_money), []),
+        "money_to_return": lambda: _safe("money to return", lambda: _money_to_return(db, org_id, pid, with_money), []),
         "expiring": lambda: _safe("expiry", lambda: hb.list_batches(db, org_id, pid, None, 7), []),
         "out_of_stock": lambda: _safe("stock", lambda: [i for i in hs.list_items(db, org_id, pid) if i.get("on_hand") == 0], []),
         "decisions": lambda: _safe("decisions", lambda: recon.needs_decision(db, org_id, pid, 3, with_money), []),
@@ -191,14 +211,10 @@ def dashboard(db, org_id: str, property_id: Any, day: Optional[date] = None, wit
                                                       if c.get("total_kobo") and not c.get("billed")], []),
         "board": lambda: _safe("board", lambda: board.board(db, org_id, pid, day), None),
     })
-    units, stays = first["units"], first["stays"]
+    second = first["core"]
+    units, stays = second["units"], second["stays"]
     rooms = _rooms_now(units, stays["in_house"])
     total = len(units)
-    second = _par({
-        "arrivals": lambda: _arrival_rows(db, org_id, stays["arrivals"]),
-        "forecast": lambda: _safe("forecast", lambda: _forecast(db, org_id, pid, day, total), []),
-        "revenue": lambda: (_safe("revenue", lambda: _revenue(db, org_id, pid, day, stays["tonight"]), {"total_kobo": 0, "departments": []}) if with_money else None),
-    })
     out = {"day": day.isoformat(), "units": total, "occupancy_pct": round(100 * rooms["occupied"] / total) if total else 0,
            "in_house": len(stays["in_house"]), "arrivals_count": len(stays["arrivals"]), "departures_count": len(stays["leaving"]),
            "rooms": rooms, "arrivals": second["arrivals"]}
@@ -215,8 +231,8 @@ def dashboard(db, org_id: str, property_id: Any, day: Optional[date] = None, wit
     if late:
         out["needs_decision"].insert(0, {"kind": "overstay", "day": day.isoformat(), "action": "Open today's departures",
                                          "text": f"{len(late)} guest{'s are' if len(late) != 1 else ' is'} still checked in after the departure date."})
-    out["left_owing"] = _safe("left owing", lambda: _left_owing(db, org_id, pid, with_money), [])
-    out["money_to_return"] = _safe("money to return", lambda: _money_to_return(db, org_id, pid, with_money), [])
+    out["left_owing"] = first["left_owing"]
+    out["money_to_return"] = first["money_to_return"]
     b = first["board"]
     if b:
         out["room_tiles"] = [{"unit_id": r["unit_id"], "number": r["number"], "status": r["status"], "guest_name": (r["guest"] or {}).get("name")} for r in b["rooms"]]

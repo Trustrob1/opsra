@@ -17,6 +17,7 @@ import { HospitalityDashboard } from './HospitalityDashboard'   // HOSP-7b
 import OnlineBooking from './OnlineBooking'
 import LockedFeature from '../billing/LockedFeature'   // PLAN-HOTEL-1
 import { useHotelHas } from '../../utils/hotelPlan'
+import { readScreen, writeScreen } from '../../utils/screenCache'   // DASH-SPEED-1
 
 // UI-REDESIGN-3: everything that is set up once lives behind one Setup button.
 const SETUP_GROUPS = [
@@ -26,9 +27,10 @@ const SETUP_GROUPS = [
 ]
 
 export default function HospitalityModule() {
-  const [overview, setOverview] = useState(null)
-  const [properties, setProperties] = useState([])
-  const [propertyId, setPropertyId] = useState('')
+  const [saved] = useState(() => readScreen('hotel-home'))   // DASH-SPEED-1
+  const [overview, setOverview] = useState(saved?.overview ?? null)
+  const [properties, setProperties] = useState(saved?.properties ?? [])
+  const [propertyId, setPropertyId] = useState(saved?.properties?.[0]?.id || '')
   const [setup, setSetup] = useState(false)       // true = the Setup page is showing
   const [setupTab, setSetupTab] = useState('rooms')
   const [wizard, setWizard] = useState(false)
@@ -40,12 +42,15 @@ export default function HospitalityModule() {
 
   const load = useCallback(() => {
     Promise.all([getOverview(), getProperties()])
-      .then(([o, p]) => { setOverview(o); setProperties(p); setPropertyId((cur) => cur || p[0]?.id || ''); setWizard(false) })
+      .then(([o, p]) => {
+        setOverview(o); setProperties(p); setPropertyId((cur) => (p.some((x) => x.id === cur) ? cur : p[0]?.id || '')); setWizard(false)
+        if (p.length) writeScreen('hotel-home', { overview: o, properties: p })
+      })
       .catch((e) => setErr(hospError(e)))
   }, [])
   useEffect(() => { load() }, [load])
 
-  if (err) return <div style={pad}><div style={errBox} role="alert">{err}</div></div>
+  if (err && !overview) return <div style={pad}><div style={errBox} role="alert">{err}</div></div>
   if (!overview) return <div style={{ ...pad, color: ds.gray }}>Loading…</div>
 
   const canManage = !!overview.can_manage

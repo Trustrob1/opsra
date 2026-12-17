@@ -10,6 +10,7 @@ import { card, lab, inp, btnP, btnG, disabled, nairaShort, errBox } from '../inv
 import { getHotelReport, emailHotelReport, downloadHotelReport, hospError, toNaira, isoToday, addDays, niceDay } from '../../services/hospitality.service'
 import { change, share, channels } from './reportLogic'
 import { goHosp } from './hospNav'
+import { readScreen, writeScreen } from '../../utils/screenCache'   // DASH-SPEED-1
 
 const money = (k) => nairaShort(toNaira(k))
 const brief = (k) => { const n = toNaira(k); return n >= 1000000 ? `₦${Math.round(n / 100000) / 10}m` : n >= 1000 ? `₦${Math.round(n / 1000)}k` : `₦${Math.round(n)}` }
@@ -90,11 +91,20 @@ export default function HotelReport({ property }) {
   useEffect(() => {
     let live = true
     const length = Math.round((new Date(`${end}T12:00:00`) - new Date(`${start}T12:00:00`)) / 86400000) + 1
-    Promise.all([
-      getHotelReport(property.id, start, end),
-      getHotelReport(property.id, addDays(start, -length), addDays(start, -1)).catch(() => null),   // only for the comparison
-    ]).then(([now, before]) => { if (live) { setGot({ key: `${start}:${end}`, now, before }); setErr('') } })
-      .catch((e) => { if (live) setErr(hospError(e)) })
+    // DASH-SPEED-1: the last figures at once, then this period, and the period before (only for the comparison) last
+    const k = `${start}:${end}`
+    const name = `hotel-report:${property.id}:${k}`
+    const last = readScreen(name)
+    if (last?.now) setGot({ key: k, now: last.now, before: last.before ?? null })
+    getHotelReport(property.id, start, end).then((now) => {
+      if (!live) return null
+      setGot((g) => ({ key: k, now, before: g?.key === k ? g.before : null })); setErr('')
+      return getHotelReport(property.id, addDays(start, -length), addDays(start, -1)).catch(() => null).then((before) => {
+        if (!live) return
+        setGot({ key: k, now, before })
+        writeScreen(name, { now, before })
+      })
+    }).catch((e) => { if (live) setErr(hospError(e)) })
     return () => { live = false }
   }, [property.id, start, end])
 

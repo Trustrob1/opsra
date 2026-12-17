@@ -66,7 +66,18 @@ function _saveSession(p) {
   } catch {}
 }
 
+// DASH-SPEED-1: figures kept for a quick first paint (utils/screenCache.js) go with the session
+function _clearScreens() {
+  for (const get of [() => localStorage, () => sessionStorage]) {
+    try {
+      const s = get()
+      Object.keys(s).filter((k) => k.startsWith('opsra_screen:')).forEach((k) => s.removeItem(k))
+    } catch {}
+  }
+}
+
 function _clearSession() {
+  _clearScreens()
   try { sessionStorage.removeItem(_SESSION_KEY) } catch {}
   try { localStorage.removeItem(_SESSION_KEY) } catch {}
 }
@@ -127,7 +138,7 @@ const useAuthStore = create((set, get) => ({
    */
   syncFromStorage: () => {
     const p = _loadSession()
-    if (!p) { if (get().token) set({ token: null, user: null }); return null }
+    if (!p) { _clearScreens(); if (get().token) set({ token: null, user: null }); return null }
     _meta = { refresh: p.refresh ?? null, keep: !!p.keep, start: p.start ?? null, last: p.last ?? null }
     if (p.token !== get().token) set({ token: p.token, user: p.user })
     return p.token
