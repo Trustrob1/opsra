@@ -75,10 +75,17 @@ def opened_from(db, org_id: str, property_id: Any, order: dict) -> Optional[str]
     """TRAIL-1: the name of the person's own sales point when they rang this order up for a different one (the central cashier
     ringing up a Lounge order), else None. Nothing is stored: it is worked out from who opened it and who is chosen where.
     None as well when the hotel has no chosen-staff points, so nothing changes for a hotel that does not use them."""
+    if not order.get("section_id") or not order.get("opened_by"):
+        return None
+    return opened_from_in(rows(db, org_id, property_id), order)
+
+
+def opened_from_in(all_points: list, order: dict) -> Optional[str]:
+    """opened_from() for a list of orders: the property's points are read once by the caller."""
     section_id, user_id = order.get("section_id"), order.get("opened_by")
     if not section_id or not user_id:
         return None
-    points = [r for r in rows(db, org_id, property_id) if r.get("is_active", True)]
+    points = [r for r in all_points if r.get("is_active", True)]
     if not any(r.get("staff_mode") == "chosen" for r in points):
         return None
     me = str(user_id)

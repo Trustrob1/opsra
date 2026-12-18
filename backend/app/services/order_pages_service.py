@@ -115,8 +115,8 @@ def _lagos_day(value: Any) -> str:
 
 
 def history_page(db, org_id: str, property_id: Any, acc: sp.Access = sp.ALL, status: str = "all", days: Any = 7, point_id: Any = None,
-                 q: str = "", page: Any = 1, page_size: Any = 25, export: bool = False) -> dict:
-    """days = 0 means every order ever taken."""
+                 q: str = "", page: Any = 1, page_size: Any = 25, export: bool = False, via: Any = None) -> dict:
+    """days = 0 means every order ever taken. via='elsewhere' keeps only orders rung up from another sales point (TRAIL-2)."""
     prop = hosp._property(db, org_id, property_id)
     if status not in HISTORY:
         raise orders._bad("Choose all, open, paid, room or cancelled.", "status")
@@ -134,8 +134,13 @@ def history_page(db, org_id: str, property_id: Any, acc: sp.Access = sp.ALL, sta
     wanted = {"open": "open", "paid": "paid", "room": "charged", "cancelled": "void"}.get(status)
     if wanted:
         rows = [r for r in rows if r.get("status") == wanted]
+    base = rows                                       # TRAIL-2: the by-point cards ignore the point, search and 'rung up from elsewhere' filters
+    pts = sp.rows(db, org_id, pid)
+    from_of = {str(r["id"]): sp.opened_from_in(pts, r) for r in base} if pts else {}
     if point_id:
         rows = [r for r in rows if str(r.get("section_id") or "") == str(point_id)]
+    if via == "elsewhere":
+        rows = [r for r in rows if from_of.get(str(r["id"]))]
     names = act._names(db, org_id, {r.get("opened_by") for r in rows} | {r.get("settled_by") for r in rows})
     needle = (q or "").strip().lower()
     rows = [r for r in rows if _matches(r, needle, " ".join(names.get(str(r.get(k)), "") for k in ("opened_by", "settled_by")))]
@@ -143,11 +148,11 @@ def history_page(db, org_id: str, property_id: Any, acc: sp.Access = sp.ALL, sta
     p, size, start = _page_args(page, page_size, len(rows))
     shown = rows if export else rows[start:start + size]
     # an open order's total comes from its lines; a closed one keeps the figure it was closed with
-    need = {str(r["id"]) for r in rows if r.get("status") == "open"} | {str(r["id"]) for r in shown}
+    need = {str(r["id"]) for r in base if r.get("status") == "open"} | {str(r["id"]) for r in shown}
     by = _lines_by_order(db, org_id, sorted(need)) if need else {}
     s = hosp.get_settings(db, org_id, prop["id"])
     totals = {}
-    for r in rows:
+    for r in base:
         key = str(r["id"])
         if r.get("status") == "open":
             totals[key] = orders._view(db, org_id, r, by.get(key, []), s)["total_kobo"]
@@ -168,6 +173,37 @@ def history_page(db, org_id: str, property_id: Any, acc: sp.Access = sp.ALL, sta
         items.append({**_label(r), "total_kobo": totals[key], "state": state_of(lines) if r.get("status") == "open" else r.get("status"),
                       "items": [f"{x['quantity']} × {x['name']}" for x in listed][:None if export else 6], "line_count": len(listed),
                       "taken_by": names.get(str(r.get("opened_by"))), "closed_by": names.get(str(r.get("settled_by"))) if r.get("status") != "open" else None,
-                      "void_reason": r.get("void_reason"), "day": _lagos_day(r.get("opened_at"))})
+                      "void_reason": r.get("void_reason"), "day": _lagos_day(r.get("opened_at")), "rung_up_from": from_of.get(key)})
     return {"items": items, "total": len(rows), "total_kobo": sum(totals[str(r["id"])] for r in rows if r.get("status") != "void"),
-            "days": {d: day_sums[d] for d in {i["day"] for i in items}}, "page": p, "page_size": size}
+            "days": {d: day_sums[d] for d in {i["day"] for i in items}}, "page": p, "page_size": size,
+            "by_point": by_point(pts, base, totals, from_of)}
+
+
+def by_point(pts: list, base: list, totals: dict, from_of: dict) -> list:
+    """TRAIL-2: one card per sales point (none when the hotel has no sales points): what was rung up for it, and how much of that was
+    rung up from another point's till. Cancelled orders are left out, as in the list's total."""
+    if not pts:
+        return []
+    cards: dict = {str(p["id"]): {"id": str(p["id"]), "name": p.get("name"), "total_kobo": 0, "orders": 0, "elsewhere_kobo": 0, "elsewhere_orders": 0, "_from": set()}
+                   for p in pts if p.get("is_active", True)}
+    for r in base:
+        if r.get("status") == "void":
+            continue
+        key = str(r.get("section_id") or "")
+        c = cards.get(key)
+        if c is None:
+            c = cards.setdefault(key, {"id": key, "name": r.get("section_name") or "No sales point", "total_kobo": 0, "orders": 0, "elsewhere_kobo": 0, "elsewhere_orders": 0, "_from": set()})
+        amount = totals.get(str(r["id"]), 0)
+        c["total_kobo"] += amount
+        c["orders"] += 1
+        src = from_of.get(str(r["id"]))
+        if src:
+            c["elsewhere_kobo"] += amount
+            c["elsewhere_orders"] += 1
+            c["_from"].add(src)
+    out = []
+    for c in cards.values():
+        if not c["id"] and not c["orders"]:
+            continue
+        out.append({**{k: v for k, v in c.items() if k != "_from"}, "elsewhere_from": sorted(c["_from"])})
+    return out

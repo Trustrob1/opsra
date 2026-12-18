@@ -16,6 +16,7 @@ import { headRow, bodyRow, clip } from './listStyles'
 import { toCsv } from './bookingsLogic'
 import { getOrderHistory, getSalesPoints, hospError, toNaira } from '../../services/hospitality.service'
 import { OrderScreen } from './OrdersModule'
+import PointSummary from './PointSummary'   // TRAIL-2
 
 const money = (k) => naira(toNaira(k))
 const OUTLET = { restaurant: 'Counter', bar: 'Bar', room_service: 'Room service' }
@@ -32,6 +33,7 @@ const dayName = (d) => {
 }
 const place = (o) => `${o.room_number ? `Room ${o.room_number}` : o.table_name ? `Table ${o.table_name}` : OUTLET[o.outlet] || 'Order'}${o.section_name ? ` · ${o.section_name}` : ''}`
 const dotKey = (o) => (o.status === 'open' ? o.state : o.status)
+const takenBy = (o) => (o.taken_by ? `${o.taken_by}${o.rung_up_from ? ` (${o.rung_up_from})` : ''}` : '')   // TRAIL-2
 const itemsText = (o) => `${o.items.join(', ')}${o.line_count > o.items.length ? '…' : ''}`
 
 export default function OrderHistory({ property, setErr }) {
@@ -39,6 +41,7 @@ export default function OrderHistory({ property, setErr }) {
   const [status, setStatus] = useState('all')
   const [days, setDays] = useState(7)
   const [point, setPoint] = useState('')
+  const [via, setVia] = useState(false)              // TRAIL-2: only orders rung up from another point
   const [points, setPoints] = useState([])
   const [q, setQ] = useState('')
   const [find, setFind] = useState('')                  // what is actually searched: q, a moment after typing stops
@@ -51,7 +54,7 @@ export default function OrderHistory({ property, setErr }) {
   const asked = useRef(0)
   useEffect(() => { getSalesPoints(property.id).then((d) => setPoints(d?.points || [])).catch(() => setPoints([])) }, [property.id])
   useEffect(() => { const t = setTimeout(() => { setFind(q.trim()); setPage(1) }, 350); return () => clearTimeout(t) }, [q])
-  const params = useCallback((extra) => ({ status, days, ...(point ? { point_id: point } : {}), ...(find ? { q: find } : {}), ...extra }), [status, days, point, find])
+  const params = useCallback((extra) => ({ status, days, ...(point ? { point_id: point } : {}), ...(via ? { via: 'elsewhere' } : {}), ...(find ? { q: find } : {}), ...extra }), [status, days, point, via, find])
   const load = useCallback(() => {
     const mine = ++asked.current                        // an older answer arriving late is ignored
     return getOrderHistory(property.id, params({ page, page_size: size })).then((d) => { if (mine === asked.current) setData(d) }).catch((e) => setErr(hospError(e)))
@@ -91,7 +94,7 @@ export default function OrderHistory({ property, setErr }) {
       return (
         <button key={o.id} type="button" onClick={open} style={{ display: 'flex', gap: 10, width: '100%', textAlign: 'left', background: '#fff', border: 0, borderBottom: `1px solid ${ds.border}`, padding: '10px 12px', cursor: 'pointer', font: 'inherit' }}>
           <span style={{ flex: 1, minWidth: 0 }}><span style={{ display: 'block', fontWeight: 700, fontSize: 14, color: ds.dark }}>{place(o)}</span>
-            <span style={{ ...clip, display: 'block', fontSize: 12.5, color: ds.gray }}>#{o.number} · {at(o.opened_at)}{o.taken_by ? ` · ${o.taken_by}` : ''}</span>
+            <span style={{ ...clip, display: 'block', fontSize: 12.5, color: ds.gray }}>#{o.number} · {at(o.opened_at)}{o.taken_by ? ` · ${takenBy(o)}` : ''}</span>
             <span style={{ ...clip, display: 'block', fontSize: 12.5, color: ds.gray }}>{itemsText(o)}</span></span>
           <span style={{ textAlign: 'right', flex: 'none' }}><span style={{ display: 'block', fontWeight: 700, fontSize: 14, color: ds.dark }}>{total}</span><Dot k={dotKey(o)} /></span>
         </button>)
@@ -103,7 +106,7 @@ export default function OrderHistory({ property, setErr }) {
         <span style={{ color: ds.gray }}>{at(o.opened_at)}</span>
         <span style={{ ...clip, fontWeight: 700 }} title={[place(o), o.guest_name].filter(Boolean).join(' · ')}>{place(o)}</span>
         <span style={clip} title={o.void_reason ? `Cancelled: ${o.void_reason}` : itemsText(o)}>{itemsText(o)}</span>
-        <span style={{ ...clip, color: ds.gray }} title={o.closed_by ? `Closed by ${o.closed_by}` : undefined}>{o.taken_by || '—'}</span>
+        <span style={{ ...clip, color: ds.gray }} title={o.closed_by ? `Closed by ${o.closed_by}` : undefined}>{takenBy(o) || '—'}</span>
         <span><Dot k={dotKey(o)} /></span>
         <span style={{ textAlign: 'right', fontWeight: 700 }}>{total}</span>
       </div>)
@@ -125,6 +128,10 @@ export default function OrderHistory({ property, setErr }) {
           </Drop>)}
         <button type="button" style={{ ...outline(false), opacity: saving || !data?.total ? 0.5 : 1 }} disabled={saving || !data?.total} onClick={download}><Download size={14} aria-hidden="true" />{saving ? 'Preparing…' : 'Download'}</button>
       </div>
+      {data && <PointSummary cards={data.by_point} point={point} via={via} onPoint={(id) => { setPoint(id); setVia(false); setPage(1) }} onVia={(id) => { setPoint(id); setVia(true); setPage(1) }} />}
+      {via && <div role="status" style={{ display: 'flex', gap: 10, alignItems: 'center', fontSize: 13.5, color: ds.dark, background: '#FFF8E6', border: '1px solid #F0D79B', borderRadius: 10, padding: '8px 12px' }}>
+        Showing only orders rung up from another sales point.
+        <button type="button" onClick={() => { setVia(false); setPage(1) }} style={{ ...outline(false), minHeight: 30, marginLeft: 'auto' }}>Show all</button></div>}
       {!data ? <div style={{ color: ds.gray }}><Loading list /></div> : (
         <ListFrame height={phone ? null : 'max(420px, calc(100dvh - 230px))'}>
           {!phone && <div style={headRow(GRID)}><span>No.</span><span>Time</span><span>Where</span><span>Items</span><span>Taken by</span><span>Status</span><span style={{ textAlign: 'right' }}>Total</span></div>}
