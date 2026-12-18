@@ -12,7 +12,7 @@ import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { readScreen, writeScreen } from '../../utils/screenCache'   // SCREEN-SPEED-1
 import {
-  ArrowLeftRight, BarChart3, Barcode, Boxes, Calculator, CheckCheck, FileText, Hand, History, Inbox, PackageCheck,
+  ArrowLeftRight, BarChart3, Barcode, Boxes, Calculator, CheckCheck, Columns3, FileText, Hand, History, Inbox, PackageCheck,
   PackagePlus, PauseCircle, Percent, Plus, Search, Settings, ShoppingCart, SlidersHorizontal, Tags, Truck,
 } from 'lucide-react'
 import SideMenu from '../../components/SideMenu'   // INV-NAV-1
@@ -40,6 +40,7 @@ import PurchaseOrders from './PurchaseOrders'                   // PO-1
 import BarcodeLabels from './BarcodeLabels'                     // BARCODE-1
 import ProductCategories from './ProductCategories'             // INV-CAT-1
 import ProductOffers from './ProductOffers'                     // DISCOUNT-1
+import CompareLocations from './CompareLocations'                 // COMPARE-LOC-1
 
 export default function InventoryModule() {
   const isMobile = useIsMobile()
@@ -127,6 +128,7 @@ export default function InventoryModule() {
   const groups = [
     { label: 'Stock', items: [
       { key: 'stock', label: 'Stock', icon: Boxes },
+      { key: 'compare', label: 'Compare', icon: Columns3, show: enabled && locations.filter((l) => l.is_active).length > 1 },   // COMPARE-LOC-1
       { key: 'held', label: 'Held', icon: Hand, show: enabled },
       { key: 'hold', label: 'On hold', icon: PauseCircle, show: enabled },
       { key: 'moves', label: 'Moves', icon: ArrowLeftRight, n: att.moves || 0, show: enabled && locations.length > 1 },
@@ -173,6 +175,7 @@ export default function InventoryModule() {
         <span style={{ flex: 1 }}>{note}</span><button type="button" onClick={() => setNote('')} style={{ border: 'none', background: 'none', color: '#1A7A40', cursor: 'pointer', fontWeight: 600 }}>Close</button></div>}
 
       {tab === 'settings' && canSettings ? <InventorySettings onChanged={load} />
+        : tab === 'compare' && enabled ? <CompareLocations onBack={() => setTab('stock')} />
         : tab === 'requests' && enabled ? <StockRequests onChanged={load} reloadKey={moved} />
         : tab === 'count' && enabled && canManage ? <StockCount locations={locations} onChanged={load} />
         : tab === 'orders' && enabled && canManage ? <PurchaseOrders locations={locations} onChanged={load} />
@@ -220,6 +223,7 @@ export default function InventoryModule() {
               {locations.map((l) => <option key={l.id} value={l.id}>{l.name}{l.is_active ? '' : ' (off)'}</option>)}
             </select>
             {chip(low, 'Low stock only', () => setLow((v) => !v))}
+            {enabled && locations.filter((l) => l.is_active).length > 1 && chip(false, 'Compare locations', () => setTab('compare'))}
           </div>
 
           {err && <p role="alert" style={{ color: ds.red }}>{err}</p>}

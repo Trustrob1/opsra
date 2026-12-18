@@ -243,11 +243,11 @@ export default function StockTab({ property, canStock, canAsk = false, setErr })
   const [win, setWin] = useState(null)                  // { type, item?, back? }
   const [msg, setMsg] = useState('')
   const [bump, setBump] = useState(0)
-  const [atStore, setAtStore] = useState({})            // product id -> what the main store holds (storekeeper and managers)
+  const [atStore, setAtStore] = useState({})            // product id -> { label, none }: what the main store holds (storekeeper and managers)
   useEffect(() => { getSalesPoints(property.id).then((d) => setOwnPoints((d?.points || []).filter((p) => p.drinks_source === 'own' || p.food_source === 'own'))).catch(() => setOwnPoints([])) }, [property.id])
   const load = useCallback(() => {
     getStockItems(property.id, undefined, view === 'archived', at || null).then((x) => { setItems(x); if (view === 'active' && !at) writeScreen(`rb-stock:${property.id}`, x) }).catch((e) => setErr(hospError(e)))
-    if (canStock && !at) getStoreStock(property.id).then((all) => setAtStore(Object.fromEntries(all.filter((x) => x.store_label).map((x) => [x.product_id, x.store_label])))).catch(() => setAtStore({}))
+    if (canStock && !at) getStoreStock(property.id).then((all) => setAtStore(Object.fromEntries(all.filter((x) => x.store_label).map((x) => [x.product_id, { label: x.store_label, none: !x.store_on_hand }])))).catch(() => setAtStore({}))
   }, [property.id, setErr, view, at, canStock])
   useEffect(() => { load() }, [load])
   const refresh = () => { setBump((n) => n + 1); load() }
@@ -264,7 +264,7 @@ export default function StockTab({ property, canStock, canAsk = false, setErr })
   const worth = shown.reduce((n, i) => n + (i.value || 0), 0)
   const missing = [...new Set(all.filter((i) => !i.place_set).map((i) => i.place))]
   const grid = `minmax(160px,1fr) 100px minmax(170px,220px) ${costs ? '110px 110px ' : ''}170px`
-  const sub = (i) => [packLine(i), atStore[i.product_id] ? `Main store ${atStore[i.product_id]}` : ''].filter(Boolean).join(' · ')
+  const sub = (i) => [packLine(i), atStore[i.product_id] ? (atStore[i.product_id].none ? 'None in the main store' : `Main store has ${atStore[i.product_id].label}`) : ''].filter(Boolean).join(' · ')   // COMPARE-LOC-1
   const menuFor = (i) => {
     if (!canStock) return []
     if (view === 'archived') return [{ key: 'restore', label: 'Restore', icon: <RotateCcw size={15} />, run: () => restoreStockItem(i.product_id).then(() => done(`${i.label} is back in use.`)).catch((e) => setErr(hospError(e))) }]

@@ -425,7 +425,7 @@ def update_location(db, org_id: str, location_id: Any, body: dict) -> dict:
 # ───────────────────────────── products and sizes ─────────────────────────────
 
 def _products(db, org_id: str, product_ids: Optional[list] = None) -> list:
-    q = db.table("products").select("id, title, image_url, variants, inventory_count, is_active, status").eq("org_id", org_id)
+    q = db.table("products").select("id, title, image_url, variants, inventory_count, is_active, status, custom_fields").eq("org_id", org_id)
     if product_ids is not None:
         q = q.in_("id", [str(p) for p in product_ids])
     return _rows(q.execute())
@@ -758,6 +758,14 @@ def _num(v) -> int:
         return 0
 
 
+def _supply_unit(prod: dict) -> Optional[str]:
+    """The hotel's own supplies (ingredients, drinks, housekeeping) are counted in pcs, g or ml; an ordinary product has no unit."""
+    cf = prod.get("custom_fields")
+    if isinstance(cf, dict) and cf.get("internal_supply") and cf.get("unit") in ("pcs", "g", "ml"):
+        return cf["unit"]
+    return None
+
+
 def overview(db, org_id: str, manager: bool, q: Optional[str] = None, location_id: Optional[str] = None,
              low_only: bool = False) -> dict:
     """One row per product + size (active products, plus any old size that still has stock)."""
@@ -805,6 +813,7 @@ def overview(db, org_id: str, manager: bool, q: Optional[str] = None, location_i
                    "sku": (item or {}).get("sku") or (meta.get(variant.lower()) or {}).get("sku"),
                    "barcode": (item or {}).get("barcode"),
                    "category": pcats.label(links.get(p["id"]), cats),
+                   "unit": _supply_unit(p),         # COMPARE-LOC-1: g / ml / pcs for the hotel's own supplies, None for products
                    "old_size": variant in extra, "product_active": active,
                    "reorder_level": reorder, "low": tot["available"] <= reorder, **tot, "locations": per}
             if manager:
