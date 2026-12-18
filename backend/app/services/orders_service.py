@@ -310,6 +310,10 @@ def get_order(db, org_id: str, order_id: Any) -> dict:
         who = rs._rows(db.table("users").select("full_name, email").eq("org_id", org_id).eq("id", str(order["opened_by"])).limit(1).execute())
         if who:
             out["taken_by"] = who[0].get("full_name") or who[0].get("email")
+    try:                                                                    # TRAIL-1: rung up from another sales point
+        out["rung_up_from"] = sp.opened_from(db, org_id, order["property_id"], order)
+    except Exception:
+        out["rung_up_from"] = None
     if order.get("receipt_id"):
         rc = rs._rows(db.table("receipts").select("number, method, payment_account_label").eq("org_id", org_id).eq("id", str(order["receipt_id"])).limit(1).execute())
         if rc:

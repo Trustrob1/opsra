@@ -71,6 +71,23 @@ def _also(points: list, base: frozenset) -> frozenset:
     return base | frozenset(str(r["id"]) for r in points if any(b in base for b in _sold_from(r)))
 
 
+def opened_from(db, org_id: str, property_id: Any, order: dict) -> Optional[str]:
+    """TRAIL-1: the name of the person's own sales point when they rang this order up for a different one (the central cashier
+    ringing up a Lounge order), else None. Nothing is stored: it is worked out from who opened it and who is chosen where.
+    None as well when the hotel has no chosen-staff points, so nothing changes for a hotel that does not use them."""
+    section_id, user_id = order.get("section_id"), order.get("opened_by")
+    if not section_id or not user_id:
+        return None
+    points = [r for r in rows(db, org_id, property_id) if r.get("is_active", True)]
+    if not any(r.get("staff_mode") == "chosen" for r in points):
+        return None
+    me = str(user_id)
+    own = [r for r in points if r.get("staff_mode") == "chosen" and me in _staff_ids(r)] or [r for r in points if r.get("staff_mode") != "chosen"]
+    if not own or any(str(r["id"]) == str(section_id) for r in own):
+        return None
+    return own[0].get("name")
+
+
 def access(db, org_ctx: dict, property_id: Any) -> Access:
     if hosp.can_manage(org_ctx):
         return ALL

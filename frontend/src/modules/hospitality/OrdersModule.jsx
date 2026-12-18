@@ -8,7 +8,7 @@
  */
 import Loading from '../../components/Loading'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { MapPin, Martini, CookingPot, Search, Plus, Send, Banknote, Gift, BedDouble, Printer, Check, ChevronDown, ChevronLeft, Ban, X, Trash2 } from 'lucide-react'
+import { MapPin, Martini, CookingPot, Search, Plus, Send, Banknote, Gift, BedDouble, Printer, Check, ChevronDown, ChevronLeft, Ban, X, Trash2, Route } from 'lucide-react'
 import { pill } from './tabPill'
 import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, btnG, btnDanger, disabled, errBox, naira } from '../inventory/stockUi'
@@ -28,6 +28,7 @@ import { printBill, printSlip } from './printBill'
 import GuestOrders from './GuestOrders'
 import { OrderComp, CompApprovals } from './Complimentary'
 import { Badge } from './PendingBadge'
+import OrderTrail from './OrderTrail'   // TRAIL-1
 
 const tap = { minHeight: 44 }
 const withIcon = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }
@@ -177,6 +178,7 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
   const [side, setSide] = useState('menu')              // on a phone, while adding: the menu or the order
   const [comp, setComp] = useState({ waiting: [], manager: false })
   const [freeing, setFreeing] = useState(false)         // the "Make complimentary" window
+  const [trail, setTrail] = useState(false)             // TRAIL-1: the "Where it went" panel
   const reload = useCallback(() => getOrder(orderId).then(setOrder).catch((e) => setFail(hospError(e))), [orderId])
   const sectionId = order ? order.section_id || '' : null
   useEffect(() => { if (sectionId !== null && adding) getMenu(property.id, false, sectionId || null).then(setMenu).catch(() => {}) }, [property.id, sectionId, adding])
@@ -219,6 +221,7 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
   }
   const more = [
     ...(live.length > 0 ? [{ key: 'bill', label: 'Print bill', icon: <Printer size={15} />, run: () => printBill(order) }] : []),
+    ...(!taker ? [{ key: 'trail', label: trail ? 'Hide where it went' : 'Where it went', icon: <Route size={15} />, run: () => setTrail((v) => !v) }] : []),
     ...(order.in_kitchen > 0 ? [{ key: 'slip', label: 'Print slip', icon: <Printer size={15} />, run: () => printSlip(order) }] : []),
     ...(canFree ? [{ key: 'free', label: 'Make complimentary', icon: <Gift size={15} />, run: () => setFreeing(true) }] : []),
     ...(!taker && open && order.outlet !== 'room_service' && live.length > 0 && !allFree ? [{ key: 'room', label: 'Charge to room', icon: <BedDouble size={15} />, run: openRoom }] : []),
@@ -339,6 +342,7 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
       {open && !isAdding && <button type="button" style={next === 'add' ? primary : outlineBtn} onClick={() => setAdding(true)}><Plus size={16} aria-hidden="true" />Add items</button>}
       {!taker && open && live.length > 0 && next !== 'pay' && !allFree && <button type="button" style={outlineBtn} onClick={togglePay}><Banknote size={16} aria-hidden="true" />Take payment</button>}
       {!open && live.length > 0 && <button type="button" style={outlineBtn} onClick={() => printBill(order)}><Printer size={16} aria-hidden="true" />Print bill</button>}
+      {!open && !taker && <button type="button" style={outlineBtn} aria-pressed={trail} onClick={() => setTrail((v) => !v)}><Route size={16} aria-hidden="true" />{trail ? 'Hide where it went' : 'Where it went'}</button>}
       {taker && open && live.length > 0 && order.unsent === 0 && !canDeliver && <span style={{ color: ds.gray, fontSize: 13 }}>A cashier takes the payment.</span>}
       <span style={{ flex: 1 }} />
       {empty && <button type="button" style={{ ...outlineBtn, color: '#B42318' }} onClick={() => setPanel(panel === 'delete' ? '' : 'delete')}><Trash2 size={16} aria-hidden="true" />Delete order</button>}
@@ -347,8 +351,8 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
 
   const head = (
     <div style={{ minWidth: 0 }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}><strong style={{ color: ds.dark, fontSize: 21 }}>{shortWhere(order)}</strong><Dot k={orderState(order)} /></div>
-      <div style={{ fontSize: 13.5, color: ds.gray, marginTop: 3 }}>{[order.section_name, `#${order.number}`, order.guest_name, order.taken_by ? `taken by ${order.taken_by} at ${clock(order.opened_at)}` : `opened ${clock(order.opened_at)}`].filter(Boolean).join(' · ')}</div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}><strong style={{ color: ds.dark, fontSize: 21 }}>{shortWhere(order)}</strong><Dot k={orderState(order)} />{order.rung_up_from && order.section_name && <span style={{ background: '#FFF1D6', color: '#7A4B00', fontSize: 12, fontWeight: 800, borderRadius: 999, padding: '2px 10px' }}>{order.section_name} order</span>}</div>
+      <div style={{ fontSize: 13.5, color: ds.gray, marginTop: 3 }}>{[order.section_name, `#${order.number}`, order.guest_name, order.taken_by ? `taken by ${order.taken_by}${order.rung_up_from ? ` (${order.rung_up_from})` : ''} at ${clock(order.opened_at)}` : `opened ${clock(order.opened_at)}`].filter(Boolean).join(' · ')}</div>
     </div>)
 
   const bill = (
@@ -360,6 +364,7 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
         {live.length > 0 && totals}
         {notes}
         {forms}
+        {trail && !taker && <OrderTrail orderId={order.id} />}
         {freeing && <OrderComp order={order} waiting={comp.waiting} manager={comp.manager} phone={phone} onClose={() => setFreeing(false)}
           onDone={(r) => { setFreeing(false); if (r?.order) setOrder((o) => ({ ...o, ...r.order })); getOrderComp(order.id).then(setComp).catch(() => {}); onChanged?.() }} />}
       </div>

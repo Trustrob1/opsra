@@ -37,6 +37,7 @@ from app.services import hospitality_roomorder_service as roomorder
 from app.services import hospitality_service as hosp
 from app.services import order_pages_service as pages
 from app.services import order_floor_service as floor
+from app.services import order_trail_service as trail
 from app.services import orders_service as orders
 from app.services import sales_points_service as sp
 from app.services import plan_gate_service as plan_gate
@@ -171,6 +172,18 @@ def order_get(order_id: UUID, db=Depends(get_supabase), org=Depends(get_current_
     try:
         _guard(db, org, order_id)
         return ok(data=orders.get_order(db, _org_id(org), order_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.get("/hospitality/orders/{order_id}/trail")
+def order_trail(order_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    """TRAIL-1: where one order went (who did what and when, where it counted, which stock moved). Cashiers, front desk and managers."""
+    if not can_money(org):
+        return _deny()
+    try:
+        _guard(db, org, order_id)
+        return ok(data=trail.trail(db, _org_id(org), order_id))
     except hosp.HospError as e:
         return _fail(e)
 

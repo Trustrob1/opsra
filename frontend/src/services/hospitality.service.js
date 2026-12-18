@@ -133,6 +133,7 @@ export const updateTable       = (tid, body) => api.patch(`/api/v1/hospitality/t
 export const getOpenOrders     = (id, params) => api.get(`${P(id)}/orders`, { params: { which: 'open', ...params } }).then(d)
 export const createOrder       = (id, body) => api.post(`${P(id)}/orders`, body).then(d)
 export const getOrder          = (oid) => api.get(`/api/v1/hospitality/orders/${oid}`).then(d)
+export const getOrderTrail     = (oid) => api.get(`/api/v1/hospitality/orders/${oid}/trail`).then(d)   // TRAIL-1
 export const addOrderLine      = (oid, body) => api.post(`/api/v1/hospitality/orders/${oid}/lines`, body).then(d)
 export const setOrderLineQty   = (lid, quantity) => api.patch(`/api/v1/hospitality/order-lines/${lid}`, { quantity }).then(d)
 export const voidOrderLine     = (lid, reason) => api.post(`/api/v1/hospitality/order-lines/${lid}/void`, { reason: reason || null }).then(d)
