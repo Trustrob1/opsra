@@ -1,49 +1,19 @@
 /**
  * frontend/src/pages/GuestMenu.jsx
- * HOSP-9a - the guest-facing menu shared by the room QR page (/room/:code) and the restaurant table QR page (/table/:code).
- * Flow: pick a dish (big plate, thumbnail strip, "See all" list) -> View order (change, remove, cancel, choose how to pay) -> send -> follow the order.
+ * HOSP-9a / GUEST-UI-1 - the guest-facing menu shared by the room QR page (/room/:code) and the restaurant table QR page (/table/:code).
+ * Flow: pick dishes (photo rows, category chips, a sheet for one dish with a note) -> Your order (change, remove, cancel, choose how to pay) -> send -> follow the order.
  * No login. Money travels as kobo. Every order waits for the hotel team to confirm it.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { getRoomOrder, cancelRoomOrder, callWaiter, stayError } from '../services/stay.service'
+import { T, sh, Icon, Screen, TopBar, BottomBar, Chip, Stepper, Choice, Field, Notice, Photo, Label, Foot } from './guestKit'
 
 const naira = (k) => `₦${(Number(k || 0) / 100).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`
-const NAVY = '#14213D'
-const BLUE = '#1E4FD8'
-const GREY = '#5B6270'
-const LINE = '#E3E6EC'
-const RED = '#C0392B'
-const font = "Inter, system-ui, -apple-system, 'Segoe UI', sans-serif"
-const page = { minHeight: '100vh', background: 'linear-gradient(160deg,#F4F1EE 0%,#EAEDF0 60%)', fontFamily: font, color: NAVY }
-const shell = { maxWidth: 460, margin: '0 auto', padding: '16px 18px 130px', boxSizing: 'border-box' }
-const card = { background: '#fff', border: `1px solid ${LINE}`, borderRadius: 16, padding: 12, marginBottom: 10 }
-const primary = { background: BLUE, color: '#fff', border: 0, borderRadius: 16, minHeight: 52, padding: '0 18px', fontWeight: 700, fontSize: 16, cursor: 'pointer', width: '100%', fontFamily: 'inherit' }
-const ghost = { background: '#fff', color: NAVY, border: '1px solid #D5DAE3', borderRadius: 14, minHeight: 48, padding: '0 16px', fontWeight: 700, fontSize: 15, cursor: 'pointer', width: '100%', fontFamily: 'inherit' }
-const input = { width: '100%', minHeight: 46, border: '1px solid #D5DAE3', borderRadius: 12, padding: '0 12px', fontSize: 16, boxSizing: 'border-box', fontFamily: 'inherit', background: '#fff' }
-const stepBtn = { width: 44, height: 44, borderRadius: 12, border: '1px solid #D5DAE3', background: '#fff', fontSize: 20, cursor: 'pointer', fontFamily: 'inherit', color: NAVY }
-const linkBtn = { background: 'none', border: 0, cursor: 'pointer', fontFamily: 'inherit', fontSize: 14, fontWeight: 700, minHeight: 44, padding: '0 4px' }
-const tint = ['#F3E9DC', '#E6EEE6', '#F1E3E3', '#E4E9F2']
+const { INK, MUTE, LINE, ACC, ACCS, BAD, GOOD, GOODS } = T
+const shell = { ...sh.shell, padding: '16px 18px 150px' }
+// Other guest pages (the driver trip page, the service forms) still read these names.
 // eslint-disable-next-line react-refresh/only-export-components
-export const ui = { NAVY, BLUE, GREY, LINE, RED, page, shell, card, primary, ghost, input, stepBtn, linkBtn, naira }
-
-const split = (name) => { const w = String(name || '').trim().split(/\s+/); return w.length < 2 ? ['', w[0] || ''] : [w[0], w.slice(1).join(' ')] }
-
-function Plate({ item, size, shadow }) {
-  const base = { width: size, height: size, borderRadius: '50%', flex: `0 0 ${size}px`, boxShadow: shadow ? '0 24px 40px rgba(20,33,61,.22)' : 'none', overflow: 'hidden' }
-  if (item.photo) return <img src={item.photo} alt="" style={{ ...base, objectFit: 'cover' }} />
-  const n = String(item.name || '?')
-  return <div aria-hidden="true" style={{ ...base, background: tint[n.length % 4], display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: size / 3, color: GREY }}>{n.charAt(0).toUpperCase()}</div>
-}
-
-function Stepper({ n, name, onMinus, onPlus }) {
-  return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-      <button type="button" style={stepBtn} aria-label={`Remove one ${name}`} onClick={onMinus}>−</button>
-      <span style={{ minWidth: 22, textAlign: 'center', fontWeight: 700 }} aria-live="polite">{n}</span>
-      <button type="button" style={{ ...stepBtn, background: BLUE, color: '#fff', borderColor: BLUE }} aria-label={`Add one ${name}`} onClick={onPlus}>+</button>
-    </div>
-  )
-}
+export const ui = { NAVY: INK, BLUE: ACC, GREY: MUTE, LINE, RED: BAD, page: sh.page, shell, card: sh.card, primary: sh.primary, ghost: sh.ghost, input: sh.input, stepBtn: { width: 40, height: 40, borderRadius: 12, border: `1.5px solid ${LINE}`, background: '#fff', fontSize: 20, cursor: 'pointer', fontFamily: 'inherit', color: INK }, linkBtn: sh.link, naira }
 
 /** Two one-tap buttons on a restaurant table page: call a waiter, ask for the bill. Remembers the table code so the tracking page can offer them too. */
 export function CallBar({ code }) {
@@ -60,14 +30,14 @@ export function CallBar({ code }) {
   }
   const one = (kind, label, done) => (
     <button type="button" disabled={!!busy || sent[kind]} onClick={() => ring(kind)} aria-live="polite"
-      style={{ flex: 1, minHeight: 44, borderRadius: 999, border: `1px solid ${sent[kind] ? '#0F8A63' : '#D5DAE3'}`, background: sent[kind] ? '#E3F4EE' : '#fff', color: sent[kind] ? '#0F8A63' : NAVY, fontWeight: 700, fontSize: 14, fontFamily: 'inherit', cursor: 'pointer' }}>
+      style={{ flex: 1, minHeight: 46, borderRadius: 999, border: `1.5px solid ${sent[kind] ? GOOD : LINE}`, background: sent[kind] ? GOODS : '#fff', color: sent[kind] ? GOOD : INK, fontWeight: 800, fontSize: 14, fontFamily: 'inherit', cursor: 'pointer' }}>
       {sent[kind] ? done : busy === kind ? 'Sending…' : label}
     </button>
   )
   return (
-    <div style={{ margin: '12px 0' }}>
+    <div style={{ margin: '4px 0 12px' }}>
       <div style={{ display: 'flex', gap: 8 }}>{one('waiter', 'Call a waiter', 'A waiter is coming')}{one('bill', 'Ask for the bill', 'Bill is on its way')}</div>
-      {err && <div role="alert" style={{ color: RED, fontSize: 13, marginTop: 6 }}>{err}</div>}
+      {err && <div role="alert" style={{ color: BAD, fontSize: 13, marginTop: 6 }}>{err}</div>}
     </div>
   )
 }
@@ -80,9 +50,29 @@ const STATUS = {
   cancelled: ['Order cancelled', 'Nothing will be prepared.'],
 }
 
-/** Follow one order. Shared by both pages. */
 const tableCode = () => { try { return sessionStorage.getItem('rs_table') || '' } catch { return '' } }
 
+/** A vertical tracker: done steps are green ticks, the current one is blue, the rest are grey. */
+function Steps({ steps, current }) {
+  return (
+    <div style={{ margin: '4px 0 14px' }}>
+      {steps.map(([s, done], i) => {
+        const cur = i === current && !done
+        return (
+          <div key={s} style={{ display: 'flex', gap: 14 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+              <span aria-hidden="true" style={{ width: 24, height: 24, borderRadius: '50%', background: done ? GOOD : cur ? ACC : '#fff', border: done ? 0 : `2px solid ${cur ? ACC : '#D3D6DC'}`, display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: cur ? `0 0 0 5px ${ACCS}` : 'none', flex: '0 0 auto' }}>{done && <Icon n="check" size={14} color="#fff" w={3} />}</span>
+              {i < steps.length - 1 && <span style={{ width: 2, flex: 1, minHeight: 20, background: done ? GOOD : LINE }} />}
+            </div>
+            <div style={{ paddingBottom: 14, fontWeight: 800, fontSize: 15, color: done || cur ? INK : '#9AA0AC', paddingTop: 1 }}>{s}</div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+/** Follow one order. Shared by both pages. */
 export function OrderTrack({ orderToken, onMore }) {
   const [o, setO] = useState(null)
   const [err, setErr] = useState('')
@@ -93,7 +83,7 @@ export function OrderTrack({ orderToken, onMore }) {
     setBusy(true); setErr('')
     try { await cancelRoomOrder(orderToken); load() } catch (e) { setErr(stayError(e)) } finally { setBusy(false) }
   }
-  if (!o) return err ? <div style={card} role="alert">{err}</div> : <div style={card}>Loading…</div>
+  if (!o) return err ? <div style={{ ...sh.card, marginTop: 24 }} role="alert">{err}</div> : <div style={{ ...sh.card, marginTop: 24 }}>Loading…</div>
   const [title, line] = STATUS[o.status] || ['Your order', '']
   const where = o.source === 'table' ? `We bring it to ${o.table || 'your table'}.` : 'It will be brought to your room.'
   const rank = { received: 1, preparing: 2, ready: 3, served: 4 }[o.progress] || 0
@@ -103,32 +93,51 @@ export function OrderTrack({ orderToken, onMore }) {
     : [['Received', true], ['Confirmed by the team', o.status === 'confirmed'], [table ? 'On its way to you' : 'On its way to your room', false]]
   const now = steps.findIndex(([, done]) => !done)
   const kitchenLine = { received: 'Your order is with the kitchen or bar.', preparing: 'It is being prepared now.', ready: table ? 'It is ready and coming to your table.' : 'It is ready and on its way to your room.', served: 'Served. Enjoy!' }[o.progress]
-  const paid = o.pay === 'room' ? 'charged to your room' : o.pay === 'paystack' ? 'paid online' : o.pay === 'counter' ? 'pay at the counter' : 'pay at the table'
+  const paid = o.pay === 'room' ? 'Charged to your room' : o.pay === 'paystack' ? 'Paid online' : o.pay === 'counter' ? 'Pay at the counter' : 'Pay at the table'
+  const bad = o.status === 'declined' || o.status === 'cancelled'
   return (
     <div aria-live="polite">
-      <div style={{ fontSize: 28, lineHeight: 1.05, margin: '8px 0 6px' }}>{title.split(' ').slice(0, 1).map((w) => <span key={w} style={{ fontWeight: 300 }}>{w} </span>)}<span style={{ fontWeight: 900 }}>{title.split(' ').slice(1).join(' ')}</span></div>
-      <p style={{ color: GREY, margin: '0 0 14px' }}>{o.status === 'declined' ? `${o.reason || ''}${o.refund ? ' Your payment has been refunded.' : ''}` : o.status === 'cancelled' ? `${line}${o.refund ? ' Your payment has been refunded.' : ''}` : o.status === 'confirmed' && kitchenLine ? kitchenLine : `${line} ${o.status === 'confirmed' ? where : ''}`}</p>
-      {(o.status === 'waiting' || o.status === 'confirmed') && (
-        <div style={{ margin: '0 0 14px' }}>
-          {steps.map(([s, done], i) => {
-            const cur = i === (o.status === 'waiting' ? 1 : now)
-            return (
-              <div key={s} style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 34 }}>
-                <span aria-hidden="true" style={{ width: 22, height: 22, borderRadius: '50%', background: done ? '#0F8A63' : cur ? BLUE : '#fff', border: done ? 0 : `2px solid ${cur ? BLUE : '#D5DAE3'}`, color: '#fff', fontSize: 12, display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: cur && !done ? '0 0 0 5px #D6E0FB' : 'none' }}>{done ? '✓' : ''}</span>
-                <span style={{ fontWeight: 700, color: done || cur ? NAVY : '#8A90A0' }}>{s}</span>
-              </div>
-            )
-          })}
-        </div>
-      )}
-      <div style={card}>
-        {o.lines.map((l, i) => <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '3px 0' }}><span>{l.quantity} × {l.name}</span></div>)}
-        <div style={{ marginTop: 8, paddingTop: 8, borderTop: `1px solid ${LINE}`, fontWeight: 800, display: 'flex', justifyContent: 'space-between' }}><span>{paid}</span><span>{naira(o.total_kobo)}</span></div>
+      <TopBar title={title} sub={table ? o.table : 'Room service'} />
+      <p style={{ color: MUTE, margin: '0 2px 14px', lineHeight: 1.45 }}>{o.status === 'declined' ? `${o.reason || ''}${o.refund ? ' Your payment has been refunded.' : ''}` : o.status === 'cancelled' ? `${line}${o.refund ? ' Your payment has been refunded.' : ''}` : o.status === 'confirmed' && kitchenLine ? kitchenLine : `${line} ${o.status === 'confirmed' ? where : ''}`}</p>
+      {(o.status === 'waiting' || o.status === 'confirmed') && <div style={sh.card}><Steps steps={steps} current={o.status === 'waiting' ? 1 : now} /></div>}
+      {bad && <Notice kind={o.status === 'declined' ? 'err' : 'warn'}>{o.status === 'declined' ? 'This order was not taken.' : 'This order was cancelled.'}</Notice>}
+      <div style={sh.card}>
+        {o.lines.map((l, i) => <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', fontWeight: 600 }}><span>{l.quantity} × {l.name}</span></div>)}
+        <div style={{ marginTop: 8, paddingTop: 10, borderTop: `1px solid ${LINE}`, fontWeight: 800, display: 'flex', justifyContent: 'space-between' }}><span>{paid}</span><span>{naira(o.total_kobo)}</span></div>
       </div>
-      {err && <div role="alert" style={{ color: RED, marginBottom: 10 }}>{err}</div>}
-      {o.can_cancel && <button type="button" style={{ ...ghost, color: RED, marginBottom: 10, opacity: busy ? 0.6 : 1 }} disabled={busy} onClick={cancel}>{busy ? 'Cancelling…' : 'Cancel this order'}</button>}
-      {table && tableCode() && o.status !== 'cancelled' && o.status !== 'declined' && <CallBar code={tableCode()} />}
-      {onMore && <button type="button" style={ghost} onClick={onMore}>Order something else</button>}
+      {err && <Notice kind="err">{err}</Notice>}
+      {o.can_cancel && <button type="button" style={{ ...sh.ghost, color: BAD, marginBottom: 10, opacity: busy ? 0.6 : 1 }} disabled={busy} onClick={cancel}>{busy ? 'Cancelling…' : 'Cancel this order'}</button>}
+      {table && tableCode() && !bad && <CallBar code={tableCode()} />}
+      {onMore && <button type="button" style={sh.ghost} onClick={onMore}>Order something else</button>}
+    </div>
+  )
+}
+
+/** One dish in a sheet: big photo, quantity, a note for the kitchen. */
+function DishSheet({ item, n, note, onClose, onSave }) {
+  const [q, setQ] = useState(Math.max(1, n))
+  const [t, setT] = useState(note || '')
+  return (
+    <div role="dialog" aria-modal="true" aria-label={item.name} style={{ position: 'fixed', inset: 0, zIndex: 20, background: 'rgba(20,33,61,.45)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }} onClick={onClose}>
+      <div onClick={(e) => e.stopPropagation()} style={{ width: '100%', maxWidth: 460, background: T.BG, borderRadius: '28px 28px 0 0', padding: '10px 18px 22px', boxSizing: 'border-box', maxHeight: '92vh', overflowY: 'auto' }}>
+        <div style={{ width: 44, height: 5, borderRadius: 3, background: '#D8D2C6', margin: '0 auto 14px' }} />
+        {item.photo ? <img src={item.photo} alt="" style={{ width: '100%', height: 200, objectFit: 'cover', borderRadius: 22, display: 'block' }} /> : <div style={{ display: 'flex', justifyContent: 'center' }}><Photo item={item} size={120} radius={32} /></div>}
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'baseline', marginTop: 14 }}>
+          <div style={{ fontSize: 22, fontWeight: 800, letterSpacing: '-.01em', lineHeight: 1.15 }}>{item.name}</div>
+          <div style={{ fontSize: 20, fontWeight: 800 }}>{naira(item.price_kobo)}</div>
+        </div>
+        {item.category && <div style={{ fontSize: 13, color: MUTE, marginTop: 4 }}>{item.category}</div>}
+        {item.description && <p style={{ color: MUTE, lineHeight: 1.45, margin: '8px 0 0' }}>{item.description}</p>}
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', margin: '16px 0 10px' }}>
+          <b>How many?</b>
+          <Stepper n={q} name={item.name} min={1} onMinus={() => setQ((x) => Math.max(1, x - 1))} onPlus={() => setQ((x) => Math.min(10, x + 1))} />
+        </div>
+        <Field id="gm-dish-note" label="Note for the kitchen (optional)">
+          <input id="gm-dish-note" style={{ ...sh.input, minHeight: 48, fontSize: 15 }} maxLength={120} value={t} onChange={(e) => setT(e.target.value)} placeholder="For example: less pepper" />
+        </Field>
+        <button type="button" style={{ ...sh.primary, justifyContent: 'space-between' }} onClick={() => onSave(q, t)}><span>{n > 0 ? 'Update order' : 'Add to order'}</span><span>{naira(item.price_kobo * q)}</span></button>
+        {n > 0 && <button type="button" style={{ ...sh.link, width: '100%', color: BAD, marginTop: 6 }} onClick={() => onSave(0, '')}>Remove from order</button>}
+      </div>
     </div>
   )
 }
@@ -139,9 +148,9 @@ export function OrderTrack({ orderToken, onMore }) {
 export default function GuestMenu({ mode, menu, onPlace, onHome, code }) {
   const items = useMemo(() => menu.items || [], [menu])
   const cats = useMemo(() => [...new Set(items.map((i) => i.category || 'Menu'))], [items])
-  const [view, setView] = useState('hero')
-  const [cat, setCat] = useState(cats[0] || '')
-  const [focus, setFocus] = useState(items[0]?.id || '')
+  const [view, setView] = useState('menu')
+  const [cat, setCat] = useState('')                       // '' = all
+  const [sheet, setSheet] = useState(null)                 // the dish whose sheet is open
   const [qty, setQty] = useState({})
   const [notes, setNotes] = useState({})
   const [name, setName] = useState('')
@@ -152,17 +161,15 @@ export default function GuestMenu({ mode, menu, onPlace, onHome, code }) {
   const [website, setWebsite] = useState('')
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
-  const inCat = useMemo(() => items.filter((i) => (i.category || 'Menu') === cat), [items, cat])
-  const hero = items.find((i) => i.id === focus) || inCat[0] || items[0]
   const picked = useMemo(() => items.filter((i) => qty[i.id] > 0), [items, qty])
   const count = picked.reduce((s, i) => s + qty[i.id], 0)
   const total = picked.reduce((s, i) => s + i.price_kobo * qty[i.id], 0)
   const bump = (id, n) => setQty((q) => ({ ...q, [id]: Math.max(0, Math.min(10, (q[id] || 0) + n)) }))
-  const pickCat = (c) => { setCat(c); const first = items.find((i) => (i.category || 'Menu') === c); if (first) setFocus(first.id) }
-  const where = mode === 'table' ? (menu.table || 'your table') : 'your room'
   const needsRoom = mode === 'table' && pay === 'room'
   const needsName = (mode === 'room' && !entered) || needsRoom
   const ready = !busy && count > 0 && (!needsName || surname.trim().length >= 2) && (!needsRoom || room.trim().length > 0)
+  const shown = cats.filter((c) => !cat || c === cat)
+  const sub = mode === 'table' ? menu.table || menu.property : menu.property
 
   const send = async () => {
     setBusy(true); setErr('')
@@ -175,134 +182,94 @@ export default function GuestMenu({ mode, menu, onPlace, onHome, code }) {
     } catch (e) { setErr(stayError(e)) } finally { setBusy(false) }
   }
 
-  const bar = (label, onClick, enabled = true) => (
-    <div style={{ position: 'fixed', left: 0, right: 0, bottom: 0, padding: '10px 18px 16px', background: 'linear-gradient(180deg,rgba(234,237,240,0),#EAEDF0 40%)' }}>
-      <div style={{ maxWidth: 460, margin: '0 auto' }}>
-        <button type="button" style={{ ...primary, display: 'flex', justifyContent: 'space-between', alignItems: 'center', opacity: enabled ? 1 : 0.5 }} disabled={!enabled} onClick={onClick}><span>{label}</span><span>{naira(total)}</span></button>
-      </div>
-    </div>
-  )
-
-  if (items.length === 0) return <div style={page}><div style={shell}><div style={card}>{mode === 'table' ? 'The menu is not available right now. Please ask a waiter.' : 'Room service is not available right now. Please call reception.'}</div></div></div>
+  if (items.length === 0) return <Screen><TopBar title="Food and drinks" onBack={onHome} /><div style={sh.card}>{mode === 'table' ? 'The menu is not available right now. Please ask a waiter.' : 'Room service is not available right now. Please call reception.'}</div></Screen>
 
   if (view === 'order') {
     return (
-      <div style={page}><div style={shell}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-          <button type="button" style={{ ...linkBtn, color: GREY }} onClick={() => setView('hero')}>‹ Keep browsing</button>
-          {count > 0 && <button type="button" style={{ ...linkBtn, color: RED }} onClick={() => { setQty({}); setNotes({}); setView('hero') }}>Cancel order</button>}
-        </div>
-        <div style={{ fontSize: 28, lineHeight: 1.05, margin: '6px 0 4px' }}><span style={{ fontWeight: 300 }}>YOUR </span><span style={{ fontWeight: 900 }}>ORDER</span></div>
-        <p style={{ color: GREY, margin: '0 0 12px', fontSize: 14 }}>{mode === 'table' ? `${menu.table || 'Your table'} · we bring it to you.` : 'Check everything before you send it.'}</p>
-        {count === 0 && <div style={card}>Your order is empty. <button type="button" style={{ ...linkBtn, color: BLUE }} onClick={() => setView('hero')}>Choose something</button></div>}
+      <Screen bar={count > 0 ? <BottomBar label={busy ? 'Sending…' : mode === 'room' && pay === 'paystack' ? 'Pay now' : 'Send order to the team'} right={naira(total)} enabled={ready} onClick={send} note="The team confirms before the kitchen starts." /> : null}>
+        <TopBar title="Your order" sub={mode === 'table' ? `${menu.table || 'Your table'} · we bring it to you` : 'Check everything before you send it'} onBack={() => setView('menu')}
+          right={count > 0 ? <button type="button" style={{ ...sh.link, color: BAD }} onClick={() => { setQty({}); setNotes({}); setView('menu') }}>Cancel order</button> : null} />
+        {count === 0 && <div style={sh.card}>Your order is empty. <button type="button" style={sh.link} onClick={() => setView('menu')}>Choose something</button></div>}
         {picked.map((i) => (
-          <div key={i.id} style={{ ...card, display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <Plate item={i} size={48} />
-              <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 700 }}>{i.name}</div><div style={{ fontSize: 13, color: GREY }}>{naira(i.price_kobo)} each</div></div>
+          <div key={i.id} style={sh.card}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <Photo item={i} size={56} />
+              <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 800 }}>{i.name}</div><div style={{ fontSize: 13, color: MUTE }}>{naira(i.price_kobo)} each</div></div>
               <div style={{ fontWeight: 800 }}>{naira(i.price_kobo * qty[i.id])}</div>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 12 }}>
               <Stepper n={qty[i.id]} name={i.name} onMinus={() => bump(i.id, -1)} onPlus={() => bump(i.id, 1)} />
-              <button type="button" style={{ ...linkBtn, color: RED }} onClick={() => setQty((q) => ({ ...q, [i.id]: 0 }))}>Remove</button>
+              <button type="button" style={{ ...sh.link, color: BAD }} onClick={() => setQty((q) => ({ ...q, [i.id]: 0 }))}>Remove</button>
             </div>
-            <input aria-label={`Note for ${i.name}`} style={{ ...input, minHeight: 40, background: '#F5F6F8', fontSize: 14 }} maxLength={120} value={notes[i.id] || ''} onChange={(e) => setNotes((n) => ({ ...n, [i.id]: e.target.value }))} placeholder="Note, for example: less pepper" />
+            <input aria-label={`Note for ${i.name}`} style={{ ...sh.input, minHeight: 44, background: T.BG, fontSize: 14.5, marginTop: 10 }} maxLength={120} value={notes[i.id] || ''} onChange={(e) => setNotes((n) => ({ ...n, [i.id]: e.target.value }))} placeholder="Note, for example: less pepper" />
           </div>
         ))}
         {count > 0 && (
-          <div style={card}>
+          <>
             {mode === 'table' && (
               <>
-                <label htmlFor="gm-name" style={{ fontWeight: 700, display: 'block' }}>Your name (so we know who to call)</label>
-                <input id="gm-name" style={input} maxLength={40} autoComplete="given-name" value={name} onChange={(e) => setName(e.target.value)} />
-                <div style={{ fontWeight: 700, margin: '14px 0 4px' }}>How would you like to pay?</div>
-                {[['table', 'Pay at the table'], ['counter', 'Pay at the counter'], ['room', 'Charge to my room']].map(([v, l]) => (
-                  <label key={v} style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 44 }}><input type="radio" name="pay" checked={pay === v} onChange={() => setPay(v)} /> {l}</label>
-                ))}
-                {needsRoom && <div style={{ background: '#E8EEFD', borderRadius: 12, padding: 12, marginTop: 6, fontSize: 14 }}>
-                  <label htmlFor="gm-room" style={{ fontWeight: 700, display: 'block' }}>Room number</label>
-                  <input id="gm-room" style={input} maxLength={20} value={room} onChange={(e) => setRoom(e.target.value)} inputMode="numeric" />
-                  <label htmlFor="gm-sur" style={{ fontWeight: 700, display: 'block', marginTop: 10 }}>Surname on your booking</label>
-                  <input id="gm-sur" style={input} autoComplete="family-name" value={surname} onChange={(e) => setSurname(e.target.value)} />
+                <Field id="gm-name" label="Your name (so we know who to call)"><input id="gm-name" style={sh.input} maxLength={40} autoComplete="given-name" value={name} onChange={(e) => setName(e.target.value)} /></Field>
+                <Label>How would you like to pay?</Label>
+                <div role="radiogroup" aria-label="How would you like to pay?">
+                  <Choice on={pay === 'table'} icon="cash" title="Pay at the table" onClick={() => setPay('table')} />
+                  <Choice on={pay === 'counter'} icon="bill" title="Pay at the counter" onClick={() => setPay('counter')} />
+                  <Choice on={pay === 'room'} icon="bag" title="Charge to my room" onClick={() => setPay('room')} />
+                </div>
+                {needsRoom && <div style={sh.card}>
+                  <Field id="gm-room" label="Room number"><input id="gm-room" style={sh.input} maxLength={20} value={room} onChange={(e) => setRoom(e.target.value)} inputMode="numeric" /></Field>
+                  <Field id="gm-sur" label="Surname on your booking"><input id="gm-sur" style={sh.input} autoComplete="family-name" value={surname} onChange={(e) => setSurname(e.target.value)} /></Field>
                 </div>}
               </>
             )}
             {mode === 'room' && (
               <>
-                {!entered && <label htmlFor="gm-sur2" style={{ fontWeight: 700, display: 'block' }}>Your surname (as on your booking)</label>}
-                {!entered && <input id="gm-sur2" style={input} autoComplete="family-name" value={surname} onChange={(e) => setSurname(e.target.value)} />}
-                <div style={{ fontWeight: 700, margin: '14px 0 4px' }}>How would you like to pay?</div>
-                <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 44 }}><input type="radio" name="pay" checked={pay === 'room'} onChange={() => setPay('room')} /> Add it to my room bill</label>
-                {menu.can_pay_online && <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 44 }}><input type="radio" name="pay" checked={pay === 'paystack'} onChange={() => setPay('paystack')} /> Pay now with card or transfer</label>}
+                {!entered && <Field id="gm-sur2" label="Your surname (as on your booking)"><input id="gm-sur2" style={sh.input} autoComplete="family-name" value={surname} onChange={(e) => setSurname(e.target.value)} /></Field>}
+                <Label>How would you like to pay?</Label>
+                <div role="radiogroup" aria-label="How would you like to pay?">
+                  <Choice on={pay === 'room'} icon="bill" title="Add it to my room bill" sub="You pay at check-out" onClick={() => setPay('room')} />
+                  {menu.can_pay_online && <Choice on={pay === 'paystack'} icon="card" title="Pay now with card or transfer" sub="On Paystack, the team starts once it is paid" onClick={() => setPay('paystack')} />}
+                </div>
               </>
             )}
             <input tabIndex={-1} autoComplete="off" aria-hidden="true" style={{ position: 'absolute', left: '-9999px', height: 0, width: 0, opacity: 0 }} value={website} onChange={(e) => setWebsite(e.target.value)} name="website" />
-            {err && <div role="alert" style={{ color: RED, marginTop: 10 }}>{err}</div>}
-            <div style={{ color: GREY, fontSize: 12, marginTop: 10 }}>The team confirms before the kitchen starts. You can still cancel until then. Service charge or tax may be added.</div>
-          </div>
+            {err && <Notice kind="err">{err}</Notice>}
+            <Foot>You can still cancel until the team confirms. Service charge or tax may be added.</Foot>
+          </>
         )}
-        {count > 0 && bar(busy ? 'Sending…' : mode === 'room' && pay === 'paystack' ? 'Pay now' : 'Send order to the team', send, ready)}
-      </div></div>
+      </Screen>
     )
   }
 
-  if (view === 'list') {
-    return (
-      <div style={page}><div style={shell}>
-        <button type="button" style={{ ...linkBtn, color: GREY }} onClick={() => setView('hero')}>‹ {mode === 'table' ? menu.table || 'Back' : 'Back'}</button>
-        <div style={{ fontSize: 28, lineHeight: 1.05, margin: '6px 0 12px' }}><span style={{ fontWeight: 300 }}>OUR </span><span style={{ fontWeight: 900 }}>MENU</span></div>
-        {cats.map((c) => (
-          <div key={c} style={card}>
-            <div style={{ fontWeight: 800, marginBottom: 6 }}>{c}</div>
-            {items.filter((i) => (i.category || 'Menu') === c).map((i) => (
-              <div key={i.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 0', borderTop: `1px solid ${LINE}` }}>
-                <Plate item={i} size={52} />
-                <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 700 }}>{i.name}</div><div style={{ fontSize: 14, color: GREY }}>{naira(i.price_kobo)}</div></div>
-                {qty[i.id] > 0 ? <Stepper n={qty[i.id]} name={i.name} onMinus={() => bump(i.id, -1)} onPlus={() => bump(i.id, 1)} /> : <button type="button" style={{ ...stepBtn, background: BLUE, color: '#fff', borderColor: BLUE }} aria-label={`Add ${i.name}`} onClick={() => bump(i.id, 1)}>+</button>}
+  return (
+    <Screen bar={<BottomBar label={`View order · ${count} ${count === 1 ? 'item' : 'items'}`} right={naira(total)} enabled={count > 0} onClick={() => setView('order')} />}>
+      <TopBar title={mode === 'table' ? 'Order from here' : 'Food and drinks'} sub={sub} onBack={onHome} />
+      {mode === 'table' && code && <CallBar code={code} />}
+      {cats.length > 1 && (
+        <div style={{ display: 'flex', gap: 8, overflowX: 'auto', padding: '4px 0 10px', margin: '0 -18px', paddingLeft: 18, paddingRight: 18 }}>
+          <Chip on={!cat} onClick={() => setCat('')}>All</Chip>
+          {cats.map((c) => <Chip key={c} on={cat === c} onClick={() => setCat(c)}>{c}</Chip>)}
+        </div>
+      )}
+      {shown.map((c) => (
+        <div key={c}>
+          {(cats.length > 1 || cat) && <Label>{c}</Label>}
+          <div style={{ ...sh.card, padding: '4px 14px' }}>
+            {items.filter((i) => (i.category || 'Menu') === c).map((i, idx) => (
+              <div key={i.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 0', borderTop: idx ? `1px solid ${LINE}` : 0 }}>
+                <button type="button" onClick={() => setSheet(i)} aria-label={`${i.name}, ${naira(i.price_kobo)}. See details`} style={{ display: 'flex', alignItems: 'center', gap: 12, flex: 1, minWidth: 0, textAlign: 'left', background: 'none', border: 0, padding: 0, cursor: 'pointer', fontFamily: 'inherit', color: INK }}>
+                  <Photo item={i} size={64} />
+                  <span style={{ minWidth: 0 }}><span style={{ display: 'block', fontWeight: 800, fontSize: 15.5, lineHeight: 1.2 }}>{i.name}</span><span style={{ display: 'block', fontSize: 14, color: MUTE, marginTop: 3 }}>{naira(i.price_kobo)}</span></span>
+                </button>
+                {qty[i.id] > 0
+                  ? <Stepper n={qty[i.id]} name={i.name} onMinus={() => bump(i.id, -1)} onPlus={() => bump(i.id, 1)} />
+                  : <button type="button" aria-label={`Add ${i.name}`} onClick={() => bump(i.id, 1)} style={{ width: 44, height: 44, borderRadius: 14, border: 0, background: ACC, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', padding: 0 }}><Icon n="plus" size={20} color="#fff" w={2.2} /></button>}
               </div>
             ))}
           </div>
-        ))}
-        {bar(`View order · ${count} ${count === 1 ? 'item' : 'items'}`, () => setView('order'), count > 0)}
-      </div></div>
-    )
-  }
-
-  const [w1, w2] = split(hero?.name)
-  return (
-    <div style={page}><div style={shell}>
-      {onHome && <button type="button" style={{ ...linkBtn, color: GREY, marginLeft: -4 }} onClick={onHome}>‹ Home</button>}
-      <div style={{ fontSize: 13, color: GREY }}>{menu.property}{mode === 'table' ? <> · <b style={{ color: NAVY }}>{menu.table}</b></> : null}</div>
-      <div style={{ fontSize: 28, lineHeight: 1.08, margin: '6px 0 0' }}>
-        {mode === 'table' ? <><span style={{ fontWeight: 300 }}>Hungry?</span><br /><span style={{ fontWeight: 800 }}>Order from here</span></> : <><span style={{ fontWeight: 300 }}>Room</span><br /><span style={{ fontWeight: 800 }}>service</span></>}
-      </div>
-      {mode === 'table' && code && <CallBar code={code} />}
-      {hero && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14, margin: '18px 0 6px', minHeight: 220 }}>
-          <div style={{ marginLeft: -44 }}><Plate item={hero} size={210} shadow /></div>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            {w1 && <div style={{ fontSize: 22, fontWeight: 300, lineHeight: 1.05, textTransform: 'uppercase', wordBreak: 'break-word' }}>{w1}</div>}
-            <div style={{ fontSize: 22, fontWeight: 900, lineHeight: 1.05, textTransform: 'uppercase', letterSpacing: -0.5, wordBreak: 'break-word' }}>{w2}</div>
-            <div style={{ fontSize: 20, fontWeight: 900, margin: '10px 0' }}>{naira(hero.price_kobo)}</div>
-            <Stepper n={qty[hero.id] || 0} name={hero.name} onMinus={() => bump(hero.id, -1)} onPlus={() => bump(hero.id, 1)} />
-          </div>
         </div>
-      )}
-      <div style={{ display: 'flex', gap: 8, overflowX: 'auto', padding: '10px 2px 6px' }}>
-        {inCat.map((i) => (
-          <button key={i.id} type="button" onClick={() => setFocus(i.id)} aria-label={i.name} aria-pressed={hero?.id === i.id}
-            style={{ flex: '0 0 72px', textAlign: 'center', fontSize: 11, padding: '6px 0', borderRadius: 14, border: 0, cursor: 'pointer', fontFamily: 'inherit', color: NAVY, background: hero?.id === i.id ? '#fff' : 'transparent', boxShadow: hero?.id === i.id ? '0 4px 12px rgba(20,33,61,.1)' : 'none' }}>
-            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 4 }}><Plate item={i} size={52} /></div>
-            <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', padding: '0 4px' }}>{i.name}</div>
-          </button>
-        ))}
-      </div>
-      <div style={{ display: 'flex', justifyContent: 'center', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
-        {cats.map((c) => <button key={c} type="button" onClick={() => pickCat(c)} aria-pressed={cat === c} style={{ ...linkBtn, fontWeight: cat === c ? 800 : 500, color: cat === c ? NAVY : GREY, minWidth: 44 }}>{c}</button>)}
-        <button type="button" style={{ ...linkBtn, color: BLUE }} onClick={() => setView('list')}>See all</button>
-      </div>
-      <p style={{ color: GREY, fontSize: 12, textAlign: 'center', margin: '12px 0 0' }}>{mode === 'table' ? `We bring your order to ${where}.` : 'The team confirms every order before the kitchen starts.'}</p>
-      {bar(`View order · ${count} ${count === 1 ? 'item' : 'items'}`, () => setView('order'), count > 0)}
-    </div></div>
+      ))}
+      <Foot>{mode === 'table' ? 'We bring your order to your table.' : 'The team confirms every order before the kitchen starts.'}</Foot>
+      {sheet && <DishSheet item={sheet} n={qty[sheet.id] || 0} note={notes[sheet.id]} onClose={() => setSheet(null)} onSave={(q, t) => { setQty((x) => ({ ...x, [sheet.id]: q })); setNotes((x) => ({ ...x, [sheet.id]: t })); setSheet(null) }} />}
+    </Screen>
   )
 }
