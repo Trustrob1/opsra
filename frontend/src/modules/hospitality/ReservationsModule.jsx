@@ -218,7 +218,7 @@ export default function ReservationsModule() {
 
       {tab !== 'new' && requestOnly && (
         <div style={{ background: '#fff', border: `1px solid ${ds.border}`, borderRadius: 14 }}>
-          {tab === 'requests' && <RequestsScreen key={property.id} property={property} refreshKey={bump} onChanged={changed} />}
+          {tab === 'requests' && <RequestsScreen key={property.id} property={property} refreshKey={bump} onChanged={changed} openCount={counts.desk_requests || 0} />}
         </div>)}
       {tab !== 'new' && !requestOnly && (
         <div style={{ background: '#fff', border: `1px solid ${ds.border}`, borderRadius: 14 }}>
@@ -246,7 +246,7 @@ export default function ReservationsModule() {
             <div><button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => setRoomsMode('now')}><ArrowLeft size={16} aria-hidden="true" />Rooms</button></div>
             <BlocksTab key={property.id} property={property} canManage={canManage} />
           </div>}
-          {tab === 'requests' && showRequests && <RequestsScreen key={property.id} property={property} refreshKey={bump} onChanged={changed} />}
+          {tab === 'requests' && showRequests && <RequestsScreen key={property.id} property={property} refreshKey={bump} onChanged={changed} openCount={counts.desk_requests || 0} />}
           {tab === 'topups' && canAct && <TopupsTab key={property.id} property={property} canAct={canAct} refreshKey={bump} q={query} onOpen={openBooking} onChanged={changed} />}
           {tab === 'bookings' && <BookingsTab key={property.id} property={property} view={view} setView={setView} initial={nav} groupsView={groupsView} canAct={canAct} refreshKey={bump} q={query} onClearSearch={() => setQuery('')} onOpen={openBooking} onOpenGroup={setGroupId} onChanged={changed} />}
         </div>)}

@@ -9,24 +9,14 @@ import { ds } from '../../utils/ds'
 import { errBox, btnG, th, td, naira } from '../inventory/stockUi'
 import { getGuestRequestLog, hospError, toNaira } from '../../services/hospitality.service'
 import RequestCard, { PayChip } from './RequestCard'
-import { Chips } from './RequestsTab'
-import { TYPE_FILTERS } from './requestsFilters'
 import { JOB_NAME, toCsv } from './requestsLogic'
 
 const tap = { minHeight: 44 }
-const STATUS = [['all', 'All'], ['new', 'New'], ['accepted', 'Accepted'], ['done', 'Done'], ['declined', 'Declined']]
-const DAYS = [[1, 'Today'], [7, 'Last 7 days'], [30, 'Last 30 days'], [90, 'Last 90 days']]
 const WORD = { waiting: 'New', confirmed: 'Accepted', done: 'Done', declined: 'Declined', cancelled: 'Cancelled' }
 const when = (iso) => (iso ? new Date(iso).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '')
 
-export default function AllRequests({ property, canAct = true, refreshKey, onChanged }) {
-  const [q, setQ] = useState('')
-  const [typed, setTyped] = useState('')
-  const [status, setStatus] = useState('all')
-  const [type, setType] = useState('all')
-  const [days, setDays] = useState(30)
+export default function AllRequests({ property, canAct = true, refreshKey, onChanged, status = 'all', type = 'all', days = 30, q = '', mode = 'table' }) {
   const [page, setPage] = useState(1)
-  const [mode, setMode] = useState('table')
   const [data, setData] = useState(null)
   const [openId, setOpenId] = useState('')
   const [err, setErr] = useState('')
@@ -37,29 +27,19 @@ export default function AllRequests({ property, canAct = true, refreshKey, onCha
       .then((x) => { if (n === seq.current) { setData(x); setErr('') } }).catch((e) => { if (n === seq.current) setErr(hospError(e)) })
   }, [property.id, status, type, q, days, page, mode])
   useEffect(() => { load() }, [load, refreshKey])
-  useEffect(() => { const t = setTimeout(() => { setQ(typed.trim()); setPage(1) }, 350); return () => clearTimeout(t) }, [typed])
-  const pick = (set) => (v) => { set(v); setPage(1); setOpenId('') }
   const save = () => {
     const url = URL.createObjectURL(new Blob([`\uFEFF${toCsv(data.rows)}`], { type: 'text/csv;charset=utf-8' }))
     const a = document.createElement('a'); a.href = url; a.download = `guest-requests-page-${data.page}.csv`; a.click(); URL.revokeObjectURL(url)
   }
   const changed = () => { load(); if (onChanged) onChanged() }
   if (!data) return <div style={{ padding: 18, color: ds.gray }}>{err ? <div style={errBox} role="alert">{err}</div> : <Loading list />}</div>
-  const c = data.counts
   return (
     <div style={{ padding: 14, display: 'grid', gap: 12 }}>
       {err && <div style={errBox} role="alert">{err}</div>}
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-        <input aria-label="Search requests" placeholder="Search room, guest or request" value={typed} onChange={(e) => setTyped(e.target.value)} style={{ ...tap, flex: 1, minWidth: 200, border: `1px solid ${ds.border}`, borderRadius: 10, padding: '0 12px', fontSize: 15 }} />
-        <select aria-label="Period" value={days} onChange={(e) => pick(setDays)(Number(e.target.value))} style={{ ...tap, border: `1px solid ${ds.border}`, borderRadius: 10, padding: '0 10px', fontSize: 14 }}>{DAYS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-        <Chips label="View" items={[['table', 'Table'], ['board', 'Board']]} value={mode} onChange={pick(setMode)} />
+      <div style={{ color: ds.gray, fontSize: 14, display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+        <span>{data.total} {data.total === 1 ? 'request' : 'requests'}
+        {(data.money.billed_kobo > 0 || data.money.paid_other_kobo > 0) && ` · Added to room bills ${naira(toNaira(data.money.billed_kobo))} · Paid by cash, POS, transfer or card ${naira(toNaira(data.money.paid_other_kobo))}`}</span>
         <button type="button" style={{ ...btnG, ...tap }} onClick={save} disabled={!data.rows.length}>Export this page</button>
-      </div>
-      <Chips label="Status" items={STATUS.map(([k, t]) => [k, t, c[k]])} value={status} onChange={pick(setStatus)} />
-      <Chips label="Kind of request" items={TYPE_FILTERS.map(([k, t]) => [k, t, data.types[k]])} value={type} onChange={pick(setType)} />
-      <div style={{ color: ds.gray, fontSize: 14 }}>
-        {data.total} {data.total === 1 ? 'request' : 'requests'}
-        {(data.money.billed_kobo > 0 || data.money.paid_other_kobo > 0) && ` · Added to room bills ${naira(toNaira(data.money.billed_kobo))} · Paid by cash, POS, transfer or card ${naira(toNaira(data.money.paid_other_kobo))}`}
       </div>
       {data.rows.length === 0 && <div style={{ padding: 18, color: ds.gray, textAlign: 'center' }}>No requests match. Try another period or clear the search.</div>}
       {mode === 'table' && data.rows.length > 0 && (

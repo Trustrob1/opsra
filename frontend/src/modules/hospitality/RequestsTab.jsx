@@ -9,7 +9,7 @@ import { ds } from '../../utils/ds'
 import { errBox, btnG } from '../inventory/stockUi'
 import { getGuestRequests, getGuestRequestLog, hospError } from '../../services/hospitality.service'
 import RequestCard from './RequestCard'
-import { TYPE_FILTERS, matchesType } from './requestsFilters'
+import { matchesType } from './requestsFilters'
 
 const tap = { minHeight: 44 }
 
@@ -22,10 +22,9 @@ export function Chips({ items, value, onChange, label }) {
   )
 }
 
-export default function RequestsTab({ property, canAct = true, refreshKey, onChanged }) {
+export default function RequestsTab({ property, canAct = true, refreshKey, onChanged, type = 'all', q = '' }) {
   const [open, setOpen] = useState(null)
   const [done, setDone] = useState([])
-  const [type, setType] = useState('all')
   const [err, setErr] = useState('')
   const load = useCallback(() => {
     Promise.all([getGuestRequests(property.id, 'all'), getGuestRequestLog(property.id, { status: 'done', days: 1, per_page: 30 })])
@@ -33,15 +32,14 @@ export default function RequestsTab({ property, canAct = true, refreshKey, onCha
   }, [property.id])
   useEffect(() => { load(); const t = setInterval(() => { if (document.visibilityState === 'visible') load() }, 15000); return () => clearInterval(t) }, [load, refreshKey])
   if (open === null) return <div style={{ padding: 18, color: ds.gray }}><Loading list /></div>
-  const all = [...open, ...done]
-  const count = (k) => all.filter((r) => matchesType(r, k)).length
-  const keep = (rows) => rows.filter((r) => matchesType(r, type))
+  const needle = String(q || '').trim().toLowerCase()
+  const found = (r) => !needle || [r.room, r.guest_name, r.title, r.note].some((x) => String(x || '').toLowerCase().includes(needle))
+  const keep = (rows) => rows.filter((r) => matchesType(r, type) && found(r))
   const changed = () => { load(); if (onChanged) onChanged() }
   const cols = [['New', keep(open.filter((r) => r.status === 'waiting'))], ['Accepted', keep(open.filter((r) => r.status === 'confirmed'))], ['Done today', keep(done)]]
   return (
     <div style={{ padding: 14, display: 'grid', gap: 12 }}>
       {err && <div style={errBox} role="alert">{err}</div>}
-      <Chips label="Kind of request" items={TYPE_FILTERS.map(([k, t]) => [k, t, count(k)])} value={type} onChange={setType} />
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(270px, 1fr))', gap: 12, alignItems: 'start' }}>
         {cols.map(([name, rows]) => (
           <section key={name} aria-label={name} style={{ background: '#F6F8FB', borderRadius: 12, padding: 10, display: 'grid', gap: 8, alignContent: 'start' }}>
