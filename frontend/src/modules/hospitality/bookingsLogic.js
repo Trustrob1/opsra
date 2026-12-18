@@ -40,3 +40,46 @@ export function searchRows(rows, q) {
   return rows.filter((r) => `${r.guest_name || ''} ${r.guest_phone || ''} ${r.unit_number || ''} ${String(r.id || '').slice(0, 8)}`.toLowerCase().includes(needle))
 }
 export const byStay = (rows, dir) => [...rows].sort((a, b) => dir * (String(a.check_in).localeCompare(String(b.check_in)) || String(a.guest_name).localeCompare(String(b.guest_name))))
+
+// RES-UNIFY-1: one list for every status. The bookings list is joined with what Reserved rooms knows (state, bank transfer, hold),
+// then filtered and grouped on the screen, so every status and every grouping answers to the same filters.
+export const GROUP_FILTERS = [['any', 'Any booking'], ['in', 'In a group'], ['single', 'Single bookings']]
+export const GROUP_BY = [['status', 'Status'], ['group', 'Booking group'], ['day', 'Arrival day'], ['none', 'None']]
+export const byGroup = (rows, mode) => (mode === 'in' ? rows.filter((r) => r.group_id) : mode === 'single' ? rows.filter((r) => !r.group_id) : rows)
+export const mergeReserved = (rows, reserved) => { const m = new Map((reserved || []).map((x) => [x.id, x])); return rows.map((r) => ({ ...r, rv: m.get(r.id) || null })) }
+export const isReserved = (r) => ['confirmed', 'held'].includes(r.status)
+// "Needs you now": overdue, a guest says they paid by transfer, or a group hold ended with this room unpaid
+export function needsYou(r, endedGroups) {
+  if (!isReserved(r)) return false
+  if (r.rv && (r.rv.needs_action || r.rv.state === 'overdue')) return true
+  return !!(r.group_id && endedGroups && endedGroups.has(r.group_id) && balanceOf(r).kind === 'owes')
+}
+// which part of the Reserved list a room sits in
+export function reservedPart(r, endedGroups) {
+  if (needsYou(r, endedGroups)) return 'needs'
+  if (r.rv) return r.rv.state === 'waiting' ? 'hold' : r.rv.state === 'unpaid' ? 'balance' : 'paid'
+  return balanceOf(r).kind === 'owes' ? 'balance' : 'paid'
+}
+const PARTS = [['needs', 'Needs you now', 'bad'], ['hold', 'On hold', 'gray', 'waiting for payment'], ['balance', 'Balance due', 'gray', 'booked, money still owed'], ['paid', 'Paid in full', 'gray'],
+  ['house', 'In house', 'gray'], ['done', 'Checked out', 'gray'], ['off', 'Cancelled or no-show', 'gray']]
+const dayKey = (r) => String(r.check_in || '')
+/** The list cut into titled sections. mode: status | group | day | none. ctx: { groups: Map id -> group, ended: Set, day: (iso) => label }. */
+export function sectionsOf(rows, mode, ctx = {}) {
+  const ended = ctx.ended || new Set()
+  if (mode === 'none') return rows.length ? [{ key: 'all', title: '', rows }] : []
+  if (mode === 'status') {
+    const part = (r) => (isReserved(r) ? reservedPart(r, ended) : r.status === 'checked_in' ? 'house' : r.status === 'checked_out' ? 'done' : 'off')
+    return PARTS.map(([key, title, tone, note]) => ({ key, title, tone, note, rows: rows.filter((r) => part(r) === key) })).filter((s) => s.rows.length)
+  }
+  if (mode === 'day') {
+    const days = [...new Set(rows.map(dayKey))].sort()
+    return days.map((d) => ({ key: d, title: ctx.day ? ctx.day(d) : d, rows: rows.filter((r) => dayKey(r) === d) }))
+  }
+  const ids = [...new Set(rows.filter((r) => r.group_id).map((r) => r.group_id))]
+  const out = ids.map((id) => ({ key: id, group: (ctx.groups && ctx.groups.get(id)) || { id, name: 'Group booking' }, rows: rows.filter((r) => r.group_id === id) }))
+  out.sort((a, b) => (ended.has(b.key) ? 1 : 0) - (ended.has(a.key) ? 1 : 0) || String(a.rows[0].check_in).localeCompare(String(b.rows[0].check_in)))
+  const single = rows.filter((r) => !r.group_id)
+  return single.length ? [...out, { key: 'single', title: 'Single bookings', rows: single }] : out
+}
+// the tick boxes of one section: all ticked, some ticked, or none
+export const pickState = (ids, picked) => { const n = ids.filter((i) => picked.includes(i)).length; return n === 0 ? 'none' : n === ids.length ? 'all' : 'some' }

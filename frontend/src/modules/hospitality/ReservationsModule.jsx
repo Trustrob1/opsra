@@ -177,7 +177,7 @@ export default function ReservationsModule() {
   const waiting = [counts.desk_requests > 0 && plural(counts.desk_requests, 'guest request waiting', 'guest requests waiting'),
     counts.reception_calls > 0 && plural(counts.reception_calls, 'guest asking for reception', 'guests asking for reception'),
     canManage && counts.discount_approvals > 0 && plural(counts.discount_approvals, 'discount to approve', 'discounts to approve')].filter(Boolean)
-  const filtering = tab === 'bookings' && view !== 'waiting' && view !== 'groups'
+  const filtering = tab === 'bookings'
   const openTab = (id) => { setNav(null); setTab(id); setPrefill(null); setQuery(''); if (id === 'rooms') setRoomsMode('now'); if (id === 'bookings') { setView('all'); setGroupsView('open') } }
   const openBooking = (id, mode = '') => { setOpenMode(typeof mode === 'string' ? mode : ''); setOpenId(id) }
 
@@ -233,7 +233,7 @@ export default function ReservationsModule() {
             <div><button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => setRoomsMode('now')}><ArrowLeft size={16} aria-hidden="true" />Rooms</button></div>
             <BlocksTab key={property.id} property={property} canManage={canManage} />
           </div>}
-          {tab === 'bookings' && <BookingsTab key={property.id} property={property} view={view} setView={setView} initial={nav} groupsView={groupsView} holdsEnded={counts.group_holds_ended} canAct={canAct} refreshKey={bump} q={query} onClearSearch={() => setQuery('')} onOpen={openBooking} onOpenGroup={setGroupId} onChanged={changed} />}
+          {tab === 'bookings' && <BookingsTab key={property.id} property={property} view={view} setView={setView} initial={nav} groupsView={groupsView} canAct={canAct} refreshKey={bump} q={query} onClearSearch={() => setQuery('')} onOpen={openBooking} onOpenGroup={setGroupId} onChanged={changed} />}
         </div>)}
       {tab === 'new' && canAct && !saved && <BookingForm key={`${property.id}-${prefill?.check_in || ''}-${prefill?.unit?.id || ''}`} property={property} prefill={prefill}
         onBooked={(r) => { changed(); setPrefill(null); setSaved(r); window.scrollTo({ top: 0 }) }} />}

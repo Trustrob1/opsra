@@ -1,29 +1,27 @@
 /**
  * frontend/src/modules/hospitality/BookingsTab.jsx
  * DASH-2 — Reservations > Bookings: one place for every list of bookings.
- * BOOKINGS-FILTER-1 — one filter row: status tabs with counts, then Dates, Channel, Room type, Payment and Download. What is
- * filtered shows as tags under it, with the totals. The search box above narrows the table and says when a match is hidden
- * by the filters.
+ * BOOKINGS-FILTER-1 — one filter row: Dates, Channel, Room type, Payment and Download; what is filtered shows as tags under it, with the totals.
+ * RES-UNIFY-1 — one screen for every status. Reserved, In house, Checked out and Cancelled are filters (chips with counts), "Needs you now" cuts
+ * across them, the booking group is a filter too, and "Group by" cuts the same list into sections (by status, booking group or arrival day).
+ * Reserved rooms and group bookings are no longer separate screens: their data is joined to the bookings here, so every filter reaches them.
  */
-import { useEffect, useState } from 'react'
-import { CalendarDays, Download, SlidersHorizontal } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { CalendarDays, CheckSquare, Download, Rows3, SlidersHorizontal } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { btnP, inp, errBox, nairaShort } from '../inventory/stockUi'
 import { getReservations, getReservedRooms, listBookingGroups, hospError, isoToday, addDays, niceDay, toNaira } from '../../services/hospitality.service'
-import { Badge } from './PendingBadge'
-import AllBookings from './AllBookings'
-import ReservedRooms from './ReservedRooms'
-import GroupsList from './GroupsList'
+import ReservationsList from './ReservationsList'
 import { Dialog } from './BookingScreenParts'
 import { Drop, QuietTabs, Radios, Segmented, Tag } from './toolbarUi'
 import { bar, outline } from './toolbarStyles'
 import { sourceLabel } from './sources'
 import { readScreen, writeScreen } from '../../utils/screenCache'   // RES-SPEED-1
-import { STATUS_FILTERS, PAYMENTS, balanceOf, byChannel, byPayment, byStay, byType, channelTotals, owingTotal, roomNights, roomTotal, searchRows, toCsv } from './bookingsLogic'
+import { STATUS_FILTERS, PAYMENTS, GROUP_FILTERS, GROUP_BY, balanceOf, byChannel, byGroup, byPayment, byStay, byType, channelTotals, mergeReserved, needsYou, owingTotal, roomNights, roomTotal, searchRows, sectionsOf, toCsv } from './bookingsLogic'
 
 const money = (k) => nairaShort(toNaira(k))
-const VIEWS = [['all', 'All'], ['waiting', 'Reserved rooms'], ['house', 'In house'], ['done', 'Checked out'], ['off', 'Cancelled'], ['groups', 'Groups']]
+const VIEWS = [['all', 'All'], ['waiting', 'Reserved'], ['house', 'In house'], ['done', 'Checked out'], ['off', 'Cancelled']]
 // [key, label, first day, day after the last]
 const periods = () => {
   const t = isoToday()
@@ -36,10 +34,9 @@ const periods = () => {
     ['custom', 'Choose dates', null, null],
   ]
 }
-const kind = (k) => STATUS_FILTERS.find((x) => x[0] === k)[2]
-const isList = (v) => v !== 'waiting' && v !== 'groups'
+const kind = (k) => STATUS_FILTERS.find((x) => x[0] === (k === 'waiting' ? 'coming' : k))[2]
 
-export default function BookingsTab({ property, view, setView, initial, groupsView, holdsEnded, canAct, refreshKey, q = '', onClearSearch, onOpen, onOpenGroup, onChanged }) {
+export default function BookingsTab({ property, view, setView, initial, groupsView, canAct, refreshKey, q = '', onClearSearch, onOpen, onOpenGroup, onChanged }) {
   const phone = useIsMobile()
   const [opened] = useState(initial)
   const [by, setBy] = useState('stay')
@@ -49,18 +46,24 @@ export default function BookingsTab({ property, view, setView, initial, groupsVi
   const [channel, setChannel] = useState(opened?.source || 'all')
   const [type, setType] = useState('all')
   const [pay, setPay] = useState('all')
+  const [groupFilter, setGroupFilter] = useState(view === 'groups' ? 'in' : 'any')   // the old Groups tab opens as "In a group", grouped by booking group
+  const [groupBy, setGroupBy] = useState(view === 'groups' ? 'group' : null)          // null: by status on Reserved, otherwise no sections
+  const [needs, setNeeds] = useState(view === 'groups' && groupsView === 'ended')      // "Needs you now" on top of the status
+  const [selecting, setSelecting] = useState(false)
+  const [picked, setPicked] = useState([])
   const [dir, setDir] = useState(1)
   const [got, setGot] = useState(null)                         // { key, list }: rows only count for the dates they were read for
   const [around, setAround] = useState(null)                   // bookings around today whatever the filters, for a typed search
   const [err, setErr] = useState('')
   const [sheet, setSheet] = useState(false)
-  const [others, setOthers] = useState({})                     // counts for the two lists that read their own data
+  const [rv, setRv] = useState(null)                           // what Reserved rooms knows: transfers waiting, overdue, holds
+  const [groupList, setGroupList] = useState(null)             // every group booking, for the group headers
 
+  const status = view === 'groups' ? 'all' : view
   const chosen = periods().find((p) => p[0] === period)
   const start = chosen[2] || from
   const end = chosen[3] || addDays(to, 1)
-  const list = isList(view)
-  const typing = list && q.trim().length >= 2
+  const typing = q.trim().length >= 2
   const key = `${start}|${end}|${by}`
   const aroundKey = `${property.id}|${refreshKey}`
   const wide = around && around.key === aroundKey ? around.list : null
@@ -80,29 +83,45 @@ export default function BookingsTab({ property, view, setView, initial, groupsVi
     getReservations(property.id, { start: addDays(isoToday(), -90), end: addDays(isoToday(), 270) }).then((list) => setAround({ key: aroundKey, list })).catch(() => setAround({ key: aroundKey, list: [] }))
   }, [typing, wide, property.id, aroundKey])
   useEffect(() => {
-    getReservedRooms(property.id).then((x) => setOthers((o) => ({ ...o, waiting: x.counts?.all || 0, needs: x.counts?.needs_action || 0 }))).catch(() => {})
-    listBookingGroups(property.id, 'open').then((x) => setOthers((o) => ({ ...o, groups: x.counts?.open || 0 }))).catch(() => {})
+    let live = true
+    getReservedRooms(property.id).then((x) => { if (live) setRv(x.rows || []) }).catch(() => {})
+    listBookingGroups(property.id, 'all').then((x) => { if (live) setGroupList(x.groups || []) }).catch(() => {})
+    return () => { live = false }
   }, [property.id, refreshKey])
 
-  const filtered = byPayment(byType(searchRows(rows || [], q), type), pay)
+  const groups = useMemo(() => new Map((groupList || []).map((g) => [g.id, g])), [groupList])
+  const ended = useMemo(() => new Set((groupList || []).filter((g) => g.status === 'ended').map((g) => g.id)), [groupList])
+  const joined = useMemo(() => (rows ? mergeReserved(rows, rv) : null), [rows, rv])
+
+  const filtered = byGroup(byPayment(byType(searchRows(joined || [], q), type), pay), groupFilter)
   const channels = channelTotals(filtered)                                     // each channel's count under the other filters
   const base = byChannel(filtered, channel)
-  const shown = byStay(base.filter(kind(list ? view : 'all')), dir)
+  const inStatus = base.filter(kind(status))
+  const shown = needs ? inStatus.filter((r) => needsYou(r, ended)) : inStatus
+  const sorted = byStay(shown, dir)
+  const mode = groupBy || (status === 'waiting' ? 'status' : 'none')
+  const sections = sectionsOf(sorted, mode, { groups, ended, day: niceDay })
   const types = [...new Set((rows || []).map((r) => r.type_name).filter(Boolean))].sort()
   const hidden = typing && wide && rows ? searchRows(wide, q).filter((r) => !shown.some((x) => x.id === r.id)).length : 0
+  const pickedNow = picked.filter((id) => shown.some((r) => r.id === id))
+  const needsCount = base.filter((r) => needsYou(r, ended)).length
 
-  const count = (k) => (k === 'waiting' ? others.waiting : k === 'groups' ? others.groups : rows ? base.filter(kind(k)).length : undefined)
+  const count = (k) => (rows ? base.filter(kind(k)).length : undefined)
   const views = view === 'stayed' ? [...VIEWS, ['stayed', 'Stayed in these dates']] : VIEWS
-  const tabs = views.map(([k, l]) => [k, l, count(k), k === 'groups' ? <Badge n={holdsEnded || 0} /> : k === 'waiting' ? <Badge n={others.needs || 0} /> : null])
+  const tabs = views.map(([k, l]) => [k, l, count(k)])
 
-  const changed = period !== 'near' || by !== 'stay' || channel !== 'all' || type !== 'all' || pay !== 'all'
-  const clearAll = () => { setBy('stay'); setPeriod('near'); setChannel('all'); setType('all'); setPay('all') }
+  const groupLabel = GROUP_FILTERS.find((g) => g[0] === groupFilter)[1]
+  const modeLabel = GROUP_BY.find((g) => g[0] === mode)[1]
+  const changed = period !== 'near' || by !== 'stay' || channel !== 'all' || type !== 'all' || pay !== 'all' || groupFilter !== 'any' || needs
+  const clearAll = () => { setBy('stay'); setPeriod('near'); setChannel('all'); setType('all'); setPay('all'); setGroupFilter('any'); setNeeds(false) }
   const showEverything = () => { clearAll(); setView('all'); setPeriod('custom'); setFrom(addDays(isoToday(), -90)); setTo(addDays(isoToday(), 269)) }
+  const selectOn = selecting || pickedNow.length > 0
+  const toggleSelect = () => { if (selectOn) { setSelecting(false); setPicked([]) } else setSelecting(true) }
 
   const download = () => {
     const word = { owes: 'Owes', paid: 'Paid', left: 'Money left', none: '', unknown: '' }
     const csv = toCsv(['Guest', 'Phone', 'Room', 'Room type', 'Check-in', 'Check-out', 'Nights', 'Booked through', 'Room total (NGN)', 'Payment', 'Amount owed or left (NGN)', 'Status'],
-      shown.map((r) => { const b = balanceOf(r); return [r.guest_name, r.guest_phone || '', r.unit_number || '', r.type_name || '', r.check_in, r.check_out, r.nights ?? '', sourceLabel(r.source), r.total_kobo != null ? toNaira(r.total_kobo) : '', word[b.kind], b.kobo ? toNaira(b.kobo) : '', r.status] }))
+      sorted.map((r) => { const b = balanceOf(r); return [r.guest_name, r.guest_phone || '', r.unit_number || '', r.type_name || '', r.check_in, r.check_out, r.nights ?? '', sourceLabel(r.source), r.total_kobo != null ? toNaira(r.total_kobo) : '', word[b.kind], b.kobo ? toNaira(b.kobo) : '', r.status] }))
     const url = URL.createObjectURL(new Blob(['﻿', csv], { type: 'text/csv;charset=utf-8' }))
     const a = document.createElement('a')
     a.href = url; a.download = `bookings ${start} to ${addDays(end, -1)}.csv`; a.click()
@@ -124,9 +143,12 @@ export default function BookingsTab({ property, view, setView, initial, groupsVi
         </div>)}
     </>)
   const channelItems = channels.map((c) => [c.key, c.label, `${c.count} · ${money(c.total_kobo)}`])
+  const typeItems = [['all', 'All room types'], ...types.map((t) => [t, t])]
   const channelPanel = <Radios name="Booked through" tall={phone} items={channelItems} value={channel} onChange={setChannel} />
-  const typePanel = <Radios name="Room type" tall={phone} items={[['all', 'All room types'], ...types.map((t) => [t, t])]} value={type} onChange={setType} />
+  const typePanel = <Radios name="Room type" tall={phone} items={typeItems} value={type} onChange={setType} />
   const payPanel = <Radios name="Payment" tall={phone} items={PAYMENTS} value={pay} onChange={setPay} />
+  const groupPanel = <Radios name="Booking group" tall={phone} items={GROUP_FILTERS} value={groupFilter} onChange={setGroupFilter} />
+  const byPanel = <Radios name="Group by" tall={phone} items={GROUP_BY} value={mode} onChange={setGroupBy} />
 
   const channelName = channels.find((c) => c.key === channel)?.label || channel
   const last = addDays(end, -1)
@@ -134,35 +156,53 @@ export default function BookingsTab({ property, view, setView, initial, groupsVi
   const dateTag = `${by === 'booked' ? 'Booked' : 'Stays'}: ${dated(start)} to ${dated(last)}`
   const heading = (text) => <div style={{ padding: '10px 14px 2px', fontSize: 12, fontWeight: 700, color: ds.gray }}>{text}</div>
   const owing = owingTotal(shown)
+  const statusName = views.find((v) => v[0] === status)?.[1]
+  const needsChip = (
+    <button type="button" aria-pressed={needs} onClick={() => setNeeds((v) => !v)}
+      style={{ flex: 'none', minHeight: phone ? 40 : 34, padding: '0 12px', borderRadius: 999, cursor: 'pointer', fontFamily: ds.fontDm, fontSize: 13.5, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap', border: `1.5px solid ${needs || needsCount ? '#E7B4B4' : ds.border}`, background: needs ? '#FBE4E4' : '#fff', color: needsCount || needs ? '#9B1C1C' : ds.gray, boxShadow: needs ? 'inset 0 0 0 1px #9B1C1C' : 'none' }}>
+      Needs you now{rows ? <span style={{ fontWeight: 800 }}>{needsCount}</span> : null}</button>)
+  const selectBtn = canAct ? (
+    <button type="button" aria-pressed={selectOn} onClick={toggleSelect} style={{ ...outline(selectOn), minHeight: phone ? 40 : 36 }}>
+      <CheckSquare size={15} aria-hidden="true" />{selectOn ? 'Done' : 'Select'}</button>) : null
 
   return (
     <div>
       <div style={bar(phone)}>
-        <QuietTabs label="Show bookings" items={tabs} value={view} onChange={setView} phone={phone} />
-        {list && !phone && (
+        <QuietTabs label="Show bookings" items={tabs} value={status} onChange={(k) => { setView(k); setPicked([]) }} phone={phone} />
+        {needsChip}
+        {!phone && (
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginLeft: 'auto' }}>
             <Drop label="Dates" icon={<CalendarDays size={15} aria-hidden="true" />} active={period !== 'near' || by !== 'stay'} width={300}>{datesPanel}</Drop>
             <Drop label="Channel" active={channel !== 'all'}>{(close) => <Radios name="Booked through" items={channelItems} value={channel} onChange={(v) => { setChannel(v); close() }} />}</Drop>
-            <Drop label="Room type" active={type !== 'all'} width={230}>{(close) => <Radios name="Room type" items={[['all', 'All room types'], ...types.map((t) => [t, t])]} value={type} onChange={(v) => { setType(v); close() }} />}</Drop>
+            <Drop label="Room type" active={type !== 'all'} width={230}>{(close) => <Radios name="Room type" items={typeItems} value={type} onChange={(v) => { setType(v); close() }} />}</Drop>
             <Drop label="Payment" active={pay !== 'all'} width={190}>{(close) => <Radios name="Payment" items={PAYMENTS} value={pay} onChange={(v) => { setPay(v); close() }} />}</Drop>
-            <button type="button" aria-label="Download list" title="Download list" disabled={!shown.length} onClick={download} style={{ ...outline(false), width: 38, padding: 0, justifyContent: 'center', opacity: shown.length ? 1 : .5 }}><Download size={16} aria-hidden="true" /></button>
+            <Drop label="Booking group" active={groupFilter !== 'any'} width={210}>{(close) => <Radios name="Booking group" items={GROUP_FILTERS} value={groupFilter} onChange={(v) => { setGroupFilter(v); close() }} />}</Drop>
           </div>)}
       </div>
 
-      {list && (
-        <div style={{ ...bar(phone), background: '#FAFBFC' }}>
-          {phone && <button type="button" style={{ ...outline(changed), minHeight: 40 }} onClick={() => setSheet(true)}><SlidersHorizontal size={16} aria-hidden="true" />Filters</button>}
-          {(!phone || changed) && <>
-            <Tag label="dates" onRemove={period !== 'near' || by !== 'stay' ? () => { setBy('stay'); setPeriod('near') } : null}>{dateTag}</Tag>
-            {channel !== 'all' && <Tag label={channelName} onRemove={() => setChannel('all')}>Channel: {channelName}</Tag>}
-            {type !== 'all' && <Tag label={type} onRemove={() => setType('all')}>{type}</Tag>}
-            {pay !== 'all' && <Tag label="payment" onRemove={() => setPay('all')}>Payment: {PAYMENTS.find((p) => p[0] === pay)[1]}</Tag>}
-            {changed && <button type="button" onClick={clearAll} style={{ border: 0, background: 'none', color: ds.teal, cursor: 'pointer', fontFamily: ds.fontDm, fontSize: 12.5, fontWeight: 700, minHeight: 28 }}>Clear all</button>}
-          </>}
-          <span role="status" style={{ marginLeft: 'auto', fontSize: 13.5, fontWeight: 700, color: ds.dark, textAlign: 'right' }}>
-            {rows ? <>{shown.length} booking{shown.length === 1 ? '' : 's'} · {roomNights(shown)} room night{roomNights(shown) === 1 ? '' : 's'} · {money(roomTotal(shown))}{owing > 0 && <span style={{ color: '#9B1C1C' }}> · {money(owing)} owing</span>}</> : 'Loading…'}
-          </span>
-        </div>)}
+      <div style={{ ...bar(phone), background: '#FAFBFC' }}>
+        {phone && <button type="button" style={{ ...outline(changed), minHeight: 40 }} onClick={() => setSheet(true)}><SlidersHorizontal size={16} aria-hidden="true" />Filters</button>}
+        {phone && selectBtn}
+        {(!phone || changed) && <>
+          <Tag label="dates" onRemove={period !== 'near' || by !== 'stay' ? () => { setBy('stay'); setPeriod('near') } : null}>{dateTag}</Tag>
+          {status !== 'all' && <Tag label="status" onRemove={() => setView('all')}>Status: {statusName}</Tag>}
+          {needs && <Tag label="needs you now" onRemove={() => setNeeds(false)}>Needs you now</Tag>}
+          {channel !== 'all' && <Tag label={channelName} onRemove={() => setChannel('all')}>Channel: {channelName}</Tag>}
+          {type !== 'all' && <Tag label={type} onRemove={() => setType('all')}>{type}</Tag>}
+          {pay !== 'all' && <Tag label="payment" onRemove={() => setPay('all')}>Payment: {PAYMENTS.find((p) => p[0] === pay)[1]}</Tag>}
+          {groupFilter !== 'any' && <Tag label="booking group" onRemove={() => setGroupFilter('any')}>{groupLabel}</Tag>}
+          {changed && <button type="button" onClick={clearAll} style={{ border: 0, background: 'none', color: ds.teal, cursor: 'pointer', fontFamily: ds.fontDm, fontSize: 12.5, fontWeight: 700, minHeight: 28 }}>Clear all</button>}
+        </>}
+        <span role="status" style={{ marginLeft: 'auto', fontSize: 13.5, fontWeight: 700, color: ds.dark, textAlign: 'right' }}>
+          {rows ? <>{shown.length} booking{shown.length === 1 ? '' : 's'} · {roomNights(shown)} room night{roomNights(shown) === 1 ? '' : 's'} · {money(roomTotal(shown))}{owing > 0 && <span style={{ color: '#9B1C1C' }}> · {money(owing)} owing</span>}</> : 'Loading…'}
+        </span>
+        {!phone && (
+          <span style={{ flexBasis: '100%', display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'flex-end' }}>
+            {selectBtn}
+            <Drop label={`Group by: ${modeLabel}`} icon={<Rows3 size={15} aria-hidden="true" />} active={mode !== 'none'} width={210}>{(close) => <Radios name="Group by" items={GROUP_BY} value={mode} onChange={(v) => { setGroupBy(v); close() }} />}</Drop>
+            <button type="button" aria-label="Download list" title="Download list" disabled={!shown.length} onClick={download} style={{ ...outline(false), width: 38, padding: 0, justifyContent: 'center', opacity: shown.length ? 1 : .5 }}><Download size={16} aria-hidden="true" /></button>
+          </span>)}
+      </div>
 
       {err && <div style={{ padding: '10px 14px' }}><div style={errBox} role="alert">{err}</div></div>}
       {hidden > 0 && (
@@ -170,12 +210,11 @@ export default function BookingsTab({ property, view, setView, initial, groupsVi
           {hidden} more booking{hidden === 1 ? ' matches' : 's match'} “{q.trim()}” outside these filters.
           <button type="button" onClick={showEverything} style={{ ...outline(false), minHeight: 32 }}>Show {hidden === 1 ? 'it' : 'them'}</button>
         </div>)}
-      {list && rows && rows.length >= 500 && <div role="status" style={{ padding: '8px 14px', color: '#9A4B00', fontSize: 13.5 }}>Only the first 500 bookings are loaded, so these totals are not complete. Choose a shorter period.</div>}
+      {rows && rows.length >= 500 && <div role="status" style={{ padding: '8px 14px', color: '#9A4B00', fontSize: 13.5 }}>Only the first 500 bookings are loaded, so these totals are not complete. Choose a shorter period.</div>}
 
-      {view === 'waiting' ? <div style={{ padding: phone ? 10 : 14 }}><ReservedRooms property={property} canAct={canAct} refreshKey={refreshKey} onOpen={onOpen} onOpenGroup={onOpenGroup} onChanged={onChanged} /></div>
-        : view === 'groups' ? <div style={{ padding: phone ? 10 : 14 }}><GroupsList key={groupsView} property={property} refreshKey={refreshKey} initialView={groupsView} canAct={canAct} onOpenGroup={onOpenGroup} /></div>
-          : <AllBookings rows={rows ? shown : null} dir={dir} onSort={() => setDir((d) => -d)} onOpen={onOpen} onOpenGroup={onOpenGroup}
-              empty={q.trim() ? 'No booking in these filters matches your search.' : 'No bookings match these filters.'} onClear={changed || q ? () => { clearAll(); onClearSearch?.() } : null} />}
+      <ReservationsList sections={sections} rows={sorted} loading={!rows} dir={dir} onSort={() => setDir((d) => -d)} canAct={canAct} selecting={selecting} picked={pickedNow} setPicked={setPicked}
+        property={property} ended={ended} onOpen={onOpen} onOpenGroup={onOpenGroup} onChanged={() => { setPicked([]); onChanged?.() }}
+        empty={q.trim() ? 'No booking in these filters matches your search.' : 'No bookings match these filters.'} onClear={changed || q || status !== 'all' ? () => { clearAll(); setView('all'); onClearSearch?.() } : null} />
 
       {sheet && (
         <Dialog title="Filters" phone={phone} onClose={() => setSheet(false)}>
@@ -184,6 +223,8 @@ export default function BookingsTab({ property, view, setView, initial, groupsVi
             {heading('Channel')}{channelPanel}
             {heading('Room type')}{typePanel}
             {heading('Payment')}{payPanel}
+            {heading('Booking group')}{groupPanel}
+            {heading('Group by')}{byPanel}
           </div>
           <div style={{ display: 'flex', gap: 8, paddingTop: 12 }}>
             <button type="button" style={{ ...btnP, flex: 1, minHeight: 46, justifyContent: 'center' }} onClick={() => setSheet(false)}>Show {shown.length} booking{shown.length === 1 ? '' : 's'}</button>
