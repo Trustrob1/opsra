@@ -145,7 +145,8 @@ export default function GuestMenu({ mode, menu, onPlace, onHome, code }) {
   const [qty, setQty] = useState({})
   const [notes, setNotes] = useState({})
   const [name, setName] = useState('')
-  const [surname, setSurname] = useState('')
+  const entered = mode === 'room' && !!menu.stay                                         // ROOM-GATE-1: already verified at the gate, no surname box
+  const [surname, setSurname] = useState(entered ? (menu.stay.guest_name || '').split(' ').slice(-1)[0] : '')
   const [room, setRoom] = useState('')
   const [pay, setPay] = useState(mode === 'room' ? 'room' : 'table')
   const [website, setWebsite] = useState('')
@@ -160,7 +161,7 @@ export default function GuestMenu({ mode, menu, onPlace, onHome, code }) {
   const pickCat = (c) => { setCat(c); const first = items.find((i) => (i.category || 'Menu') === c); if (first) setFocus(first.id) }
   const where = mode === 'table' ? (menu.table || 'your table') : 'your room'
   const needsRoom = mode === 'table' && pay === 'room'
-  const needsName = mode === 'room' || needsRoom
+  const needsName = (mode === 'room' && !entered) || needsRoom
   const ready = !busy && count > 0 && (!needsName || surname.trim().length >= 2) && (!needsRoom || room.trim().length > 0)
 
   const send = async () => {
@@ -228,8 +229,8 @@ export default function GuestMenu({ mode, menu, onPlace, onHome, code }) {
             )}
             {mode === 'room' && (
               <>
-                <label htmlFor="gm-sur2" style={{ fontWeight: 700, display: 'block' }}>Your surname (as on your booking)</label>
-                <input id="gm-sur2" style={input} autoComplete="family-name" value={surname} onChange={(e) => setSurname(e.target.value)} />
+                {!entered && <label htmlFor="gm-sur2" style={{ fontWeight: 700, display: 'block' }}>Your surname (as on your booking)</label>}
+                {!entered && <input id="gm-sur2" style={input} autoComplete="family-name" value={surname} onChange={(e) => setSurname(e.target.value)} />}
                 <div style={{ fontWeight: 700, margin: '14px 0 4px' }}>How would you like to pay?</div>
                 <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 44 }}><input type="radio" name="pay" checked={pay === 'room'} onChange={() => setPay('room')} /> Add it to my room bill</label>
                 {menu.can_pay_online && <label style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 44 }}><input type="radio" name="pay" checked={pay === 'paystack'} onChange={() => setPay('paystack')} /> Pay now with card or transfer</label>}

@@ -1068,7 +1068,23 @@ def reserved_rooms(db, org_id: str, property_id: Any) -> dict:
                     "days_late": late[str(r["id"])][1] if str(r["id"]) in late else 0, "paid_kobo": v["net_paid_kobo"], "balance_kobo": bal})
     order = {"overdue": 0, "waiting": 1, "unpaid": 2, "paid": 3}
     out.sort(key=lambda x: (order[x["state"]] if x["state"] == "overdue" else 1, str(x["check_in"])))
-    return {"rows": out, "counts": {**counts, "all": len(out), "needs_action": needs}, "owed_kobo": owed, "truncated": truncated}
+    return {"rows": out, "counts": {**counts, "all": len(out), "needs_action": needs}, "owed_kobo": owed, "truncated": truncated, "house": _house_topups(db, org_id, prop["id"])}
+
+
+def _house_topups(db, org_id: str, property_id: Any) -> list:
+    """ONLINE-TOPUP-1: guests already in the hotel who have a spending-money transfer waiting, so In house rows can show a badge and Confirm / Not received."""
+    try:
+        pays = [p for p in rs._rows(db.table("hotel_online_payments").select("id, reservation_id, guest_paid_at, proof_path, amount_kobo, kind")
+                                    .eq("org_id", org_id).eq("property_id", str(property_id)).eq("status", "pending").eq("method", "bank_transfer").limit(200).execute())
+                if p.get("kind") == "topup"]
+        if not pays:
+            return []
+        live = {str(r["id"]) for r in rs._rows(db.table("reservations").select("id, status").eq("org_id", org_id).in_("id", [str(p["reservation_id"]) for p in pays]).execute())
+                if r.get("status") == "checked_in"}
+    except Exception:
+        return []
+    return [{"id": p["reservation_id"], "state": "house", "topup": True, "payment_id": p["id"], "payment_kobo": int(p.get("amount_kobo") or 0), "guest_paid_at": p.get("guest_paid_at"),
+             "has_proof": bool(p.get("proof_path")), "needs_action": bool(p.get("guest_paid_at"))} for p in pays if str(p["reservation_id"]) in live]
 
 
 def _bank_transfers(db, org_id: str, reservation_ids: list, topup: bool = False) -> dict:

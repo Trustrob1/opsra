@@ -36,7 +36,7 @@ const LOOK = { confirmed: ['#3B4254', '#EEF0F4'], held: ['#7A5300', '#FFF1D6'], 
 /** What the booking is: a coloured pill and one small line under it. */
 function statusOf(r, ended) {
   const v = r.rv
-  if (isReserved(r)) {
+  if (isReserved(r) || (v && v.topup && v.needs_action)) {
     if (v && v.needs_action) return { chip: ['warn', v.topup ? 'Spending money to confirm' : 'Guest says paid by transfer'], sub: v.has_proof ? 'Receipt attached' : 'No receipt sent' }
     if (v && v.state === 'overdue') return { chip: ['bad', 'Overdue'], sub: v.arrive_by && !v.days_late ? `Was due by ${clock(v.arrive_by)}` : v.days_late === 1 ? 'Was due yesterday' : `Was due ${niceDay(r.check_in)}` }
     if (needsYou(r, ended)) return { chip: ['bad', 'Group hold ended'], sub: 'Room is still unpaid' }
@@ -100,7 +100,7 @@ export default function ReservationsList({ sections, rows, loading, dir = 1, onS
 
   const actions = (r) => {
     const v = r.rv
-    if (!canAct || !isReserved(r)) return null
+    if (!canAct || (!isReserved(r) && !(v && v.topup && v.needs_action))) return null
     const release1 = <button key="rel" type="button" style={{ ...btnG, minHeight: 36 }} onClick={() => setAsking([r.id])}><Ic n="release" />Release</button>
     if (v && v.needs_action) return [
       v.has_proof && <button key="rc" type="button" style={{ ...btnG, minHeight: 36 }} onClick={() => receipt(r)}>See receipt</button>,

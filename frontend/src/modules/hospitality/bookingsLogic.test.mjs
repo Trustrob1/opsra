@@ -129,3 +129,10 @@ test('summary cards add up the rows shown, one set per status', () => {
   assert.deepEqual(summaryOf('house', [], ended).map((c) => c[1]), [0, 0, 0, 0])
   assert.equal(summaryOf('done', r, ended)[3][0], 'Left owing')
 })
+
+test('mergeReserved gives an in-house guest their waiting spending-money transfer', async () => {
+  const { mergeReserved } = await import('./bookingsLogic.js')
+  const out = mergeReserved([{ id: 'a', status: 'checked_in' }, { id: 'b', status: 'confirmed' }], [{ id: 'b', state: 'paid' }], [{ id: 'a', topup: true, needs_action: true }])
+  assert.equal(out[0].rv.topup, true)
+  assert.equal(out[1].rv.state, 'paid')
+})

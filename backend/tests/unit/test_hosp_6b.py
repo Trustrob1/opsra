@@ -284,7 +284,7 @@ def hosp_account(db, prop):
 def checked_in(db, prop, std, units, name="Ada Obi"):
     r = book(db, prop, std, d(0), d(2), name=name)
     row = next(x for x in db.t["reservations"] if x["id"] == r["id"])
-    row.update(status="checked_in", unit_id=units[sorted(units)[0]]["id"])
+    row.update(status="checked_in", unit_id=units[sorted(units)[0]]["id"], guest_phone="08031234567")      # ROOM-GATE-1: the room QR code asks for the phone number too
     return row
 
 

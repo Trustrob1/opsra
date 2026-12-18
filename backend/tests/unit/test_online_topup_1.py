@@ -139,3 +139,15 @@ def test_a_card_top_up_lands_when_the_guest_returns(stay, monkeypatch):
     monkeypatch.setattr(online, "_paystack_paid", lambda db_, org, p: True)
     online.verify(db, tok)
     assert topups(db)[0]["status"] == "paid" and folio._view(db, ORG, r)["net_paid_kobo"] == before + 7000000
+
+
+def test_an_in_house_guests_transfer_shows_on_the_in_house_list(stay):
+    from app.services import booking_flow_service as bf
+    db, prop, r, tok, *_ = stay
+    got = tu.add_money(db, tok, {"amount_kobo": 5000000, "method": "bank_transfer"})
+    assert bf.reserved_rooms(db, ORG, prop["id"])["house"] == []                       # still a booked room: it is on the Reserved list instead
+    row = next(x for x in db.t["reservations"] if x["id"] == r["id"])
+    row["status"] = "checked_in"
+    tu.claim_topup(db, tok, got["reference"], None, None)
+    house = bf.reserved_rooms(db, ORG, prop["id"])["house"]
+    assert len(house) == 1 and house[0]["id"] == r["id"] and house[0]["needs_action"] and house[0]["topup"] and house[0]["payment_kobo"] == 5000000

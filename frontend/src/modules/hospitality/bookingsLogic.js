@@ -46,7 +46,8 @@ export const byStay = (rows, dir) => [...rows].sort((a, b) => dir * (String(a.ch
 export const GROUP_FILTERS = [['any', 'Any booking'], ['in', 'In a group'], ['single', 'Single bookings']]
 export const GROUP_BY = [['status', 'Status'], ['group', 'Booking group'], ['day', 'Arrival day'], ['none', 'None']]
 export const byGroup = (rows, mode) => (mode === 'in' ? rows.filter((r) => r.group_id) : mode === 'single' ? rows.filter((r) => !r.group_id) : rows)
-export const mergeReserved = (rows, reserved) => { const m = new Map((reserved || []).map((x) => [x.id, x])); return rows.map((r) => ({ ...r, rv: m.get(r.id) || null })) }
+// `house` = spending-money transfers waiting for guests already in the hotel (ONLINE-TOPUP-1); they ride on the same `rv` so the row can show the badge and Confirm / Not received
+export const mergeReserved = (rows, reserved, house) => { const m = new Map([...(house || []), ...(reserved || [])].map((x) => [x.id, x])); return rows.map((r) => ({ ...r, rv: m.get(r.id) || null })) }
 export const isReserved = (r) => ['confirmed', 'held'].includes(r.status)
 // "Needs you now": overdue, a guest says they paid by transfer, or a group hold ended with this room unpaid
 export function needsYou(r, endedGroups) {

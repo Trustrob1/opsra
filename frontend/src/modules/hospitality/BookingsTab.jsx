@@ -56,6 +56,7 @@ export default function BookingsTab({ property, view, setView, initial, groupsVi
   const [around, setAround] = useState(null)                   // bookings around today whatever the filters, for a typed search
   const [err, setErr] = useState('')
   const [sheet, setSheet] = useState(false)
+  const [house, setHouse] = useState([])                       // in-house guests with a spending-money transfer waiting
   const [rv, setRv] = useState(null)                           // what Reserved rooms knows: transfers waiting, overdue, holds
   const [groupList, setGroupList] = useState(null)             // every group booking, for the group headers
 
@@ -84,14 +85,14 @@ export default function BookingsTab({ property, view, setView, initial, groupsVi
   }, [typing, wide, property.id, aroundKey])
   useEffect(() => {
     let live = true
-    getReservedRooms(property.id).then((x) => { if (live) setRv(x.rows || []) }).catch(() => {})
+    getReservedRooms(property.id).then((x) => { if (live) { setRv(x.rows || []); setHouse(x.house || []) } }).catch(() => {})
     listBookingGroups(property.id, 'all').then((x) => { if (live) setGroupList(x.groups || []) }).catch(() => {})
     return () => { live = false }
   }, [property.id, refreshKey])
 
   const groups = useMemo(() => new Map((groupList || []).map((g) => [g.id, g])), [groupList])
   const ended = useMemo(() => new Set((groupList || []).filter((g) => g.status === 'ended').map((g) => g.id)), [groupList])
-  const joined = useMemo(() => (rows ? mergeReserved(rows, rv) : null), [rows, rv])
+  const joined = useMemo(() => (rows ? mergeReserved(rows, rv, house) : null), [rows, rv, house])
 
   const filtered = byGroup(byPayment(byType(searchRows(joined || [], q), type), pay), groupFilter)
   const channels = channelTotals(filtered)                                     // each channel's count under the other filters

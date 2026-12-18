@@ -31,6 +31,7 @@ from app.services import hospitality_media_service as media
 from app.services import hospitality_online_service as online
 from app.services import hospitality_online_group_service as ogroup
 from app.services import hospitality_online_topup_service as otopup
+from app.services import hospitality_roomgate_service as roomgate
 from app.services import hospitality_guest_calls as guestcalls
 from app.services import hospitality_guest_services as guestsvc
 from app.services import hospitality_roomorder_service as roomorder
@@ -135,6 +136,7 @@ class OnlineIn(_Strict):
     each_guest_pays: Optional[bool] = None
     group_hold_hours: Optional[int] = Field(None, ge=1, le=168)
     guest_remove_room: Optional[bool] = None
+    room_link: Optional[bool] = None                                                # ROOM-GATE-1
     topup: Optional[bool] = None                                                    # ONLINE-TOPUP-1
     topup_min_kobo: Optional[int] = Field(None, ge=10000, le=1_000_000_000)
     topup_max_kobo: Optional[int] = Field(None, ge=0, le=100_000_000_000)           # 0 or empty = no limit
@@ -176,7 +178,9 @@ class RoomLineIn(_Strict):
 
 
 class RoomOrderIn(_Strict):
-    surname: str = Field(..., max_length=60)
+    surname: Optional[str] = Field(None, max_length=60)
+    phone: Optional[str] = Field(None, max_length=25)                                # ROOM-GATE-1: the room QR code needs surname + phone, or a session
+    session: Optional[str] = Field(None, max_length=200)
     pay: str = Field(..., pattern="^(room|paystack)$")
     lines: list[RoomLineIn] = Field(..., min_length=1, max_length=20)
     note: Optional[str] = Field(None, max_length=300)
@@ -190,7 +194,9 @@ class RequestLineIn(_Strict):
 
 class GuestRequestIn(_Strict):
     kind: str = Field(..., pattern="^(service|housekeeping|problem)$")
-    surname: str = Field(..., max_length=60)
+    surname: Optional[str] = Field(None, max_length=60)
+    phone: Optional[str] = Field(None, max_length=25)
+    session: Optional[str] = Field(None, max_length=200)
     service_id: Optional[str] = Field(None, max_length=60)
     lines: Optional[list[RequestLineIn]] = Field(None, max_length=30)
     option: Optional[str] = Field(None, max_length=30)
@@ -294,7 +300,9 @@ class WaiterCallIn(_Strict):
 
 
 class ReceptionCallIn(_Strict):
-    surname: str = Field(..., max_length=60)
+    surname: Optional[str] = Field(None, max_length=60)
+    phone: Optional[str] = Field(None, max_length=25)
+    session: Optional[str] = Field(None, max_length=200)
     message: Optional[str] = Field(None, max_length=200)
     website: Optional[str] = Field(None, max_length=200)      # honeypot
 
@@ -337,12 +345,95 @@ def room_order_status(otoken: str, request: Request, response: Response, db=Depe
         return _fail(e)
 
 
+class RoomEnterIn(_Strict):
+    surname: Optional[str] = Field(None, max_length=60)
+    phone: Optional[str] = Field(None, max_length=25)
+    session: Optional[str] = Field(None, max_length=200)
+    website: Optional[str] = Field(None, max_length=200)      # honeypot
+
+
+class RoomTopupIn(_Strict):
+    session: str = Field(..., max_length=200)
+    amount_kobo: int = Field(..., ge=1, le=100_000_000_000)
+    method: str = Field("paystack", pattern="^(paystack|bank_transfer)$")
+
+
+class RoomSessionIn(_Strict):
+    session: str = Field(..., max_length=200)
+
+
+def _gate_limited(request: Request, token: str, bucket: str):
+    if (r := _limit(request, bucket, 20, 600)):
+        return r
+    if wc.rate_limited(f"stayroom:{token[:24]}", 12, 600):     # guessing surname + phone for one room
+        return _fail(hosp.HospError("RATE_LIMITED", "Too many tries. Please ask reception for help.", 429))
+    return None
+
+
+@router.post("/public/room/{token}/enter")
+def room_enter(token: str, body: RoomEnterIn, request: Request, response: Response, db=Depends(get_supabase)):
+    """ROOM-GATE-1: surname AND phone number of a checked-in booking, or a still-valid session, opens the room page."""
+    if body.website:
+        return _fail(hosp.HospError("NOT_VERIFIED", "We couldn't match those details to a guest staying in this room.", 403, "surname"))
+    if body.session and not body.surname:
+        if (r := _limit(request, "rer", 60, 60)):                 # reopening with a session guesses nothing
+            return r
+    elif (r := _gate_limited(request, token, "re")):
+        return r
+    try:
+        return _done(roomgate.enter(db, token, body.model_dump()), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/public/room/{token}/stay")
+def room_stay(token: str, body: RoomSessionIn, request: Request, response: Response, db=Depends(get_supabase)):
+    """The page after returning from Paystack: check a waiting card top-up and show the stay again."""
+    if (r := _limit(request, "rs", 60, 60)):
+        return r
+    try:
+        return _done(roomgate.settle_returning(db, token, body.session), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/public/room/{token}/topup")
+def room_topup(token: str, body: RoomTopupIn, request: Request, response: Response, db=Depends(get_supabase)):
+    if (r := _limit(request, "rtu", 10, 60)):
+        return r
+    try:
+        return _done(roomgate.add_money(db, token, body.model_dump()), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/public/room/{token}/topup/{reference}/paid")
+async def room_topup_paid(token: str, reference: str, request: Request, response: Response, session: str = Form(...), file: Optional[UploadFile] = File(None), db=Depends(get_supabase)):
+    if (r := _limit(request, "rtp", 10, 60)):
+        return r
+    data = await file.read(online.PROOF_MAX + 1) if file is not None else None
+    try:
+        return _done(roomgate.claim_topup(db, token, session, reference, data or None, file.content_type if file is not None else None), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/public/room/{token}/topup/{reference}/cancel")
+def room_topup_cancel(token: str, reference: str, body: RoomSessionIn, request: Request, response: Response, db=Depends(get_supabase)):
+    if (r := _limit(request, "rtc", 10, 60)):
+        return r
+    try:
+        return _done(roomgate.cancel_topup(db, token, body.session, reference), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
 @router.get("/public/room/{token}")
 def room_menu(token: str, request: Request, response: Response, db=Depends(get_supabase)):
     if (r := _limit(request, "rm", 60, 60)):
         return r
     try:
-        return _done(guestsvc.menu(db, token), response)
+        return _done(roomgate.front(db, token), response)                   # ROOM-GATE-1: no menu until the guest has entered
     except hosp.HospError as e:
         return _fail(e)
 

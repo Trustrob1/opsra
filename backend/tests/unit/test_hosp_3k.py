@@ -30,7 +30,7 @@ def stay(env, taken, receipts, monkeypatch):
 
 
 def body(items, surname="Eze", pay="room", **kw):
-    return {"surname": surname, "pay": pay, "lines": [{"menu_item_id": i["id"], "quantity": q} for i, q in items], **kw}
+    return {"surname": surname, "phone": "08031234567", "pay": pay, "lines": [{"menu_item_id": i["id"], "quantity": q} for i, q in items], **kw}
 
 
 def test_every_room_gets_its_own_code_and_a_rotated_code_kills_the_old_one(stay):

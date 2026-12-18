@@ -46,7 +46,7 @@ def test_a_room_order_shows_progress_too_and_only_its_own_items_count(venue):
     db, prop, guest, unit_no, rtok, ttok, soup, suya, beer, t4 = venue
     other = ro.place_table(db, ttok, {"pay": "table", "lines": lines([(suya, 1)])})
     ro.confirm(db, ORG, USER, ro.waiting(db, ORG, prop["id"])[0]["id"])             # someone else's food, same kitchen
-    placed = ro.place(db, rtok, {"surname": "Eze", "pay": "room", "lines": lines([(soup, 1)])})
+    placed = ro.place(db, rtok, {"surname": "Eze", "phone": "08031234567", "pay": "room", "lines": lines([(soup, 1)])})
     ro.confirm(db, ORG, USER, next(w["id"] for w in ro.waiting(db, ORG, prop["id"])))
     assert ro.status(db, placed["token"])["progress"] == "received"
     theirs = {str(i) for i in next(o for o in db.t["hotel_guest_orders"] if o["source"] == "room")["pos_line_ids"]}
@@ -80,9 +80,9 @@ def test_a_guest_can_ask_reception_to_get_in_touch_and_must_be_the_guest(venue):
     with pytest.raises(hosp.HospError) as e:
         gc.call_reception(db, rtok, {"surname": "Obi"})
     assert e.value.status == 403
-    assert gc.call_reception(db, rtok, {"surname": "Eze", "message": "The key card stopped working"})["already"] is False
-    assert gc.call_reception(db, rtok, {"surname": "Eze"})["already"] is False
-    assert gc.call_reception(db, rtok, {"surname": "Eze"})["already"] is True        # two open calls from one room is plenty
+    assert gc.call_reception(db, rtok, {"surname": "Eze", "phone": "08031234567", "message": "The key card stopped working"})["already"] is False
+    assert gc.call_reception(db, rtok, {"surname": "Eze", "phone": "08031234567"})["already"] is False
+    assert gc.call_reception(db, rtok, {"surname": "Eze", "phone": "08031234567"})["already"] is True        # two open calls from one room is plenty
     calls = gc.list_calls(db, ORG, prop["id"], "reception")
     assert len(calls) == 2 and calls[0]["where"] == f"Room {unit_no}" and calls[0]["message"] == "The key card stopped working"
     assert gc.list_calls(db, ORG, prop["id"], "restaurant") == []

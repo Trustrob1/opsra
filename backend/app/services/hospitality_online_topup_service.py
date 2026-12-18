@@ -28,6 +28,11 @@ def _context(db, token: str) -> tuple:
 
 def add_money(db, token: str, body: dict) -> dict:
     r, org_id, st = _context(db, token)
+    return add_money_for(db, r, org_id, st, f"{o.public_base()}/stay/manage/{token}?topup=1", body)
+
+
+def add_money_for(db, r: dict, org_id: str, st: dict, return_url: str, body: dict) -> dict:
+    """Start a top-up for this stay. The booking page and the room page (ROOM-GATE-1) both come here."""
     if not st.get("online_topup"):
         raise o._err(422, "TOPUP_OFF", "This property does not take spending money online. Please ask at reception.")
     if r.get("status") not in ("confirmed", "checked_in"):
@@ -59,7 +64,7 @@ def add_money(db, token: str, body: dict) -> dict:
         if not o._secret(db, org_id):
             raise o._err(422, "PAYMENT_UNAVAILABLE", "Online payment is not available right now. Please contact the property.")
         ref, expires = f"hotel_{uuid.uuid4().hex[:20]}", now + timedelta(minutes=CARD_MINUTES)
-        pay_url = o._init_paystack(db, org_id, r, "topup", amount, ref, f"{o.public_base()}/stay/manage/{token}?topup=1")
+        pay_url = o._init_paystack(db, org_id, r, "topup", amount, ref, return_url)
     row = {"org_id": org_id, "property_id": str(r["property_id"]), "reservation_id": r["id"], "kind": "topup", "amount_kobo": amount, "status": "pending",
            "hold_expires_at": o._iso(expires), "created_at": rs._now(), "updated_at": rs._now(), "reference": ref, "pay_url": pay_url, "method": method}
     if acct:
@@ -73,8 +78,13 @@ def add_money(db, token: str, body: dict) -> dict:
 
 
 def claim_topup(db, token: str, reference: str, data: Optional[bytes] = None, mime: Optional[str] = None) -> dict:
-    """The guest says they sent the transfer. The desk is told; nothing is released if it is never confirmed."""
     r, org_id, _ = _context(db, token)
+    claim_for(db, r, org_id, reference, data, mime)
+    return o.view(db, token)
+
+
+def claim_for(db, r: dict, org_id: str, reference: str, data: Optional[bytes] = None, mime: Optional[str] = None) -> None:
+    """The guest says they sent the transfer. The desk is told; nothing is released if it is never confirmed."""
     p = next((x for x in o._topup_rows(db, org_id, r["id"]) if x.get("reference") == str(reference or "")), None)
     if not p or p.get("method") != "bank_transfer":
         raise o._err(409, "NOT_BANK_TRANSFER", "That top-up is not waiting for a bank transfer.")
@@ -94,14 +104,17 @@ def claim_topup(db, token: str, reference: str, data: Optional[bytes] = None, mi
         rs._event(db, org_id, r["id"], "online_topup_claimed", None, {"amount_kobo": o._int(p["amount_kobo"]), "has_proof": bool(proof)})
         o._tell_manager(db, org_id, f"{r.get('guest_name')} says they sent {folio._money(o._int(p['amount_kobo']))} as spending money by transfer (code {p['reference']}). Check your bank, then confirm it.",
                         r["id"], "hotel_bank_transfer", "Top-up transfer to confirm")
-    return o.view(db, token)
 
 
 def cancel_topup(db, token: str, reference: str) -> dict:
-    """The guest changes their mind about a top-up that is still waiting."""
     r, org_id, _ = _context(db, token)
+    cancel_for(db, r, org_id, reference)
+    return o.view(db, token)
+
+
+def cancel_for(db, r: dict, org_id: str, reference: str) -> None:
+    """The guest changes their mind about a top-up that is still waiting."""
     p = next((x for x in o._topup_rows(db, org_id, r["id"]) if x.get("reference") == str(reference or "")), None)
     if not p or p["status"] != "pending" or p.get("guest_paid_at"):
         raise o._err(409, "NOT_PENDING", "That top-up cannot be cancelled. If you already sent the money, please tell reception.")
     db.table("hotel_online_payments").update({"status": "cancelled", "updated_at": rs._now()}).eq("id", p["id"]).eq("status", "pending").execute()
-    return o.view(db, token)

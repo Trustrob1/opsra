@@ -63,3 +63,15 @@ export const claimStayTopupPaid = (token, reference, file) => {
   return pub.post(`/api/v1/public/stay/manage/${token}/topup/${encodeURIComponent(reference)}/paid`, fd).then(unwrap)
 }
 export const cancelStayTopup = (token, reference) => pub.post(`/api/v1/public/stay/manage/${token}/topup/${encodeURIComponent(reference)}/cancel`).then(unwrap)
+
+// ROOM-GATE-1 - the room QR code: surname + phone (or a session) opens the guest's page; spending money from the room page
+export const enterRoom        = (token, body) => pub.post(`/api/v1/public/room/${token}/enter`, body).then(unwrap)
+export const roomStayAgain    = (token, session) => pub.post(`/api/v1/public/room/${token}/stay`, { session }).then(unwrap)
+export const addRoomMoney     = (token, session, body) => pub.post(`/api/v1/public/room/${token}/topup`, { session, ...body }).then(unwrap)
+export const claimRoomTopupPaid = (token, session, reference, file) => {
+  const fd = new FormData()
+  fd.append('session', session)
+  if (file) fd.append('file', file)
+  return pub.post(`/api/v1/public/room/${token}/topup/${encodeURIComponent(reference)}/paid`, fd).then(unwrap)
+}
+export const cancelRoomTopup  = (token, session, reference) => pub.post(`/api/v1/public/room/${token}/topup/${encodeURIComponent(reference)}/cancel`, { session }).then(unwrap)

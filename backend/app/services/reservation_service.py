@@ -781,6 +781,11 @@ def check_in(db, org_id: str, user_id: Optional[str], reservation_id: Any, body:
         patch.update({"guest_id_type": id_type, "guest_id_number": id_number})
     db.table("reservations").update(patch).eq("org_id", org_id).eq("id", r["id"]).execute()
     _event(db, org_id, r["id"], "checked_in", user_id, {"unit_id": r["unit_id"], **({"override": override} if override else {})})
+    try:                                       # ROOM-GATE-1: the guest's room link by email; a failure never stops a check-in
+        from app.services import hospitality_roomgate_service as _gate
+        _gate.send_at_checkin(db, org_id, {**r, **patch})
+    except Exception:
+        pass
     return {**r, **patch}
 
 

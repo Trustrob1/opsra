@@ -93,15 +93,66 @@ def _room(db, token: str) -> tuple:
     return u[0], org_id, hosp._property(db, org_id, u[0]["property_id"])
 
 
-def _stay(db, org_id: str, unit: dict, surname: Any) -> dict:
-    """The checked-in booking for this room, if the surname matches the booking. Never says which part was wrong."""
+SESSION_HOURS = 24          # a verified guest stays signed in on their phone for a day, and only while the booking is checked in
+
+
+def _digits(v: Any) -> str:
+    d = re.sub(r"\D", "", str(v or ""))
+    return d[-10:] if len(d) >= 7 else ""
+
+
+def _sig(payload: str) -> str:
+    import base64
+    import hmac
+    from app.config import settings
+    mac = hmac.new(str(settings.SECRET_KEY).encode("utf-8"), f"roomgate:{payload}".encode("utf-8"), hashlib.sha256).digest()
+    return base64.urlsafe_b64encode(mac).decode().rstrip("=")
+
+
+def make_session(res: dict, unit: dict) -> str:
+    import time
+    payload = f"{res['id']}.{unit['id']}.{int(time.time()) + SESSION_HOURS * 3600}"
+    return f"{payload}.{_sig(payload)}"
+
+
+def _from_session(db, org_id: str, unit: dict, session: Any) -> Optional[dict]:
+    """ROOM-GATE-1: the booking a signed session belongs to, only while it is still checked in to THIS room."""
+    import hmac
+    import time
+    parts = str(session or "").split(".")
+    if len(parts) != 4:
+        return None
+    payload = ".".join(parts[:3])
+    if not hmac.compare_digest(_sig(payload), parts[3]):
+        return None
+    try:
+        if int(parts[2]) < time.time() or str(parts[1]) != str(unit["id"]):
+            return None
+    except ValueError:
+        return None
+    rows = rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("id", parts[0]).execute())
+    r = rows[0] if rows else None
+    if not r or r.get("status") != "checked_in" or str(r.get("unit_id")) != str(unit["id"]):
+        return None
+    return r
+
+
+def _stay(db, org_id: str, unit: dict, surname: Any, phone: Any = None, session: Any = None, strict: bool = False) -> dict:
+    """The checked-in booking for this room. From the room QR code (strict) the guest needs a signed session, or the surname AND the phone number on the
+    booking. The restaurant table page still takes a surname only. Never says which part was wrong."""
+    if session:
+        r = _from_session(db, org_id, unit, session)
+        if r:
+            return r
+        raise hosp.HospError("SESSION_ENDED", "Please enter your details again to continue.", 403, "session")
     s = _norm(surname)
-    deny = hosp.HospError("NOT_VERIFIED", "We couldn't match that name to a guest staying in this room. Please check the surname on your booking.", 403, "surname")
-    if len(s) < 2:
+    p = _digits(phone)
+    deny = hosp.HospError("NOT_VERIFIED", "We couldn't match those details to a guest staying in this room. Please check the surname and phone number on your booking.", 403, "surname")
+    if len(s) < 2 or (strict and not p):
         raise deny
     for r in rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("unit_id", str(unit["id"])).eq("status", "checked_in").execute()):
         words = [_norm(w) for w in str(r.get("guest_name") or "").split()]
-        if s in [w for w in words if len(w) >= 2]:
+        if s in [w for w in words if len(w) >= 2] and (not strict or p == _digits(r.get("guest_phone"))):
             return r
     raise deny
 
@@ -140,7 +191,7 @@ def _clean(db, org_id: str, prop: dict, raw: Any, outlets: tuple = ("room_servic
 
 def place(db, token: str, body: dict) -> dict:
     unit, org_id, prop = _room(db, token)
-    res = _stay(db, org_id, unit, body.get("surname"))
+    res = _stay(db, org_id, unit, body.get("surname"), body.get("phone"), body.get("session"), strict=True)
     choice = body.get("pay")
     if choice not in ("room", "paystack"):
         raise hosp._bad("Choose to charge it to your room or pay now.", "pay")

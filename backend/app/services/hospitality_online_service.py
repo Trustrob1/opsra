@@ -155,7 +155,7 @@ def _group_settings_view(st: dict) -> dict:
     return {"multi_room": bool(st.get("online_multi_room")), "max_rooms": max(2, min(_int(st.get("online_max_rooms")) or 5, 20)),
             "each_guest_pays": bool(st.get("online_each_guest_pays")), "group_hold_hours": max(1, min(_int(st.get("online_group_hold_hours")) or 48, 168)),
             "guest_remove_room": st.get("online_guest_remove_room") is not False,
-            "topup": bool(st.get("online_topup")), "topup_min_kobo": max(10000, _int(st.get("online_topup_min_kobo")) or 500000),
+            "room_link": st.get("online_send_room_link") is not False, "topup": bool(st.get("online_topup")), "topup_min_kobo": max(10000, _int(st.get("online_topup_min_kobo")) or 500000),
             "topup_max_kobo": _int(st.get("online_topup_max_kobo")) or None, "topup_quick": [q for q in (st.get("online_topup_quick") or [2000000, 5000000, 10000000]) if isinstance(q, int)][:4]}
 
 
@@ -164,6 +164,8 @@ def _clean_group_settings(body: dict) -> dict:
     for key, col in (("multi_room", "online_multi_room"), ("each_guest_pays", "online_each_guest_pays"), ("guest_remove_room", "online_guest_remove_room")):
         if body.get(key) is not None:
             out[col] = bool(body[key])
+    if body.get("room_link") is not None:
+        out["online_send_room_link"] = bool(body["room_link"])
     if body.get("topup") is not None:
         out["online_topup"] = bool(body["topup"])
     if body.get("topup_min_kobo") is not None:

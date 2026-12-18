@@ -32,9 +32,10 @@ export default function OnlineBooking({ property, canManage }) {
   const [brandColor, setBrandColor] = useState('')
   const [bank, setBank] = useState({ on: false, mins: 240, opts: 'both', acct: '' })
   const [grp, setGrp] = useState({ on: false, max: 5, each: false, hours: 48, drop: true })      // ONLINE-GROUP-1
+  const [roomLink, setRoomLink] = useState(true)                                              // ROOM-GATE-1
   const [tu, setTu] = useState({ on: false, min: '5000', max: '', q: ['20000', '50000', '100000'] })      // ONLINE-TOPUP-1 (naira in the boxes, kobo on the wire)
 
-  const fill = (o) => { setOn(o); setGrp({ on: !!o.multi_room, max: o.max_rooms || 5, each: !!o.each_guest_pays, hours: o.group_hold_hours || 48, drop: o.guest_remove_room !== false }); setTu({ on: !!o.topup, min: String((o.topup_min_kobo || 500000) / 100), max: o.topup_max_kobo ? String(o.topup_max_kobo / 100) : '', q: (o.topup_quick || [2000000, 5000000, 10000000]).map((k) => String(k / 100)) }); setBank({ on: !!o.bank_transfer, mins: o.bank_hold_minutes || 240, opts: o.bank_pay_options || 'both', acct: o.bank_account_id || '' }); setSlug(o.slug || o.suggested_slug || ''); setDesc(o.description || ''); setMins(o.hold_minutes || 30) }
+  const fill = (o) => { setOn(o); setGrp({ on: !!o.multi_room, max: o.max_rooms || 5, each: !!o.each_guest_pays, hours: o.group_hold_hours || 48, drop: o.guest_remove_room !== false }); setRoomLink(o.room_link !== false); setTu({ on: !!o.topup, min: String((o.topup_min_kobo || 500000) / 100), max: o.topup_max_kobo ? String(o.topup_max_kobo / 100) : '', q: (o.topup_quick || [2000000, 5000000, 10000000]).map((k) => String(k / 100)) }); setBank({ on: !!o.bank_transfer, mins: o.bank_hold_minutes || 240, opts: o.bank_pay_options || 'both', acct: o.bank_account_id || '' }); setSlug(o.slug || o.suggested_slug || ''); setDesc(o.description || ''); setMins(o.hold_minutes || 30) }
   const load = useCallback(() => {
     getOnline(property.id).then(fill).catch((e) => setErr(hospError(e)))
     getWaitlist(property.id).then(setWaiting).catch(() => setWaiting([]))
@@ -160,6 +161,15 @@ export default function OnlineBooking({ property, canManage }) {
             </label>
           </div>)}
         {canManage && <div style={{ marginTop: 14 }}><button type="button" disabled={busy} onClick={() => save({ multi_room: grp.on, max_rooms: Number(grp.max) || 5, each_guest_pays: grp.each, group_hold_hours: Number(grp.hours) || 48, guest_remove_room: grp.drop }, 'Several-room settings saved.')} style={{ ...btnP, ...disabled(busy) }}>{busy ? 'Saving…' : 'Save'}</button></div>}
+      </div>
+
+      <div style={{ ...card, ...gap }}>
+        <div style={{ fontWeight: 800, fontSize: 16, color: ds.dark }}>Room page link</div>
+        <div style={{ color: ds.gray, fontSize: 14, margin: '4px 0 10px' }}>When you check a guest in, they get an email with the link to their room page (food, services, call reception, add money). It asks for their surname and the phone number on the booking, and only works while they are checked in.</div>
+        <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 15 }}>
+          <input type="checkbox" checked={roomLink} disabled={!canManage} onChange={(e) => setRoomLink(e.target.checked)} />Email the room link at check-in
+        </label>
+        {canManage && <div style={{ marginTop: 14 }}><button type="button" disabled={busy} onClick={() => save({ room_link: roomLink }, 'Room link setting saved.')} style={{ ...btnP, ...disabled(busy) }}>{busy ? 'Saving…' : 'Save'}</button></div>}
       </div>
 
       <div style={{ ...card, ...gap }}>

@@ -18,7 +18,7 @@ const ghost = { minHeight: 44, padding: '0 16px', borderRadius: ds.radius.md, bo
 const field = { height: 48, border: `1.5px solid ${C.border}`, borderRadius: ds.radius.md, padding: '0 12px', fontSize: 16, fontFamily: font, color: C.dark, background: '#fff', width: '100%', boxSizing: 'border-box' }
 const note = (kind) => ({ borderRadius: 10, padding: '10px 14px', marginTop: 10, fontSize: 14, background: kind === 'err' ? C.redBg : kind === 'ok' ? C.greenBg : C.amberBg, color: kind === 'err' ? C.red : kind === 'ok' ? C.green : C.amber })
 
-function Waiting({ token, item, onBooking, setErr }) {
+function Waiting({ token, item, onBooking, setErr, api }) {
   const [busy, setBusy] = useState(false)
   const [shot, setShot] = useState(null)
   const bank = item.method === 'bank_transfer' ? item : null
@@ -40,15 +40,16 @@ function Waiting({ token, item, onBooking, setErr }) {
         </div>)}
       {bank?.claimed && <div style={note('ok')}>Thank you. The hotel is checking your transfer and we will email you once it is on your stay.</div>}
       <div style={{ marginTop: 10, display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-        {bank && !bank.claimed && <button type="button" disabled={busy} style={solid(busy)} onClick={() => run(() => claimStayTopupPaid(token, item.reference, shot).then(() => getStayBooking(token)))}>{busy ? 'One moment…' : 'I have paid'}</button>}
+        {bank && !bank.claimed && <button type="button" disabled={busy} style={solid(busy)} onClick={() => run(() => (api ? api.claim(item.reference, shot) : claimStayTopupPaid(token, item.reference, shot).then(() => getStayBooking(token))))}>{busy ? 'One moment…' : 'I have paid'}</button>}
         {!bank && item.pay_url && <a href={item.pay_url} style={{ ...solid(false), display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }}>Pay {naira(item.amount_kobo)} by card</a>}
-        {!bank?.claimed && <button type="button" disabled={busy} style={ghost} onClick={() => run(() => cancelStayTopup(token, item.reference))}>Cancel this top-up</button>}
+        {!bank?.claimed && <button type="button" disabled={busy} style={ghost} onClick={() => run(() => (api ? api.cancel(item.reference) : cancelStayTopup(token, item.reference)))}>Cancel this top-up</button>}
       </div>
     </div>
   )
 }
 
-export default function StayTopup({ token, topup, onBooking }) {
+/** `api` (optional) lets the room page use the same card with its own session: { add(body), claim(reference, file), cancel(reference) }. */
+export default function StayTopup({ token, topup, onBooking, api }) {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
   const [method, setMethod] = useState('paystack')
@@ -63,9 +64,9 @@ export default function StayTopup({ token, topup, onBooking }) {
     if (bad) { setErr(bad); return }
     setBusy(true); setErr(null)
     try {
-      const out = await addStayMoney(token, { amount_kobo: kobo, method })
+      const out = await (api ? api.add({ amount_kobo: kobo, method }) : addStayMoney(token, { amount_kobo: kobo, method }))
       if (out.pay_url) { window.location.href = out.pay_url; return }
-      onBooking(await getStayBooking(token)); setOpen(false); setText('')
+      onBooking(api ? out : await getStayBooking(token)); setOpen(false); setText('')
     } catch (x) { setErr(stayError(x)) } finally { setBusy(false) }
   }
   return (
@@ -98,7 +99,7 @@ export default function StayTopup({ token, topup, onBooking }) {
             <button type="button" style={ghost} onClick={() => { setOpen(false); setErr(null) }}>Not now</button>
           </div>
         </div>)}
-      {waiting.map((w) => <Waiting key={w.reference} token={token} item={w} onBooking={onBooking} setErr={setErr} />)}
+      {waiting.map((w) => <Waiting key={w.reference} token={token} item={w} onBooking={onBooking} setErr={setErr} api={api} />)}
     </div>
   )
 }

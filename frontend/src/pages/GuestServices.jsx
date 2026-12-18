@@ -14,6 +14,7 @@ const chip = (on) => ({ padding: '10px 14px', minHeight: 44, borderRadius: 999, 
 
 const getSurname = () => { try { return sessionStorage.getItem('rs_surname') || '' } catch { return '' } }
 const keepSurname = (v) => { try { sessionStorage.setItem('rs_surname', v) } catch { /* private mode */ } }
+const getSession = () => { try { return sessionStorage.getItem('rs_session') || '' } catch { return '' } }      // ROOM-GATE-1: set by the room page once the guest has entered
 
 function Title({ a, b }) {
   return <div style={{ fontSize: 28, lineHeight: 1.05, margin: '6px 0 6px' }}><span style={{ fontWeight: 300 }}>{a} </span><span style={{ fontWeight: 900 }}>{b}</span></div>
@@ -31,10 +32,11 @@ function Bar({ label, right, onClick, enabled }) {
 
 /** The part every form shares: surname, honeypot, error. */
 function Who({ surname, setSurname, website, setWebsite, err }) {
+  const entered = !!getSession()
   return (
-    <div style={card}>
-      <label htmlFor="gs-sur" style={{ fontWeight: 700, display: 'block' }}>Your surname (as on your booking)</label>
-      <input id="gs-sur" style={input} autoComplete="family-name" value={surname} onChange={(e) => { setSurname(e.target.value); keepSurname(e.target.value) }} />
+    <div style={entered && !err ? { position: 'relative' } : card}>
+      {!entered && <label htmlFor="gs-sur" style={{ fontWeight: 700, display: 'block' }}>Your surname (as on your booking)</label>}
+      {!entered && <input id="gs-sur" style={input} autoComplete="family-name" value={surname} onChange={(e) => { setSurname(e.target.value); keepSurname(e.target.value) }} />}
       <input tabIndex={-1} autoComplete="off" aria-hidden="true" style={{ position: 'absolute', left: '-9999px', height: 0, width: 0, opacity: 0 }} value={website} onChange={(e) => setWebsite(e.target.value)} name="website" />
       {err && <div role="alert" style={{ color: RED, marginTop: 10 }}>{err}</div>}
     </div>
@@ -49,7 +51,7 @@ function useForm(code, onSent) {
   const send = async (body) => {
     setBusy(true); setErr('')
     try {
-      const r = await placeGuestRequest(code, { surname: surname.trim(), website, ...body })
+      const r = await placeGuestRequest(code, { surname: surname.trim(), session: getSession() || undefined, website, ...body })
       if (r.token) { window.location.assign(`/room/request/${r.token}`); return }
       onSent(r)
     } catch (e) { setErr(stayError(e)) } finally { setBusy(false) }
@@ -233,7 +235,7 @@ export function ReceptionView({ code, menu, onBack }) {
   const ready = !busy && surname.trim().length >= 2
   const send = async () => {
     setBusy(true); setErr('')
-    try { await callReception(code, { surname: surname.trim(), message: message.trim() || null, website }); setSent(true) } catch (e) { setErr(stayError(e)) } finally { setBusy(false) }
+    try { await callReception(code, { surname: surname.trim(), session: getSession() || undefined, message: message.trim() || null, website }); setSent(true) } catch (e) { setErr(stayError(e)) } finally { setBusy(false) }
   }
   return (
     <div style={page}><div style={shell}>

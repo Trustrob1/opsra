@@ -1,13 +1,15 @@
 /**
  * frontend/src/pages/RoomOrderPage.jsx
  * HOSP-3k / HOSP-9a / HOSP-9b - a guest scans the QR code in their room. The home screen offers food and drinks, any hotel services switched on
- * (laundry, car wash, ...), housekeeping and problem reports. No login: the code names the room, the surname proves the guest.
+ * (laundry, car wash, ...), housekeeping and problem reports. No login: the code names the room, and (ROOM-GATE-1) the surname AND phone number
+ * of the guest checked in to it open the page. After check-out the code only shows the hotel, a way to book again and a way to call.
  * Food lives in GuestMenu (shared with the restaurant table page); the other forms live in GuestServices.
  */
 import { useEffect, useState } from 'react'
 import GuestMenu, { OrderTrack, ui } from './GuestMenu'
 import { ServiceForm, HousekeepingForm, ProblemForm, RequestTrack, ReceptionView, InfoView } from './GuestServices'
-import { getRoomMenu, placeRoomOrder, stayError } from '../services/stay.service'
+import StayTopup from './StayTopup'
+import { getRoomMenu, placeRoomOrder, enterRoom, roomStayAgain, addRoomMoney, claimRoomTopupPaid, cancelRoomTopup, stayError } from '../services/stay.service'
 
 const { NAVY, GREY, LINE, page, shell, card, naira } = ui
 
@@ -37,19 +39,87 @@ function Tile({ kind, title, hint, onClick }) {
 
 const hintFor = (s) => (s.price_mode === 'flat' ? naira(s.flat_price_kobo) : s.price_mode === 'per_item' ? `From ${naira(Math.min(...s.items.map((i) => i.price_kobo)))}` : 'Price on request')
 
+const getSession = () => { try { return sessionStorage.getItem('rs_session') || '' } catch { return '' } }
+const keep = (session, surname) => { try { sessionStorage.setItem('rs_session', session); if (surname) sessionStorage.setItem('rs_surname', surname) } catch { /* private mode */ } }
+const forget = () => { try { sessionStorage.removeItem('rs_session') } catch { /* private mode */ } }
+const field = { width: '100%', boxSizing: 'border-box', height: 48, border: `1.5px solid ${LINE}`, borderRadius: 12, padding: '0 12px', fontSize: 16, fontFamily: 'inherit', color: NAVY, background: '#fff' }
+const solidBtn = (off) => ({ width: '100%', minHeight: 50, borderRadius: 14, border: 0, background: off ? '#A9B8D6' : '#1E4FD8', color: '#fff', fontWeight: 800, fontSize: 16, cursor: off ? 'not-allowed' : 'pointer', fontFamily: 'inherit' })
+
+/** The door: what anyone can see, and where a guest types their surname and phone number. */
+function Gate({ front, onEnter, ended }) {
+  const p = front.property || {}
+  const [surname, setSurname] = useState('')
+  const [phone, setPhone] = useState('')
+  const [website, setWebsite] = useState('')
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  const ready = !busy && surname.trim().length >= 2 && phone.replace(/\D/g, '').length >= 7
+  const go = async () => {
+    setBusy(true); setErr('')
+    try { await onEnter({ surname: surname.trim(), phone: phone.trim(), website }) } catch (e) { setErr(stayError(e)) } finally { setBusy(false) }
+  }
+  return (
+    <div style={page}><div style={shell}>
+      <div style={{ fontSize: 13, color: GREY }}>{p.name}</div>
+      <div style={{ fontSize: 30, lineHeight: 1.05, margin: '6px 0 4px' }}><span style={{ fontWeight: 300 }}>Welcome to</span><br /><span style={{ fontWeight: 800 }}>your room</span></div>
+      <p style={{ color: GREY, margin: '0 0 14px' }}>{ended ? 'Your stay session has ended.' : 'Enter the surname and phone number on your booking to order food, ask for services or add money to your stay.'}</p>
+      <div style={card}>
+        <label htmlFor="rg-sur" style={{ fontWeight: 700, display: 'block' }}>Surname</label>
+        <input id="rg-sur" style={field} autoComplete="family-name" value={surname} onChange={(e) => setSurname(e.target.value)} />
+        <label htmlFor="rg-ph" style={{ fontWeight: 700, display: 'block', marginTop: 12 }}>Phone number on your booking</label>
+        <input id="rg-ph" style={field} autoComplete="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+        <input tabIndex={-1} autoComplete="off" aria-hidden="true" style={{ position: 'absolute', left: '-9999px', height: 0, width: 0, opacity: 0 }} value={website} onChange={(e) => setWebsite(e.target.value)} name="website" />
+        {err && <div role="alert" style={{ color: '#B42318', marginTop: 10 }}>{err}</div>}
+        <div style={{ marginTop: 14 }}><button type="button" disabled={!ready} style={solidBtn(!ready)} onClick={go}>{busy ? 'One moment…' : 'Open my room page'}</button></div>
+      </div>
+      <div style={{ ...card, marginTop: 12 }}>
+        <div style={{ fontWeight: 700, marginBottom: 8 }}>Not staying with us now?</div>
+        <div style={{ display: 'grid', gap: 8 }}>
+          {p.book_url && <a href={p.book_url} style={{ ...solidBtn(false), display: 'flex', alignItems: 'center', justifyContent: 'center', textDecoration: 'none' }}>Book another stay</a>}
+          {p.phone && <a href={`tel:${String(p.phone).replace(/[^\d+]/g, '')}`} style={{ minHeight: 46, display: 'flex', alignItems: 'center', justifyContent: 'center', border: `1.5px solid ${LINE}`, borderRadius: 14, color: NAVY, fontWeight: 700, textDecoration: 'none' }}>Call {p.phone}</a>}
+          {p.address && <div style={{ color: GREY, fontSize: 14 }}>{p.name}, {p.address}</div>}
+        </div>
+      </div>
+    </div></div>
+  )
+}
+
 export default function RoomOrderPage({ code, orderToken, requestToken }) {
-  const [menu, setMenu] = useState(null)
+  const [front, setFront] = useState(null)
+  const [menu, setMenu] = useState(null)          // set once the guest has entered: the menu, the services and `stay` (name, room, bill, spending money)
   const [fatal, setFatal] = useState('')
+  const [ended, setEnded] = useState(false)
   const [view, setView] = useState('home')
   useEffect(() => { document.title = 'Your room' }, [])
-  useEffect(() => { if (code) getRoomMenu(code).then(setMenu).catch((e) => setFatal(stayError(e, 'This code is not working. Please ask reception for help.'))) }, [code])
+  useEffect(() => {
+    if (!code) return
+    let live = true
+    const returning = new URLSearchParams(window.location.search).get('topup') === '1'
+    getRoomMenu(code).then(async (f) => {
+      if (!live) return
+      setFront(f)
+      const ses = getSession()
+      if (!ses) return
+      try {
+        if (returning) await roomStayAgain(code, ses)         // back from Paystack: check the card top-up first
+        const m = await enterRoom(code, { session: ses })
+        if (live) { keep(m.stay.session); setMenu(m) }
+      } catch { forget(); if (live) setEnded(true) }
+    }).catch((e) => { if (live) setFatal(stayError(e, 'This code is not working. Please ask reception for help.')) })
+    return () => { live = false }
+  }, [code])
   if (requestToken) return <RequestTrack token={requestToken} />
   if (orderToken) return <div style={page}><div style={shell}><OrderTrack orderToken={orderToken} /></div></div>
   if (fatal) return <div style={page}><div style={shell}><div style={card} role="alert">{fatal}</div></div></div>
-  if (!menu) return <div style={page}><div style={shell}>Loading…</div></div>
+  if (!front) return <div style={page}><div style={shell}>Loading…</div></div>
+  if (!menu) return <Gate front={front} ended={ended} onEnter={async (body) => { const m = await enterRoom(code, body); keep(m.stay.session, body.surname); setEnded(false); setMenu(m) }} />
+  const ses = menu.stay.session
   const home = () => setView('home')
   const hasFood = (menu.items || []).length > 0
-  if (view === 'food') return <GuestMenu mode="room" menu={menu} onPlace={(body) => placeRoomOrder(code, body)} onHome={home} />
+  const stay = menu.stay
+  const topupApi = { add: (body) => addRoomMoney(code, ses, body), claim: (ref, file) => claimRoomTopupPaid(code, ses, ref, file), cancel: (ref) => cancelRoomTopup(code, ses, ref) }
+  const refreshed = (x) => { if (x && x.stay) setMenu((m) => ({ ...m, stay: x.stay })) }
+  if (view === 'food') return <GuestMenu mode="room" menu={menu} onPlace={(body) => placeRoomOrder(code, { ...body, session: ses })} onHome={home} />
   if (view === 'hk') return <HousekeepingForm code={code} menu={menu} onBack={home} />
   if (view === 'problem') return <ProblemForm code={code} menu={menu} onBack={home} />
   if (view === 'reception') return <ReceptionView code={code} menu={menu} onBack={home} />
@@ -59,8 +129,13 @@ export default function RoomOrderPage({ code, orderToken, requestToken }) {
   return (
     <div style={page}><div style={shell}>
       <div style={{ fontSize: 13, color: GREY }}>{menu.property}</div>
-      <div style={{ fontSize: 30, lineHeight: 1.05, margin: '6px 0 4px' }}><span style={{ fontWeight: 300 }}>Welcome</span><br /><span style={{ fontWeight: 800 }}>to your room</span></div>
-      <p style={{ color: GREY, margin: '0 0 16px' }}>What can we bring or do for you?</p>
+      <div style={{ fontSize: 30, lineHeight: 1.05, margin: '6px 0 4px' }}><span style={{ fontWeight: 300 }}>Room {stay.room}</span><br /><span style={{ fontWeight: 800 }}>{stay.guest_name}</span></div>
+      <p style={{ color: GREY, margin: '0 0 12px' }}>What can we bring or do for you?</p>
+      <div style={{ ...card, display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
+        <div><div style={{ fontSize: 12, color: GREY, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase' }}>Your bill so far</div><div style={{ fontWeight: 800, fontSize: 18 }}>{naira(stay.bill.charges_kobo)}</div></div>
+        <div><div style={{ fontSize: 12, color: GREY, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase' }}>{stay.bill.balance_kobo > 0 ? 'Still to pay' : 'Spending balance'}</div><div style={{ fontWeight: 800, fontSize: 18 }}>{naira(stay.bill.balance_kobo > 0 ? stay.bill.balance_kobo : stay.bill.credit_kobo)}</div></div>
+      </div>
+      <StayTopup token={code} topup={stay.topup} onBooking={refreshed} api={topupApi} />
       {hasFood && (
         <button type="button" onClick={() => setView('food')} style={{ width: '100%', background: NAVY, color: '#fff', border: 0, borderRadius: 18, padding: 16, display: 'flex', alignItems: 'center', gap: 14, textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit', marginBottom: 12 }}>
           <span style={{ width: 44, height: 44, borderRadius: 14, background: 'rgba(255,255,255,.14)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{ICONS.food}</span>
@@ -75,7 +150,7 @@ export default function RoomOrderPage({ code, orderToken, requestToken }) {
         <Tile kind="reception" title="Call reception" hint={menu.info?.reception_phone ? 'Call or leave a message' : 'Ask them to get in touch'} onClick={() => setView('reception')} />
         {menu.info && Object.keys(menu.info).length > 0 && <Tile kind="info" title="Hotel info" hint="Wifi, check-out, more" onClick={() => setView('info')} />}
       </div>
-      <p style={{ color: GREY, fontSize: 12, textAlign: 'center', marginTop: 18 }}>The team confirms every request. You will only ever be asked for your surname.</p>
+      <p style={{ color: GREY, fontSize: 12, textAlign: 'center', marginTop: 18 }}>The team confirms every request. This page works while you are checked in.</p>
     </div></div>
   )
 }

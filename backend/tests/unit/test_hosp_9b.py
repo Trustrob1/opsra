@@ -29,7 +29,7 @@ def stay(env, taken, receipts, monkeypatch):
 
 
 def ask(db, tok, **kw):
-    return gs.place(db, tok, {"surname": "Eze", **kw})
+    return gs.place(db, tok, {"surname": "Eze", "phone": "08031234567", **kw})
 
 
 # ---------------------------------------------------------------- the manager's list
