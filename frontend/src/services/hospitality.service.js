@@ -205,6 +205,11 @@ export async function downloadHotelReport(id, start, end) {
 // ── HOSP-3: online booking (staff settings) and the public booking page (no login) ──
 export const getOnline      = (id) => api.get(`/api/v1/hospitality/properties/${id}/online`).then(d)
 export const saveOnline     = (id, body) => api.patch(`/api/v1/hospitality/properties/${id}/online`, body).then(d)
+// HOSP-BANK-1 - guest bank transfers waiting for the desk (confirm, reject, see the receipt photo)
+export const getBankPayments    = (id) => api.get(`/api/v1/hospitality/properties/${id}/online/bank-payments`).then(d)
+export const confirmBankPayment = (paymentId) => api.post(`/api/v1/hospitality/online/bank-payments/${paymentId}/confirm`).then(d)
+export const rejectBankPayment  = (paymentId, reason) => api.post(`/api/v1/hospitality/online/bank-payments/${paymentId}/reject`, { reason }).then(d)
+export const getBankProof       = (paymentId) => api.get(`/api/v1/hospitality/online/bank-payments/${paymentId}/proof`).then(d)
 export const getWaitlist    = (id) => api.get(`/api/v1/hospitality/properties/${id}/waitlist`).then(d)
 
 // ── HOSP-3f: photos and a YouTube/Vimeo link for the property and each room type ──

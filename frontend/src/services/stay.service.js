@@ -17,6 +17,12 @@ export const searchStay     = (slug, p) => pub.get(`/api/v1/public/stay/${encode
 export const holdStay       = (slug, body) => pub.post(`/api/v1/public/stay/${encodeURIComponent(slug)}/hold`, body).then(unwrap)
 export const joinStayWaitlist = (slug, body) => pub.post(`/api/v1/public/stay/${encodeURIComponent(slug)}/waitlist`, body).then(unwrap)
 export const getStayBooking = (token) => pub.get(`/api/v1/public/stay/manage/${token}`).then(unwrap)
+// HOSP-BANK-1 - "I have paid" after a bank transfer; the receipt photo is optional
+export const claimStayPaid = (token, file) => {
+  const fd = new FormData()
+  if (file) fd.append('file', file)
+  return pub.post(`/api/v1/public/stay/manage/${token}/paid`, fd).then(unwrap)
+}
 export const cancelStayBooking = (token) => pub.post(`/api/v1/public/stay/manage/${token}/cancel`).then(unwrap)
 
 // HOSP-3k - room service from the QR code in the room

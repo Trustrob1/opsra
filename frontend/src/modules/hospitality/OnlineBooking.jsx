@@ -19,6 +19,7 @@ import { getOnline, saveOnline, getWaitlist, hospError, niceDay } from '../../se
 const gap = { marginBottom: 16 }
 
 export default function OnlineBooking({ property, canManage }) {
+  const qrOpen = useHotelHas('hotel_guest_qr')   // PLAN-HOTEL-1: the QR code, services and hotel info cards
   const [on, setOn] = useState(null)
   const [waiting, setWaiting] = useState([])
   const [slug, setSlug] = useState('')
@@ -29,8 +30,9 @@ export default function OnlineBooking({ property, canManage }) {
   const [saved, setSaved] = useState('')
   const [copied, setCopied] = useState(false)
   const [brandColor, setBrandColor] = useState('')
+  const [bank, setBank] = useState({ on: false, mins: 240, opts: 'both', acct: '' })
 
-  const fill = (o) => { setOn(o); setSlug(o.slug || o.suggested_slug || ''); setDesc(o.description || ''); setMins(o.hold_minutes || 30) }
+  const fill = (o) => { setOn(o); setBank({ on: !!o.bank_transfer, mins: o.bank_hold_minutes || 240, opts: o.bank_pay_options || 'both', acct: o.bank_account_id || '' }); setSlug(o.slug || o.suggested_slug || ''); setDesc(o.description || ''); setMins(o.hold_minutes || 30) }
   const load = useCallback(() => {
     getOnline(property.id).then(fill).catch((e) => setErr(hospError(e)))
     getWaitlist(property.id).then(setWaiting).catch(() => setWaiting([]))
@@ -57,11 +59,11 @@ export default function OnlineBooking({ property, canManage }) {
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
           <div>
             <div style={{ fontWeight: 800, fontSize: 16, color: ds.dark }}>Online booking is {on.enabled ? 'on' : 'off'}</div>
-            <div style={{ color: ds.gray, fontSize: 13.5, marginTop: 2 }}>Guests pick dates, choose a room type and pay a deposit on Paystack. The room is held while they pay.</div>
+            <div style={{ color: ds.gray, fontSize: 13.5, marginTop: 2 }}>Guests pick dates, choose a room type and pay a deposit by card (Paystack) or bank transfer. The room is held while they pay.</div>
           </div>
           {canManage && <button type="button" disabled={busy} onClick={() => save({ ...details, enabled: !on.enabled }, on.enabled ? 'Online booking is off. Your page is hidden.' : 'Online booking is on.')} style={{ ...(on.enabled ? btnG : btnP), ...disabled(busy) }}>{on.enabled ? 'Turn off' : 'Turn on'}</button>}
         </div>
-        {!on.payments_ready && <div style={{ ...errBox, marginTop: 12, marginBottom: 0 }}>Paystack is not connected yet. Add your Paystack keys in Integrations first, so guests can pay.</div>}
+        {!on.payments_ready && !on.bank_ready && <div style={{ ...errBox, marginTop: 12, marginBottom: 0 }}>Guests have no way to pay yet. Turn on bank transfer below (with a bank account), or add your Paystack keys in Integrations.</div>}
         {on.enabled && on.url && (
           <div style={{ marginTop: 14, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
             <a href={on.url} target="_blank" rel="noreferrer" style={{ color: ds.teal, fontWeight: 700, wordBreak: 'break-all' }}>{on.url}</a>
@@ -90,6 +92,41 @@ export default function OnlineBooking({ property, canManage }) {
           </div>
           <div style={{ color: ds.gray, fontSize: 13 }}>The deposit and refund rule come from Settings (deposit, cancel cut-off, refund rule). Guests see them before they pay.</div>
           {canManage && <div><button type="button" disabled={busy} onClick={() => save(details, 'Saved.')} style={{ ...btnP, ...disabled(busy) }}>{busy ? 'Saving…' : 'Save'}</button></div>}
+        </div>
+      </div>
+
+      <div style={{ ...card, ...gap }}>
+        <div style={{ fontWeight: 800, fontSize: 16, color: ds.dark }}>Pay by bank transfer</div>
+        <div style={{ color: ds.gray, fontSize: 13.5, marginTop: 2 }}>No Paystack needed. The guest sees your account, sends the money and taps I have paid. You confirm it in Reserved rooms once you see it in your bank.</div>
+        <div style={{ display: 'grid', gap: 14, marginTop: 14 }}>
+          <label style={{ display: 'flex', gap: 10, alignItems: 'center', fontWeight: 700, minHeight: 44 }}>
+            <input type="checkbox" checked={bank.on} disabled={!canManage} onChange={(e) => setBank((x) => ({ ...x, on: e.target.checked }))} style={{ width: 22, height: 22 }} />Let guests pay by bank transfer
+          </label>
+          {bank.on && (
+            <>
+              <div>
+                <label style={lab} htmlFor="ob-acct">Account guests pay into (for {property.name})</label>
+                {(on.bank_accounts || []).length === 0
+                  ? <div style={{ ...errBox, marginBottom: 0 }}>This branch has no bank account yet. Add one in Settings, Payment accounts, then come back.</div>
+                  : <select id="ob-acct" value={bank.acct} disabled={!canManage} onChange={(e) => setBank((x) => ({ ...x, acct: e.target.value }))} style={{ ...inp, maxWidth: 360 }}>
+                      <option value="">First active bank account</option>
+                      {on.bank_accounts.map((a) => <option key={a.id} value={a.id}>{a.label} · {a.bank_name} {a.account_number}</option>)}
+                    </select>}
+              </div>
+              <div>
+                <label style={lab} htmlFor="ob-bhold">Hours to hold the room for a transfer</label>
+                <input id="ob-bhold" type="number" min={1} max={24} value={Math.round((Number(bank.mins) || 240) / 60)} disabled={!canManage} onChange={(e) => setBank((x) => ({ ...x, mins: Math.max(1, Math.min(24, Number(e.target.value) || 4)) * 60 }))} style={{ ...inp, maxWidth: 120 }} />
+                <div style={{ color: ds.gray, fontSize: 12.5, marginTop: 4 }}>Once a guest says they have paid, the room stays held for at least 24 hours while you check.</div>
+              </div>
+              <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
+                <legend style={lab}>What can the guest pay by transfer?</legend>
+                {[['deposit', 'Deposit only'], ['full', 'Full amount only'], ['both', 'Guest chooses']].map(([v, l]) => (
+                  <label key={v} style={{ display: 'flex', gap: 10, alignItems: 'center', minHeight: 40 }}>
+                    <input type="radio" name="ob-bopts" checked={bank.opts === v} disabled={!canManage} onChange={() => setBank((x) => ({ ...x, opts: v }))} />{l}
+                  </label>))}
+              </fieldset>
+            </>)}
+          {canManage && <div><button type="button" disabled={busy} onClick={() => save({ bank_transfer: bank.on, bank_hold_minutes: Number(bank.mins) || 240, bank_pay_options: bank.opts, bank_account_id: bank.acct || null }, 'Bank transfer settings saved.')} style={{ ...btnP, ...disabled(busy) }}>{busy ? 'Saving…' : 'Save bank transfer'}</button></div>}
         </div>
       </div>
 

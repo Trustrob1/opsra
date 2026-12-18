@@ -23,7 +23,7 @@ import { readScreen, writeScreen } from '../../utils/screenCache'   // RES-SPEED
 import { STATUS_FILTERS, PAYMENTS, balanceOf, byChannel, byPayment, byStay, byType, channelTotals, owingTotal, roomNights, roomTotal, searchRows, toCsv } from './bookingsLogic'
 
 const money = (k) => nairaShort(toNaira(k))
-const VIEWS = [['all', 'All'], ['waiting', 'Not checked in'], ['house', 'In house'], ['done', 'Checked out'], ['off', 'Cancelled'], ['groups', 'Groups']]
+const VIEWS = [['all', 'All'], ['waiting', 'Reserved rooms'], ['house', 'In house'], ['done', 'Checked out'], ['off', 'Cancelled'], ['groups', 'Groups']]
 // [key, label, first day, day after the last]
 const periods = () => {
   const t = isoToday()
@@ -80,7 +80,7 @@ export default function BookingsTab({ property, view, setView, initial, groupsVi
     getReservations(property.id, { start: addDays(isoToday(), -90), end: addDays(isoToday(), 270) }).then((list) => setAround({ key: aroundKey, list })).catch(() => setAround({ key: aroundKey, list: [] }))
   }, [typing, wide, property.id, aroundKey])
   useEffect(() => {
-    getReservedRooms(property.id).then((x) => setOthers((o) => ({ ...o, waiting: x.counts?.all || 0 }))).catch(() => {})
+    getReservedRooms(property.id).then((x) => setOthers((o) => ({ ...o, waiting: x.counts?.all || 0, needs: x.counts?.needs_action || 0 }))).catch(() => {})
     listBookingGroups(property.id, 'open').then((x) => setOthers((o) => ({ ...o, groups: x.counts?.open || 0 }))).catch(() => {})
   }, [property.id, refreshKey])
 
@@ -93,7 +93,7 @@ export default function BookingsTab({ property, view, setView, initial, groupsVi
 
   const count = (k) => (k === 'waiting' ? others.waiting : k === 'groups' ? others.groups : rows ? base.filter(kind(k)).length : undefined)
   const views = view === 'stayed' ? [...VIEWS, ['stayed', 'Stayed in these dates']] : VIEWS
-  const tabs = views.map(([k, l]) => [k, l, count(k), k === 'groups' ? <Badge n={holdsEnded || 0} /> : null])
+  const tabs = views.map(([k, l]) => [k, l, count(k), k === 'groups' ? <Badge n={holdsEnded || 0} /> : k === 'waiting' ? <Badge n={others.needs || 0} /> : null])
 
   const changed = period !== 'near' || by !== 'stay' || channel !== 'all' || type !== 'all' || pay !== 'all'
   const clearAll = () => { setBy('stay'); setPeriod('near'); setChannel('all'); setType('all'); setPay('all') }

@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ds } from '../utils/ds'
-import { getStay, searchStay, holdStay, joinStayWaitlist, getStayBooking, cancelStayBooking, stayError } from '../services/stay.service'
+import { getStay, searchStay, holdStay, joinStayWaitlist, getStayBooking, cancelStayBooking, claimStayPaid, stayError } from '../services/stay.service'
 
 const C = { dark: ds.dark, teal: ds.teal, tealDark: ds.tealDark, mint: ds.mint, border: ds.border, gray: ds.gray, red: '#B42318', redBg: '#FFF5F5', amber: '#8A5A00', amberBg: '#FFF6E0', navy: '#0F1B2D', off: '#A9B8D6' }
 const font = ds.fontDm
@@ -32,6 +32,12 @@ function Shell({ title, sub, children }) {
     </div>
   )
 }
+
+// HOSP-BANK-1: how this property takes payment (card on Paystack, bank transfer, or both) and what a transfer may cover
+const methodsOf = (p) => (p?.methods?.length ? p.methods : ['paystack'])
+const effMethod = (p, m) => (methodsOf(p).includes(m) ? m : methodsOf(p)[0])
+const effPay = (p, m, pay) => (effMethod(p, m) === 'bank_transfer' && p?.bank_pay_options && p.bank_pay_options !== 'both' ? p.bank_pay_options : pay)
+const holdText = (mins) => (mins >= 120 && mins % 60 === 0 ? `${mins / 60} hours` : mins >= 60 && mins % 60 === 0 ? '1 hour' : `${mins} minutes`)
 
 export default function StayPage({ slug, token }) {
   return token ? <Manage token={token} /> : <Book slug={slug} />
@@ -111,6 +117,7 @@ function Book({ slug }) {
   const [found, setFound] = useState(null)
   const [pick, setPick] = useState(null)
   const [f, setF] = useState({ name: '', phone: '', email: '', note: '', pay: 'deposit', website: '' })
+  const [method, setMethod] = useState('paystack')
   const [busy, setBusy] = useState(false)
   const [searching, setSearching] = useState(false)
   const [err, setErr] = useState(null)
@@ -146,8 +153,9 @@ function Book({ slug }) {
     if (!f.name.trim() || !f.phone.trim() || !f.email.trim()) { setErr('Please fill in your name, phone number and email.'); return }
     setBusy(true)
     try {
-      const h = await holdStay(slug, { room_type: pick.id, check_in: found.check_in, check_out: found.check_out, adults, children, name: f.name, phone: f.phone, email: f.email, note: f.note || undefined, pay: f.pay, src: src || undefined, website: f.website || undefined })
+      const h = await holdStay(slug, { room_type: pick.id, check_in: found.check_in, check_out: found.check_out, adults, children, name: f.name, phone: f.phone, email: f.email, note: f.note || undefined, pay: effPay(prop, method, f.pay), method: effMethod(prop, method), src: src || undefined, website: f.website || undefined })
       if (h.pay_url) { window.location.assign(h.pay_url); return }
+      if (h.bank) { window.location.assign(`/stay/manage/${h.token}`); return }
       setErr('We could not start the payment. Please try again.')
     } catch (x) {
       setErr(stayError(x))
@@ -176,7 +184,12 @@ function Book({ slug }) {
   const heroSoft = heroInk === '#FFFFFF' ? '#C9D3E0' : '#3B4558'
   const abtn = (off) => ({ ...btn(off), background: off ? C.off : accent, color: off ? '#fff' : onAccent })
   const total = pick ? pick.total_kobo : 0
-  const due = f.pay === 'full' ? total : Math.min(total, pick?.deposit_kobo || 0)
+  const m = effMethod(prop, method)
+  const bankMode = m === 'bank_transfer'
+  const payNow = effPay(prop, method, f.pay)
+  const due = payNow === 'full' ? total : Math.min(total, pick?.deposit_kobo || 0)
+  const payChoices = [['deposit', 'Pay deposit now', Math.min(total, pick?.deposit_kobo || 0)], ['full', 'Pay everything now', total]].filter(([v]) => !bankMode || prop.bank_pay_options === 'both' || !prop.bank_pay_options || prop.bank_pay_options === v)
+  const holdFor = bankMode ? prop.bank_hold_minutes || 240 : prop.hold_minutes
   const pics = prop.photos || []
   const open = (items, at = 0) => items.length && setBox({ items, at })
   const hidden = <input type="text" tabIndex={-1} autoComplete="off" aria-hidden="true" value={f.website} onChange={set('website')} style={{ position: 'absolute', left: -9999, height: 0, width: 0, opacity: 0 }} />
@@ -264,11 +277,20 @@ function Book({ slug }) {
             <div><label style={cap} htmlFor="em">Email (your confirmation goes here)</label><input id="em" type="email" value={f.email} onChange={set('email')} autoComplete="email" maxLength={200} style={fieldBox} /></div>
             <div><label style={cap} htmlFor="nt">Anything we should know? (optional)</label><textarea id="nt" value={f.note} onChange={set('note')} maxLength={500} rows={2} style={{ ...fieldBox, height: 'auto', padding: 10 }} /></div>
           </div>
+          {methodsOf(prop).length > 1 && (
+            <fieldset style={{ border: 0, padding: 0, margin: '16px 0 0', display: 'grid', gap: 8 }}>
+              <legend style={{ ...smallCap, padding: 0, marginBottom: 8 }}>How do you want to pay?</legend>
+              {[['paystack', 'Pay now with card', 'Instant confirmation'], ['bank_transfer', 'Bank transfer', `We hold your room for ${holdText(prop.bank_hold_minutes || 240)}`]].filter(([v]) => methodsOf(prop).includes(v)).map(([v, label, sub]) => (
+                <label key={v} style={{ border: `${m === v ? 2 : 1.5}px solid ${m === v ? accent : C.border}`, background: m === v ? '#F4F8FF' : '#fff', borderRadius: 10, padding: '12px 14px', display: 'flex', gap: 10, alignItems: 'center', cursor: 'pointer', minHeight: 44 }}>
+                  <input type="radio" name="method" checked={m === v} onChange={() => setMethod(v)} />
+                  <span><span style={{ display: 'block', fontSize: 15, fontWeight: 700 }}>{label}</span><span style={{ display: 'block', fontSize: 13, color: C.gray }}>{sub}</span></span>
+                </label>))}
+            </fieldset>)}
           <fieldset style={{ border: 0, padding: 0, margin: '16px 0 0', display: 'grid', gap: 8 }}>
             <legend style={{ ...smallCap, padding: 0, marginBottom: 8 }}>How much to pay now</legend>
-            {[['deposit', 'Pay deposit now', Math.min(total, pick.deposit_kobo)], ['full', 'Pay everything now', total]].map(([v, label, amt]) => (
-              <label key={v} style={{ border: `${f.pay === v ? 2 : 1.5}px solid ${f.pay === v ? accent : C.border}`, background: f.pay === v ? '#F4F8FF' : '#fff', borderRadius: 10, padding: '12px 14px', display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 15, fontWeight: 700, cursor: 'pointer', minHeight: 44, alignItems: 'center' }}>
-                <span style={{ display: 'flex', gap: 10, alignItems: 'center' }}><input type="radio" name="pay" checked={f.pay === v} onChange={() => setF((x) => ({ ...x, pay: v }))} />{label}</span><span>{money(amt)}</span>
+            {payChoices.map(([v, label, amt]) => (
+              <label key={v} style={{ border: `${payNow === v ? 2 : 1.5}px solid ${payNow === v ? accent : C.border}`, background: payNow === v ? '#F4F8FF' : '#fff', borderRadius: 10, padding: '12px 14px', display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 15, fontWeight: 700, cursor: 'pointer', minHeight: 44, alignItems: 'center' }}>
+                <span style={{ display: 'flex', gap: 10, alignItems: 'center' }}><input type="radio" name="pay" checked={payNow === v} onChange={() => setF((x) => ({ ...x, pay: v }))} />{label}</span><span>{money(amt)}</span>
               </label>))}
           </fieldset>
           <div style={{ marginTop: 16, paddingTop: 14, borderTop: `1px solid ${C.border}`, display: 'grid', gap: 6, fontSize: 14.5 }}>
@@ -276,8 +298,8 @@ function Book({ slug }) {
             <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800, fontSize: 16 }}><span>Total</span><span>{money(total)}</span></div>
             <div style={{ display: 'flex', justifyContent: 'space-between', color: C.gray }}><span>Pay at the property</span><span>{money(Math.max(0, total - due))}</span></div>
           </div>
-          <button type="submit" disabled={busy} style={{ ...abtn(busy), width: '100%', minHeight: 52, marginTop: 16, borderRadius: ds.radius.lg, fontSize: 16 }}>{busy ? 'One moment…' : `Pay ${money(due)} on Paystack`}</button>
-          <div style={{ marginTop: 10, textAlign: 'center', fontSize: 13, color: C.gray }}>Your room is held for {prop.hold_minutes} minutes while you pay.</div>
+          <button type="submit" disabled={busy} style={{ ...abtn(busy), width: '100%', minHeight: 52, marginTop: 16, borderRadius: ds.radius.lg, fontSize: 16 }}>{busy ? 'One moment…' : bankMode ? `Hold my room · ${money(due)} by transfer` : `Pay ${money(due)} on Paystack`}</button>
+          <div style={{ marginTop: 10, textAlign: 'center', fontSize: 13, color: C.gray }}>{bankMode ? `Your room is held for ${holdText(holdFor)}. You will see the bank details on the next page.` : `Your room is held for ${holdFor} minutes while you pay.`}</div>
         </form>)}
     </aside>
   )
@@ -355,6 +377,8 @@ function Manage({ token }) {
   const [confirm, setConfirm] = useState(false)
   const [result, setResult] = useState(null)
   const [now, setNow] = useState(Date.now())
+  const [shot, setShot] = useState(null)
+  const [copied, setCopied] = useState('')
 
   useEffect(() => { document.title = 'Your booking' }, [])
   useEffect(() => { getStayBooking(token).then(setB).catch((e) => setFatal(stayError(e, 'We could not find this booking.'))) }, [token])
@@ -367,6 +391,13 @@ function Manage({ token }) {
     return () => { clearInterval(t1); clearInterval(t2) }
   }, [pending, token])
 
+  const copy = (key, text) => {
+    try { navigator.clipboard.writeText(String(text)); setCopied(key); setTimeout(() => setCopied(''), 1500) } catch { /* the number is on screen to copy by hand */ }
+  }
+  const iPaid = async () => {
+    setBusy(true); setErr(null)
+    try { setB(await claimStayPaid(token, shot)); setShot(null) } catch (x) { setErr(stayError(x)) } finally { setBusy(false) }
+  }
   const cancel = async () => {
     setBusy(true); setErr(null)
     try { setResult(await cancelStayBooking(token)); setB(await getStayBooking(token)); setConfirm(false) } catch (x) { setErr(stayError(x)) } finally { setBusy(false) }
@@ -377,7 +408,8 @@ function Manage({ token }) {
 
   const left = pending && b.payment.hold_expires_at ? Math.max(0, Math.floor((new Date(b.payment.hold_expires_at).getTime() - now) / 1000)) : null
   const mm = left != null ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : null
-  const headline = { confirmed: 'Your booking is confirmed', held: pending ? 'Waiting for your payment' : 'Your booking is being confirmed', cancelled: 'This booking is cancelled', checked_in: 'You are checked in', checked_out: 'Thank you for staying with us', no_show: 'This booking was not used' }[b.status] || 'Your booking'
+  const bankPay = b.payment?.method === 'bank_transfer' ? b.payment : null
+  const headline = { confirmed: 'Your booking is confirmed', held: pending ? (bankPay?.claimed ? 'We are checking your payment' : bankPay ? 'Send your transfer to confirm' : 'Waiting for your payment') : 'Your booking is being confirmed', cancelled: 'This booking is cancelled', checked_in: 'You are checked in', checked_out: 'Thank you for staying with us', no_show: 'This booking was not used' }[b.status] || 'Your booking'
 
   return (
     <Shell title={b.property.name} sub={[b.property.address].filter(Boolean).join(', ')}>
@@ -385,7 +417,9 @@ function Manage({ token }) {
       {result && <div style={note('ok')}>{result.refund === 'refunded' ? `Your booking is cancelled. ${money(result.refund_kobo)} is on its way back to you.` : result.refund === 'refund_due' ? `Your booking is cancelled. The property will refund ${money(result.refund_kobo)} to you shortly.` : 'Your booking is cancelled.'}</div>}
       <div style={card}>
         <div style={{ fontWeight: 800, fontSize: 18 }}>{headline}</div>
-        {pending && left != null && left > 0 && <div style={{ ...note('ok'), marginTop: 10 }}>Your room is held for {mm}. Finish paying to keep it.</div>}
+        {pending && left != null && left > 0 && !bankPay?.claimed && <div style={{ ...note('ok'), marginTop: 10 }}>Your room is held for {mm}. Finish paying to keep it.</div>}
+        {bankPay?.claimed && pending && <div style={{ ...note('ok'), marginTop: 10 }}>Thank you. {b.property.name} is checking your transfer. Your room stays held and we will email you once it is confirmed.</div>}
+        {b.status === 'cancelled' && bankPay?.rejected && <div style={{ ...note('err'), marginTop: 10 }}>We could not confirm your transfer, so the room was released.{b.property.phone ? ` If you have paid, please call ${b.property.phone}.` : ''}</div>}
         {pending && left === 0 && <div style={{ ...note('err'), marginTop: 10 }}>The hold has run out. Please book again.</div>}
         <div style={{ marginTop: 12, display: 'grid', gap: 6, fontSize: 15 }}>
           <div><b>Guest:</b> {b.guest_name}</div>
@@ -396,6 +430,24 @@ function Manage({ token }) {
           <div><b>Total:</b> {money(b.total_kobo)} · <b>Paid:</b> {money(b.paid_kobo)} · <b>To pay at the hotel:</b> {money(b.balance_kobo)}</div>
           <div style={{ color: C.gray, fontSize: 13 }}>Booking reference {b.reference}</div>
         </div>
+        {pending && bankPay?.bank && left !== 0 && (
+          <div style={{ marginTop: 14, borderTop: `1px solid ${C.border}`, paddingTop: 14 }}>
+            <div style={smallCap}>Transfer {money(bankPay.amount_kobo)} to</div>
+            <div style={{ marginTop: 8, display: 'grid', gap: 8 }}>
+              {[['Bank', bankPay.bank.bank_name, null], ['Account name', bankPay.bank.account_name, null], ['Account number', bankPay.bank.account_number, 'num'], ['Amount', money(bankPay.amount_kobo), null], ['Put this in the description', bankPay.bank.reference, 'ref']].map(([k, v, c]) => (
+                <div key={k} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, fontSize: 15 }}>
+                  <span style={{ color: C.gray }}>{k}</span>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700 }}>{v}{c && <button type="button" style={{ ...ghost, minHeight: 32, padding: '0 10px', fontSize: 12 }} onClick={() => copy(c, v)}>{copied === c ? 'Copied' : 'Copy'}</button>}</span>
+                </div>))}
+            </div>
+            {!bankPay.claimed && (
+              <div style={{ marginTop: 14 }}>
+                <label style={{ ...smallCap, display: 'block', marginBottom: 6 }} htmlFor="shot">Photo of your receipt (optional)</label>
+                <input id="shot" type="file" accept="image/*" onChange={(e) => setShot(e.target.files?.[0] || null)} style={{ fontSize: 14 }} />
+                <div style={{ marginTop: 12 }}><button type="button" disabled={busy} style={btn(busy)} onClick={iPaid}>{busy ? 'One moment…' : 'I have paid'}</button></div>
+                <div style={{ marginTop: 8, fontSize: 13, color: C.gray }}>Tap this after you have sent the money, so the hotel knows to check.</div>
+              </div>)}
+          </div>)}
         {pending && b.payment.pay_url && left !== 0 && <div style={{ marginTop: 14 }}><a href={b.payment.pay_url} style={{ ...btn(false), display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }}>Pay {money(b.payment.amount_kobo)} now</a></div>}
       </div>
       {b.can_cancel && !result && (

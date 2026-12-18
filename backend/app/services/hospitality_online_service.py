@@ -33,6 +33,16 @@ MAX_STAY = 30
 MAX_AHEAD_DAYS = 540
 WAITLIST_PER_PHONE = 5
 
+# HOSP-BANK-1: pay by bank transfer instead of Paystack
+BANK_HOLD_MIN, BANK_HOLD_MAX, BANK_HOLD_DEFAULT = 60, 1440, 240     # minutes a room is held for a guest who will transfer
+BANK_REVIEW_HOURS = 24         # once the guest says "I have paid", the room stays held at least this long while staff check
+BANK_OPEN_PER_GUEST = 2        # unpaid transfer holds one phone number or email may have at the same time
+PAY_OPTIONS = ("deposit", "full", "both")
+PROOF_BUCKET = "hotel-transfer-proof"
+PROOF_TYPES = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic"}
+PROOF_MAX = 5 * 1024 * 1024
+_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"      # no 0, O, 1, I: easy to read out and type
+
 
 def _now() -> datetime:
     return datetime.now(timezone.utc)
@@ -76,6 +86,39 @@ def _secret(db, org_id: str) -> str:
     return dep._secret(db, org_id)
 
 
+def _bank_accounts(db, org_id: str, property_id: Any) -> list:
+    return [a for a in folio.list_accounts(db, org_id, property_id, active_only=True) if a.get("kind") == "bank"]
+
+
+def _bank_account(db, org_id: str, property_id: Any, st: dict) -> Optional[dict]:
+    """The bank account this property's guests pay into: the one the manager chose, else the property's first active bank account."""
+    accts = _bank_accounts(db, org_id, property_id)
+    want = st.get("online_bank_account_id")
+    if want:
+        for a in accts:
+            if str(a["id"]) == str(want):
+                return a
+    return accts[0] if accts else None
+
+
+def _bank_ready(db, org_id: str, prop: dict, st: dict) -> bool:
+    return bool(st.get("online_bank_transfer")) and _bank_account(db, org_id, prop["id"], st) is not None
+
+
+def _methods(db, org_id: str, prop: dict, st: dict) -> list:
+    out = []
+    if _secret(db, org_id):
+        out.append("paystack")
+    if _bank_ready(db, org_id, prop, st):
+        out.append("bank_transfer")
+    return out
+
+
+def _pay_options(st: dict) -> str:
+    v = st.get("online_bank_pay_options")
+    return v if v in PAY_OPTIONS else "both"
+
+
 def _slug_from(name: str) -> str:
     s = re.sub(r"[^a-z0-9]+", "-", str(name or "").lower()).strip("-")[:38].strip("-")
     return s if len(s) >= 3 else (s + "-stay").strip("-")
@@ -92,11 +135,23 @@ def get_online(db, org_id: str, property_id: Any) -> dict:
     return {"enabled": bool(prop.get("online_booking_enabled")), "slug": slug, "description": prop.get("public_description") or "",
             "hold_minutes": _int(st.get("online_hold_minutes")) or 30, "url": f"{public_base()}/stay/{slug}" if slug else None,
             "suggested_slug": _slug_from(prop.get("name")), "payments_ready": bool(_secret(db, org_id)),
-            "waiting": len([w for w in rs._rows(db.table("hotel_waitlist").select("id, status").eq("org_id", org_id).eq("property_id", str(prop["id"])).execute()) if w.get("status") == "waiting"])}
+            "waiting": len([w for w in rs._rows(db.table("hotel_waitlist").select("id, status").eq("org_id", org_id).eq("property_id", str(prop["id"])).execute()) if w.get("status") == "waiting"]),
+            **_bank_settings_view(db, org_id, prop, st)}
+
+
+def _bank_settings_view(db, org_id: str, prop: dict, st: dict) -> dict:
+    accts = _bank_accounts(db, org_id, prop["id"])
+    chosen = _bank_account(db, org_id, prop["id"], st)
+    return {"bank_transfer": bool(st.get("online_bank_transfer")), "bank_hold_minutes": _int(st.get("online_bank_hold_minutes")) or BANK_HOLD_DEFAULT,
+            "bank_pay_options": _pay_options(st), "bank_account_id": str(chosen["id"]) if chosen else None,
+            "bank_accounts": [{"id": str(a["id"]), "label": a.get("label"), "bank_name": a.get("bank_name"), "account_name": a.get("account_name"),
+                               "account_number": a.get("account_number")} for a in accts],
+            "bank_ready": bool(st.get("online_bank_transfer")) and chosen is not None}
 
 
 def update_online(db, org_id: str, property_id: Any, body: dict) -> dict:
     prop = hosp._property(db, org_id, property_id)
+    st = hosp.ensure_settings(db, org_id, prop["id"])
     patch: dict = {}
     if body.get("slug") is not None:
         slug = str(body["slug"]).strip().lower()
@@ -107,25 +162,55 @@ def update_online(db, org_id: str, property_id: Any, body: dict) -> dict:
         patch["public_slug"] = slug
     if "description" in body:
         patch["public_description"] = hosp._text(body.get("description"), "description", 1000)
+    bank = _clean_bank(db, org_id, prop, body)
+    bank_ok = bool({**st, **bank}.get("online_bank_transfer")) and _bank_account(db, org_id, prop["id"], {**st, **bank}) is not None
+    if bank.get("online_bank_transfer") and not bank_ok:
+        raise hosp._bad("Add a bank account for this property first (Payment accounts), so guests know where to pay.", "bank_transfer")
+    can_pay = bool(_secret(db, org_id)) or bank_ok
     if body.get("enabled") is not None:
         enabled = bool(body["enabled"])
         slug = patch.get("public_slug") or prop.get("public_slug")
         if enabled:
             if not slug:
                 raise hosp._bad("Choose a web address first.", "slug")
-            if not _secret(db, org_id):
-                raise hosp._bad("Connect your Paystack keys first (Integrations, Paystack storefront), so guests can pay.", "enabled")
+            if not can_pay:
+                raise hosp._bad("Turn on bank transfer (with a bank account) or connect your Paystack keys (Integrations), so guests can pay.", "enabled")
             if not [u for u in hosp.list_unit_types(db, org_id, prop["id"])]:
                 raise hosp._bad("Add at least one room type with rooms first.", "enabled")
         patch["online_booking_enabled"] = enabled
+    elif prop.get("online_booking_enabled") and bank and not can_pay:
+        raise hosp._bad("Online booking is on and needs at least one way to pay. Keep bank transfer on, or connect Paystack first.", "bank_transfer")
     if patch:
         patch["updated_at"] = rs._now()
         db.table("properties").update(patch).eq("org_id", org_id).eq("id", str(prop["id"])).execute()
+    upd: dict = dict(bank)
     if body.get("hold_minutes") is not None:
-        mins = hosp._int(body["hold_minutes"], "hold_minutes", 10, 1440)
-        hosp.ensure_settings(db, org_id, prop["id"])
-        db.table("hospitality_settings").update({"online_hold_minutes": mins, "updated_at": rs._now()}).eq("org_id", org_id).eq("property_id", str(prop["id"])).execute()
+        upd["online_hold_minutes"] = hosp._int(body["hold_minutes"], "hold_minutes", 10, 1440)
+    if upd:
+        db.table("hospitality_settings").update({**upd, "updated_at": rs._now()}).eq("org_id", org_id).eq("property_id", str(prop["id"])).execute()
     return get_online(db, org_id, property_id)
+
+
+def _clean_bank(db, org_id: str, prop: dict, body: dict) -> dict:
+    """The bank-transfer fields of a settings change, checked. Only what was sent comes back."""
+    out: dict = {}
+    if body.get("bank_transfer") is not None:
+        out["online_bank_transfer"] = bool(body["bank_transfer"])
+    if body.get("bank_hold_minutes") is not None:
+        out["online_bank_hold_minutes"] = hosp._int(body["bank_hold_minutes"], "bank_hold_minutes", BANK_HOLD_MIN, BANK_HOLD_MAX)
+    if body.get("bank_pay_options") is not None:
+        if str(body["bank_pay_options"]) not in PAY_OPTIONS:
+            raise hosp._bad("Choose deposit only, full amount only, or let the guest choose.", "bank_pay_options")
+        out["online_bank_pay_options"] = str(body["bank_pay_options"])
+    if "bank_account_id" in body:
+        aid = body.get("bank_account_id")
+        if aid in (None, ""):
+            out["online_bank_account_id"] = None
+        else:
+            if not any(str(a["id"]) == str(aid) for a in _bank_accounts(db, org_id, prop["id"])):
+                raise hosp._bad("Choose one of this property's own bank accounts.", "bank_account_id")
+            out["online_bank_account_id"] = str(aid)
+    return out
 
 
 def list_waitlist(db, org_id: str, property_id: Any) -> list:
@@ -178,6 +263,8 @@ def public_property(db, slug: str) -> dict:
     return {"name": prop.get("name"), "kind": prop.get("kind"), "city": prop.get("city"), "address": prop.get("address"), "phone": prop.get("phone"),
             "description": prop.get("public_description") or "", "check_in_time": st["check_in_time"], "check_out_time": st["check_out_time"],
             "policy": _policy_text(st), "hold_minutes": _int(st.get("online_hold_minutes")) or 30, "slug": prop.get("public_slug"),
+            "methods": _methods(db, org_id, prop, st), "bank_hold_minutes": _int(st.get("online_bank_hold_minutes")) or BANK_HOLD_DEFAULT,
+            "bank_pay_options": _pay_options(st),
             "photos": gallery["photos"], "video": gallery["video"],
             "brand": _brand(db, org_id, prop)}
 
@@ -284,16 +371,29 @@ def hold(db, slug: str, body: dict) -> dict:
     prop, org_id, st = _public_property(db, slug)
     ci, co, n, today = _dates(body.get("check_in"), body.get("check_out"), prop)
     adults, children = hosp._int(body.get("adults", 1), "adults", 1, 50), hosp._int(body.get("children", 0), "children", 0, 50)
-    pay_kind = body.get("pay") or "deposit"
+    method = body.get("method") or "paystack"
+    if method not in ("paystack", "bank_transfer"):
+        raise hosp._bad("Choose how you want to pay.", "method")
+    opts = _pay_options(st)
+    pay_kind = body.get("pay") or ("full" if method == "bank_transfer" and opts == "full" else "deposit")
     if pay_kind not in ("deposit", "full"):
         raise hosp._bad("Choose to pay the deposit or the full amount.", "pay")
+    bank_acct = None
+    if method == "bank_transfer":
+        bank_acct = _bank_account(db, org_id, prop["id"], st) if st.get("online_bank_transfer") else None
+        if not bank_acct:
+            raise _err(422, "PAYMENT_UNAVAILABLE", "Bank transfer is not available right now. Please contact the property.")
+        if opts != "both" and pay_kind != opts:
+            raise hosp._bad("This property takes the deposit only by bank transfer." if opts == "deposit" else "This property takes the full amount only by bank transfer.", "pay")
     guest = rs._clean_guest({"guest_name": body.get("name"), "guest_phone": body.get("phone"), "guest_email": body.get("email")})
     if not guest["guest_phone"]:
         raise hosp._bad("Enter a phone number we can reach you on.", "phone")
     if not guest["guest_email"]:
         raise hosp._bad("Enter your email address so we can send your confirmation.", "email")
-    if not _secret(db, org_id):
+    if method == "paystack" and not _secret(db, org_id):
         raise _err(422, "PAYMENT_UNAVAILABLE", "Online payment is not available right now. Please contact the property.")
+    if method == "bank_transfer" and _open_bank_holds(db, org_id, prop["id"], guest) >= BANK_OPEN_PER_GUEST:
+        raise _err(429, "TOO_MANY_HOLDS", "You already have rooms waiting for your transfer. Please pay for those first, or wait until they are released.")
     ut_id = str(body.get("room_type") or "")
     av = rs.availability(db, org_id, prop["id"], ci, co, today=today)
     entry = next((t for t in av["types"] if str(t["unit_type_id"]) == ut_id), None)
@@ -307,23 +407,36 @@ def hold(db, slug: str, body: dict) -> dict:
                                                 "adults": adults, "children": children, "source": "online", "notes": hosp._text(body.get("note"), "note", 500),
                                                 **guest}, today=today, online=True)
     token = secrets.token_urlsafe(24)
-    mins = max(10, min(_int(st.get("online_hold_minutes")) or 30, 1440))
+    if method == "bank_transfer":
+        mins = max(BANK_HOLD_MIN, min(_int(st.get("online_bank_hold_minutes")) or BANK_HOLD_DEFAULT, BANK_HOLD_MAX))
+    else:
+        mins = max(10, min(_int(st.get("online_hold_minutes")) or 30, 1440))
     expires = _now() + timedelta(minutes=mins)
     total = _int(r.get("total_kobo"))
     amount = total if pay_kind == "full" else min(total, _int(r.get("deposit_due_kobo")) or (total + 1) // 2)
     try:
         db.table("reservations").update({"status": "held", "hold_expires_at": _iso(expires), "online_token_hash": _hash(token), "online_source": _source(body.get("src")), "updated_at": rs._now()}) \
             .eq("org_id", org_id).eq("id", r["id"]).execute()
-        ref = f"hotel_{uuid.uuid4().hex[:20]}"
-        pay_url = _init_paystack(db, org_id, r, pay_kind, amount, ref, f"{public_base()}/stay/manage/{token}?paid=1")
-        db.table("hotel_online_payments").insert({"org_id": org_id, "property_id": str(prop["id"]), "reservation_id": r["id"], "kind": pay_kind, "reference": ref,
-                                                  "amount_kobo": amount, "status": "pending", "pay_url": pay_url, "hold_expires_at": _iso(expires),
-                                                  "created_at": rs._now(), "updated_at": rs._now()}).execute()
+        manage_url = f"{public_base()}/stay/manage/{token}"
+        row = {"org_id": org_id, "property_id": str(prop["id"]), "reservation_id": r["id"], "kind": pay_kind, "amount_kobo": amount, "status": "pending",
+               "hold_expires_at": _iso(expires), "created_at": rs._now(), "updated_at": rs._now()}
+        if method == "bank_transfer":
+            ref, pay_url = _bank_code(db), None
+            row.update({"reference": ref, "pay_url": None, "method": "bank_transfer", "payment_account_id": str(bank_acct["id"])})
+        else:
+            ref = f"hotel_{uuid.uuid4().hex[:20]}"
+            pay_url = _init_paystack(db, org_id, r, pay_kind, amount, ref, f"{manage_url}?paid=1")
+            row.update({"reference": ref, "pay_url": pay_url})
+        db.table("hotel_online_payments").insert(row).execute()
     except Exception:
         _take_back(db, org_id, r["id"])
         raise
-    rs._event(db, org_id, r["id"], "online_hold", None, {"pay": pay_kind, "amount_kobo": amount})
-    return {"token": token, "pay_url": pay_url, "hold_expires_at": _iso(expires), "amount_kobo": amount, "total_kobo": total, "pay": pay_kind}
+    rs._event(db, org_id, r["id"], "online_hold", None, {"pay": pay_kind, "amount_kobo": amount, "method": method})
+    out = {"token": token, "pay_url": pay_url, "hold_expires_at": _iso(expires), "amount_kobo": amount, "total_kobo": total, "pay": pay_kind, "method": method}
+    if method == "bank_transfer":
+        out["bank"] = _bank_block(bank_acct, ref, amount)
+        _bank_details_email(db, org_id, prop, r, out["bank"], expires, manage_url)
+    return out
 
 
 # ---------------------------------------------------------------- pay: verify and settle
@@ -354,20 +467,25 @@ def _paystack_paid(db, org_id: str, p: dict) -> bool:
         return False
 
 
-def _tell_manager(db, org_id: str, text: str, ref_id: Any = None) -> None:
+def _tell_manager(db, org_id: str, text: str, ref_id: Any = None, kind: str = "hotel_online_refund", title: str = "Online booking needs your attention") -> None:
     try:
         from app.services import demo_service as ds
         mgr = ds._get_manager_id(db, org_id)
         if mgr:
-            ds._insert_notification(db, org_id, mgr, "hotel_online_refund", "Online booking needs your attention", text, ref_id)
+            ds._insert_notification(db, org_id, mgr, kind, title, text, ref_id)
     except Exception as exc:
         logger.warning("hotel notify failed: %s", exc)
 
 
-def settle(db, org_id: str, p: dict) -> bool:
+def settle(db, org_id: str, p: dict, user_id: Optional[str] = None) -> bool:
     """pending -> paid exactly once, then confirm the booking and put the money on the folio. False if it was already settled."""
     now = rs._now()
-    got = rs._rows(db.table("hotel_online_payments").update({"status": "paid", "paid_at": now, "updated_at": now}).eq("id", p["id"]).eq("org_id", org_id).eq("status", "pending").execute())
+    done = {"status": "paid", "paid_at": now, "updated_at": now}
+    if p.get("method") == "bank_transfer":
+        done["confirmed_at"] = now
+        if user_id:
+            done["confirmed_by"] = str(user_id)
+    got = rs._rows(db.table("hotel_online_payments").update(done).eq("id", p["id"]).eq("org_id", org_id).eq("status", "pending").execute())
     if not got:
         return False
     r = rs._reservation(db, org_id, p["reservation_id"])
@@ -377,7 +495,11 @@ def settle(db, org_id: str, p: dict) -> bool:
         return True
     db.table("reservations").update({"status": "confirmed", "hold_expires_at": None, "updated_at": now}).eq("org_id", org_id).eq("id", r["id"]).execute()
     try:
-        folio.record_payment(db, org_id, None, r["id"], _int(p["amount_kobo"]), "other", reference=p.get("reference"), note=f"Online payment (Paystack), room {r.get('check_in')} to {r.get('check_out')}")
+        if p.get("method") == "bank_transfer":
+            folio.record_payment(db, org_id, user_id, r["id"], _int(p["amount_kobo"]), "bank_transfer", reference=p.get("reference"),
+                                 note=f"Online bank transfer, room {r.get('check_in')} to {r.get('check_out')}", payment_account_id=p.get("payment_account_id"))
+        else:
+            folio.record_payment(db, org_id, None, r["id"], _int(p["amount_kobo"]), "other", reference=p.get("reference"), note=f"Online payment (Paystack), room {r.get('check_in')} to {r.get('check_out')}")
     except Exception:
         logger.error("online booking: money could not be put on the folio res=%s", r["id"], exc_info=True)
         _tell_manager(db, org_id, f"An online payment for {r.get('guest_name')} was taken but could not be recorded on the bill. Please add it by hand.", r["id"])
@@ -438,9 +560,9 @@ def _confirmation_email(db, org_id: str, r: dict) -> None:
 def verify(db, token: str) -> dict:
     r, org_id = _by_token(db, token)
     p = _payment(db, org_id, r["id"])
-    if p and p["status"] == "pending" and _paystack_paid(db, org_id, p):
+    if p and p.get("method") != "bank_transfer" and p["status"] == "pending" and _paystack_paid(db, org_id, p):
         settle(db, org_id, p)
-    elif p and p["status"] == "expired" and _paystack_paid(db, org_id, p):      # paid after the hold ran out and the room was released
+    elif p and p.get("method") != "bank_transfer" and p["status"] == "expired" and _paystack_paid(db, org_id, p):      # paid after the hold ran out and the room was released
         now = rs._now()
         if rs._rows(db.table("hotel_online_payments").update({"status": "refund_due", "updated_at": now}).eq("id", p["id"]).eq("status", "expired").execute()):
             _tell_manager(db, org_id, f"A payment of {folio._money(_int(p['amount_kobo']))} arrived for {r.get('guest_name')} after the booking was released. Please refund it.", r["id"])
@@ -468,8 +590,7 @@ def view(db, token: str) -> dict:
             "room_type": ut.get("name"), "check_in": r["check_in"], "check_out": r["check_out"], "nights": r.get("nights"), "adults": r.get("adults"), "children": r.get("children"),
             "check_in_time": st["check_in_time"], "check_out_time": st["check_out_time"],
             "total_kobo": f["charges_kobo"], "paid_kobo": f["net_paid_kobo"], "balance_kobo": max(0, f["balance_kobo"]),
-            "payment": {"status": p["status"], "amount_kobo": p["amount_kobo"], "pay_url": p.get("pay_url") if p["status"] == "pending" else None,
-                        "hold_expires_at": p.get("hold_expires_at") if p["status"] == "pending" else None} if p else None,
+            "payment": _payment_view(db, org_id, p) if p else None,
             "can_cancel": live and rs._date(r["check_in"], "x") >= rs.today_for(prop), "will_refund": live and _before_cutoff(prop, st, r), "policy": _policy_text(st),
             "reference": str(r["id"])[:8].upper()}
 
@@ -510,7 +631,7 @@ def cancel(db, token: str) -> dict:
     refund = _refund_amount(st, f, r, _before_cutoff(prop, st, r))
     outcome = "none"
     if refund > 0:
-        if p and p.get("status") == "paid" and _paystack_refund(db, org_id, p["reference"], refund):
+        if p and p.get("status") == "paid" and p.get("method") != "bank_transfer" and _paystack_refund(db, org_id, p["reference"], refund):
             try:
                 folio.refund(db, org_id, None, r["id"], refund, "other", "Cancelled online by the guest (Paystack refund)")
             except Exception:
@@ -542,6 +663,11 @@ def sweep(db, limit: int = 100) -> dict:
     for p in rs._rows(db.table("hotel_online_payments").select("*").eq("status", "pending").limit(limit).execute()):
         try:
             org_id = str(p["org_id"])
+            if p.get("method") == "bank_transfer":
+                if _sweep_bank(db, org_id, p, now):
+                    out["expired"] += 1
+                    props.add((org_id, str(p["property_id"])))
+                continue
             if _paystack_paid(db, org_id, p):
                 if settle(db, org_id, p):
                     out["settled"] += 1
@@ -563,6 +689,256 @@ def sweep(db, limit: int = 100) -> dict:
     for org_id, pid in props:
         out["notified"] += notify_waitlist(db, org_id, pid)
     return out
+
+
+# ---------------------------------------------------------------- HOSP-BANK-1: pay by bank transfer
+def _bank_code(db) -> str:
+    """The short code the guest puts in the transfer description. Stored as the payment's reference, which is unique."""
+    for _ in range(6):
+        code = "BK-" + "".join(secrets.choice(_CODE_CHARS) for _ in range(6))
+        if not rs._rows(db.table("hotel_online_payments").select("id").eq("reference", code).limit(1).execute()):
+            return code
+    return "BK-" + "".join(secrets.choice(_CODE_CHARS) for _ in range(10))
+
+
+def _bank_block(acct: Optional[dict], code: str, amount: Any) -> dict:
+    a = acct or {}
+    return {"bank_name": a.get("bank_name"), "account_name": a.get("account_name"), "account_number": a.get("account_number"),
+            "reference": code, "amount_kobo": _int(amount)}
+
+
+def _account_by_id(db, org_id: str, account_id: Any) -> Optional[dict]:
+    if not account_id:
+        return None
+    rows = rs._rows(db.table("payment_accounts").select(folio.ACCOUNT_COLS).eq("org_id", org_id).eq("id", str(account_id)).limit(1).execute())
+    return rows[0] if rows else None
+
+
+def _open_bank_holds(db, org_id: str, property_id: Any, guest: dict) -> int:
+    """Transfer holds this phone number or email already has waiting (stops one person tying up many rooms)."""
+    pays = rs._rows(db.table("hotel_online_payments").select("reservation_id").eq("org_id", org_id).eq("property_id", str(property_id))
+                    .eq("method", "bank_transfer").eq("status", "pending").limit(500).execute())
+    ids = [str(p["reservation_id"]) for p in pays]
+    if not ids:
+        return 0
+    phone, email = guest.get("guest_phone"), str(guest.get("guest_email") or "").lower()
+    rows = rs._rows(db.table("reservations").select("id, guest_phone, guest_email").eq("org_id", org_id).in_("id", ids).execute())
+    return len([r for r in rows if (phone and r.get("guest_phone") == phone) or (email and str(r.get("guest_email") or "").lower() == email)])
+
+
+def _payment_view(db, org_id: str, p: dict) -> dict:
+    pending = p["status"] == "pending"
+    out = {"status": p["status"], "amount_kobo": p["amount_kobo"], "pay_url": p.get("pay_url") if pending else None,
+           "hold_expires_at": p.get("hold_expires_at") if pending else None, "method": p.get("method") or "paystack"}
+    if out["method"] == "bank_transfer":
+        out["claimed"] = bool(p.get("guest_paid_at"))
+        out["has_proof"] = bool(p.get("proof_path"))
+        out["rejected"] = p["status"] == "cancelled" and bool(p.get("rejected_reason"))
+        if pending:
+            acct = _account_by_id(db, org_id, p.get("payment_account_id"))
+            out["bank"] = _bank_block(acct, p["reference"], p["amount_kobo"]) if acct else None
+    return out
+
+
+def _local_text(prop: dict, dt: datetime) -> str:
+    try:
+        return dt.astimezone(rs._zone(prop)).strftime("%a %d %b, %I:%M %p")
+    except Exception:
+        return dt.strftime("%a %d %b, %H:%M UTC")
+
+
+def _stay_line(db, org_id: str, r: dict) -> str:
+    types = {t["id"]: t["name"] for t in hosp.list_unit_types(db, org_id, r["property_id"])}
+    return f"{types.get(r.get('unit_type_id'), 'Room')}, {_nice(r['check_in'])} to {_nice(r['check_out'])}"
+
+
+def _bank_details_email(db, org_id: str, prop: dict, r: dict, bank: dict, expires: datetime, manage_url: str) -> None:
+    try:
+        _email(r.get("guest_email"), prop.get("name"), f"Your room at {prop.get('name')} is held: pay by bank transfer", [
+            f"Hello {_first(r.get('guest_name'))}, a room is held for you at {prop.get('name')}: {_stay_line(db, org_id, r)}.",
+            f"Please transfer {folio._money(bank['amount_kobo'])} to {bank.get('bank_name')}, account name {bank.get('account_name')}, account number {bank.get('account_number')}.",
+            f"Put this code in the transfer description: {bank['reference']}.",
+            f"Please pay by {_local_text(prop, expires)} or the room is released.",
+            f"After you pay, open this page and tap I have paid: {manage_url}"])
+    except Exception:
+        logger.warning("online booking: bank details email failed", exc_info=True)
+
+
+def _bank_checking_email(db, org_id: str, prop: dict, r: dict) -> None:
+    try:
+        _email(r.get("guest_email"), prop.get("name"), f"{prop.get('name')} is checking your payment", [
+            f"Hello {_first(r.get('guest_name'))}, thank you. {prop.get('name')} knows you have sent your transfer and is checking it.",
+            f"Your room stays held while they check: {_stay_line(db, org_id, r)}.", "You will get another email as soon as your booking is confirmed."])
+    except Exception:
+        logger.warning("online booking: checking email failed", exc_info=True)
+
+
+def _bank_released_email(db, org_id: str, prop: dict, r: dict, why: str) -> None:
+    try:
+        call = f" Please call {prop.get('phone')} if you have already paid." if prop.get("phone") else " Please contact the property if you have already paid."
+        _email(r.get("guest_email"), prop.get("name"), f"Your booking at {prop.get('name')} was not confirmed", [
+            f"Hello {_first(r.get('guest_name'))}, {why}", f"The room ({_stay_line(db, org_id, r)}) has been released.{call}"])
+    except Exception:
+        logger.warning("online booking: released email failed", exc_info=True)
+
+
+def _looks_like(ext: str, data: bytes) -> bool:
+    if ext == "jpg":
+        return data[:2] == b"\xff\xd8"
+    if ext == "png":
+        return data[:8] == b"\x89PNG\r\n\x1a\n"
+    if ext == "webp":
+        return data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    return data[4:8] == b"ftyp"      # heic
+
+
+def _save_proof(db, org_id: str, rid: Any, data: bytes, mime: Optional[str]) -> str:
+    ext = PROOF_TYPES.get(str(mime or "").lower())
+    if not ext or not _looks_like(ext, data):
+        raise hosp._bad("Use a photo (JPG, PNG, WEBP or HEIC).", "file")
+    if len(data) > PROOF_MAX:
+        raise hosp._bad("The photo must be under 5 MB.", "file")
+    path = f"{org_id}/{rid}/{secrets.token_hex(6)}.{ext}"
+    try:
+        db.storage.from_(PROOF_BUCKET).upload(path=path, file=data, file_options={"content-type": mime, "upsert": "true"})
+    except Exception as exc:
+        logger.error("hotel transfer proof upload failed org=%s: %s", org_id, exc)
+        raise _err(503, "UPLOAD_FAILED", "We could not save the photo. You can still tell the hotel you have paid, without it.")
+    return path
+
+
+def _drop_proof(db, path: Optional[str]) -> None:
+    if path:
+        try:
+            db.storage.from_(PROOF_BUCKET).remove([path])
+        except Exception:
+            logger.warning("could not remove old transfer proof", exc_info=True)
+
+
+def claim_paid(db, token: str, data: Optional[bytes] = None, mime: Optional[str] = None) -> dict:
+    """The guest says they have transferred (a receipt photo is optional). The room stays held while the hotel checks, and the desk is told."""
+    r, org_id = _by_token(db, token)
+    p = _payment(db, org_id, r["id"])
+    if not p or p.get("method") != "bank_transfer":
+        raise _err(409, "NOT_BANK_TRANSFER", "This booking is not waiting for a bank transfer.")
+    if p["status"] != "pending" or r.get("status") != "held":
+        raise _err(409, "NOT_PENDING", "This booking is no longer waiting for payment.")
+    proof = _save_proof(db, org_id, r["id"], data, mime) if data else None
+    first = not p.get("guest_paid_at")
+    now = _now()
+    patch: dict = {"updated_at": rs._now()}
+    if first:
+        keep = max(_when(p.get("hold_expires_at")) or now, now + timedelta(hours=BANK_REVIEW_HOURS))
+        patch.update({"guest_paid_at": _iso(now), "hold_expires_at": _iso(keep)})
+    if proof:
+        patch["proof_path"] = proof
+    db.table("hotel_online_payments").update(patch).eq("id", p["id"]).execute()
+    if proof:
+        _drop_proof(db, p.get("proof_path"))
+    if first:
+        db.table("reservations").update({"hold_expires_at": patch["hold_expires_at"], "updated_at": rs._now()}).eq("org_id", org_id).eq("id", r["id"]).execute()
+        rs._event(db, org_id, r["id"], "online_claimed_paid", None, {"amount_kobo": _int(p["amount_kobo"]), "has_proof": bool(proof or p.get("proof_path"))})
+        prop = rs._property(db, org_id, r["property_id"])
+        _tell_manager(db, org_id, f"{r.get('guest_name')} says they have paid {folio._money(_int(p['amount_kobo']))} by transfer (code {p['reference']}). Check your bank, then confirm it.",
+                      r["id"], "hotel_bank_transfer", "Bank transfer to confirm")
+        _bank_checking_email(db, org_id, prop, r)
+    return view(db, token)
+
+
+def _transfer(db, org_id: str, payment_id: Any) -> dict:
+    rows = rs._rows(db.table("hotel_online_payments").select("*").eq("org_id", org_id).eq("id", str(payment_id)).limit(1).execute())
+    if not rows or rows[0].get("method") != "bank_transfer":
+        raise _err(404, "NOT_FOUND", "We couldn't find this transfer.")
+    return rows[0]
+
+
+def list_transfers(db, org_id: str, property_id: Any) -> dict:
+    """Staff: transfers waiting to be confirmed for one property, the ones the guest says are paid first."""
+    prop = hosp._property(db, org_id, property_id)
+    pays = rs._rows(db.table("hotel_online_payments").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"]))
+                    .eq("method", "bank_transfer").eq("status", "pending").limit(200).execute())
+    res = rs._rows(db.table("reservations").select("*").eq("org_id", org_id).in_("id", [str(p["reservation_id"]) for p in pays]).execute()) if pays else []
+    dec = {str(x["id"]): x for x in rs._decorate(res, rs._all_units(db, org_id, prop["id"]), hosp.list_unit_types(db, org_id, prop["id"]), False)} if res else {}
+    out = []
+    for p in pays:
+        r = dec.get(str(p["reservation_id"]))
+        if not r:
+            continue
+        acct = _account_by_id(db, org_id, p.get("payment_account_id")) or {}
+        out.append({"id": p["id"], "reservation_id": r["id"], "guest_name": r.get("guest_name"), "guest_phone": r.get("guest_phone"), "unit_number": r.get("unit_number"),
+                    "type_name": r.get("type_name"), "check_in": r["check_in"], "check_out": r["check_out"], "nights": r.get("nights"),
+                    "amount_kobo": _int(p["amount_kobo"]), "pay": p.get("kind"), "reference": p["reference"], "claimed": bool(p.get("guest_paid_at")),
+                    "guest_paid_at": p.get("guest_paid_at"), "has_proof": bool(p.get("proof_path")), "hold_expires_at": p.get("hold_expires_at"),
+                    "created_at": p.get("created_at"), "account": acct.get("label")})
+    out.sort(key=lambda x: (0 if x["claimed"] else 1, str(x.get("hold_expires_at") or "")))
+    return {"rows": out, "count": len(out), "claimed": len([x for x in out if x["claimed"]])}
+
+
+def transfer_proof_url(db, org_id: str, payment_id: Any) -> dict:
+    p = _transfer(db, org_id, payment_id)
+    if not p.get("proof_path"):
+        raise _err(404, "NOT_FOUND", "There is no receipt photo for this transfer.")
+    try:
+        res = db.storage.from_(PROOF_BUCKET).create_signed_url(p["proof_path"], 600)
+    except Exception as exc:
+        logger.error("hotel transfer proof link failed org=%s: %s", org_id, exc)
+        raise _err(503, "UPLOAD_FAILED", "Could not open the photo. Please try again.")
+    url = (res or {}).get("signedURL") or (res or {}).get("signedUrl") or (res or {}).get("signed_url")
+    if not url:
+        raise _err(503, "UPLOAD_FAILED", "Could not open the photo. Please try again.")
+    return {"url": url}
+
+
+def confirm_transfer(db, org_id: str, user_id: Optional[str], payment_id: Any) -> dict:
+    """Staff checked the bank: the booking is confirmed and the money goes on the guest's bill as a bank transfer."""
+    p = _transfer(db, org_id, payment_id)
+    if p["status"] != "pending":
+        raise _err(409, "NOT_PENDING", "This transfer was already dealt with, or the hold has ended.")
+    r = rs._reservation(db, org_id, p["reservation_id"])
+    if r.get("status") != "held":
+        raise _err(409, "RELEASED", "The room was released. Check it is still free, then book it by hand and record the payment on the bill.")
+    settle(db, org_id, p, user_id)
+    return {"confirmed": True, "reservation_id": r["id"]}
+
+
+def reject_transfer(db, org_id: str, user_id: Optional[str], payment_id: Any, reason: Any) -> dict:
+    """Staff did not find the money: the room is released and the guest is told."""
+    why = str(reason or "").strip()[:300]
+    if len(why) < 3:
+        raise hosp._bad("Say why you are rejecting this transfer.", "reason")
+    p = _transfer(db, org_id, payment_id)
+    got = rs._rows(db.table("hotel_online_payments").update({"status": "cancelled", "rejected_reason": why, "updated_at": rs._now()})
+                   .eq("id", p["id"]).eq("org_id", org_id).eq("status", "pending").execute())
+    if not got:
+        raise _err(409, "NOT_PENDING", "This transfer was already dealt with, or the hold has ended.")
+    r = rs._reservation(db, org_id, p["reservation_id"])
+    if r.get("status") == "held":
+        rs.cancel(db, org_id, user_id, r["id"], f"Bank transfer not received: {why}")
+    prop = rs._property(db, org_id, r["property_id"])
+    _bank_released_email(db, org_id, prop, r, "we could not confirm your bank transfer.")
+    notify_waitlist(db, org_id, r["property_id"])
+    return {"rejected": True, "reservation_id": r["id"]}
+
+
+def _sweep_bank(db, org_id: str, p: dict, now: datetime) -> bool:
+    """A transfer hold that ran out: release the room. If the guest had said they paid, the manager is told to check the bank."""
+    exp = _when(p.get("hold_expires_at"))
+    if not exp or exp > now:
+        return False
+    got = rs._rows(db.table("hotel_online_payments").update({"status": "expired", "updated_at": rs._now()}).eq("id", p["id"]).eq("status", "pending").execute())
+    if not got:
+        return False
+    r = rs._reservation(db, org_id, p["reservation_id"])
+    if r.get("status") == "held":
+        db.table("reservations").update({"status": "cancelled", "cancelled_at": rs._now(), "cancel_reason": "Bank transfer not confirmed in time", "hold_expires_at": None,
+                                         "updated_at": rs._now()}).eq("org_id", org_id).eq("id", r["id"]).execute()
+        rs._event(db, org_id, r["id"], "hold_expired", None, {"method": "bank_transfer"})
+    if p.get("guest_paid_at"):
+        _tell_manager(db, org_id, f"{r.get('guest_name')} said they paid {folio._money(_int(p['amount_kobo']))} by transfer (code {p['reference']}) but it was never confirmed, so the room was released. "
+                                  "Please check your bank and call the guest.", r["id"], "hotel_bank_transfer", "Bank transfer was not confirmed")
+    prop = rs._property(db, org_id, r["property_id"])
+    _bank_released_email(db, org_id, prop, r, "we did not receive your bank transfer in time.")
+    return True
 
 
 # ---------------------------------------------------------------- waitlist

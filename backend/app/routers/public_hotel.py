@@ -57,7 +57,8 @@ class HoldIn(_Strict):
     phone: str = Field(..., max_length=40)
     email: str = Field(..., max_length=200)
     note: Optional[str] = Field(None, max_length=500)
-    pay: str = Field("deposit", pattern="^(deposit|full)$")
+    pay: Optional[str] = Field(None, pattern="^(deposit|full)$")      # None: the hotel's own choice for transfers, else the deposit
+    method: str = Field("paystack", pattern="^(paystack|bank_transfer)$")
     src: Optional[str] = Field(None, max_length=40)           # HOSP-3h: the link or QR tag the guest came by
     website: Optional[str] = Field(None, max_length=200)      # honeypot
 
@@ -98,6 +99,10 @@ class OnlineIn(_Strict):
     slug: Optional[str] = Field(None, max_length=40)
     description: Optional[str] = Field(None, max_length=1000)
     hold_minutes: Optional[int] = Field(None, ge=10, le=1440)
+    bank_transfer: Optional[bool] = None                                            # HOSP-BANK-1
+    bank_hold_minutes: Optional[int] = Field(None, ge=60, le=1440)
+    bank_pay_options: Optional[str] = Field(None, pattern="^(deposit|full|both)$")
+    bank_account_id: Optional[str] = Field(None, max_length=40)
 
 
 def _fail(e: hosp.HospError) -> JSONResponse:
@@ -325,6 +330,18 @@ def manage_view(token: str, request: Request, response: Response, db=Depends(get
         return _fail(e)
 
 
+@router.post("/public/stay/manage/{token}/paid")
+async def manage_paid(token: str, request: Request, response: Response, file: Optional[UploadFile] = File(None), db=Depends(get_supabase)):
+    """HOSP-BANK-1: the guest says they have sent the transfer. The receipt photo is optional."""
+    if (r := _limit(request, "mp", 10, 60)):
+        return r
+    data = await file.read(online.PROOF_MAX + 1) if file is not None else None
+    try:
+        return _done(online.claim_paid(db, token, data or None, file.content_type if file is not None else None), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
 @router.post("/public/stay/manage/{token}/cancel")
 def manage_cancel(token: str, request: Request, response: Response, db=Depends(get_supabase)):
     if (r := _limit(request, "mc", 10, 60)):
@@ -413,6 +430,58 @@ def patch_online(property_id: str, body: OnlineIn, db=Depends(get_supabase), org
         return d
     try:
         return ok(data=online.update_online(db, org["org_id"], property_id, body.model_dump(exclude_unset=True)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+# ---------------------------------------------------------------- HOSP-BANK-1: transfers to confirm (front desk and managers)
+class RejectIn(_Strict):
+    reason: str = Field(..., min_length=3, max_length=300)
+
+
+def _desk_only(org: dict) -> Optional[JSONResponse]:
+    perms = ((org or {}).get("roles") or {}).get("permissions") or {}
+    if hosp.can_manage(org) or perms.get("front_desk") is True:
+        return None
+    return JSONResponse(status_code=403, content={"success": False, "data": None, "error": {"code": "FORBIDDEN", "message": "Only the front desk or a manager can do this.", "field": None}})
+
+
+@staff.get("/hospitality/properties/{property_id}/online/bank-payments")
+def get_bank_payments(property_id: str, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if (d := _desk_only(org)):
+        return d
+    try:
+        return ok(data=online.list_transfers(db, org["org_id"], property_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@staff.post("/hospitality/online/bank-payments/{payment_id}/confirm")
+def confirm_bank_payment(payment_id: str, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if (d := _desk_only(org)):
+        return d
+    try:
+        return ok(data=online.confirm_transfer(db, org["org_id"], org.get("id"), payment_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@staff.post("/hospitality/online/bank-payments/{payment_id}/reject")
+def reject_bank_payment(payment_id: str, body: RejectIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if (d := _desk_only(org)):
+        return d
+    try:
+        return ok(data=online.reject_transfer(db, org["org_id"], org.get("id"), payment_id, body.reason))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@staff.get("/hospitality/online/bank-payments/{payment_id}/proof")
+def bank_payment_proof(payment_id: str, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if (d := _desk_only(org)):
+        return d
+    try:
+        return ok(data=online.transfer_proof_url(db, org["org_id"], payment_id))
     except hosp.HospError as e:
         return _fail(e)
 
