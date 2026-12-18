@@ -222,11 +222,17 @@ class TripFailIn(_Strict):
     reason: str = Field(..., min_length=1, max_length=300)
 
 
+class PlaceLevelIn(_Strict):
+    location_id: UUID
+    reorder_level: Optional[int] = Field(None, ge=0, le=1_000_000)     # null clears it
+
+
 class ItemPatch(_Strict):
     product_id: UUID
     variant: Optional[str] = Field(None, max_length=100)
     cost_price: Optional[Decimal] = Field(None, ge=0, le=100_000_000_000)
     reorder_level: Optional[int] = Field(None, ge=0, le=1_000_000)
+    place_levels: Optional[List[PlaceLevelIn]] = Field(None, max_length=50)      # PLACE-LEVEL-1
     sku: Optional[str] = Field(None, max_length=100)
     barcode: Optional[str] = Field(None, max_length=100)
 

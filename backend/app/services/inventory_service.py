@@ -746,6 +746,12 @@ def update_item(db, org_id: str, body: dict, user_id: Optional[str] = None) -> d
     from app.services import product_audit_service as audit        # PRODUCT-HISTORY-3
     audit.record_diff(db, org_id, user_id, prod["id"], "product.stock_item_updated", before, patch,
                       ("cost_price", "reorder_level", "sku", "barcode"), size=variant or None)
+    if body.get("place_levels") is not None:                      # PLACE-LEVEL-1
+        moved = _set_place_levels(db, org_id, item_id, body["place_levels"])
+        if moved:
+            audit.record(db, org_id, user_id, prod["id"], "product.stock_item_updated",
+                         {f"Low stock level at {n}": o for n, (o, _n) in moved.items()},
+                         {f"Low stock level at {n}": v for n, (_o, v) in moved.items()}, size=variant or None)
     return _rows(db.table("stock_items").select("*").eq("id", item_id).limit(1).execute())[0]
 
 
@@ -756,6 +762,55 @@ def _num(v) -> int:
         return int(v or 0)
     except (TypeError, ValueError):
         return 0
+
+
+_LEVEL_COLS = "item_id, location_id, on_hand, held, sold_pending, in_transit_in"
+
+
+def _level_rows(db, org_id: str) -> list:
+    """Every stock level of the business. PLACE-LEVEL-1 added a per-place low level; if that column is not in the database yet
+    (migration not run), fall back to the old columns so the Stock page keeps working."""
+    try:
+        return _rows(db.table("stock_levels").select(_LEVEL_COLS + ", reorder_level").eq("org_id", org_id).execute())
+    except Exception:
+        logger.warning("stock_levels.reorder_level is not readable yet; run migration 2027_01_23_place_levels_1.sql", exc_info=True)
+        return _rows(db.table("stock_levels").select(_LEVEL_COLS).eq("org_id", org_id).execute())
+
+
+def _set_place_levels(db, org_id: str, item_id: str, entries: Any) -> dict:
+    """PLACE-LEVEL-1: set or clear the low level of one product size at some places. {place name: (old, new)} for what changed.
+    A place that never held the size gets an empty row when a level is set, so it shows as 0 and not as 'never kept here'."""
+    if not isinstance(entries, list):
+        raise StockError("VALIDATION_ERROR", "Send the levels as a list.", 422, "place_levels")
+    places = {str(l["id"]): l for l in list_locations(db, org_id)}
+    try:
+        have = {str(r["location_id"]): r for r in _rows(db.table("stock_levels").select("id, location_id, reorder_level")
+                                                        .eq("org_id", org_id).eq("item_id", item_id).execute())}
+    except Exception:
+        logger.warning("place levels: stock_levels.reorder_level is not in the database yet", exc_info=True)
+        raise StockError("NOT_READY", "Low levels per place need a database update that has not been run yet. Ask your developer to run it.", 503, "place_levels")
+    changed: dict = {}
+    for e in entries:
+        loc_id = str((e or {}).get("location_id") or "")
+        if loc_id not in places:
+            raise StockError("NOT_FOUND", "Location not found.", 404, "place_levels")
+        new = None if (e or {}).get("reorder_level") in (None, "") else _qty(e["reorder_level"], "reorder_level", allow_zero=True)
+        row = have.get(loc_id)
+        old = None if not row or row.get("reorder_level") is None else int(row["reorder_level"])
+        if old == new:
+            continue
+        if row:
+            db.table("stock_levels").update({"reorder_level": new, "updated_at": _now()}).eq("id", row["id"]).eq("org_id", org_id).execute()
+        elif new is not None:
+            if places[loc_id].get("is_active") is False:
+                raise StockError("VALIDATION_ERROR", f"{places[loc_id]['name']} is turned off. Turn it on first.", 422, "place_levels")
+            try:
+                db.table("stock_levels").insert({"org_id": org_id, "item_id": item_id, "location_id": loc_id, "reorder_level": new}).execute()
+            except Exception:                      # made at the same moment by someone else: update it instead
+                db.table("stock_levels").update({"reorder_level": new, "updated_at": _now()}).eq("org_id", org_id) \
+                    .eq("item_id", item_id).eq("location_id", loc_id).execute()
+        changed[places[loc_id]["name"]] = (old, new)
+    return changed
 
 
 def _supply_unit(prod: dict) -> Optional[str]:
@@ -778,8 +833,7 @@ def overview(db, org_id: str, manager: bool, q: Optional[str] = None, location_i
                   .eq("org_id", org_id).execute())
     by_key = {(i["product_id"], i["variant"] or ""): i for i in items}
     levels: dict = {}
-    for lv in _rows(db.table("stock_levels").select("item_id, location_id, on_hand, held, sold_pending, in_transit_in")
-                    .eq("org_id", org_id).execute()):
+    for lv in _level_rows(db, org_id):
         levels.setdefault(lv["item_id"], []).append(lv)
 
     rows = []
@@ -805,7 +859,8 @@ def overview(db, org_id: str, manager: bool, q: Optional[str] = None, location_i
                     continue
                 on, held, sold = _num(x.get("on_hand")), _num(x.get("held")), _num(x.get("sold_pending"))
                 per.append({"location_id": x["location_id"], "on_hand": on, "held": held, "sold_pending": sold,
-                            "in_transit_in": _num(x.get("in_transit_in")), "available": on - held - sold})
+                            "in_transit_in": _num(x.get("in_transit_in")), "available": on - held - sold,
+                            "reorder_level": None if x.get("reorder_level") is None else _num(x.get("reorder_level"))})   # PLACE-LEVEL-1
             tot = {k: sum(x[k] for x in per) for k in ("on_hand", "held", "sold_pending", "in_transit_in", "available")}
             reorder = item.get("reorder_level") if item and item.get("reorder_level") is not None \
                 else settings["default_reorder_level"]

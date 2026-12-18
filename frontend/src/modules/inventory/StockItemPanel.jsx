@@ -21,6 +21,9 @@ export default function StockItemPanel({ row, locations, canManage, canPrice, on
   const [sku, setSku] = useState(row.sku || '')
   const [barcode, setBarcode] = useState(row.barcode || '')   // COUNT-1
   const [cam, setCam] = useState(false)   // SCAN-1
+  // PLACE-LEVEL-1: an optional low level per place; empty = the place follows the whole product
+  const levelsNow = Object.fromEntries((row.locations || []).map((l) => [l.location_id, l.reorder_level == null ? '' : String(l.reorder_level)]))
+  const [placeLv, setPlaceLv] = useState(levelsNow)
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
@@ -35,12 +38,17 @@ export default function StockItemPanel({ row, locations, canManage, canPrice, on
   const names = Object.fromEntries((locations || []).map((l) => [l.id, l.name]))
   const costOk = cost === '' || /^\d+(\.\d{1,2})?$/.test(cost)
   const reorderOk = reorder === '' || /^\d+$/.test(reorder)
+  const activePlaces = (locations || []).filter((l) => l.is_active !== false)
+  const placeOk = activePlaces.every((l) => (placeLv[l.id] ?? '') === '' || /^\d+$/.test(placeLv[l.id]))
+  const placeChanges = activePlaces.filter((l) => (placeLv[l.id] ?? '') !== (levelsNow[l.id] ?? ''))
+    .map((l) => ({ location_id: l.id, reorder_level: (placeLv[l.id] ?? '') === '' ? null : Number(placeLv[l.id]) }))
   const save = async () => {
-    if (!costOk || !reorderOk || busy) return
+    if (!costOk || !reorderOk || !placeOk || busy) return
     setBusy(true); setErr(''); setMsg('')
     try {
       await updateStockItem({ product_id: row.product_id, variant: row.variant || null, cost_price: cost === '' ? null : cost,
-        reorder_level: reorder === '' ? null : Number(reorder), sku: sku.trim() || null, barcode: barcode.trim() || null })
+        reorder_level: reorder === '' ? null : Number(reorder), sku: sku.trim() || null, barcode: barcode.trim() || null,
+        ...(placeChanges.length ? { place_levels: placeChanges } : {}) })
       setMsg('Saved.')
       onChanged?.()
     } catch (e) {
@@ -96,8 +104,21 @@ export default function StockItemPanel({ row, locations, canManage, canPrice, on
               </div>
               {cam && <CameraScanner once title="Scan this product's barcode" onCode={(code) => { setBarcode(code.slice(0, 100)); return 'Barcode filled in. Press Save details.' }} onClose={() => setCam(false)} />}</div>
           </div>
+          {activePlaces.length > 1 && (
+            <div style={{ marginTop: 14 }}>
+              <div style={{ fontWeight: 700, color: ds.dark, fontSize: 14 }}>Low stock level per place <span style={{ color: ds.gray, fontWeight: 400 }}>(optional)</span></div>
+              <p style={{ color: ds.gray, fontSize: 12.5, margin: '2px 0 8px' }}>Shown on Compare locations: amber at or below the number, red at zero. A place left empty follows the whole product.</p>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 }}>
+                {activePlaces.map((l) => (
+                  <div key={l.id}><label style={lab} htmlFor={`it-lv-${l.id}`}>{l.name}</label>
+                    <input id={`it-lv-${l.id}`} style={{ ...inp, borderColor: /^\d*$/.test(placeLv[l.id] ?? '') ? ds.border : ds.red }} inputMode="numeric" maxLength={7} placeholder="Same as product"
+                      value={placeLv[l.id] ?? ''} onChange={(e) => setPlaceLv((m) => ({ ...m, [l.id]: e.target.value.replace(/\D/g, '') }))} /></div>
+                ))}
+              </div>
+            </div>
+          )}
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 12 }}>
-            <button type="button" style={disabled(btnG, busy || !costOk || !reorderOk)} disabled={busy || !costOk || !reorderOk} onClick={save}>{busy ? 'Saving…' : 'Save details'}</button>
+            <button type="button" style={disabled(btnG, busy || !costOk || !reorderOk || !placeOk)} disabled={busy || !costOk || !reorderOk || !placeOk} onClick={save}>{busy ? 'Saving…' : 'Save details'}</button>
             {msg && <span role="status" style={{ color: ds.green, fontSize: 13.5 }}>{msg}</span>}
             {!costOk && <span role="status" style={{ color: ds.gray, fontSize: 13.5 }}>Cost price must be a number, like 25000 or 25000.50.</span>}
             {row.cost_price != null && <span style={{ color: ds.gray, fontSize: 13.5, marginLeft: 'auto' }}>Value on hand {naira(row.cost_price * row.on_hand)}</span>}
