@@ -29,6 +29,7 @@ from app.dependencies import get_current_org
 from app.models.common import ok
 from app.services import hospitality_media_service as media
 from app.services import hospitality_online_service as online
+from app.services import hospitality_online_group_service as ogroup
 from app.services import hospitality_guest_calls as guestcalls
 from app.services import hospitality_guest_services as guestsvc
 from app.services import hospitality_roomorder_service as roomorder
@@ -60,6 +61,31 @@ class HoldIn(_Strict):
     pay: Optional[str] = Field(None, pattern="^(deposit|full)$")      # None: the hotel's own choice for transfers, else the deposit
     method: str = Field("paystack", pattern="^(paystack|bank_transfer)$")
     src: Optional[str] = Field(None, max_length=40)           # HOSP-3h: the link or QR tag the guest came by
+    website: Optional[str] = Field(None, max_length=200)      # honeypot
+
+
+class GroupRoomIn(_Strict):
+    room_type: str = Field(..., max_length=60)
+    adults: int = Field(1, ge=1, le=50)
+    children: int = Field(0, ge=0, le=50)
+    guest_name: Optional[str] = Field(None, max_length=120)      # blank: the booker
+    guest_phone: Optional[str] = Field(None, max_length=40)
+    guest_email: Optional[str] = Field(None, max_length=200)
+
+
+class HoldGroupIn(_Strict):
+    """ONLINE-GROUP-1: several rooms in one booking."""
+    check_in: str = Field(..., max_length=10)
+    check_out: str = Field(..., max_length=10)
+    rooms: list[GroupRoomIn] = Field(..., min_length=2, max_length=20)
+    who_pays: str = Field("booker", pattern="^(booker|guests)$")
+    name: str = Field(..., max_length=120)
+    phone: str = Field(..., max_length=40)
+    email: str = Field(..., max_length=200)
+    note: Optional[str] = Field(None, max_length=500)
+    pay: Optional[str] = Field(None, pattern="^(deposit|full)$")
+    method: str = Field("paystack", pattern="^(paystack|bank_transfer)$")
+    src: Optional[str] = Field(None, max_length=40)
     website: Optional[str] = Field(None, max_length=200)      # honeypot
 
 
@@ -103,6 +129,11 @@ class OnlineIn(_Strict):
     bank_hold_minutes: Optional[int] = Field(None, ge=60, le=1440)
     bank_pay_options: Optional[str] = Field(None, pattern="^(deposit|full|both)$")
     bank_account_id: Optional[str] = Field(None, max_length=40)
+    multi_room: Optional[bool] = None                                               # ONLINE-GROUP-1
+    max_rooms: Optional[int] = Field(None, ge=2, le=20)
+    each_guest_pays: Optional[bool] = None
+    group_hold_hours: Optional[int] = Field(None, ge=1, le=168)
+    guest_remove_room: Optional[bool] = None
 
 
 def _fail(e: hosp.HospError) -> JSONResponse:
@@ -352,6 +383,48 @@ def manage_cancel(token: str, request: Request, response: Response, db=Depends(g
         return _fail(e)
 
 
+@router.get("/public/stay/group/{token}")
+def group_view(token: str, request: Request, response: Response, db=Depends(get_supabase)):
+    """ONLINE-GROUP-1: the booker's page for a several-room booking (verifies a payment on return)."""
+    if (r := _limit(request, "gv", 60, 60)):
+        return r
+    try:
+        return _done(ogroup.verify(db, token), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/public/stay/group/{token}/paid")
+async def group_paid(token: str, request: Request, response: Response, file: Optional[UploadFile] = File(None), db=Depends(get_supabase)):
+    if (r := _limit(request, "gp", 10, 60)):
+        return r
+    data = await file.read(online.PROOF_MAX + 1) if file is not None else None
+    try:
+        return _done(ogroup.claim_paid(db, token, data or None, file.content_type if file is not None else None), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/public/stay/group/{token}/cancel")
+def group_cancel(token: str, request: Request, response: Response, db=Depends(get_supabase)):
+    if (r := _limit(request, "gc", 10, 60)):
+        return r
+    try:
+        return _done(ogroup.cancel_group(db, token), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/public/stay/group/{token}/rooms/{n}/cancel")
+def group_room_cancel(token: str, n: int, request: Request, response: Response, db=Depends(get_supabase)):
+    if (r := _limit(request, "gr", 10, 60)):
+        return r
+    try:
+        return _done(ogroup.remove_room(db, token, n), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
 @router.get("/public/stay/{slug}/widget")
 def widget(slug: str, request: Request, response: Response, db=Depends(get_supabase)):
     """HOSP-3h: what stay-widget.js needs on the hotel's own website (name, colour, page address). Open to every website."""
@@ -393,6 +466,18 @@ def hold(slug: str, body: HoldIn, request: Request, response: Response, db=Depen
         return r
     try:
         return _done(online.hold(db, slug, body.model_dump(exclude={"website"})), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/public/stay/{slug}/hold-group")
+def hold_group(slug: str, body: HoldGroupIn, request: Request, response: Response, db=Depends(get_supabase)):
+    if body.website:
+        return _done({"token": "x" * 32, "group": True, "pay_url": None, "hold_expires_at": None, "amount_kobo": 0, "total_kobo": 0, "pay": body.pay, "rooms": []}, response)
+    if (r := _limit(request, "hg", 6, 600)):
+        return r
+    try:
+        return _done(ogroup.hold_group(db, slug, body.model_dump(exclude={"website"})), response)
     except hosp.HospError as e:
         return _fail(e)
 

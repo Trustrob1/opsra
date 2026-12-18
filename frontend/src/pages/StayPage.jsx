@@ -6,6 +6,8 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ds } from '../utils/ds'
+import { RoomStepper, GroupPanel, GroupManage } from './StayGroup'
+import { countRooms } from './stayGroupLogic'
 import { getStay, searchStay, holdStay, joinStayWaitlist, getStayBooking, cancelStayBooking, claimStayPaid, stayError } from '../services/stay.service'
 
 const C = { dark: ds.dark, teal: ds.teal, tealDark: ds.tealDark, mint: ds.mint, border: ds.border, gray: ds.gray, red: '#B42318', redBg: '#FFF5F5', amber: '#8A5A00', amberBg: '#FFF6E0', navy: '#0F1B2D', off: '#A9B8D6' }
@@ -39,7 +41,8 @@ const effMethod = (p, m) => (methodsOf(p).includes(m) ? m : methodsOf(p)[0])
 const effPay = (p, m, pay) => (effMethod(p, m) === 'bank_transfer' && p?.bank_pay_options && p.bank_pay_options !== 'both' ? p.bank_pay_options : pay)
 const holdText = (mins) => (mins >= 120 && mins % 60 === 0 ? `${mins / 60} hours` : mins >= 60 && mins % 60 === 0 ? '1 hour' : `${mins} minutes`)
 
-export default function StayPage({ slug, token }) {
+export default function StayPage({ slug, token, groupToken }) {
+  if (groupToken) return <GroupManage token={groupToken} />   // ONLINE-GROUP-1: the booker's page for several rooms
   return token ? <Manage token={token} /> : <Book slug={slug} />
 }
 
@@ -124,6 +127,8 @@ function Book({ slug }) {
   const [waitFor, setWaitFor] = useState(null)
   const [waitDone, setWaitDone] = useState(false)
   const [box, setBox] = useState(null)
+  const [multi, setMulti] = useState(false)      // ONLINE-GROUP-1: booking several rooms
+  const [qty, setQty] = useState({})
   const payRef = useRef(null)
 
   const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }))
@@ -134,11 +139,11 @@ function Book({ slug }) {
     if (to <= from) { setErr('Check-out must be after check-in.'); return }
     setSearching(true)
     try {
-      const r = await searchStay(slug, { check_in: from, check_out: to, adults: a, children: c })
+      const r = await searchStay(slug, { check_in: from, check_out: to, adults: multi ? 1 : a, children: multi ? 0 : c })   // several rooms: each room is checked on its own
       setFound(r)
       setPick((cur) => r.types.find((t) => t.id === cur?.id && t.available) || r.types.find((t) => t.available) || null)
     } catch (x) { setErr(stayError(x)); setFound(null) } finally { setSearching(false) }
-  }, [slug, ci, co, adults, children])
+  }, [slug, ci, co, adults, children, multi])
 
   useEffect(() => {
     document.title = 'Book a room'
@@ -235,7 +240,8 @@ function Book({ slug }) {
         {t.available ? (
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginLeft: narrow ? 0 : 'auto', width: narrow ? '100%' : 'auto', justifyContent: 'space-between' }}>
             <div style={{ textAlign: narrow ? 'left' : 'right' }}><div style={{ fontSize: 22, fontWeight: 800, letterSpacing: '-0.03em' }}>{money(t.total_kobo)}</div><div style={{ fontSize: 13, color: C.gray }}>{money(t.per_night_kobo)} a night</div></div>
-            <button type="button" aria-pressed={sel} onClick={() => { setPick(t); setWaitFor(null); if (narrow) payRef.current?.scrollIntoView({ behavior: 'smooth' }) }} style={{ ...(sel ? abtn(false) : ghost), minWidth: 96 }}>{sel ? 'Selected' : 'Select'}</button>
+            {multi ? <RoomStepper t={t} qty={qty} setQty={setQty} types={found.types} maxRooms={prop.group?.max_rooms || 5} accent={accent} />
+              : <button type="button" aria-pressed={sel} onClick={() => { setPick(t); setWaitFor(null); if (narrow) payRef.current?.scrollIntoView({ behavior: 'smooth' }) }} style={{ ...(sel ? abtn(false) : ghost), minWidth: 96 }}>{sel ? 'Selected' : 'Select'}</button>}
           </div>
         ) : (
           <div style={{ display: 'grid', gap: 8, width: narrow ? '100%' : 'auto' }}>
@@ -247,7 +253,10 @@ function Book({ slug }) {
     )
   }
 
-  const summary = (
+  const summary = multi ? (
+    <GroupPanel slug={slug} prop={prop} found={found} qty={qty} adults={adults} children={children} f={f} setF={setF} method={method} setMethod={setMethod}
+      accent={accent} onAccent={onAccent} src={src} hidden={hidden} innerRef={payRef} narrow={narrow} />
+  ) : (
     <aside ref={payRef} aria-label={waitFor ? 'Waiting list' : 'Your booking'} style={{ position: narrow ? 'relative' : 'sticky', top: narrow ? undefined : 16, background: '#fff', border: `1px solid ${C.border}`, borderRadius: 18, boxShadow: '0 12px 36px rgba(15,27,45,0.10)', padding: 22, boxSizing: 'border-box', flex: '1 1 360px', maxWidth: narrow ? 'none' : 420, minWidth: narrow ? 0 : 300, width: narrow ? '100%' : undefined, alignSelf: 'flex-start' }}>
       {hidden}
       {waitFor ? (
@@ -309,7 +318,7 @@ function Book({ slug }) {
   const shortDate = (v) => nice(v).replace(/ \d{4}$/, '')
 
   return (
-    <div style={{ minHeight: '100vh', background: ds.light, fontFamily: font, color: C.dark, paddingBottom: narrow && pick && !waitFor ? 88 : 0 }}>
+    <div style={{ minHeight: '100vh', background: ds.light, fontFamily: font, color: C.dark, paddingBottom: narrow && (multi ? countRooms(qty) > 0 : pick && !waitFor) ? 88 : 0 }}>
       <div style={{ background: heroBg, color: heroInk, padding: `0 ${narrow ? 16 : 24}px ${narrow ? 84 : 112}px` }}>
         <div style={{ maxWidth: 1160, margin: '0 auto' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', height: narrow ? 56 : 68, gap: 12 }}>
@@ -348,6 +357,12 @@ function Book({ slug }) {
               <h2 style={{ margin: 0, fontSize: 24, fontWeight: 800, letterSpacing: '-0.02em' }}>Choose your room</h2>
               {found && <div style={{ fontSize: 15, color: C.gray }}>{shortDate(found.check_in)} to {shortDate(found.check_out)} · {found.nights} night{found.nights === 1 ? '' : 's'}</div>}
             </div>
+            {prop.group?.enabled && (
+              <div role="group" aria-label="How many rooms" style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap', alignItems: 'center' }}>
+                {[[false, 'One room'], [true, 'Several rooms']].map(([v, l]) => (
+                  <button key={l} type="button" aria-pressed={multi === v} onClick={() => { setMulti(v); setQty({}); setWaitFor(null) }} style={multi === v ? abtn(false) : ghost}>{l}</button>))}
+                {multi && <span style={{ fontSize: 13, color: C.gray }}>Choose how many of each room you want, up to {prop.group.max_rooms}.{prop.phone ? ` For more, call ${prop.phone}.` : ''}</span>}
+              </div>)}
             {searching && !found && <div style={{ color: C.gray }}>Checking rooms…</div>}
             {found && found.types.length === 0 && <div style={card}>No rooms are set up yet. Please contact the property.</div>}
             {found && found.types.map(roomCard)}
@@ -357,7 +372,12 @@ function Book({ slug }) {
         </div>
       </div>
 
-      {narrow && pick && !waitFor && (
+      {narrow && multi && countRooms(qty) > 0 && (
+        <div style={{ position: 'fixed', left: 0, right: 0, bottom: 0, background: '#fff', borderTop: `1px solid ${C.border}`, padding: '10px 16px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, boxShadow: '0 -8px 24px rgba(15,27,45,0.08)' }}>
+          <div><div style={{ fontSize: 12, color: C.gray, fontWeight: 600 }}>{countRooms(qty)} room{countRooms(qty) === 1 ? '' : 's'}</div></div>
+          <button type="button" style={{ ...abtn(false), minHeight: 48 }} onClick={() => payRef.current?.scrollIntoView({ behavior: 'smooth' })}>Continue</button>
+        </div>)}
+      {narrow && !multi && pick && !waitFor && (
         <div style={{ position: 'fixed', left: 0, right: 0, bottom: 0, background: '#fff', borderTop: `1px solid ${C.border}`, padding: '10px 16px 14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, boxShadow: '0 -8px 24px rgba(15,27,45,0.08)', zIndex: 20 }}>
           <div><div style={{ fontSize: 12, color: C.gray, fontWeight: 600 }}>{pick.name}</div><div style={{ fontSize: 20, fontWeight: 800, letterSpacing: '-0.03em' }}>{money(pick.total_kobo)}</div></div>
           <button type="button" style={{ ...abtn(false), minHeight: 48 }} onClick={() => payRef.current?.scrollIntoView({ behavior: 'smooth' })}>Continue</button>

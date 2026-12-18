@@ -31,8 +31,9 @@ export default function OnlineBooking({ property, canManage }) {
   const [copied, setCopied] = useState(false)
   const [brandColor, setBrandColor] = useState('')
   const [bank, setBank] = useState({ on: false, mins: 240, opts: 'both', acct: '' })
+  const [grp, setGrp] = useState({ on: false, max: 5, each: false, hours: 48, drop: true })      // ONLINE-GROUP-1
 
-  const fill = (o) => { setOn(o); setBank({ on: !!o.bank_transfer, mins: o.bank_hold_minutes || 240, opts: o.bank_pay_options || 'both', acct: o.bank_account_id || '' }); setSlug(o.slug || o.suggested_slug || ''); setDesc(o.description || ''); setMins(o.hold_minutes || 30) }
+  const fill = (o) => { setOn(o); setGrp({ on: !!o.multi_room, max: o.max_rooms || 5, each: !!o.each_guest_pays, hours: o.group_hold_hours || 48, drop: o.guest_remove_room !== false }); setBank({ on: !!o.bank_transfer, mins: o.bank_hold_minutes || 240, opts: o.bank_pay_options || 'both', acct: o.bank_account_id || '' }); setSlug(o.slug || o.suggested_slug || ''); setDesc(o.description || ''); setMins(o.hold_minutes || 30) }
   const load = useCallback(() => {
     getOnline(property.id).then(fill).catch((e) => setErr(hospError(e)))
     getWaitlist(property.id).then(setWaiting).catch(() => setWaiting([]))
@@ -128,6 +129,36 @@ export default function OnlineBooking({ property, canManage }) {
             </>)}
           {canManage && <div><button type="button" disabled={busy} onClick={() => save({ bank_transfer: bank.on, bank_hold_minutes: Number(bank.mins) || 240, bank_pay_options: bank.opts, bank_account_id: bank.acct || null }, 'Bank transfer settings saved.')} style={{ ...btnP, ...disabled(busy) }}>{busy ? 'Saving…' : 'Save bank transfer'}</button></div>}
         </div>
+      </div>
+
+      <div style={{ ...card, ...gap }}>
+        <div style={{ fontWeight: 800, fontSize: 16, color: ds.dark }}>Several rooms in one booking</div>
+        <div style={{ color: ds.gray, fontSize: 13.5, margin: '4px 0 12px' }}>Let a guest book more than one room online and pay once. Each room still shows as its own reservation, with its own bill.</div>
+        <label style={{ display: 'flex', gap: 10, alignItems: 'center', minHeight: 40 }}>
+          <input type="checkbox" checked={grp.on} disabled={!canManage} onChange={(e) => setGrp((x) => ({ ...x, on: e.target.checked }))} />Guests can book several rooms at once
+        </label>
+        {grp.on && (
+          <div style={{ display: 'grid', gap: 14, marginTop: 10 }}>
+            <div>
+              <label style={lab} htmlFor="ob-gmax">Most rooms in one booking</label>
+              <input id="ob-gmax" type="number" min={2} max={20} value={grp.max} disabled={!canManage} onChange={(e) => setGrp((x) => ({ ...x, max: Math.max(2, Math.min(20, Number(e.target.value) || 2)) }))} style={{ ...inp, maxWidth: 120 }} />
+              <div style={{ color: ds.gray, fontSize: 12.5, marginTop: 4 }}>For more rooms than this, guests see your phone number and are asked to call.</div>
+            </div>
+            <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+              <input type="checkbox" checked={grp.each} disabled={!canManage} onChange={(e) => setGrp((x) => ({ ...x, each: e.target.checked }))} style={{ marginTop: 4 }} />
+              <span>Let each guest pay for their own room<span style={{ display: 'block', color: ds.gray, fontSize: 12.5 }}>The booker gets a payment link for every room to share. A room is held until its guest pays or the time runs out; only the unpaid rooms are released.</span></span>
+            </label>
+            {grp.each && (
+              <div>
+                <label style={lab} htmlFor="ob-ghold">Hours to hold the rooms while guests pay</label>
+                <input id="ob-ghold" type="number" min={1} max={168} value={grp.hours} disabled={!canManage} onChange={(e) => setGrp((x) => ({ ...x, hours: Math.max(1, Math.min(168, Number(e.target.value) || 48)) }))} style={{ ...inp, maxWidth: 120 }} />
+              </div>)}
+            <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
+              <input type="checkbox" checked={grp.drop} disabled={!canManage} onChange={(e) => setGrp((x) => ({ ...x, drop: e.target.checked }))} style={{ marginTop: 4 }} />
+              <span>Guests can remove one room online<span style={{ display: 'block', color: ds.gray, fontSize: 12.5 }}>The refund follows your cancellation rule. Switch this off and guests must call you to drop a single room (they can still cancel the whole booking).</span></span>
+            </label>
+          </div>)}
+        {canManage && <div style={{ marginTop: 14 }}><button type="button" disabled={busy} onClick={() => save({ multi_room: grp.on, max_rooms: Number(grp.max) || 5, each_guest_pays: grp.each, group_hold_hours: Number(grp.hours) || 48, guest_remove_room: grp.drop }, 'Several-room settings saved.')} style={{ ...btnP, ...disabled(busy) }}>{busy ? 'Saving…' : 'Save'}</button></div>}
       </div>
 
       {on.slug && <BookingBranding property={property} canManage={canManage} style={gap} onColor={setBrandColor} />}

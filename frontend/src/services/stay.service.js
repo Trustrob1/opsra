@@ -25,6 +25,17 @@ export const claimStayPaid = (token, file) => {
 }
 export const cancelStayBooking = (token) => pub.post(`/api/v1/public/stay/manage/${token}/cancel`).then(unwrap)
 
+// ONLINE-GROUP-1 - several rooms in one booking: hold them, the booker's page, "I have paid" for the one transfer, cancel all or remove one room
+export const holdStayGroup = (slug, body) => pub.post(`/api/v1/public/stay/${encodeURIComponent(slug)}/hold-group`, body).then(unwrap)
+export const getStayGroup = (token) => pub.get(`/api/v1/public/stay/group/${token}`).then(unwrap)
+export const claimStayGroupPaid = (token, file) => {
+  const fd = new FormData()
+  if (file) fd.append('file', file)
+  return pub.post(`/api/v1/public/stay/group/${token}/paid`, fd).then(unwrap)
+}
+export const cancelStayGroup = (token) => pub.post(`/api/v1/public/stay/group/${token}/cancel`).then(unwrap)
+export const removeStayGroupRoom = (token, n) => pub.post(`/api/v1/public/stay/group/${token}/rooms/${n}/cancel`).then(unwrap)
+
 // HOSP-3k - room service from the QR code in the room
 export const getRoomMenu    = (token) => pub.get(`/api/v1/public/room/${token}`).then(unwrap)
 export const placeRoomOrder = (token, body) => pub.post(`/api/v1/public/room/${token}/order`, body).then(unwrap)
