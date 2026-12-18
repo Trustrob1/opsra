@@ -244,7 +244,7 @@ export function GroupManage({ token }) {
         return (
           <div key={r.n} style={{ ...card, opacity: out ? 0.6 : 1 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'flex-start' }}>
-              <div><div style={{ ...smallCap }}>Room {r.n} · {r.room_type}</div><div style={{ fontWeight: 800, fontSize: 17, marginTop: 2 }}>{r.guest_name}</div></div>
+              <div><div style={{ ...smallCap }}>Room {r.n} · {r.room_type}{r.room_number ? ` · No. ${r.room_number}` : ''}</div><div style={{ fontWeight: 800, fontSize: 17, marginTop: 2 }}>{r.guest_name}</div></div>
               <div style={{ textAlign: 'right' }}><div style={{ fontWeight: 800 }}>{money(r.total_kobo)}</div><span style={pill(st.tone)}>{st.text}</span></div>
             </div>
             {r.payment?.claimed && r.status === 'held' && <div style={{ marginTop: 8, fontSize: 13, color: C.gray }}>The hotel is checking this payment. You will get a message when the room is confirmed.</div>}

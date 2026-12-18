@@ -225,12 +225,16 @@ def test_a_wrong_token_finds_nothing(web):
         assert e.value.status == 404
 
 
-def test_the_guest_view_hides_room_numbers_and_ids(web):
+def test_the_guest_view_hides_other_room_numbers_and_ids(web):
+    """ONLINE-ROOMNO-1: the guest may see the number of their own room, never another room's, and no internal ids."""
     db, prop, std, suite, ps, *_ = web
     h = online.hold(db, "palm-hotel", guest(std))
     ps.paid.add(ps.init[0]["reference"])
-    text = json.dumps(online.verify(db, h["token"]))
-    for secret in ("101", "102", "103", "unit_id", "org_id", "property_id", str(prop["id"]), str(db.t["reservations"][0]["id"])):
+    v = online.verify(db, h["token"])
+    text = json.dumps(v)
+    mine = str(v.get("room_number") or "")
+    assert mine in ("101", "102", "103")
+    for secret in [n for n in ("101", "102", "103") if n != mine] + ["unit_id", "org_id", "property_id", str(prop["id"]), str(db.t["reservations"][0]["id"])]:
         assert secret not in text
 
 

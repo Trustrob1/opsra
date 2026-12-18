@@ -489,6 +489,7 @@ def confirmation_text(db, org_id: str, reservation_id: Any) -> dict:
     f = _view(db, org_id, r)
     lines = [f"Hello {r.get('guest_name')}, your booking at {prop.get('name')} is confirmed.", "",
              f"Room type: {types.get(r.get('unit_type_id'), 'Room')}",
+             *([f"Room number: {rno}"] if (rno := rs.unit_number(db, org_id, r)) else []),
              f"Check-in: {_nice(r['check_in'])} from {settings.get('check_in_time')}",
              f"Check-out: {_nice(r['check_out'])} by {settings.get('check_out_time')}",
              f"Nights: {r.get('nights')}", f"Total: {_money(f['charges_kobo'])}"]

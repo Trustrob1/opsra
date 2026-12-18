@@ -445,6 +445,7 @@ function Manage({ token }) {
         <div style={{ marginTop: 12, display: 'grid', gap: 6, fontSize: 15 }}>
           <div><b>Guest:</b> {b.guest_name}</div>
           <div><b>Room:</b> {b.room_type}</div>
+          {b.room_number && <div><b>Room number:</b> {b.room_number} <span style={{ color: C.gray, fontSize: 13 }}>(the hotel may change it before you arrive)</span></div>}
           <div><b>Check-in:</b> {nice(b.check_in)} from {b.check_in_time}</div>
           <div><b>Check-out:</b> {nice(b.check_out)} by {b.check_out_time}</div>
           <div><b>Guests:</b> {b.adults} adult{b.adults === 1 ? '' : 's'}{b.children ? `, ${b.children} child${b.children === 1 ? '' : 'ren'}` : ''}</div>

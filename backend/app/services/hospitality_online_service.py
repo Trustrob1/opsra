@@ -715,7 +715,7 @@ def _group_confirmation(db, org_id: str, rooms: list, p: dict) -> None:
         if lead.get("group_id"):
             link = f"{public_base()}/stay/group/{derived_token('g', lead['group_id'])}"
         lines = [f"Hello {_first(lead.get('guest_name'))}, your booking at {prop.get('name')} is confirmed: {len(rooms)} rooms, {_nice(lead['check_in'])} to {_nice(lead['check_out'])}.", ""]
-        lines += [f"{i}. {types.get(x.get('unit_type_id'), 'Room')} for {x.get('guest_name')}" for i, x in enumerate(rooms, start=1)]
+        lines += [f"{i}. {types.get(x.get('unit_type_id'), 'Room')}{f' (room {no})' if (no := rs.unit_number(db, org_id, x)) else ''} for {x.get('guest_name')}" for i, x in enumerate(rooms, start=1)]
         lines += ["", f"Paid: {folio._money(_int(p['amount_kobo']))}.", f"See every room, share each guest's link or change your booking here: {link}" if link else ""]
         _email(lead.get("guest_email"), prop.get("name"), f"Your booking at {prop.get('name')} is confirmed", [x for x in lines if x is not None])
         ref = str(lead.get("group_id") or lead["id"])[:8].upper()
@@ -818,7 +818,7 @@ def view(db, token: str) -> dict:
     status = r.get("status")
     live = status in ("held", "confirmed")
     return {"group": _group_brief(db, org_id, r), "status": status, "guest_name": r.get("guest_name"), "property": {"name": prop.get("name"), "address": prop.get("address"), "phone": prop.get("phone"), "slug": prop.get("public_slug")},
-            "room_type": ut.get("name"), "check_in": r["check_in"], "check_out": r["check_out"], "nights": r.get("nights"), "adults": r.get("adults"), "children": r.get("children"),
+            "room_type": ut.get("name"), "room_number": rs.unit_number(db, org_id, r), "check_in": r["check_in"], "check_out": r["check_out"], "nights": r.get("nights"), "adults": r.get("adults"), "children": r.get("children"),
             "check_in_time": st["check_in_time"], "check_out_time": st["check_out_time"],
             "total_kobo": f["charges_kobo"], "paid_kobo": f["net_paid_kobo"], "balance_kobo": max(0, f["balance_kobo"]),
             "payment": _payment_view(db, org_id, p) if p else None, "topup": _topup_block(db, org_id, r, st, f),
@@ -1017,7 +1017,8 @@ def _local_text(prop: dict, dt: datetime) -> str:
 
 def _stay_line(db, org_id: str, r: dict) -> str:
     types = {t["id"]: t["name"] for t in hosp.list_unit_types(db, org_id, r["property_id"])}
-    return f"{types.get(r.get('unit_type_id'), 'Room')}, {_nice(r['check_in'])} to {_nice(r['check_out'])}"
+    no = rs.unit_number(db, org_id, r)
+    return f"{types.get(r.get('unit_type_id'), 'Room')}{f' (room {no})' if no else ''}, {_nice(r['check_in'])} to {_nice(r['check_out'])}"
 
 
 def _bank_details_email(db, org_id: str, prop: dict, r: dict, bank: dict, expires: datetime, manage_url: str) -> None:

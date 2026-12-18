@@ -258,6 +258,7 @@ def view(db, token: str, settle_first: bool = False) -> dict:
     st = {**hosp.SETTING_DEFAULTS, **hosp.ensure_settings(db, org_id, g["property_id"])}
     cfg = o._group_settings_view(st)
     types = {str(t["id"]): t["name"] for t in hosp.list_unit_types(db, org_id, g["property_id"])}
+    numbers = {str(u["id"]): u.get("number") for u in rs._all_units(db, org_id, g["property_id"])}      # ONLINE-ROOMNO-1
     group_pay = None
     for p in rs._rows(db.table("hotel_online_payments").select("*").eq("org_id", org_id).eq("group_id", str(g["id"])).execute()):
         if not group_pay or str(p.get("created_at") or "") > str(group_pay.get("created_at") or ""):
@@ -275,7 +276,7 @@ def view(db, token: str, settle_first: bool = False) -> dict:
             paid += max(0, o._int(f["net_paid_kobo"]))
         if pv and pv.get("hold_expires_at"):
             soonest = min(soonest, pv["hold_expires_at"]) if soonest else pv["hold_expires_at"]
-        out_rooms.append({"n": i, "guest_name": r.get("guest_name"), "room_type": types.get(str(r.get("unit_type_id")), "Room"), "status": r.get("status"),
+        out_rooms.append({"n": i, "guest_name": r.get("guest_name"), "room_type": types.get(str(r.get("unit_type_id")), "Room"), "room_number": (str(numbers.get(str(r.get("unit_id")))) if live and numbers.get(str(r.get("unit_id"))) not in (None, "") else None), "status": r.get("status"),
                           "adults": r.get("adults"), "children": r.get("children"), "total_kobo": o._int(f["charges_kobo"]), "paid_kobo": max(0, o._int(f["net_paid_kobo"])),
                           "link": _room_url(r["id"]), "payment": pv, "has_own_email": bool(r.get("guest_email")),
                           "can_remove": live and not started and cfg["guest_remove_room"] and not (group_pay and group_pay.get("status") == "pending")})

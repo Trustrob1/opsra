@@ -122,6 +122,18 @@ def _load_busy(db, org_id: str, property_id: str, start: date, end: date, exclud
     return res, blocks
 
 
+def unit_number(db, org_id: str, r: dict) -> Optional[str]:
+    """ONLINE-ROOMNO-1: the number of the room a live booking is in, for the guest. None when no room is assigned or the booking is over. Never raises."""
+    if not r.get("unit_id") or r.get("status") not in ("held", "confirmed", "checked_in"):
+        return None
+    try:
+        rows = _rows(db.table("units").select("number").eq("org_id", org_id).eq("id", str(r["unit_id"])).limit(1).execute())
+        return str(rows[0]["number"]) if rows and rows[0].get("number") not in (None, "") else None
+    except Exception:
+        logger.warning("room number lookup failed", exc_info=True)
+        return None
+
+
 def _free(units: list, res: list, blocks: list, ci: date, co: date) -> list:
     """Units with no active booking and no block on any night of [ci, co)."""
     taken = {str(r["unit_id"]) for r in res if _overlap(ci, co, _date(r["check_in"], "x"), _date(r["check_out"], "x"))}
