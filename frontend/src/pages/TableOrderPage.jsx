@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react'
 import GuestMenu from './GuestMenu'
 import { getTableMenu, placeTableOrder, stayError } from '../services/stay.service'
 
-const wrap = { minHeight: '100vh', background: 'linear-gradient(160deg,#F4F1EE 0%,#EAEDF0 60%)', fontFamily: "Inter, system-ui, sans-serif", color: '#14213D' }
+const wrap = { minHeight: '100vh', background: '#F6F3EE', fontFamily: "'Hanken Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif", color: '#14213D' }
 const box = { maxWidth: 460, margin: '0 auto', padding: '16px 18px 40px' }
 const card = { background: '#fff', border: '1px solid #E3E6EC', borderRadius: 16, padding: 14 }
 
