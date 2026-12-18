@@ -22,7 +22,7 @@ from datetime import date
 from typing import List, Literal, Optional, Union
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.database import get_supabase
@@ -125,9 +125,19 @@ class SectionIn(_Strict):
     staff_mode: Optional[Literal["all", "chosen"]] = None
     staff_ids: Optional[List[UUID]] = Field(None, max_length=200)
     sold_from_ids: Optional[List[UUID]] = Field(None, max_length=50)      # SELL-FOR-1
+    screens_only_ids: Optional[List[UUID]] = Field(None, max_length=200)      # SALES-LOGIN-1
     name: Optional[str] = Field(None, max_length=40)
     is_active: Optional[bool] = None
     position: Optional[int] = Field(None, ge=0, le=1000)
+
+
+class PointPersonIn(_Strict):      # SALES-LOGIN-1
+    full_name: str = Field(..., min_length=2, max_length=80)
+    email: str = Field(..., min_length=5, max_length=160)
+    password: str = Field(..., min_length=8, max_length=72)
+    whatsapp_number: Optional[str] = Field(None, max_length=30)
+    job: Literal["cashier", "waiter"]
+    screens_only: bool = False
 
 
 class SectionPriceIn(_Strict):
@@ -519,6 +529,37 @@ def sales_points(property_id: UUID, db=Depends(get_supabase), org=Depends(get_cu
         return _deny()
     try:
         return ok(data=sp.overview(db, org, property_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/sales-points/{section_id}/people")
+async def point_person_new(section_id: UUID, body: PointPersonIn, request: Request, db=Depends(get_supabase), org=Depends(get_current_org)):
+    """SALES-LOGIN-1: one step for a new Cashier or Waiter at a sales point: the login (same as Admin -> Team), then ticked for the point."""
+    if not (hosp.can_manage(org) and (stock.is_manager(org) or _perms(org).get("manage_users") is True)):
+        return _deny()
+    from fastapi import HTTPException
+    from pydantic import ValidationError
+    from app.routers import admin as _admin
+    try:
+        org_id = _org_id(org)
+        point = sp.chosen_point(db, org_id, section_id)
+        role_id = sp.person_role_id(db, org_id, body.job)
+        try:
+            payload = _admin.CreateUserRequest(email=body.email.strip(), full_name=body.full_name.strip(), role_id=role_id,
+                                               whatsapp_number=(body.whatsapp_number or "").strip() or None, password=body.password)
+        except ValidationError:
+            raise hosp._bad("Enter a valid email address.", "email")
+        try:
+            made = await _admin.create_user(payload, request, org, db)
+        except HTTPException as e:
+            d = e.detail
+            raise hosp.HospError("VALIDATION_ERROR", str(d.get("message") if isinstance(d, dict) else d), 422, "email")
+        user_id = str(((made or {}).get("data") or {}).get("id") or "")
+        if not user_id:
+            raise hosp._bad("The login was not created. Try again.", "email")
+        sp.attach_person(db, org_id, point, user_id, bool(body.screens_only) and body.job == "cashier")
+        return ok(data={"id": user_id, "name": body.full_name.strip(), "job": body.job})
     except hosp.HospError as e:
         return _fail(e)
 

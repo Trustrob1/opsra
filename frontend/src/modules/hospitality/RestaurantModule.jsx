@@ -123,7 +123,8 @@ export default function RestaurantModule() {
     ['stock', 'Stock'], ...(canStock || has('kitchen') ? [['prep', 'Prep']] : []), ['menu', 'Menu'],
     ...(canStock ? [['requests', 'Requests']] : []), ...(canAsk ? [['asked', 'My requests']] : []), ...(canStock ? [['reports', 'Stock reports']] : []), ...(canManage ? [] : [['tables', 'Tables']])]
   // PLAN-HOTEL-1: no kitchen screen on Starter. PLAN-HOTEL-3: no Prep either - managers see it with a padlock, staff don't see it.
-  const tabs = allTabs.filter(([id]) => (id !== 'kitchen' || kitchenOpen) && (id !== 'prep' || kitchenOpen || canManage))
+  const pointOnly = !!overview.point_only && !canManage        // SALES-LOGIN-1: a cashier limited to their sales point: orders, the kitchen board and history only
+  const tabs = allTabs.filter(([id]) => (id !== 'kitchen' || kitchenOpen) && (id !== 'prep' || kitchenOpen || canManage) && (!pointOnly || ['orders', 'take', 'kitchen', 'history'].includes(id)))
   const active = (tabs.some(([id]) => id === tab) && tab) || tabs[0]?.[0]
   const badge = { orders: (counts.guest_orders || 0) + (counts.table_calls || 0), kitchen: (counts.kitchen || 0) + (counts.bar || 0), requests: waitingStore }
   const quiet = { border: 0, background: 'none', cursor: 'pointer', fontFamily: ds.fontDm, display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44, whiteSpace: 'nowrap', padding: 0 }

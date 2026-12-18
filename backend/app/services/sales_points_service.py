@@ -13,6 +13,7 @@ sales point whose own bar or kitchen makes it; null means the main one.
 from __future__ import annotations
 
 import logging
+import time
 from typing import Any, NamedTuple, Optional
 
 from app.services import hospitality_service as hosp
@@ -58,6 +59,41 @@ def rows(db, org_id: str, property_id: Any) -> list:
 
 def _staff_ids(row: dict) -> list:
     return [str(x) for x in (row.get("staff_ids") or []) if x]
+
+
+def _screens_only(row: dict) -> list:
+    """SALES-LOGIN-1: the cashiers limited to this point's screens."""
+    return [str(x) for x in (row.get("screens_only_ids") or []) if x]
+
+
+_PO_SECONDS = 30
+_po_cache: dict = {}
+
+
+def forget_point_only() -> None:
+    _po_cache.clear()
+
+
+def is_point_only(db, org_ctx: Optional[dict]) -> bool:
+    """SALES-LOGIN-1: a cashier ticked "Only this point's screens" on a point they are chosen for. Managers and front desk never."""
+    org_ctx = org_ctx or {}
+    role = org_ctx.get("roles") or {}
+    perms = role.get("permissions") or {}
+    me, org_id = str(org_ctx.get("id") or ""), str(org_ctx.get("org_id") or "")
+    if not me or not org_id or hosp.can_manage(org_ctx) or perms.get("pos_cashier") is not True or perms.get("front_desk") is True:
+        return False
+    hit, now = _po_cache.get((org_id, me)), time.monotonic()
+    if hit and now - hit[0] < _PO_SECONDS:
+        return hit[1]
+    try:
+        got = rs._rows(db.table("hotel_sections").select("staff_mode, staff_ids, screens_only_ids, is_active").eq("org_id", org_id).execute())
+    except Exception:           # the column is not there yet: nobody is limited
+        got = []
+    value = any(r.get("is_active", True) and r.get("staff_mode") == "chosen" and me in _staff_ids(r) and me in _screens_only(r) for r in got)
+    if len(_po_cache) > 500:
+        _po_cache.clear()
+    _po_cache[(org_id, me)] = (now, value)
+    return value
 
 
 def _sold_from(row: dict) -> list:
@@ -240,6 +276,17 @@ def clean(db, org_id: str, property_id: Any, body: dict, current: Optional[dict]
             raise hosp._bad("Choose from your other sales points.", "sold_from_ids")
         if ids != _sold_from(current):
             out["sold_from_ids"] = ids
+    if body.get("staff_ids") is not None or body.get("screens_only_ids") is not None:      # SALES-LOGIN-1: only written when it changes
+        people = staff(db, org_id)
+        cashiers = {u["id"] for u in people if u.get("job") == "cashier"}
+        want = body["screens_only_ids"] if body.get("screens_only_ids") is not None else _screens_only(current)
+        want = list(dict.fromkeys(str(x) for x in want))
+        if body.get("screens_only_ids") is not None and any(i not in cashiers for i in want):
+            raise hosp._bad("Only a cashier can be limited to this point's screens.", "screens_only_ids")
+        final = out.get("staff_ids", _staff_ids(current))
+        keep = [i for i in want if i in final]
+        if keep != _screens_only(current):
+            out["screens_only_ids"] = keep
     if out.get("staff_mode", current.get("staff_mode")) == "chosen" and ("staff_mode" in out or "staff_ids" in out) and not out.get("staff_ids", _staff_ids(current)):
         raise hosp._bad("Choose at least one person, or let all staff sell here.", "staff_ids")
     return out
@@ -259,7 +306,8 @@ def staff(db, org_id: str) -> list:
         perms = role.get("permissions") or {}
         if not r.get("id") or hosp.can_manage({"roles": role}) or not any(perms.get(k) is True for k in ("front_desk", "pos_cashier", "order_taker", "kitchen")):
             continue
-        out.append({"id": str(r["id"]), "name": r.get("full_name") or r.get("email") or "Staff"})
+        job = "front_desk" if perms.get("front_desk") is True else "cashier" if perms.get("pos_cashier") is True else "waiter" if perms.get("order_taker") is True else "kitchen"
+        out.append({"id": str(r["id"]), "name": r.get("full_name") or r.get("email") or "Staff", "job": job})
     out.sort(key=lambda r: str(r["name"]).lower())
     return out
 
@@ -284,15 +332,54 @@ def overview(db, org_ctx: dict, property_id: Any) -> dict:
         if manage:
             p.update({"bar_location_id": r.get("bar_location_id"), "kitchen_location_id": r.get("kitchen_location_id"),
                       "staff_mode": r.get("staff_mode") or "all", "staff_ids": _staff_ids(r), "tables": tables.get(str(r["id"]), 0),
-                      "sold_from_ids": _sold_from(r)})
+                      "sold_from_ids": _sold_from(r), "screens_only_ids": _screens_only(r)})
         points.append(p)
     out = {"points": points, "stations": stations(db, org_id, prop["id"], acc), "chosen": acc.chosen, "rooms": acc.rooms,
-           "restricted": acc.points is not None}
+           "restricted": acc.points is not None, "point_only": is_point_only(db, org_ctx)}
     if manage:
         s = hosp.get_settings(db, org_id, prop["id"])
         out.update({"staff": staff(db, org_id), "room_food_point_id": s.get("room_food_section_id"),
                     "room_drinks_point_id": s.get("room_drinks_section_id")})
     return out
+
+
+JOBS = {"cashier": ("Cashier", "pos_cashier"), "waiter": ("Waiter", "order_taker")}
+
+
+def person_role_id(db, org_id: str, job: str) -> str:
+    """SALES-LOGIN-1: the org's Cashier or Waiter role: the one named that way that ticks only the job, else a new one."""
+    name, key = JOBS[job]
+    for r in rs._rows(db.table("roles").select("id, name, template, permissions").eq("org_id", org_id).execute()):
+        perms = r.get("permissions") or {}
+        if r.get("template") == "owner" or perms.get(key) is not True or any(perms.get(k) is True for k in ("is_admin", "manage_property_settings", "manage_users", "manage_roles")):
+            continue
+        if str(r.get("name") or "").strip().lower() == name.lower():
+            return str(r["id"])
+    try:
+        made = rs._rows(db.table("roles").insert({"org_id": org_id, "name": name, "template": "support_agent", "permissions": {key: True}}).execute())[0]
+    except Exception:
+        logger.warning("sales login: could not make the %s role org=%s", name, org_id, exc_info=True)
+        raise hosp._bad(f"Make a {name} role in Admin \u2192 Roles first.", "job")
+    return str(made["id"])
+
+
+def chosen_point(db, org_id: str, section_id: Any) -> dict:
+    """The point a new person is added to. It must already be limited to chosen staff: switching it would lock the others out."""
+    got = rs._rows(db.table("hotel_sections").select("*").eq("org_id", org_id).eq("id", str(section_id)).limit(1).execute())
+    if not got:
+        raise hosp._missing("Sales point")
+    if got[0].get("staff_mode") != "chosen":
+        raise hosp._bad(f"Set {got[0].get('name') or 'this point'} to Only chosen staff first, then add people.", "staff_mode")
+    return got[0]
+
+
+def attach_person(db, org_id: str, point: dict, user_id: str, screens_only: bool) -> None:
+    ids = list(dict.fromkeys(_staff_ids(point) + [str(user_id)]))
+    f: dict = {"staff_ids": ids}
+    if screens_only:
+        f["screens_only_ids"] = list(dict.fromkeys(_screens_only(point) + [str(user_id)]))
+    db.table("hotel_sections").update(f).eq("org_id", org_id).eq("id", point["id"]).execute()
+    forget_point_only()
 
 
 def set_room_orders(db, org_ctx: dict, property_id: Any, body: dict) -> dict:

@@ -824,6 +824,7 @@ function AppShell() {
     try { return localStorage.getItem('opsra_vertical') === 'hospitality' ? 'hospitality' : 'general' } catch { return 'general' }
   })
   const isHospitality = vertical === 'hospitality'
+  const [pointOnly, setPointOnly] = useState(false)   // SALES-LOGIN-1: a cashier limited to their sales point's screens
   const hotelManager = ['owner', 'ops_manager'].includes(user?.roles?.template)
     || ['is_admin', 'manage_property_settings'].some((k) => user?.roles?.permissions?.[k] === true)     // same people the server calls managers
   const isWaOnly = productMode === 'wa_automation'
@@ -848,11 +849,12 @@ function AppShell() {
   }, [isWaOnly, user?.id])
   useEffect(() => {
     let live = true
-    if (!user) { setIsPlatformOrg(false); setHotelPlan(null); return undefined }
+    if (!user) { setIsPlatformOrg(false); setHotelPlan(null); setPointOnly(false); return undefined }
     getPlatformStatus().then((r) => {
       if (!live) return
       setIsPlatformOrg(!!r?.is_platform)
       setHotelPlan(r?.hotel_plan || null)   // PLAN-HOTEL-1
+      setPointOnly(!!r?.point_only)   // SALES-LOGIN-1
       const m = r?.product_mode === 'wa_automation' || r?.product_mode === 'web_chat' ? r.product_mode : 'full'
       setProductMode(m)
       try { localStorage.setItem('opsra_product_mode', m) } catch {}
@@ -883,7 +885,7 @@ function AppShell() {
     || ['is_admin', 'hr_manage'].some((k) => user?.roles?.permissions?.[k] === true) || (hrMe?.head_of?.length || 0) > 0)   // HR-2: department heads
   // MENU-1: in a hotel, staff who are not managers see only the screens of their job.
   const hotelStaff = isHospitality && _userTemplate !== 'affiliate_partner' && !isHotelManager(user)
-  const staffScreens = hotelStaff ? hotelScreens(user, { canHr, canAccounts, hasDepartment: !!_departmentId }) : null
+  const staffScreens = hotelStaff ? hotelScreens(user, { canHr, canAccounts, hasDepartment: !!_departmentId, pointOnly }) : null
   // PLAN-HOTEL-2: no housekeeping in the plan = not one of their screens (unless it's the only one they have, which then explains why)
   if (staffScreens && staffScreens.size > 1 && !planOpens(hotelPlan, 'hotel_housekeeping')) staffScreens.delete('hosp-hk')
   const showAdmin = !hotelStaff || canSeeAdmin(user)

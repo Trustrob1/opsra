@@ -125,6 +125,7 @@ export const getTables         = (id, all = false) => api.get(`${P(id)}/tables`,
 export const getSections       = (id, all = false) => api.get(`${P(id)}/sections`, { params: all ? { all: true } : {} }).then(d)
 export const createSection     = (id, body) => api.post(`${P(id)}/sections`, body).then(d)
 export const updateSection     = (sid, body) => api.patch(`/api/v1/hospitality/sections/${sid}`, body).then(d)
+export const addPointPerson    = (sid, body) => api.post(`/api/v1/hospitality/sales-points/${sid}/people`, body).then(d)   // SALES-LOGIN-1
 export const setSectionPrices  = (mid, prices) => api.put(`/api/v1/hospitality/menu/${mid}/section-prices`, { prices }).then(d)
 export const createTable       = (id, body) => api.post(`${P(id)}/tables`, body).then(d)
 export const updateTable       = (tid, body) => api.patch(`/api/v1/hospitality/tables/${tid}`, body).then(d)

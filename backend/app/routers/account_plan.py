@@ -156,7 +156,17 @@ def platform_status(db=Depends(get_supabase), org=Depends(get_current_org)):
     return ok({"is_platform": platform_guard.is_platform(db, org.get("org_id")),
                "product_mode": product_mode.get_mode(db, org.get("org_id")),   # WA-AUTO-1
                "vertical": _hosp.get_vertical(db, org.get("org_id")),   # HOSP-1
-               "hotel_plan": _hotel_plan(db, org.get("org_id"))})   # PLAN-HOTEL-1
+               "hotel_plan": _hotel_plan(db, org.get("org_id")),   # PLAN-HOTEL-1
+               "point_only": _point_only(db, org)})   # SALES-LOGIN-1
+
+
+def _point_only(db, org) -> bool:
+    """SALES-LOGIN-1: a cashier limited to their sales point's screens. Never fails the status call."""
+    try:
+        from app.services import sales_points_service as _sp
+        return bool(_sp.is_point_only(db, org))
+    except Exception:
+        return False
 
 
 def _hotel_plan(db, org_id):

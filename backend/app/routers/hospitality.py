@@ -166,13 +166,22 @@ def _dump(model: BaseModel) -> dict:
     return model.model_dump(exclude_unset=True)
 
 
+def _point_only(db, org) -> bool:
+    """SALES-LOGIN-1: a cashier limited to one sales point's screens. Never fails the overview."""
+    try:
+        from app.services import sales_points_service as _sp
+        return bool(_sp.is_point_only(db, org))
+    except Exception:
+        return False
+
+
 @router.get("/hospitality/overview")
 def overview(db=Depends(get_supabase), org=Depends(get_current_org)):
     org_id = _org_id(org)
     try:
         props = hosp.list_properties(db, org_id)
         return ok(data={"vertical": hosp.get_vertical(db, org_id), "can_manage": hosp.can_manage(org),
-                        "properties": len(props), "onboarding": hosp.get_onboarding(db, org_id)})
+                        "properties": len(props), "onboarding": hosp.get_onboarding(db, org_id), "point_only": _point_only(db, org)})
     except hosp.HospError as e:
         return _fail(e)
 

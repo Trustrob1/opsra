@@ -50,3 +50,12 @@ test('a tapped alert opens the matching screen', () => {
   assert.equal(screenForAlert({ resource_type: 'hr', title: 'Ada asks to swap with you' }, { canHr: true }), 'mywork')
   assert.equal(screenForAlert({ resource_type: 'hr', title: 'Ada asks for Leave' }), 'mywork')
 })
+
+test('SALES-LOGIN-1: a cashier limited to their sales point loses Make a sale and Invoices only', () => {
+  const cashier = { roles: { template: 'support_agent', permissions: { pos_cashier: true } } }
+  assert.deepEqual([...hotelScreens(cashier)].sort(), ['hosp-rb', 'invoices', 'mywork', 'sales'])
+  assert.deepEqual([...hotelScreens(cashier, { pointOnly: true })].sort(), ['hosp-rb', 'mywork'])
+  assert.equal(hotelHome(hotelScreens(cashier, { pointOnly: true })), 'hosp-rb')
+  const waiter = { roles: { template: 'support_agent', permissions: { order_taker: true } } }
+  assert.deepEqual([...hotelScreens(waiter, { pointOnly: true })].sort(), [...hotelScreens(waiter)].sort())
+})

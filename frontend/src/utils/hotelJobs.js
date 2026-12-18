@@ -28,13 +28,14 @@ const SCREENS_BY_JOB = {
 const SCREENS_BY_TEMPLATE = { inventory_manager: ['inventory'], finance: ['invoices'] }
 
 // Everyone has My work. Team, Accounts and Analytics keep their own permissions.
-export function hotelScreens(user, { canHr = false, canAccounts = false, hasDepartment = false } = {}) {
+export function hotelScreens(user, { canHr = false, canAccounts = false, hasDepartment = false, pointOnly = false } = {}) {
   const p = permsOf(user)
   const out = new Set(['mywork', ...(SCREENS_BY_TEMPLATE[templateOf(user)] || [])])
   Object.entries(SCREENS_BY_JOB).forEach(([job, screens]) => { if (p[job] === true) screens.forEach((s) => out.add(s)) })
   if (canHr) out.add('hr')
   if (canAccounts) out.add('accounts')
   if (hasDepartment) out.add('reports')
+  if (pointOnly) { out.delete('sales'); out.delete('invoices') }      // SALES-LOGIN-1: a cashier limited to their sales point
   return out
 }
 

@@ -9,12 +9,12 @@ import { MapPin, Martini, CookingPot, Plus, Pencil, X } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
-import { getSalesPoints, getMenu, createSection, updateSection, setRoomOrders, hospError, hospErrorField } from '../../services/hospitality.service'
+import { getSalesPoints, getMenu, createSection, updateSection, addPointPerson, setRoomOrders, hospError, hospErrorField } from '../../services/hospitality.service'
 import { getLocations } from '../../services/inventory.service'
 import { HAIR, BLUE_INK, BLUE_SOFT } from './toolbarStyles'
 
 const tap = { minHeight: 44 }
-const EMPTY = { name: '', drinks_source: 'main', bar_location_id: '', food_source: 'main', kitchen_location_id: '', staff_mode: 'all', staff_ids: [], sold_from_ids: [] }
+const EMPTY = { name: '', drinks_source: 'main', bar_location_id: '', food_source: 'main', kitchen_location_id: '', staff_mode: 'all', staff_ids: [], sold_from_ids: [], screens_only_ids: [] }
 const btnIcon = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }
 
 function Choice({ name, value, current, onPick, title, sub, off }) {
@@ -26,15 +26,73 @@ function Choice({ name, value, current, onPick, title, sub, off }) {
     </label>)
 }
 
+const JOB = { cashier: 'Cashier', waiter: 'Waiter', front_desk: 'Front desk', kitchen: 'Kitchen' }
+const BLANK = { full_name: '', email: '', password: '', whatsapp_number: '', job: 'cashier', screens_only: true }
+
+// SALES-LOGIN-1: a new Cashier or Waiter for this sales point, in one step: the login (same as Admin > Team), then ticked for the point.
+function AddPerson({ point, onAdded, onCancel }) {
+  const [n, setN] = useState(BLANK)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [field, setField] = useState('')
+  const set = (patch) => { setN((x) => ({ ...x, ...patch })); setErr(''); setField('') }
+  const bad = (k) => (field === k ? { borderColor: '#C53030' } : {})
+  const ready = n.full_name.trim().length >= 2 && n.email.trim() && n.password.length >= 8
+  const go = async () => {
+    setBusy(true); setErr(''); setField('')
+    try {
+      const body = { full_name: n.full_name.trim(), email: n.email.trim(), password: n.password, job: n.job, screens_only: n.job === 'cashier' && n.screens_only }
+      if (n.whatsapp_number.trim()) body.whatsapp_number = n.whatsapp_number.trim()
+      onAdded(await addPointPerson(point.id, body), body.screens_only)
+    } catch (e) { setErr(hospError(e)); setField(hospErrorField(e) || '') } finally { setBusy(false) }
+  }
+  return (
+    <div style={{ border: `2px solid ${ds.teal}`, borderRadius: 12, padding: 14, display: 'grid', gap: 10 }}>
+      <b style={{ color: ds.dark, fontSize: 15 }}>Add someone new for {point.name}</b>
+      <label style={lab}>Name<input style={{ ...inp, ...tap, ...bad('full_name') }} value={n.full_name} maxLength={80} onChange={(e) => set({ full_name: e.target.value })} /></label>
+      <label style={lab}>Email<input style={{ ...inp, ...tap, ...bad('email') }} type="email" autoComplete="off" value={n.email} onChange={(e) => set({ email: e.target.value })} /></label>
+      <label style={lab}>Password (at least 8 characters)<input style={{ ...inp, ...tap, ...bad('password') }} type="password" autoComplete="new-password" value={n.password} onChange={(e) => set({ password: e.target.value })} /></label>
+      <label style={lab}>WhatsApp number (optional)<input style={{ ...inp, ...tap }} value={n.whatsapp_number} maxLength={30} onChange={(e) => set({ whatsapp_number: e.target.value })} /></label>
+      <div><div style={{ ...lab, marginBottom: 4 }}>Job at {point.name}</div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <Choice name="sp-job" value="cashier" current={n.job} onPick={(v) => set({ job: v })} title="Cashier" sub="Takes orders and payment" />
+          <Choice name="sp-job" value="waiter" current={n.job} onPick={(v) => set({ job: v })} title="Waiter" sub="Takes orders, no money" />
+        </div></div>
+      {n.job === 'cashier' && (
+        <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', border: `1.5px solid ${ds.border}`, borderRadius: 10, padding: '10px 12px', fontSize: 14, color: ds.dark }}>
+          <input type="checkbox" checked={n.screens_only} onChange={(e) => set({ screens_only: e.target.checked })} style={{ marginTop: 3 }} />
+          <span><b>Only this point's screens</b><span style={{ display: 'block', fontSize: 12.5, color: ds.gray }}>Hides Make a sale, Invoices, Stock, Menu and Tables.</span></span></label>)}
+      <div style={{ color: ds.gray, fontSize: 13 }}>This makes the login the same way as Admin → Team: you give them the email and password.</div>
+      {err && <div style={errBox} role="alert">{err}</div>}
+      <div style={{ display: 'flex', gap: 8 }}>
+        <button type="button" style={disabled({ ...btnP, ...tap, flex: 1 }, busy || !ready)} disabled={busy || !ready} onClick={go}>{busy ? 'Adding…' : 'Add and tick for this point'}</button>
+        <button type="button" style={{ ...btnG, ...tap }} onClick={onCancel}>Cancel</button>
+      </div>
+    </div>)
+}
+
 function Editor({ property, point, staff, locations, others, priced, onClose, onSaved, onPrices }) {
   const phone = useIsMobile()
   const [f, setF] = useState(() => ({ ...EMPTY, ...(point ? { ...point, bar_location_id: point.bar_location_id || '', kitchen_location_id: point.kitchen_location_id || '' } : {}) }))
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [field, setField] = useState('')
+  const [people, setPeople] = useState(staff)                        // SALES-LOGIN-1: the staff list, plus anyone added here
+  const [adding, setAdding] = useState(false)
+  const [saved, setSaved] = useState(point?.screens_only_ids || [])   // what the server holds for "only this point's screens"
   const set = (patch) => { setF((x) => ({ ...x, ...patch })); setErr(''); setField('') }
   const bad = (k) => (field === k ? { borderColor: '#C53030' } : {})
-  const toggle = (id) => set({ staff_ids: f.staff_ids.includes(id) ? f.staff_ids.filter((x) => x !== id) : [...f.staff_ids, id] })
+  const toggle = (id) => {
+    const on = f.staff_ids.includes(id)
+    set({ staff_ids: on ? f.staff_ids.filter((x) => x !== id) : [...f.staff_ids, id], screens_only_ids: on ? f.screens_only_ids.filter((x) => x !== id) : f.screens_only_ids })      // unticking drops the limit too
+  }
+  const toggleScreens = (id) => set({ screens_only_ids: f.screens_only_ids.includes(id) ? f.screens_only_ids.filter((x) => x !== id) : [...f.screens_only_ids, id] })
+  const added = (p, limited) => {
+    setPeople((l) => [...l, { id: p.id, name: p.name, job: p.job }])
+    setF((x) => ({ ...x, staff_ids: [...x.staff_ids, p.id], screens_only_ids: limited ? [...x.screens_only_ids, p.id] : x.screens_only_ids }))
+    if (limited) setSaved((l) => [...l, p.id])
+    setAdding(false)
+  }
   const toggleFrom = (id) => set({ sold_from_ids: f.sold_from_ids.includes(id) ? f.sold_from_ids.filter((x) => x !== id) : [...f.sold_from_ids, id] })   // SELL-FOR-1
   const save = async (extra) => {
     setBusy(true); setErr(''); setField('')
@@ -45,6 +103,8 @@ function Editor({ property, point, staff, locations, others, priced, onClose, on
     }
     // SELL-FOR-1: sent only when it changed, so a plain save never touches it
     if (!extra && [...f.sold_from_ids].sort().join() !== [...(point?.sold_from_ids || [])].sort().join()) body.sold_from_ids = f.sold_from_ids
+    // SALES-LOGIN-1: the same, for the cashiers limited to this point's screens
+    if (!extra && [...f.screens_only_ids].sort().join() !== [...saved].sort().join()) body.screens_only_ids = f.screens_only_ids
     try { if (point) await updateSection(point.id, body); else await createSection(property.id, body); onSaved() }
     catch (e) { setErr(hospError(e)); setField(hospErrorField(e) || '') } finally { setBusy(false) }
   }
@@ -83,11 +143,21 @@ function Editor({ property, point, staff, locations, others, priced, onClose, on
           </div></div>
         {f.staff_mode === 'chosen' && (
           <div style={{ border: `1px solid ${field === 'staff_ids' ? '#C53030' : ds.border}`, borderRadius: 10, padding: '4px 12px', maxHeight: 200, overflowY: 'auto' }}>
-            {staff.length === 0 && <div style={{ color: ds.gray, fontSize: 14, padding: '8px 0' }}>No staff with a front desk, cashier or kitchen role yet.</div>}
-            {staff.map((u) => (
-              <label key={u.id} style={{ display: 'flex', gap: 10, alignItems: 'center', minHeight: 40, fontSize: 14, color: ds.dark }}>
-                <input type="checkbox" checked={f.staff_ids.includes(u.id)} onChange={() => toggle(u.id)} />{u.name}</label>))}
+            {people.length === 0 && <div style={{ color: ds.gray, fontSize: 14, padding: '8px 0' }}>No staff with a front desk, cashier or kitchen role yet.</div>}
+            {people.map((u) => (
+              <div key={u.id} style={{ borderBottom: `1px solid ${ds.border}`, padding: '4px 0' }}>
+                <label style={{ display: 'flex', gap: 10, alignItems: 'center', minHeight: 40, fontSize: 14, color: ds.dark }}>
+                  <input type="checkbox" checked={f.staff_ids.includes(u.id)} onChange={() => toggle(u.id)} />
+                  <span>{u.name}{u.job && <span style={{ color: ds.gray, fontSize: 12.5 }}> · {JOB[u.job] || u.job}</span>}</span></label>
+                {u.job === 'cashier' && f.staff_ids.includes(u.id) && (
+                  <label style={{ display: 'flex', gap: 10, alignItems: 'center', minHeight: 32, marginLeft: 28, fontSize: 13, color: ds.gray }}>
+                    <input type="checkbox" checked={f.screens_only_ids.includes(u.id)} onChange={() => toggleScreens(u.id)} />Only this point's screens</label>)}
+              </div>))}
           </div>)}
+        {f.staff_mode === 'chosen' && point && point.staff_mode === 'chosen' && !adding && (
+          <button type="button" style={{ ...btnG, ...tap, justifySelf: 'start' }} onClick={() => setAdding(true)}><Plus size={16} aria-hidden="true" />Add someone new for {point.name}</button>)}
+        {f.staff_mode === 'chosen' && point && point.staff_mode === 'chosen' && adding && <AddPerson point={point} onAdded={added} onCancel={() => setAdding(false)} />}
+        {f.staff_mode === 'chosen' && !(point && point.staff_mode === 'chosen') && <div style={{ color: ds.gray, fontSize: 13 }}>Save this point as Only chosen staff first, then you can add new people here.</div>}
         {f.staff_mode === 'chosen' && <div style={{ color: ds.gray, fontSize: 13 }}>People you choose see only the sales points they are chosen for, and take no room orders. Managers see everything.</div>}
         {others.length > 0 && (
           <div style={{ border: `1.5px solid ${ds.border}`, borderRadius: 12, padding: '10px 12px' }}>

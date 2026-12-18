@@ -94,9 +94,33 @@ def _vertical(db, org_id: str) -> str:
     return value
 
 
+# SALES-LOGIN-1: what a cashier limited to one sales point's screens may not open, whatever their job says
+_POINT_ONLY_BLOCKED = ("invoices", "sales", "inventory", "day-close")
+
+
+def _point_only_blocked(db, db_user: Optional[dict], path: str) -> bool:
+    if not path.startswith(_API):
+        return False
+    rest = path[len(_API):].split("?")[0].rstrip("/")
+    if not any(_under(rest, p) for p in _POINT_ONLY_BLOCKED):
+        return False
+    perms = ((db_user or {}).get("roles") or {}).get("permissions") or {}
+    org_id = (db_user or {}).get("org_id")
+    if perms.get("pos_cashier") is not True or not org_id or _vertical(db, str(org_id)) != "hospitality":
+        return False
+    from app.services import sales_points_service as sp
+    return sp.is_point_only(db, db_user)
+
+
 def blocked(db, db_user: Optional[dict], path: Optional[str], method: str = "GET") -> bool:
     """True when a hotel staff member calls something their job does not open. The business is looked up only when it matters."""
-    if not path or job_allows(db_user, path, method):
+    if not path:
         return False
+    if job_allows(db_user, path, method):
+        try:
+            return _point_only_blocked(db, db_user, path)
+        except Exception:
+            logger.warning("point-only check failed", exc_info=True)
+            return False
     org_id = (db_user or {}).get("org_id")
     return bool(org_id) and _vertical(db, str(org_id)) == "hospitality"
