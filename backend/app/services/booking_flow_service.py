@@ -1042,6 +1042,7 @@ def reserved_rooms(db, org_id: str, property_id: Any) -> dict:
     dec = {str(x["id"]): x for x in rs._decorate(rows, rs._all_units(db, org_id, prop["id"]), hosp.list_unit_types(db, org_id, prop["id"]), False)}
     held = [str(r["id"]) for r in rows if r["status"] == "held"]
     xfer = _bank_transfers(db, org_id, held)
+    xfer.update(_bank_transfers(db, org_id, [str(r["id"]) for r in rows if r["status"] == "confirmed"], topup=True))     # ONLINE-TOPUP-1: money a booked guest is adding
     out, counts = [], {"overdue": 0, "waiting": 0, "unpaid": 0, "paid": 0}
     needs = owed = 0
     for r in rows:
@@ -1060,7 +1061,7 @@ def reserved_rooms(db, org_id: str, property_id: Any) -> dict:
             owed += bal
         out.append({"total_kobo": v["charges_kobo"], "payment_method": t.get("method") if t else None, "payment_id": t.get("id") if t else None,
                     "guest_paid_at": t.get("guest_paid_at") if t else None, "payment_kobo": int(t.get("amount_kobo") or 0) if t else 0, "has_proof": bool(t and t.get("proof_path")),
-                    "needs_action": bool(t and t.get("guest_paid_at")),
+                    "needs_action": bool(t and t.get("guest_paid_at")), "topup": bool(t and t.get("kind") == "topup"),
                     "id": r["id"], "state": state, "guest_name": d.get("guest_name"), "guest_phone": d.get("guest_phone"), "unit_number": d.get("unit_number"),
                     "type_name": d.get("type_name"), "check_in": r["check_in"], "check_out": r["check_out"], "status": r["status"], "group_id": r.get("group_id"),
                     "group_name": g.get("name"), "source": r.get("source"), "arrive_by": ab.isoformat() if ab else None, "hold_until": str(hold) if hold else None,
@@ -1070,16 +1071,16 @@ def reserved_rooms(db, org_id: str, property_id: Any) -> dict:
     return {"rows": out, "counts": {**counts, "all": len(out), "needs_action": needs}, "owed_kobo": owed, "truncated": truncated}
 
 
-def _bank_transfers(db, org_id: str, reservation_ids: list) -> dict:
+def _bank_transfers(db, org_id: str, reservation_ids: list, topup: bool = False) -> dict:
     """{reservation id: its pending bank-transfer payment} for online holds waiting on a transfer. Empty before the migration or with no transfers."""
     if not reservation_ids:
         return {}
     try:
-        rows = rs._rows(db.table("hotel_online_payments").select("id, reservation_id, method, guest_paid_at, proof_path, amount_kobo")
+        rows = rs._rows(db.table("hotel_online_payments").select("id, reservation_id, method, guest_paid_at, proof_path, amount_kobo, kind")
                         .eq("org_id", org_id).eq("status", "pending").eq("method", "bank_transfer").in_("reservation_id", reservation_ids).execute())
     except Exception:
         return {}
-    return {str(p["reservation_id"]): p for p in rows}
+    return {str(p["reservation_id"]): p for p in rows if (p.get("kind") == "topup") == topup}
 
 
 def release_reserved(db, org_id: str, user_id: Optional[str], property_id: Any, ids: list, reason: Any) -> dict:

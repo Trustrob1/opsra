@@ -37,7 +37,7 @@ const LOOK = { confirmed: ['#3B4254', '#EEF0F4'], held: ['#7A5300', '#FFF1D6'], 
 function statusOf(r, ended) {
   const v = r.rv
   if (isReserved(r)) {
-    if (v && v.needs_action) return { chip: ['warn', 'Guest says paid by transfer'], sub: v.has_proof ? 'Receipt attached' : 'No receipt sent' }
+    if (v && v.needs_action) return { chip: ['warn', v.topup ? 'Spending money to confirm' : 'Guest says paid by transfer'], sub: v.has_proof ? 'Receipt attached' : 'No receipt sent' }
     if (v && v.state === 'overdue') return { chip: ['bad', 'Overdue'], sub: v.arrive_by && !v.days_late ? `Was due by ${clock(v.arrive_by)}` : v.days_late === 1 ? 'Was due yesterday' : `Was due ${niceDay(r.check_in)}` }
     if (needsYou(r, ended)) return { chip: ['bad', 'Group hold ended'], sub: 'Room is still unpaid' }
     if (v && v.state === 'waiting') return { chip: ['warn', v.payment_method === 'bank_transfer' ? 'Waiting for transfer' : 'Waiting for payment'], sub: v.hold_until ? `Held until ${when(v.hold_until)}` : '' }
@@ -91,7 +91,7 @@ export default function ReservationsList({ sections, rows, loading, dir = 1, onS
   }
   const release = (reason) => run(async () => { const out = await releaseReservedRooms(property.id, asking, reason); setAsking(null); setPicked([]); return out },
     (out) => { const n = (out.released || []).length; const bad = (out.errors || []).length; return `${n === 1 ? '1 room' : `${n} rooms`} released${bad ? `. ${bad} could not be released, so they are still listed` : ''}.` })
-  const confirm = (r) => run(() => confirmBankPayment(r.rv.payment_id), `${r.guest_name}'s booking is confirmed and the payment is on the bill.`)
+  const confirm = (r) => run(() => confirmBankPayment(r.rv.payment_id), r.rv.topup ? `${r.guest_name}'s spending money is on the bill as an advance.` : `${r.guest_name}'s booking is confirmed and the payment is on the bill.`)
   const reject = (reason) => run(async () => { const out = await rejectBankPayment(rejecting.rv.payment_id, reason); setRejecting(null); return out }, `The room for ${rejecting?.guest_name || 'the guest'} was released and the guest was told.`)
   const receipt = async (r) => { try { const x = await getBankProof(r.rv.payment_id); window.open(x.url, '_blank', 'noopener') } catch (e) { setErr(hospError(e)) } }
 
@@ -197,9 +197,9 @@ export default function ReservationsList({ sections, rows, loading, dir = 1, onS
       <style>{CSS}</style>
       {err && <div style={{ padding: '10px 14px' }}><div style={errBox} role="alert">{err}</div></div>}
       {note && <div role="status" style={{ margin: '10px 14px', background: '#DDF3E6', color: '#136B3A', borderRadius: 10, padding: '10px 14px', fontSize: 14, fontWeight: 600 }}>{note}</div>}
-      {rejecting && <div style={{ padding: '10px 14px' }}><ReasonBox title={`Release the room for ${rejecting.guest_name}?`}
-        text={<span style={{ color: ds.dark, fontSize: 14.5 }}>Use this only if the money is not in your bank. The room is freed and the guest gets an email saying the transfer was not confirmed.</span>}
-        presets={REJECT_PRESETS} confirm="Release the room" keepLabel="Keep waiting" busy={busy} onConfirm={reject} onCancel={() => setRejecting(null)} /></div>}
+      {rejecting && <div style={{ padding: '10px 14px' }}><ReasonBox title={rejecting.rv && rejecting.rv.topup ? `Reject the top-up for ${rejecting.guest_name}?` : `Release the room for ${rejecting.guest_name}?`}
+        text={<span style={{ color: ds.dark, fontSize: 14.5 }}>Use this only if the money is not in your bank. {rejecting && rejecting.rv && rejecting.rv.topup ? 'The guest keeps their room and gets an email saying the top-up was not confirmed.' : 'The room is freed and the guest gets an email saying the transfer was not confirmed.'}</span>}
+        presets={REJECT_PRESETS} confirm={rejecting.rv && rejecting.rv.topup ? 'Reject the top-up' : 'Release the room'} keepLabel="Keep waiting" busy={busy} onConfirm={reject} onCancel={() => setRejecting(null)} /></div>}
       {asking && <div style={{ padding: '10px 14px' }}><ReasonBox title={askRows.length === 1 ? `Release the room for ${askRows[0].guest_name}?` : `Release ${askRows.length} rooms?`}
         text={<span style={{ color: ds.dark, fontSize: 14.5 }}>Rooms for guests who were due are marked no-show. Rooms for later dates are cancelled. Either way the room is free to book again.{paidRows.length > 0 ? ` Money already paid stays on the bill (${paidRows.map((r) => `${r.guest_name}: ${money(r.rv.paid_kobo)}`).join(', ')}).` : ''}</span>}
         presets={PRESETS} confirm={askRows.length === 1 ? 'Release the room' : `Release ${askRows.length} rooms`} keepLabel="Keep them" busy={busy} onConfirm={release} onCancel={() => setAsking(null)} /></div>}

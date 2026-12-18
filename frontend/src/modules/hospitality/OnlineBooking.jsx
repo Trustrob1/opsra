@@ -32,8 +32,9 @@ export default function OnlineBooking({ property, canManage }) {
   const [brandColor, setBrandColor] = useState('')
   const [bank, setBank] = useState({ on: false, mins: 240, opts: 'both', acct: '' })
   const [grp, setGrp] = useState({ on: false, max: 5, each: false, hours: 48, drop: true })      // ONLINE-GROUP-1
+  const [tu, setTu] = useState({ on: false, min: '5000', max: '', q: ['20000', '50000', '100000'] })      // ONLINE-TOPUP-1 (naira in the boxes, kobo on the wire)
 
-  const fill = (o) => { setOn(o); setGrp({ on: !!o.multi_room, max: o.max_rooms || 5, each: !!o.each_guest_pays, hours: o.group_hold_hours || 48, drop: o.guest_remove_room !== false }); setBank({ on: !!o.bank_transfer, mins: o.bank_hold_minutes || 240, opts: o.bank_pay_options || 'both', acct: o.bank_account_id || '' }); setSlug(o.slug || o.suggested_slug || ''); setDesc(o.description || ''); setMins(o.hold_minutes || 30) }
+  const fill = (o) => { setOn(o); setGrp({ on: !!o.multi_room, max: o.max_rooms || 5, each: !!o.each_guest_pays, hours: o.group_hold_hours || 48, drop: o.guest_remove_room !== false }); setTu({ on: !!o.topup, min: String((o.topup_min_kobo || 500000) / 100), max: o.topup_max_kobo ? String(o.topup_max_kobo / 100) : '', q: (o.topup_quick || [2000000, 5000000, 10000000]).map((k) => String(k / 100)) }); setBank({ on: !!o.bank_transfer, mins: o.bank_hold_minutes || 240, opts: o.bank_pay_options || 'both', acct: o.bank_account_id || '' }); setSlug(o.slug || o.suggested_slug || ''); setDesc(o.description || ''); setMins(o.hold_minutes || 30) }
   const load = useCallback(() => {
     getOnline(property.id).then(fill).catch((e) => setErr(hospError(e)))
     getWaitlist(property.id).then(setWaiting).catch(() => setWaiting([]))
@@ -159,6 +160,29 @@ export default function OnlineBooking({ property, canManage }) {
             </label>
           </div>)}
         {canManage && <div style={{ marginTop: 14 }}><button type="button" disabled={busy} onClick={() => save({ multi_room: grp.on, max_rooms: Number(grp.max) || 5, each_guest_pays: grp.each, group_hold_hours: Number(grp.hours) || 48, guest_remove_room: grp.drop }, 'Several-room settings saved.')} style={{ ...btnP, ...disabled(busy) }}>{busy ? 'Saving…' : 'Save'}</button></div>}
+      </div>
+
+      <div style={{ ...card, ...gap }}>
+        <div style={{ fontWeight: 800, fontSize: 16, color: ds.dark }}>Spending money</div>
+        <div style={{ color: ds.gray, fontSize: 14, margin: '4px 0 10px' }}>Guests can add money to their stay from their booking page. It goes on the stay as an advance, the same as money you take at the desk.</div>
+        <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 15 }}>
+          <input type="checkbox" checked={tu.on} disabled={!canManage} onChange={(e) => setTu((x) => ({ ...x, on: e.target.checked }))} />Let guests add spending money online
+        </label>
+        {tu.on && (
+          <div style={{ marginTop: 12, display: 'grid', gap: 12, maxWidth: 420 }}>
+            <label style={{ fontSize: 14 }}>Smallest amount (₦)
+              <input type="number" min={100} value={tu.min} disabled={!canManage} onChange={(e) => setTu((x) => ({ ...x, min: e.target.value }))} style={{ ...inp, marginTop: 4 }} />
+            </label>
+            <label style={{ fontSize: 14 }}>Largest amount (₦), leave empty for no limit
+              <input type="number" min={100} value={tu.max} disabled={!canManage} onChange={(e) => setTu((x) => ({ ...x, max: e.target.value }))} style={{ ...inp, marginTop: 4 }} />
+            </label>
+            <div style={{ fontSize: 14 }}>Quick amounts (₦)
+              <div style={{ display: 'flex', gap: 8, marginTop: 4 }}>
+                {tu.q.map((v, i) => <input key={i} aria-label={`Quick amount ${i + 1}`} type="number" min={100} value={v} disabled={!canManage} onChange={(e) => setTu((x) => ({ ...x, q: x.q.map((y, j) => (j === i ? e.target.value : y)) }))} style={inp} />)}
+              </div>
+            </div>
+          </div>)}
+        {canManage && <div style={{ marginTop: 14 }}><button type="button" disabled={busy} onClick={() => save({ topup: tu.on, topup_min_kobo: Math.round((Number(tu.min) || 5000) * 100), topup_max_kobo: tu.max ? Math.round(Number(tu.max) * 100) : 0, topup_quick: tu.q.map((v) => Math.round((Number(v) || 0) * 100)).filter((k) => k >= 10000) }, 'Spending-money settings saved.')} style={{ ...btnP, ...disabled(busy) }}>{busy ? 'Saving…' : 'Save'}</button></div>}
       </div>
 
       {on.slug && <BookingBranding property={property} canManage={canManage} style={gap} onColor={setBrandColor} />}

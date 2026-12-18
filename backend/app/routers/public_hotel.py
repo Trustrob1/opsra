@@ -30,6 +30,7 @@ from app.models.common import ok
 from app.services import hospitality_media_service as media
 from app.services import hospitality_online_service as online
 from app.services import hospitality_online_group_service as ogroup
+from app.services import hospitality_online_topup_service as otopup
 from app.services import hospitality_guest_calls as guestcalls
 from app.services import hospitality_guest_services as guestsvc
 from app.services import hospitality_roomorder_service as roomorder
@@ -134,6 +135,15 @@ class OnlineIn(_Strict):
     each_guest_pays: Optional[bool] = None
     group_hold_hours: Optional[int] = Field(None, ge=1, le=168)
     guest_remove_room: Optional[bool] = None
+    topup: Optional[bool] = None                                                    # ONLINE-TOPUP-1
+    topup_min_kobo: Optional[int] = Field(None, ge=10000, le=1_000_000_000)
+    topup_max_kobo: Optional[int] = Field(None, ge=0, le=100_000_000_000)           # 0 or empty = no limit
+    topup_quick: Optional[list[int]] = Field(None, max_length=4)
+
+
+class TopupIn(_Strict):
+    amount_kobo: int = Field(..., ge=1, le=100_000_000_000)
+    method: str = Field("paystack", pattern="^(paystack|bank_transfer)$")
 
 
 def _fail(e: hosp.HospError) -> JSONResponse:
@@ -369,6 +379,38 @@ async def manage_paid(token: str, request: Request, response: Response, file: Op
     data = await file.read(online.PROOF_MAX + 1) if file is not None else None
     try:
         return _done(online.claim_paid(db, token, data or None, file.content_type if file is not None else None), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/public/stay/manage/{token}/topup")
+def manage_topup(token: str, body: TopupIn, request: Request, response: Response, db=Depends(get_supabase)):
+    """ONLINE-TOPUP-1: the guest adds spending money to their stay (card, or a bank transfer the desk confirms)."""
+    if (r := _limit(request, "tu", 10, 60)):
+        return r
+    try:
+        return _done(otopup.add_money(db, token, body.model_dump()), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/public/stay/manage/{token}/topup/{reference}/paid")
+async def manage_topup_paid(token: str, reference: str, request: Request, response: Response, file: Optional[UploadFile] = File(None), db=Depends(get_supabase)):
+    if (r := _limit(request, "tp", 10, 60)):
+        return r
+    data = await file.read(online.PROOF_MAX + 1) if file is not None else None
+    try:
+        return _done(otopup.claim_topup(db, token, reference, data or None, file.content_type if file is not None else None), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/public/stay/manage/{token}/topup/{reference}/cancel")
+def manage_topup_cancel(token: str, reference: str, request: Request, response: Response, db=Depends(get_supabase)):
+    if (r := _limit(request, "tc", 10, 60)):
+        return r
+    try:
+        return _done(otopup.cancel_topup(db, token, reference), response)
     except hosp.HospError as e:
         return _fail(e)
 

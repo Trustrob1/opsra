@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ds } from '../utils/ds'
 import { RoomStepper, GroupPanel, GroupManage } from './StayGroup'
+import StayTopup from './StayTopup'
 import { countRooms } from './stayGroupLogic'
 import { getStay, searchStay, holdStay, joinStayWaitlist, getStayBooking, cancelStayBooking, claimStayPaid, stayError } from '../services/stay.service'
 
@@ -470,6 +471,7 @@ function Manage({ token }) {
           </div>)}
         {pending && b.payment.pay_url && left !== 0 && <div style={{ marginTop: 14 }}><a href={b.payment.pay_url} style={{ ...btn(false), display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }}>Pay {money(b.payment.amount_kobo)} now</a></div>}
       </div>
+      <StayTopup token={token} topup={b.topup} onBooking={setB} />
       {b.can_cancel && !result && (
         <div style={card}>
           <div style={{ color: C.gray, fontSize: 14 }}>{b.policy} {b.will_refund ? 'If you cancel now, you will be refunded under this rule.' : 'Cancelling now is after the free-cancellation time.'}</div>

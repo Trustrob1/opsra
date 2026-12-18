@@ -154,7 +154,9 @@ def _group_settings_view(st: dict) -> dict:
     """ONLINE-GROUP-1: several rooms in one online booking."""
     return {"multi_room": bool(st.get("online_multi_room")), "max_rooms": max(2, min(_int(st.get("online_max_rooms")) or 5, 20)),
             "each_guest_pays": bool(st.get("online_each_guest_pays")), "group_hold_hours": max(1, min(_int(st.get("online_group_hold_hours")) or 48, 168)),
-            "guest_remove_room": st.get("online_guest_remove_room") is not False}
+            "guest_remove_room": st.get("online_guest_remove_room") is not False,
+            "topup": bool(st.get("online_topup")), "topup_min_kobo": max(10000, _int(st.get("online_topup_min_kobo")) or 500000),
+            "topup_max_kobo": _int(st.get("online_topup_max_kobo")) or None, "topup_quick": [q for q in (st.get("online_topup_quick") or [2000000, 5000000, 10000000]) if isinstance(q, int)][:4]}
 
 
 def _clean_group_settings(body: dict) -> dict:
@@ -162,6 +164,18 @@ def _clean_group_settings(body: dict) -> dict:
     for key, col in (("multi_room", "online_multi_room"), ("each_guest_pays", "online_each_guest_pays"), ("guest_remove_room", "online_guest_remove_room")):
         if body.get(key) is not None:
             out[col] = bool(body[key])
+    if body.get("topup") is not None:
+        out["online_topup"] = bool(body["topup"])
+    if body.get("topup_min_kobo") is not None:
+        out["online_topup_min_kobo"] = hosp._int(body["topup_min_kobo"], "topup_min_kobo", 10000, 100_000_000_00)
+    if "topup_max_kobo" in body:                      # empty means no limit: the hotel decides, we never set one
+        mx = body.get("topup_max_kobo")
+        out["online_topup_max_kobo"] = None if mx in (None, "", 0) else hosp._int(mx, "topup_max_kobo", 10000, 1_000_000_000_00)
+    if body.get("topup_quick") is not None:
+        q = body["topup_quick"]
+        if not isinstance(q, list) or not 1 <= len(q) <= 4:
+            raise hosp._bad("Give between one and four quick amounts.", "topup_quick")
+        out["online_topup_quick"] = [hosp._int(x, "topup_quick", 10000, 1_000_000_000_00) for x in q]
     if body.get("max_rooms") is not None:
         out["online_max_rooms"] = hosp._int(body["max_rooms"], "max_rooms", 2, 20)
     if body.get("group_hold_hours") is not None:
@@ -480,7 +494,7 @@ def _by_token(db, token: str) -> tuple:
 
 
 def _payment(db, org_id: str, rid: str) -> Optional[dict]:
-    rows = rs._rows(db.table("hotel_online_payments").select("*").eq("org_id", org_id).eq("reservation_id", str(rid)).execute())
+    rows = [p for p in rs._rows(db.table("hotel_online_payments").select("*").eq("org_id", org_id).eq("reservation_id", str(rid)).execute()) if p.get("kind") != "topup"]
     rows.sort(key=lambda p: str(p.get("created_at") or ""), reverse=True)
     return rows[0] if rows else None
 
@@ -549,6 +563,8 @@ def settle(db, org_id: str, p: dict, user_id: Optional[str] = None) -> bool:
     got = rs._rows(db.table("hotel_online_payments").update(done).eq("id", p["id"]).eq("org_id", org_id).eq("status", "pending").execute())
     if not got:
         return False
+    if p.get("kind") == "topup":
+        return _settle_topup(db, org_id, p, user_id)
     if p.get("group_id"):
         return _settle_group(db, org_id, p, user_id, now)
     r = rs._reservation(db, org_id, p["reservation_id"])
@@ -570,6 +586,91 @@ def settle(db, org_id: str, p: dict, user_id: Optional[str] = None) -> bool:
     _confirmation_email(db, org_id, r)
     _confirmation_whatsapp(db, org_id, r)
     return True
+
+
+def _settle_topup(db, org_id: str, p: dict, user_id: Optional[str]) -> bool:
+    """ONLINE-TOPUP-1: money a guest added for spending. It goes onto the stay as an advance (LEDGER-1), like one taken at the front desk."""
+    r = rs._reservation(db, org_id, p["reservation_id"])
+    amt = _int(p["amount_kobo"])
+    if r.get("status") not in ("confirmed", "checked_in"):
+        db.table("hotel_online_payments").update({"status": "refund_due", "updated_at": rs._now()}).eq("id", p["id"]).execute()
+        _tell_manager(db, org_id, f"A top-up of {folio._money(amt)} arrived for {r.get('guest_name')} but the stay is no longer open. Please refund it.", r["id"])
+        return True
+    try:
+        if p.get("method") == "bank_transfer":
+            folio.record_payment(db, org_id, None, r["id"], amt, "bank_transfer", reference=p.get("reference"), note="Online top-up (bank transfer)",
+                                 payment_account_id=p.get("payment_account_id"), advance=True)
+        else:
+            folio.record_payment(db, org_id, None, r["id"], amt, "other", reference=p.get("reference"), note="Online top-up (Paystack)", advance=True)
+    except Exception:
+        logger.error("online top-up: money could not be put on the folio res=%s", r["id"], exc_info=True)
+        _tell_manager(db, org_id, f"An online top-up of {folio._money(amt)} for {r.get('guest_name')} was taken but could not be recorded on the bill. Please add it by hand.", r["id"])
+    rs._event(db, org_id, r["id"], "online_topup", None, {"amount_kobo": amt, "method": p.get("method")})
+    try:
+        prop = rs._property(db, org_id, r["property_id"])
+        _email(r.get("guest_email"), prop.get("name"), f"We received your {folio._money(amt)} at {prop.get('name')}", [
+            f"Hello {_first(r.get('guest_name'))}, {prop.get('name')} has received your {folio._money(amt)}.",
+            "It is on your stay as spending money. You can spend it on services, and whatever you do not use is returned or taken off your bill at check-out."])
+    except Exception:
+        logger.warning("online top-up: email failed", exc_info=True)
+    return True
+
+
+def _expire_topup(db, org_id: str, p: dict, now: datetime) -> bool:
+    """A top-up nobody paid for in a day: it just lapses. The room and the booking are not touched."""
+    exp = _when(p.get("hold_expires_at"))
+    if not exp or exp > now:
+        return False
+    got = rs._rows(db.table("hotel_online_payments").update({"status": "expired", "updated_at": rs._now()}).eq("id", p["id"]).eq("status", "pending").execute())
+    if got and p.get("guest_paid_at"):
+        r = rs._reservation(db, org_id, p["reservation_id"])
+        _tell_manager(db, org_id, f"{r.get('guest_name')} said they sent a top-up of {folio._money(_int(p['amount_kobo']))} by transfer (code {p['reference']}) but it was never confirmed. Please check your bank.",
+                      r["id"], "hotel_bank_transfer", "Top-up transfer was not confirmed")
+    return False
+
+
+def _topup_rows(db, org_id: str, rid: Any) -> list:
+    rows = [p for p in rs._rows(db.table("hotel_online_payments").select("*").eq("org_id", org_id).eq("reservation_id", str(rid)).execute()) if p.get("kind") == "topup"]
+    rows.sort(key=lambda p: str(p.get("created_at") or ""), reverse=True)
+    return rows
+
+
+def _topup_block(db, org_id: str, r: dict, st: dict, f: dict) -> dict:
+    """What the booking page needs for Add money: the hotel's rules, what has been added, and any top-up still waiting."""
+    rows = _topup_rows(db, org_id, r["id"])
+    paid = sum(max(0, _int(p["amount_kobo"]) - _int(p.get("refunded_kobo"))) for p in rows if p.get("status") == "paid")
+    items = []
+    for p in rows[:5]:
+        v = _payment_view(db, org_id, p)
+        v.pop("hold_expires_at", None)
+        items.append({"reference": p["reference"], "created_at": p.get("created_at"), **v})
+    quick = [q for q in (st.get("online_topup_quick") or []) if isinstance(q, int) and q > 0][:4]
+    mx = st.get("online_topup_max_kobo")
+    return {"enabled": bool(st.get("online_topup")), "can": bool(st.get("online_topup")) and r.get("status") in ("confirmed", "checked_in"),
+            "min_kobo": max(10000, _int(st.get("online_topup_min_kobo")) or 500000), "max_kobo": _int(mx) if mx else None, "quick": quick or [2000000, 5000000, 10000000],
+            "paid_kobo": paid, "credit_kobo": max(0, _int(f["net_paid_kobo"]) - _int(f["charges_kobo"])), "items": items}
+
+
+def _refund_topups(db, org_id: str, r: dict, rows: list) -> tuple:
+    """A cancelled stay gives every top-up back in full. Card top-ups go back to the card; bank transfers are for the hotel to return by hand.
+    Returns (kobo refunded now, kobo the hotel must return)."""
+    done = due = 0
+    for p in rows:
+        left = _int(p["amount_kobo"]) - _int(p.get("refunded_kobo"))
+        if p.get("status") != "paid" or left <= 0:
+            continue
+        if p.get("method") != "bank_transfer" and _paystack_refund(db, org_id, p["reference"], left):
+            try:
+                folio.refund(db, org_id, None, r["id"], left, "other", "Stay cancelled online: top-up returned (Paystack refund)")
+            except Exception:
+                logger.warning("online cancel: top-up refund not recorded on folio res=%s", r["id"], exc_info=True)
+            db.table("hotel_online_payments").update({"status": "refunded", "refunded_kobo": _int(p["amount_kobo"]), "updated_at": rs._now()}).eq("id", p["id"]).execute()
+            done += left
+        else:
+            db.table("hotel_online_payments").update({"status": "refund_due", "updated_at": rs._now()}).eq("id", p["id"]).execute()
+            _tell_manager(db, org_id, f"{r.get('guest_name')} cancelled the stay. Return their top-up of {folio._money(left)} by hand.", r["id"])
+            due += left
+    return done, due
 
 
 def _settle_group(db, org_id: str, p: dict, user_id: Optional[str], now: str) -> bool:
@@ -680,6 +781,9 @@ def verify(db, token: str) -> dict:
         now = rs._now()
         if rs._rows(db.table("hotel_online_payments").update({"status": "refund_due", "updated_at": now}).eq("id", p["id"]).eq("status", "expired").execute()):
             _tell_manager(db, org_id, f"A payment of {folio._money(_int(p['amount_kobo']))} arrived for {r.get('guest_name')} after the booking was released. Please refund it.", r["id"])
+    for t in _topup_rows(db, org_id, r["id"]):
+        if t.get("status") == "pending" and t.get("method") != "bank_transfer" and _paystack_paid(db, org_id, t):
+            settle(db, org_id, t)
     return view(db, token)
 
 
@@ -715,7 +819,7 @@ def view(db, token: str) -> dict:
             "room_type": ut.get("name"), "check_in": r["check_in"], "check_out": r["check_out"], "nights": r.get("nights"), "adults": r.get("adults"), "children": r.get("children"),
             "check_in_time": st["check_in_time"], "check_out_time": st["check_out_time"],
             "total_kobo": f["charges_kobo"], "paid_kobo": f["net_paid_kobo"], "balance_kobo": max(0, f["balance_kobo"]),
-            "payment": _payment_view(db, org_id, p) if p else None,
+            "payment": _payment_view(db, org_id, p) if p else None, "topup": _topup_block(db, org_id, r, st, f),
             "can_cancel": live and rs._date(r["check_in"], "x") >= rs.today_for(prop), "will_refund": live and _before_cutoff(prop, st, r), "policy": _policy_text(st),
             "reference": str(r["id"])[:8].upper()}
 
@@ -754,7 +858,9 @@ def _cancel_pending_group(db, org_id: str, p: dict, why: str) -> None:
 def _cancel_room(db, org_id: str, prop: dict, st: dict, r: dict, notify: bool = True) -> dict:
     p = _payment_for(db, org_id, r)
     f = folio._view(db, org_id, r)
-    refund = _refund_amount(st, f, r, _before_cutoff(prop, st, r))
+    tops = _topup_rows(db, org_id, r["id"])
+    top_paid = sum(_int(t["amount_kobo"]) - _int(t.get("refunded_kobo")) for t in tops if t.get("status") == "paid")
+    refund = _refund_amount(st, {**f, "net_paid_kobo": max(0, _int(f["net_paid_kobo"]) - top_paid)}, r, _before_cutoff(prop, st, r))     # top-ups come back in full, below
     outcome = "none"
     if refund > 0:
         if p and p.get("status") == "paid" and p.get("method") != "bank_transfer" and _paystack_refund(db, org_id, p["reference"], refund):
@@ -773,6 +879,10 @@ def _cancel_room(db, org_id: str, prop: dict, st: dict, r: dict, notify: bool = 
             outcome = "refund_due"
     elif p and p.get("status") == "pending" and not p.get("group_id"):
         db.table("hotel_online_payments").update({"status": "cancelled", "updated_at": rs._now()}).eq("id", p["id"]).execute()
+    t_done, t_due = _refund_topups(db, org_id, r, tops) if top_paid else (0, 0)
+    if t_due or (t_done and outcome != "refund_due"):
+        outcome = "refund_due" if t_due else "refunded"
+    refund += t_done + t_due
     rs.cancel(db, org_id, None, r["id"], "Cancelled online by the guest")
     if notify:
         try:
@@ -816,6 +926,9 @@ def sweep(db, limit: int = 100) -> dict:
     for p in rs._rows(db.table("hotel_online_payments").select("*").eq("status", "pending").limit(limit).execute()):
         try:
             org_id = str(p["org_id"])
+            if p.get("method") == "bank_transfer" and p.get("kind") == "topup":
+                _expire_topup(db, org_id, p, now)
+                continue
             if p.get("method") == "bank_transfer":
                 if _sweep_bank(db, org_id, p, now):
                     out["expired"] += 1
@@ -824,6 +937,9 @@ def sweep(db, limit: int = 100) -> dict:
             if _paystack_paid(db, org_id, p):
                 if settle(db, org_id, p):
                     out["settled"] += 1
+                continue
+            if p.get("kind") == "topup":
+                _expire_topup(db, org_id, p, now)
                 continue
             exp = _when(p.get("hold_expires_at"))
             if not exp or exp > now:
@@ -866,9 +982,9 @@ def _account_by_id(db, org_id: str, account_id: Any) -> Optional[dict]:
 
 def _open_bank_holds(db, org_id: str, property_id: Any, guest: dict) -> int:
     """Transfer holds this phone number or email already has waiting (stops one person tying up many rooms)."""
-    pays = rs._rows(db.table("hotel_online_payments").select("reservation_id").eq("org_id", org_id).eq("property_id", str(property_id))
+    pays = rs._rows(db.table("hotel_online_payments").select("reservation_id, kind").eq("org_id", org_id).eq("property_id", str(property_id))
                     .eq("method", "bank_transfer").eq("status", "pending").limit(500).execute())
-    ids = [str(p["reservation_id"]) for p in pays]
+    ids = [str(p["reservation_id"]) for p in pays if p.get("kind") != "topup"]
     if not ids:
         return 0
     phone, email = guest.get("guest_phone"), str(guest.get("guest_email") or "").lower()
@@ -1020,7 +1136,7 @@ def list_transfers(db, org_id: str, property_id: Any) -> dict:
                     "type_name": r.get("type_name"), "check_in": r["check_in"], "check_out": r["check_out"], "nights": r.get("nights"),
                     "amount_kobo": _int(p["amount_kobo"]), "pay": p.get("kind"), "reference": p["reference"], "claimed": bool(p.get("guest_paid_at")),
                     "guest_paid_at": p.get("guest_paid_at"), "has_proof": bool(p.get("proof_path")), "hold_expires_at": p.get("hold_expires_at"),
-                    "created_at": p.get("created_at"), "account": acct.get("label")})
+                    "created_at": p.get("created_at"), "account": acct.get("label"), "topup": p.get("kind") == "topup"})
     out.sort(key=lambda x: (0 if x["claimed"] else 1, str(x.get("hold_expires_at") or "")))
     return {"rows": out, "count": len(out), "claimed": len([x for x in out if x["claimed"]])}
 
@@ -1046,7 +1162,7 @@ def confirm_transfer(db, org_id: str, user_id: Optional[str], payment_id: Any) -
     if p["status"] != "pending":
         raise _err(409, "NOT_PENDING", "This transfer was already dealt with, or the hold has ended.")
     r = rs._reservation(db, org_id, p["reservation_id"])
-    if not any(x.get("status") == "held" for x in _payment_rooms(db, org_id, p, r)):
+    if p.get("kind") != "topup" and not any(x.get("status") == "held" for x in _payment_rooms(db, org_id, p, r)):
         raise _err(409, "RELEASED", "The room was released. Check it is still free, then book it by hand and record the payment on the bill.")
     settle(db, org_id, p, user_id)
     return {"confirmed": True, "reservation_id": r["id"]}
@@ -1067,6 +1183,11 @@ def reject_transfer(db, org_id: str, user_id: Optional[str], payment_id: Any, re
         if x.get("status") == "held":
             rs.cancel(db, org_id, user_id, x["id"], f"Bank transfer not received: {why}")
     prop = rs._property(db, org_id, r["property_id"])
+    if p.get("kind") == "topup":
+        _email(r.get("guest_email"), prop.get("name"), f"{prop.get('name')} could not confirm your top-up", [
+            f"Hello {_first(r.get('guest_name'))}, we could not find your top-up transfer of {folio._money(_int(p['amount_kobo']))}.",
+            f"Your booking is not affected. Please call {prop.get('phone')} if you have already paid." if prop.get("phone") else "Your booking is not affected. Please contact the property if you have already paid."])
+        return {"rejected": True, "reservation_id": r["id"]}
     _bank_released_email(db, org_id, prop, r, "we could not confirm your bank transfer.")
     notify_waitlist(db, org_id, r["property_id"])
     return {"rejected": True, "reservation_id": r["id"]}

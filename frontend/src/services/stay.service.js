@@ -54,3 +54,12 @@ export const cancelGuestRequest = (rtoken) => pub.post(`/api/v1/public/room/requ
 // HOSP-9c - call a waiter from a table, call reception from a room
 export const callWaiter    = (token, body) => pub.post(`/api/v1/public/table/${token}/call`, body).then(unwrap)
 export const callReception = (token, body) => pub.post(`/api/v1/public/room/${token}/call`, body).then(unwrap)
+
+// ONLINE-TOPUP-1 - add spending money to a booked stay: start it, "I have paid" for a transfer, or change your mind
+export const addStayMoney = (token, body) => pub.post(`/api/v1/public/stay/manage/${token}/topup`, body).then(unwrap)
+export const claimStayTopupPaid = (token, reference, file) => {
+  const fd = new FormData()
+  if (file) fd.append('file', file)
+  return pub.post(`/api/v1/public/stay/manage/${token}/topup/${encodeURIComponent(reference)}/paid`, fd).then(unwrap)
+}
+export const cancelStayTopup = (token, reference) => pub.post(`/api/v1/public/stay/manage/${token}/topup/${encodeURIComponent(reference)}/cancel`).then(unwrap)
