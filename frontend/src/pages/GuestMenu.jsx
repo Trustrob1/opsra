@@ -169,6 +169,14 @@ export default function GuestMenu({ mode, menu, onPlace, onHome, code }) {
   const needsName = (mode === 'room' && !entered) || needsRoom
   const ready = !busy && count > 0 && (!needsName || surname.trim().length >= 2) && (!needsRoom || room.trim().length > 0)
   const shown = cats.filter((c) => !cat || c === cat)
+  // GUEST-UI-1: phone back / swipe-back closes the dish sheet, then leaves "Your order", before it leaves the menu.
+  const step = (kind) => { try { window.history.pushState({ gm: kind }, '') } catch { /* old browser */ } }
+  const back = () => { try { window.history.back() } catch { setView('menu'); setSheet(null) } }
+  useEffect(() => {
+    const onPop = (e) => { const g = e.state && e.state.gm; setView(g === 'order' ? 'order' : 'menu'); if (g !== 'sheet') setSheet(null) }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
   const sub = mode === 'table' ? menu.table || menu.property : menu.property
 
   const send = async () => {
@@ -187,9 +195,9 @@ export default function GuestMenu({ mode, menu, onPlace, onHome, code }) {
   if (view === 'order') {
     return (
       <Screen bar={count > 0 ? <BottomBar label={busy ? 'Sending…' : mode === 'room' && pay === 'paystack' ? 'Pay now' : 'Send order to the team'} right={naira(total)} enabled={ready} onClick={send} note="The team confirms before the kitchen starts." /> : null}>
-        <TopBar title="Your order" sub={mode === 'table' ? `${menu.table || 'Your table'} · we bring it to you` : 'Check everything before you send it'} onBack={() => setView('menu')}
-          right={count > 0 ? <button type="button" style={{ ...sh.link, color: BAD }} onClick={() => { setQty({}); setNotes({}); setView('menu') }}>Cancel order</button> : null} />
-        {count === 0 && <div style={sh.card}>Your order is empty. <button type="button" style={sh.link} onClick={() => setView('menu')}>Choose something</button></div>}
+        <TopBar title="Your order" sub={mode === 'table' ? `${menu.table || 'Your table'} · we bring it to you` : 'Check everything before you send it'} onBack={back}
+          right={count > 0 ? <button type="button" style={{ ...sh.link, color: BAD }} onClick={() => { setQty({}); setNotes({}); back() }}>Cancel order</button> : null} />
+        {count === 0 && <div style={sh.card}>Your order is empty. <button type="button" style={sh.link} onClick={back}>Choose something</button></div>}
         {picked.map((i) => (
           <div key={i.id} style={sh.card}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -241,7 +249,7 @@ export default function GuestMenu({ mode, menu, onPlace, onHome, code }) {
   }
 
   return (
-    <Screen bar={<BottomBar label={`View order · ${count} ${count === 1 ? 'item' : 'items'}`} right={naira(total)} enabled={count > 0} onClick={() => setView('order')} />}>
+    <Screen bar={<BottomBar label={`View order · ${count} ${count === 1 ? 'item' : 'items'}`} right={naira(total)} enabled={count > 0} onClick={() => { setView('order'); step('order') }} />}>
       <TopBar title={mode === 'table' ? 'Order from here' : 'Food and drinks'} sub={sub} onBack={onHome} />
       {mode === 'table' && code && <CallBar code={code} />}
       {cats.length > 1 && (
@@ -256,7 +264,7 @@ export default function GuestMenu({ mode, menu, onPlace, onHome, code }) {
           <div style={{ ...sh.card, padding: '4px 14px' }}>
             {items.filter((i) => (i.category || 'Menu') === c).map((i, idx) => (
               <div key={i.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 0', borderTop: idx ? `1px solid ${LINE}` : 0 }}>
-                <button type="button" onClick={() => setSheet(i)} aria-label={`${i.name}, ${naira(i.price_kobo)}. See details`} style={{ display: 'flex', alignItems: 'center', gap: 12, flex: 1, minWidth: 0, textAlign: 'left', background: 'none', border: 0, padding: 0, cursor: 'pointer', fontFamily: 'inherit', color: INK }}>
+                <button type="button" onClick={() => { setSheet(i); step('sheet') }} aria-label={`${i.name}, ${naira(i.price_kobo)}. See details`} style={{ display: 'flex', alignItems: 'center', gap: 12, flex: 1, minWidth: 0, textAlign: 'left', background: 'none', border: 0, padding: 0, cursor: 'pointer', fontFamily: 'inherit', color: INK }}>
                   <Photo item={i} size={64} />
                   <span style={{ minWidth: 0 }}><span style={{ display: 'block', fontWeight: 800, fontSize: 15.5, lineHeight: 1.2 }}>{i.name}</span><span style={{ display: 'block', fontSize: 14, color: MUTE, marginTop: 3 }}>{naira(i.price_kobo)}</span></span>
                 </button>
@@ -269,7 +277,7 @@ export default function GuestMenu({ mode, menu, onPlace, onHome, code }) {
         </div>
       ))}
       <Foot>{mode === 'table' ? 'We bring your order to your table.' : 'The team confirms every order before the kitchen starts.'}</Foot>
-      {sheet && <DishSheet item={sheet} n={qty[sheet.id] || 0} note={notes[sheet.id]} onClose={() => setSheet(null)} onSave={(q, t) => { setQty((x) => ({ ...x, [sheet.id]: q })); setNotes((x) => ({ ...x, [sheet.id]: t })); setSheet(null) }} />}
+      {sheet && <DishSheet item={sheet} n={qty[sheet.id] || 0} note={notes[sheet.id]} onClose={back} onSave={(q, t) => { setQty((x) => ({ ...x, [sheet.id]: q })); setNotes((x) => ({ ...x, [sheet.id]: t })); back() }} />}
     </Screen>
   )
 }

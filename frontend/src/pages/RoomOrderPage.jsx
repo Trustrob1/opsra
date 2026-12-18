@@ -97,6 +97,13 @@ export default function RoomOrderPage({ code, orderToken, requestToken }) {
   const [ended, setEnded] = useState(false)
   const [view, setView] = useState('home')
   useEffect(() => { document.title = 'Your room' }, [])
+  // GUEST-UI-1: phone back / swipe-back goes one screen back (home when there is nothing left), instead of leaving the page.
+  const go = (v) => { setView(v); try { window.history.pushState({ rv: v }, '') } catch { /* old browser */ } }
+  useEffect(() => {
+    const onPop = (e) => { const s = e.state; if (s && s.gm) return; setView((s && s.rv) || 'home') }       // the food menu looks after its own inner steps
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
   useEffect(() => {
     if (!code) return
     let live = true
@@ -120,7 +127,7 @@ export default function RoomOrderPage({ code, orderToken, requestToken }) {
   if (!front) return <Screen><div style={{ padding: '60px 6px', color: MUTE }}>Loading…</div></Screen>
   if (!menu) return <Gate front={front} ended={ended} onEnter={async (body) => { const m = await enterRoom(code, body); keep(m.stay.session, body.surname); setEnded(false); setMenu(m) }} />
   const ses = menu.stay.session
-  const home = () => setView('home')
+  const home = () => { if (view === 'home') return; try { window.history.back() } catch { setView('home') } }
   const hasFood = (menu.items || []).length > 0
   const stay = menu.stay
   const topupApi = { add: (body) => addRoomMoney(code, ses, body), claim: (ref, file) => claimRoomTopupPaid(code, ses, ref, file), cancel: (ref) => cancelRoomTopup(code, ses, ref) }
@@ -154,25 +161,25 @@ export default function RoomOrderPage({ code, orderToken, requestToken }) {
         {canAdd && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, borderTop: `1px solid ${LINE}`, marginTop: 14, paddingTop: 14 }}>
             <div style={{ flex: 1, fontSize: 13.5, color: MUTE, lineHeight: 1.4 }}>Add money now and pay for services from your phone.</div>
-            <button type="button" onClick={() => setView('money')} style={{ ...sh.primary, width: 'auto', minHeight: 46, padding: '0 18px', fontSize: 15 }}><Icon n="plus" size={18} color="#fff" w={2.2} /> Add money</button>
+            <button type="button" onClick={() => go('money')} style={{ ...sh.primary, width: 'auto', minHeight: 46, padding: '0 18px', fontSize: 15 }}><Icon n="plus" size={18} color="#fff" w={2.2} /> Add money</button>
           </div>
         )}
       </div>
       {hasFood && (
-        <button type="button" onClick={() => setView('food')} style={{ width: '100%', background: INK, color: '#fff', border: 0, borderRadius: 22, padding: 16, display: 'flex', alignItems: 'center', gap: 14, textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit', marginBottom: 12 }}>
+        <button type="button" onClick={() => go('food')} style={{ width: '100%', background: INK, color: '#fff', border: 0, borderRadius: 22, padding: 16, display: 'flex', alignItems: 'center', gap: 14, textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit', marginBottom: 12 }}>
           <Tile n="food" bg="rgba(255,255,255,.18)" color="#fff" size={54} />
           <span style={{ flex: 1 }}><span style={{ display: 'block', fontWeight: 800, fontSize: 18 }}>Food and drinks</span><span style={{ fontSize: 13.5, opacity: 0.8 }}>Menu with photos, to your door</span></span>
           <Icon n="chev" size={20} color="#fff" />
         </button>
       )}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-        {(menu.services || []).map((s) => <ServiceTile key={s.id} kind={['airport_pickup', 'shuttle', 'taxi'].includes(s.kind) ? s.kind : s.kind || 'other'} title={s.name} hint={hintFor(s)} onClick={() => setView(`svc:${s.id}`)} />)}
-        <ServiceTile kind="housekeeping" title="Housekeeping" hint="Towels, a clean room" onClick={() => setView('hk')} />
-        <ServiceTile kind="problem" title="Report a problem" hint="AC, TV, water" onClick={() => setView('problem')} />
+        {(menu.services || []).map((s) => <ServiceTile key={s.id} kind={['airport_pickup', 'shuttle', 'taxi'].includes(s.kind) ? s.kind : s.kind || 'other'} title={s.name} hint={hintFor(s)} onClick={() => go(`svc:${s.id}`)} />)}
+        <ServiceTile kind="housekeeping" title="Housekeeping" hint="Towels, a clean room" onClick={() => go('hk')} />
+        <ServiceTile kind="problem" title="Report a problem" hint="AC, TV, water" onClick={() => go('problem')} />
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 12 }}>
-        <button type="button" onClick={() => setView('reception')} style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 18, padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontFamily: 'inherit', color: INK, textAlign: 'left' }}><Tile n="phone" bg="#D6F0DE" color={T.GOOD} size={36} /><b style={{ fontSize: 14.5 }}>Call reception</b></button>
-        {menu.info && Object.keys(menu.info).length > 0 && <button type="button" onClick={() => setView('info')} style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 18, padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontFamily: 'inherit', color: INK, textAlign: 'left' }}><Tile n="info" bg="#DCE7FD" color={ACC} size={36} /><b style={{ fontSize: 14.5 }}>Hotel info</b></button>}
+        <button type="button" onClick={() => go('reception')} style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 18, padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontFamily: 'inherit', color: INK, textAlign: 'left' }}><Tile n="phone" bg="#D6F0DE" color={T.GOOD} size={36} /><b style={{ fontSize: 14.5 }}>Call reception</b></button>
+        {menu.info && Object.keys(menu.info).length > 0 && <button type="button" onClick={() => go('info')} style={{ background: '#fff', border: `1px solid ${LINE}`, borderRadius: 18, padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontFamily: 'inherit', color: INK, textAlign: 'left' }}><Tile n="info" bg="#DCE7FD" color={ACC} size={36} /><b style={{ fontSize: 14.5 }}>Hotel info</b></button>}
       </div>
       <Foot>The team confirms every request. This page works while you are checked in.</Foot>
     </Screen>
