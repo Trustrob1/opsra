@@ -32,9 +32,10 @@ import { Chip, GroupChip } from './TodayRow'
 import TodayBoard from './TodayBoard'     // TODAY-3
 import { Dialog } from './BookingScreenParts'
 import ReservationSearch from './ReservationSearch'     // TODAY-DESK-1d
-import { ArrowLeft, Plus, Sun, BedDouble, CalendarCheck } from 'lucide-react'
+import { ArrowLeft, Plus, Sun, BedDouble, CalendarCheck, Wallet } from 'lucide-react'
 import RoomsBoard from './RoomsBoard'   // HOSP-8a
 import BookingsTab from './BookingsTab'   // DASH-2
+import TopupsTab from './TopupsTab'   // TOPUP-PANEL-1
 import { peekNav, clearNav } from './hospNav'
 import { readScreen, writeScreen } from '../../utils/screenCache'   // RES-SPEED-1
 
@@ -177,7 +178,7 @@ export default function ReservationsModule() {
   const waiting = [counts.desk_requests > 0 && plural(counts.desk_requests, 'guest request waiting', 'guest requests waiting'),
     counts.reception_calls > 0 && plural(counts.reception_calls, 'guest asking for reception', 'guests asking for reception'),
     canManage && counts.discount_approvals > 0 && plural(counts.discount_approvals, 'discount to approve', 'discounts to approve')].filter(Boolean)
-  const filtering = tab === 'bookings'
+  const filtering = tab === 'bookings' || tab === 'topups'
   const openTab = (id) => { setNav(null); setTab(id); setPrefill(null); setQuery(''); if (id === 'rooms') setRoomsMode('now'); if (id === 'bookings') { setView('all'); setGroupsView('open') } }
   const openBooking = (id, mode = '') => { setOpenMode(typeof mode === 'string' ? mode : ''); setOpenId(id) }
 
@@ -187,6 +188,7 @@ export default function ReservationsModule() {
         { key: 'today', label: 'Today', icon: Sun, n: (counts.desk_requests || 0) + (counts.reception_calls || 0) + (counts.late_arrivals || 0) },
         { key: 'rooms', label: 'Rooms', icon: BedDouble },
         { key: 'bookings', label: 'Bookings', icon: CalendarCheck, n: counts.group_holds_ended || 0 },
+        ...(canAct ? [{ key: 'topups', label: 'Top-ups', icon: Wallet, n: counts.topups_waiting || 0 }] : []),
       ] }]} />
       <div style={{ display: 'flex', alignItems: 'baseline', gap: '4px 12px', flexWrap: 'wrap', marginBottom: isMobile ? 12 : 16 }}>
         <h1 style={{ margin: 0, fontSize: 22, color: ds.dark }}>Reservations</h1>
@@ -212,7 +214,7 @@ export default function ReservationsModule() {
           {/* TOOLBAR-1: the tabs, the search and New booking sit on the list itself and stay put from tab to tab */}
           <div style={bar(isMobile)}>
             {isMobile && <Segmented tabs label="Reservations" grow={isMobile} value={tab} onChange={openTab}
-              items={[['today', 'Today', <Badge key="n" n={(counts.desk_requests || 0) + (counts.reception_calls || 0) + (counts.late_arrivals || 0)} />], ['rooms', 'Rooms'], ['bookings', 'Bookings', <Badge key="n" n={counts.group_holds_ended || 0} />]]} />}
+              items={[['today', 'Today', <Badge key="n" n={(counts.desk_requests || 0) + (counts.reception_calls || 0) + (counts.late_arrivals || 0)} />], ['rooms', 'Rooms'], ['bookings', 'Bookings', <Badge key="n" n={counts.group_holds_ended || 0} />], ...(canAct ? [['topups', 'Top-ups', <Badge key="n" n={counts.topups_waiting || 0} />]] : [])]} />}
             <ReservationSearch key={property.id} property={property} canAct={canAct} refreshKey={bump} onOpen={openBooking}
               filtering={filtering} value={filtering ? query : undefined} onType={filtering ? setQuery : undefined} placeholder={isMobile ? 'Search guest or room' : undefined} />
             {tab === 'today' && <span ref={setFloorSlot} style={{ display: 'contents' }} />}
@@ -233,6 +235,7 @@ export default function ReservationsModule() {
             <div><button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => setRoomsMode('now')}><ArrowLeft size={16} aria-hidden="true" />Rooms</button></div>
             <BlocksTab key={property.id} property={property} canManage={canManage} />
           </div>}
+          {tab === 'topups' && canAct && <TopupsTab key={property.id} property={property} canAct={canAct} refreshKey={bump} q={query} onOpen={openBooking} onChanged={changed} />}
           {tab === 'bookings' && <BookingsTab key={property.id} property={property} view={view} setView={setView} initial={nav} groupsView={groupsView} canAct={canAct} refreshKey={bump} q={query} onClearSearch={() => setQuery('')} onOpen={openBooking} onOpenGroup={setGroupId} onChanged={changed} />}
         </div>)}
       {tab === 'new' && canAct && !saved && <BookingForm key={`${property.id}-${prefill?.check_in || ''}-${prefill?.unit?.id || ''}`} property={property} prefill={prefill}

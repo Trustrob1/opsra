@@ -31,6 +31,7 @@ from app.services import hospitality_media_service as media
 from app.services import hospitality_online_service as online
 from app.services import hospitality_online_group_service as ogroup
 from app.services import hospitality_online_topup_service as otopup
+from app.services import hospitality_topup_panel_service as topanel
 from app.services import hospitality_roomgate_service as roomgate
 from app.services import hospitality_guest_calls as guestcalls
 from app.services import hospitality_guest_services as guestsvc
@@ -670,6 +671,17 @@ def get_bank_payments(property_id: str, db=Depends(get_supabase), org=Depends(ge
         return d
     try:
         return ok(data=online.list_transfers(db, org["org_id"], property_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@staff.get("/hospitality/properties/{property_id}/online/topups")
+def get_topups(property_id: str, tab: str = Query("waiting"), days: int = Query(30, ge=1, le=92), db=Depends(get_supabase), org=Depends(get_current_org)):
+    """TOPUP-PANEL-1: the Top-ups tab. Same people as the bank-transfer list: the front desk and managers."""
+    if (d := _desk_only(org)):
+        return d
+    try:
+        return ok(data=topanel.panel(db, org["org_id"], property_id, tab, days))
     except hosp.HospError as e:
         return _fail(e)
 

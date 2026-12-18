@@ -25,6 +25,7 @@ from app.services import business_report_service as biz
 from app.services import hospitality_recon_service as recon
 from app.services import hospitality_service as hosp
 from app.services import hospitality_stock_report_service as hsr
+from app.services import hospitality_topup_panel_service as topanel
 from app.services import reservation_service as rs
 
 logger = logging.getLogger(__name__)
@@ -169,7 +170,8 @@ def report(db, org_id: str, property_id: Any, start: Optional[date] = None, end:
             "top_dishes": sales["dishes"],
             "stock": {"value": stock.get("total", 0), "missing_cost": stock.get("missing_cost", 0), "places": stock.get("places", [])},
             "wastage": _safe("wastage", lambda: _wastage(db, org_id, pid, start, end), {"events": 0, "total": 0, "items": []}),
-            "cleaning": _safe("cleaning", lambda: _cleaning(db, org_id, pid, start, end), {"done": 0, "avg_minutes": 0, "fastest_minutes": 0, "slowest_minutes": 0})}
+            "cleaning": _safe("cleaning", lambda: _cleaning(db, org_id, pid, start, end), {"done": 0, "avg_minutes": 0, "fastest_minutes": 0, "slowest_minutes": 0}),
+            "spending": _safe("spending money", lambda: topanel.report_block(db, org_id, pid, start, end), None)}
 
 
 # ---------------------------------------------------------------- PDF and email
@@ -187,6 +189,14 @@ def hotel_html(data: dict, settings: dict) -> str:
     body += "<h2>Top dishes and drinks</h2>" + biz._table(["Item", "Place", "Sold", "Amount"], [[e(d["name"]), e(d["outlet"]), d["quantity"], _k(d["amount_kobo"])] for d in data["top_dishes"]], (2, 3))
     body += "<h2>Where bookings came from</h2>" + biz._table(["Source", "Room nights", "Room revenue"], [[e(s["label"]), s["nights"], _k(s["revenue_kobo"])] for s in r["by_source"]], (1, 2))
     body += "<h2>Day by day</h2>" + biz._table(["Day", "Rooms sold", "Room revenue"], [[nd(d["date"]), d["sold"], _k(d["revenue_kobo"])] for d in r["by_day"]], (1, 2))
+    sp = data.get("spending")
+    if sp and (sp["in_kobo"] or sp["held_kobo"] or sp["to_return_kobo"] or sp["returned_kobo"]):
+        body += "<h2>Spending money</h2>" + f'<p class="none">{e(sp["note"])}</p>'
+        body += biz._tiles([("Money in", _k(sp["in_kobo"])), ("By card", _k(sp["in_card_kobo"])), ("By bank transfer", _k(sp["in_transfer_kobo"])), ("Held for guests in the hotel", _k(sp["held_kobo"]))])
+        body += biz._table(["Day", "Card", "Bank transfer", "Top-ups"], [[nd(x["date"]), _k(x["card_kobo"]), _k(x["transfer_kobo"]), x["count"]] for x in sp["by_day"] if x["count"]], (1, 2, 3))
+        body += biz._table(["Paid into", "Top-ups", "Amount"], [[e(x["label"]), x["count"], _k(x["kobo"])] for x in sp["by_account"]], (1, 2))
+        body += biz._table(["Guest in the hotel", "Room", "Added", "Spent", "Still held"], [[e(x["guest_name"] or ""), e(str(x["unit_number"] or "")), _k(x["added_kobo"]), _k(x["spent_kobo"]), _k(x["held_kobo"])] for x in sp["held"]], (2, 3, 4))
+        body += biz._tiles([("Returned in the period", _k(sp["returned_kobo"])), ("Still to return", _k(sp["to_return_kobo"])), ("Not received (transfers)", _k(sp["not_received_kobo"]))])
     st, w, c = data["stock"], data["wastage"], data["cleaning"]
     body += "<h2>Stock and wastage</h2>" + biz._tiles([("Stock worth (at cost)", biz._m(st["value"])), ("Wasted in period", biz._m(w["total"])), ("Wastage events", w["events"]), ("Items without a cost", st["missing_cost"])])
     body += biz._table(["Wasted item", "Times", "Value"], [[e(i["label"]), i["times"], biz._m(i["value"])] for i in w["items"]], (1, 2))
@@ -201,9 +211,13 @@ def hotel_pdf(data: dict, settings: dict) -> tuple:
 
 def summary_lines(data: dict) -> list:
     r, rev = data["rooms"], data["revenue"]
-    return [f'{data["property"]["name"]}: occupancy {r["occupancy_pct"]}%, average daily rate {_k(r["adr_kobo"])}, RevPAR {_k(r["revpar_kobo"])}',
+    out = [f'{data["property"]["name"]}: occupancy {r["occupancy_pct"]}%, average daily rate {_k(r["adr_kobo"])}, RevPAR {_k(r["revpar_kobo"])}',
             f'Total revenue {_k(rev["total_kobo"])} (rooms {_k(rev["departments"][0]["amount_kobo"])})',
             f'Stock worth {biz._m(data["stock"]["value"])} at cost; wasted in the period {biz._m(data["wastage"]["total"])}']
+    sp = data.get("spending")
+    if sp and sp["in_kobo"]:
+        out.append(f'Spending money added by guests {_k(sp["in_kobo"])} (not counted as revenue); held for guests in the hotel {_k(sp["held_kobo"])}')
+    return out
 
 
 def weekly_parts(db, org_id: str, start: date, end: date, settings: dict) -> tuple:

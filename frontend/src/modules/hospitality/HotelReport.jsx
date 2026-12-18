@@ -10,6 +10,8 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import { card, lab, inp, btnP, btnG, disabled, nairaShort, errBox } from '../inventory/stockUi'
 import { getHotelReport, emailHotelReport, downloadHotelReport, hospError, toNaira, isoToday, addDays, niceDay } from '../../services/hospitality.service'
 import { change, share, channels } from './reportLogic'
+import SpendingMoneyReport from './SpendingMoneyReport'   // TOPUP-PANEL-1
+import { hasSpending } from './spendingSheet'
 import { goHosp } from './hospNav'
 import { readScreen, writeScreen } from '../../utils/screenCache'   // DASH-SPEED-1
 
@@ -120,6 +122,7 @@ export default function HotelReport({ property }) {
   const days = d ? Math.max(1, d.days || d.rooms.by_day.length) : 1
   const vs = `against the ${days} day${days === 1 ? '' : 's'} before`
   const sold = d ? d.revenue.departments.filter((x) => x.amount_kobo > 0) : []
+  const sp = d ? d.spending : null
   const unsold = d ? d.revenue.departments.filter((x) => !x.amount_kobo).map((x) => x.label.toLowerCase()) : []
   const cols = (n) => ({ display: 'grid', gap: 12, gridTemplateColumns: isMobile ? '1fr' : n })
 
@@ -186,6 +189,7 @@ export default function HotelReport({ property }) {
                 : <div style={{ fontSize: 14, color: ds.dark, borderTop: `1px solid ${ds.border}`, paddingTop: 9 }}><b>{d.cleaning.done}</b> rooms cleaned, average <b>{d.cleaning.avg_minutes} min</b> (fastest {d.cleaning.fastest_minutes}, slowest {d.cleaning.slowest_minutes})</div>}
             </div>
           </div>
+          {hasSpending(sp) && <SpendingMoneyReport sp={sp} business={d.property.name} start={d.start} end={d.end} isMobile={isMobile} />}
           <div style={{ color: ds.gray, fontSize: 12.5 }}>Room revenue counts guests who checked in. Restaurant and bar figures are before VAT and service charge.</div>
         </>)}
     </div>

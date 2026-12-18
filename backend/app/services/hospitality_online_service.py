@@ -600,10 +600,10 @@ def _settle_topup(db, org_id: str, p: dict, user_id: Optional[str]) -> bool:
         return True
     try:
         if p.get("method") == "bank_transfer":
-            folio.record_payment(db, org_id, None, r["id"], amt, "bank_transfer", reference=p.get("reference"), note="Online top-up (bank transfer)",
+            folio.record_payment(db, org_id, None, r["id"], amt, "bank_transfer", reference=p.get("reference"), note="Advance: online top-up (bank transfer)",
                                  payment_account_id=p.get("payment_account_id"), advance=True)
         else:
-            folio.record_payment(db, org_id, None, r["id"], amt, "other", reference=p.get("reference"), note="Online top-up (Paystack)", advance=True)
+            folio.record_payment(db, org_id, None, r["id"], amt, "other", reference=p.get("reference"), note="Advance: online top-up (card)", advance=True)
     except Exception:
         logger.error("online top-up: money could not be put on the folio res=%s", r["id"], exc_info=True)
         _tell_manager(db, org_id, f"An online top-up of {folio._money(amt)} for {r.get('guest_name')} was taken but could not be recorded on the bill. Please add it by hand.", r["id"])

@@ -210,6 +210,7 @@ export const getBankPayments    = (id) => api.get(`/api/v1/hospitality/propertie
 export const confirmBankPayment = (paymentId) => api.post(`/api/v1/hospitality/online/bank-payments/${paymentId}/confirm`).then(d)
 export const rejectBankPayment  = (paymentId, reason) => api.post(`/api/v1/hospitality/online/bank-payments/${paymentId}/reject`, { reason }).then(d)
 export const getBankProof       = (paymentId) => api.get(`/api/v1/hospitality/online/bank-payments/${paymentId}/proof`).then(d)
+export const getTopups          = (id, tab = 'waiting', days = 30) => api.get(`/api/v1/hospitality/properties/${id}/online/topups`, { params: { tab, days } }).then(d)   // TOPUP-PANEL-1
 export const getWaitlist    = (id) => api.get(`/api/v1/hospitality/properties/${id}/waitlist`).then(d)
 
 // ── HOSP-3f: photos and a YouTube/Vimeo link for the property and each room type ──
