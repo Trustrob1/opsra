@@ -12,6 +12,7 @@ import { printHtml } from '../inventory/printFrame'
 import { getReport, getReportFile } from '../../services/accounts.service'
 import { expError } from '../../services/expenses.service'
 import { ErrorBox, OWED, Pager } from './accountsUi'
+import { peekNav, clearNav } from '../hospitality/hospNav'
 import {
   KINDS, PRESETS, ROWS_PER_PAGE, DETAIL_PER_PAGE, cellColor, cellText, filterRows, pageOf, presetRange, printPage,
   rangeLabel, staffColumn, stepRange,
@@ -174,10 +175,10 @@ const saveFile = (blob, name) => {
 
 export default function ReportsView({ setup, isMobile, segment }) {
   const today = setup.today
-  const [kind, setKind] = useState('end-of-day')
+  const [kind, setKind] = useState(() => { const n = peekNav('accounts'); return KINDS.some(([id]) => id === n?.kind) ? n.kind : 'end-of-day' })
   const [day, setDay] = useState('')                          // empty: the server's business day
   const [range, setRange] = useState(() => presetRange('week', today))
-  const [filters, setFilters] = useState({ department: '', point: '', staff: '', method: '' })
+  const [filters, setFilters] = useState({ department: '', point: '', staff: '', method: '', property: '' })
   const [cust, setCust] = useState({ span: 'year', q: '', sort: 'spent', offset: 0 })
   const [find, setFind] = useState('')
   const [customer, setCustomer] = useState('')
@@ -189,6 +190,7 @@ export default function ReportsView({ setup, isMobile, segment }) {
   const [openRows, setOpenRows] = useState(() => new Set())
   const [dates, setDates] = useState(false)
   const asked = useRef(0)
+  useEffect(() => { clearNav() }, [])
 
   const current = customer ? 'customer' : kind
   const params = useCallback(() => {
@@ -197,6 +199,7 @@ export default function ReportsView({ setup, isMobile, segment }) {
     if (kind === 'sales') return { from: range[0], to: range[1], department: filters.department, point: filters.point, staff: filters.staff }
     if (kind === 'money') return { from: range[0], to: range[1], department: filters.department, method: filters.method }
     if (kind === 'spending') return { from: range[0], to: range[1], dept: filters.department, paid_from: filters.method }
+    if (kind === 'guest-balances') return { from: range[0], to: range[1], property: filters.property }
     return { span: cust.span, q: cust.q, sort: cust.sort, offset: cust.offset }
   }, [customer, kind, day, range, filters, cust])
 
@@ -211,7 +214,7 @@ export default function ReportsView({ setup, isMobile, segment }) {
   const loading = !!sheet && shown !== JSON.stringify([current, params()])
 
   const fresh = () => { setSheet(null); setOpenRows(new Set()); setShut(null) }
-  const pickKind = (k) => { setKind(k); setCustomer(''); setDates(false); setFilters({ department: '', point: '', staff: '', method: '' }); fresh() }
+  const pickKind = (k) => { setKind(k); setCustomer(''); setDates(false); setFilters({ department: '', point: '', staff: '', method: '', property: '' }); fresh() }
   const openCustomer = (key) => { setCustomer(key); fresh(); window.scrollTo?.(0, 0) }
 
   const sections = sheet?.sections || []
@@ -311,7 +314,7 @@ export default function ReportsView({ setup, isMobile, segment }) {
     <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr)', gap: 12 }}>
       <div style={{ display: 'flex' }}>{segment}</div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
-        <Seg label="Report" items={KINDS} value={kind} onPick={pickKind} full={isMobile} />
+        <Seg label="Report" items={KINDS.map(([id, t]) => [id, id === 'guest-balances' ? <span key={id}>{t} <span style={{ fontSize: 10.5, fontWeight: 800, color: '#fff', background: ds.teal, borderRadius: 8, padding: '1px 6px', marginLeft: 4 }}>New</span></span> : t])} value={kind} onPick={pickKind} full={isMobile} />
         {datePicker}
         {!isMobile && (
           <>
@@ -350,6 +353,7 @@ export default function ReportsView({ setup, isMobile, segment }) {
                 {kind === 'sales' && <>{filter('department', 'All departments', options.departments)}{filter('point', 'All sales points', options.points)}{filter('staff', 'All staff', options.staff)}</>}
                 {kind === 'money' && <>{filter('department', 'All departments', options.departments)}{filter('method', 'All payment methods', options.methods)}</>}
                 {kind === 'spending' && <>{filter('department', 'All departments', options.departments)}{filter('method', 'All paid from', options.methods)}</>}
+                {kind === 'guest-balances' && (options.properties || []).length > 1 && filter('property', options.properties[0].name, options.properties.slice(1))}
                 {customerTools}
                 {customer && <button type="button" style={tool} onClick={() => download('pdf', 'customer', { key: customer })}><Download size={15} />Download statement</button>}
                 <button type="button" style={{ ...tool, minHeight: 34 }} onClick={() => { if (allOpen) { setShut(new Set(sections.map((s) => s.id))); setOpenRows(new Set()) } else setShut(new Set()) }}>{allOpen ? 'Close all' : 'Open all'}</button>
@@ -360,6 +364,7 @@ export default function ReportsView({ setup, isMobile, segment }) {
                 onCustomer={openCustomer} onStatement={(key) => download('pdf', 'customer', { key })}
                 serverPage={s.page} onPage={(offset) => { setCust((c) => ({ ...c, offset })); setOpenRows(new Set()) }} />
             ))}
+            {sheet.note && <div style={{ padding: '12px 20px', fontSize: 13, color: ds.gray, borderTop: `1px solid ${ds.border}` }}>{sheet.note}</div>}
           </div>
         </div>
       )}

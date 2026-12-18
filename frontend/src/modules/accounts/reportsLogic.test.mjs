@@ -35,3 +35,9 @@ test('printed page escapes what people typed', () => {
   assert.ok(html.includes('&lt;img src=x&gt;'))
   assert.ok(!html.includes('<img'))
 })
+
+test('GUEST-BAL-1: Guest balances is the last report tab', async () => {
+  const { KINDS } = await import('./reportsLogic.js')
+  assert.equal(KINDS[KINDS.length - 1][0], 'guest-balances')
+  assert.equal(KINDS.find(([id]) => id === 'spending')[1], 'Spending')
+})

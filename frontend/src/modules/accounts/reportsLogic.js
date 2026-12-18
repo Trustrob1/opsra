@@ -1,7 +1,7 @@
 /** REPORTS-4a — small pure helpers for Accounts › Reports (tested in reportsLogic.test.mjs). */
 import { addDays, money } from './accountsMoney.js'
 
-export const KINDS = [['end-of-day', 'End of day'], ['sales', 'Sales'], ['money', 'Money'], ['spending', 'Spending'], ['customers', 'Customers']]
+export const KINDS = [['end-of-day', 'End of day'], ['sales', 'Sales'], ['money', 'Money'], ['spending', 'Spending'], ['customers', 'Customers'], ['guest-balances', 'Guest balances']]
 export const ROWS_PER_PAGE = 10
 export const DETAIL_PER_PAGE = 8
 
@@ -75,5 +75,5 @@ export const printPage = (sheet) => {
     + 'table{width:100%;border-collapse:collapse}.k td{border:1px solid #bbb;padding:8px;width:25%;vertical-align:top}.s{margin-top:14px}.s td{padding:4px 6px;border-bottom:1px solid #ddd}.r{text-align:right;white-space:nowrap}'
     + '.h td{background:#eee;font-weight:700;font-size:13px}.c td{font-size:10px;color:#555}tr{page-break-inside:avoid}@page{size:A4;margin:14mm}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}'
   const sub = [sheet.business, sheet.small].filter(Boolean).join(' · ')
-  return `<!doctype html><html><head><meta charset="utf-8"><style>${css}</style></head><body><div class="m">${esc(sub)}</div><h1>${esc(sheet.title)}</h1><table class="k"><tr>${cards}</tr></table>${sections}</body></html>`
+  return `<!doctype html><html><head><meta charset="utf-8"><style>${css}</style></head><body><div class="m">${esc(sub)}</div><h1>${esc(sheet.title)}</h1><table class="k"><tr>${cards}</tr></table>${sections}${sheet.note ? `<p class="m">${esc(sheet.note)}</p>` : ''}</body></html>`
 }

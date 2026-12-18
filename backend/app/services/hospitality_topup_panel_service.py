@@ -268,5 +268,6 @@ def report_block(db, org_id: str, property_id: Any, start: date, end: date) -> d
     return {"in_kobo": in_card + in_transfer, "in_card_kobo": in_card, "in_transfer_kobo": in_transfer, "count": n,
             "by_day": [days[k] for k in sorted(days)], "by_account": sorted(accounts.values(), key=lambda a: -a["kobo"]),
             "held_kobo": held, "held": people[:REPORT_ROWS], "held_more": max(0, len(people) - REPORT_ROWS),
+            "held_added_kobo": sum(x["added_kobo"] for x in people), "held_spent_kobo": sum(x["spent_kobo"] for x in people), "held_people": len(people),
             "returned_kobo": returned, "to_return_kobo": to_return, "not_received_kobo": not_received,
             "note": "Spending money is not hotel revenue. It becomes revenue only when the guest spends it, so the revenue figures above do not include it."}

@@ -51,6 +51,8 @@ def to_xlsx(sheet: dict) -> bytes:
 
     put(main, [sheet.get("title")], True)
     put(main, [" · ".join(x for x in (sheet.get("business"), sheet.get("small")) if x)])
+    if sheet.get("note"):
+        put(main, [sheet["note"]])
     put(main, [])
     for card in sheet.get("cards") or []:
         put(main, [card["label"], card["value"], card.get("sub", "")])
@@ -102,7 +104,8 @@ def to_html(sheet: dict) -> str:
            "tr.h th{background:#eef0f4;font-size:11pt}tr.c th{font-size:8pt;color:#5b6270}tr{page-break-inside:avoid}")
     sub = " · ".join(x for x in (sheet.get("business"), sheet.get("small")) if x)
     return (f"<!doctype html><meta charset=utf-8><style>{css}</style><div class=l>{html.escape(sub)}</div><h1>{html.escape(sheet.get('title') or '')}</h1>"
-            f"<table class=cards><tr>{cards}</tr></table>{''.join(body)}")
+            f"<table class=cards><tr>{cards}</tr></table>{''.join(body)}"
+            + (f"<p class=l>{html.escape(sheet['note'])}</p>" if sheet.get("note") else ""))
 
 
 def to_pdf(sheet: dict) -> bytes | None:

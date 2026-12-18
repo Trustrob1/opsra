@@ -20,6 +20,7 @@ import ExpenseForm from './ExpenseForm'
 import ExpenseDetail from './ExpenseDetail'
 import AccountSettings from './AccountSettings'
 import ReportsView from './ReportsView'
+import { peekNav } from '../hospitality/hospNav'
 import RecurringView from './RecurringView'
 import { money, shortDay, pageText } from './accountsMoney'
 
@@ -38,7 +39,7 @@ export default function AccountsModule() {
   const isMobile = useIsMobile()
   const [setup, setSetup] = useState(() => readMemory('acct-setup'))
   const [fatal, setFatal] = useState('')
-  const [picked, setTab] = useState('')
+  const [picked, setTab] = useState(() => peekNav('accounts')?.tab || '')   // GUEST-BAL-1: a link from the hotel report opens Reports
   const [billStats, setBillStats] = useState(() => readMemory('acct-bill-stats'))
   const [view, setView] = useState('all')
   const [q, setQ] = useState('')

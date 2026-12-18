@@ -434,6 +434,44 @@ def money(db, org_ctx: dict, first: Any = None, last: Any = None, department: st
 
 # ---------------------------------------------------------------- Spending (ACCOUNTS-3)
 
+def guest_balances(db, org_ctx: dict, first: Any = None, last: Any = None, property_id: str = "") -> dict:
+    """REPORTS-5 (ROOM-REQ-1 follow-up): the money guests paid in ahead (spending money), what they have used, what is still held and what is to
+    return. It is not hotel income until a guest uses it. Same figures as the desk's Top-ups tab, laid out like the other Accounts reports."""
+    from app.services import hospitality_topup_panel_service as panel
+    need_reports(org_ctx)
+    org_id = org_ctx["org_id"]
+    p = period(db, org_id, first, last)
+    props = hosp.list_properties(db, org_id)
+    if not props:
+        raise inv.InvoiceError("NOT_FOUND", "Set up a hotel property first.", 404, None)
+    prop = next((x for x in props if str(x["id"]) == str(property_id)), props[0])
+    b = panel.report_block(db, org_id, prop["id"], p.first, p.last)
+    held_rows = [_row(f"{x.get('guest_name') or 'Guest'}{' · Room ' + str(x['unit_number']) if x.get('unit_number') else ''}", K(x["held_kobo"]), K(x["added_kobo"]),
+                      note=f"used {_naira(x['spent_kobo'])}", ident=str(x["reservation_id"])) for x in b["held"]]
+    if b["held_more"]:
+        held_rows.append(_row(f"and {_n(b['held_more'], 'more guest')}", "", "", ident="more"))
+    day_rows = [_row(_day_text(x["date"]), K(x["transfer_kobo"]), K(x["card_kobo"]), note=_n(x["count"], "top-up"), ident=x["date"]) for x in b["by_day"] if x["count"] > 0]
+    acct_rows = [_row(a["label"], K(a["kobo"]), str(a["count"]), ident=a["label"]) for a in b["by_account"]]
+    due = b["to_return_kobo"]
+    ret_rows = [_row("Returned in these dates", K(b["returned_kobo"]), "", ident="returned"),
+                _row("Still to return to guests", K(due), "", note="after a cancellation, or unspent on a stay that has ended", tone="owed" if due else "", ident="due"),
+                _row("Transfers marked not received", K(b["not_received_kobo"]), "", note="not counted as money in", ident="nr")]
+    cards = [_card("Received", K(b["in_kobo"]), _n(b["count"], "top-up"), "by-day"),
+             _card("Used on services", K(b["held_spent_kobo"]), "by guests in the hotel now", "held"),
+             _card("Held for guests now", K(b["held_kobo"]), _n(b["held_people"], "guest") + " in the hotel", "held"),
+             _card("To return", K(due), "cancelled stays, unspent", "returned", "owed" if due else "")]
+    sections = [
+        _section("by-day", "Money in by day", K(b["in_transfer_kobo"]), ["Card", "Bank transfer"], day_rows, K(b["in_card_kobo"]), empty="No guest balances came in during these dates."),
+        _section("paid-into", "Paid into", K(b["in_kobo"]), ["Top-ups", "Amount"], acct_rows, str(b["count"]), empty="Nothing was paid in during these dates."),
+        _section("held", "Held for guests in the hotel", K(b["held_kobo"]), ["Added", "Still held"], held_rows, empty="No guest in the hotel is holding a balance."),
+        _section("returned", "Returned and still to return", K(due), ["Returned", "Still to return"], ret_rows, K(b["returned_kobo"]), "owed" if due else ""),
+    ]
+    return {"report": "guest-balances", "title": f"Guest balances, {_range_text(p.first, p.last)}", "business": _business(db, org_id), "small": prop.get("name") or "",
+            "note": "Guest balances are not hotel income. They become income only when a guest uses them for a service, so the Sales and Money tabs do not include them until then.",
+            "from": p.first.isoformat(), "to": p.last.isoformat(), "today": p.today().isoformat(), "cards": cards, "sections": sections,
+            "options": {"properties": [{"id": str(x["id"]), "name": x.get("name") or "Property"} for x in props]}}
+
+
 def _change_text(now: int, before: int) -> str:
     d = now - before
     return "₦0" if d == 0 else f"{'+' if d > 0 else '−'}{_naira(abs(d))}"
