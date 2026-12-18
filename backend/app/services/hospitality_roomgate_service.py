@@ -13,6 +13,7 @@ from typing import Any, Optional
 
 from app.services import folio_service as folio
 from app.services import hospitality_online_service as o
+from app.services import hospitality_guest_services as guestsvc
 from app.services import hospitality_online_topup_service as tu
 from app.services import hospitality_roomorder_service as ro
 from app.services import hospitality_service as hosp
@@ -46,7 +47,7 @@ def enter(db, token: str, body: dict) -> dict:
     """Surname AND phone (or a still-valid session) -> the room page for the guest staying here."""
     unit, org_id, prop = ro._room(db, token)
     r = ro._stay(db, org_id, unit, body.get("surname"), body.get("phone"), body.get("session"), strict=True)
-    return {**ro.menu(db, token), "stay": _stay_view(db, org_id, unit, r)}
+    return {**guestsvc.menu(db, token), "stay": _stay_view(db, org_id, unit, r)}
 
 
 def _guest(db, token: str, session: Any) -> tuple:
