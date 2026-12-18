@@ -124,6 +124,7 @@ class SectionIn(_Strict):
     kitchen_location_id: Optional[UUID] = None
     staff_mode: Optional[Literal["all", "chosen"]] = None
     staff_ids: Optional[List[UUID]] = Field(None, max_length=200)
+    sold_from_ids: Optional[List[UUID]] = Field(None, max_length=50)      # SELL-FOR-1
     name: Optional[str] = Field(None, max_length=40)
     is_active: Optional[bool] = None
     position: Optional[int] = Field(None, ge=0, le=1000)

@@ -14,7 +14,7 @@ import { getLocations } from '../../services/inventory.service'
 import { HAIR, BLUE_INK, BLUE_SOFT } from './toolbarStyles'
 
 const tap = { minHeight: 44 }
-const EMPTY = { name: '', drinks_source: 'main', bar_location_id: '', food_source: 'main', kitchen_location_id: '', staff_mode: 'all', staff_ids: [] }
+const EMPTY = { name: '', drinks_source: 'main', bar_location_id: '', food_source: 'main', kitchen_location_id: '', staff_mode: 'all', staff_ids: [], sold_from_ids: [] }
 const btnIcon = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }
 
 function Choice({ name, value, current, onPick, title, sub, off }) {
@@ -26,7 +26,7 @@ function Choice({ name, value, current, onPick, title, sub, off }) {
     </label>)
 }
 
-function Editor({ property, point, staff, locations, priced, onClose, onSaved, onPrices }) {
+function Editor({ property, point, staff, locations, others, priced, onClose, onSaved, onPrices }) {
   const phone = useIsMobile()
   const [f, setF] = useState(() => ({ ...EMPTY, ...(point ? { ...point, bar_location_id: point.bar_location_id || '', kitchen_location_id: point.kitchen_location_id || '' } : {}) }))
   const [busy, setBusy] = useState(false)
@@ -35,6 +35,7 @@ function Editor({ property, point, staff, locations, priced, onClose, onSaved, o
   const set = (patch) => { setF((x) => ({ ...x, ...patch })); setErr(''); setField('') }
   const bad = (k) => (field === k ? { borderColor: '#C53030' } : {})
   const toggle = (id) => set({ staff_ids: f.staff_ids.includes(id) ? f.staff_ids.filter((x) => x !== id) : [...f.staff_ids, id] })
+  const toggleFrom = (id) => set({ sold_from_ids: f.sold_from_ids.includes(id) ? f.sold_from_ids.filter((x) => x !== id) : [...f.sold_from_ids, id] })   // SELL-FOR-1
   const save = async (extra) => {
     setBusy(true); setErr(''); setField('')
     const body = extra || {
@@ -42,6 +43,8 @@ function Editor({ property, point, staff, locations, priced, onClose, onSaved, o
       bar_location_id: f.drinks_source === 'own' ? f.bar_location_id || null : null,
       kitchen_location_id: f.food_source === 'own' ? f.kitchen_location_id || null : null,
     }
+    // SELL-FOR-1: sent only when it changed, so a plain save never touches it
+    if (!extra && [...f.sold_from_ids].sort().join() !== [...(point?.sold_from_ids || [])].sort().join()) body.sold_from_ids = f.sold_from_ids
     try { if (point) await updateSection(point.id, body); else await createSection(property.id, body); onSaved() }
     catch (e) { setErr(hospError(e)); setField(hospErrorField(e) || '') } finally { setBusy(false) }
   }
@@ -86,6 +89,14 @@ function Editor({ property, point, staff, locations, priced, onClose, onSaved, o
                 <input type="checkbox" checked={f.staff_ids.includes(u.id)} onChange={() => toggle(u.id)} />{u.name}</label>))}
           </div>)}
         {f.staff_mode === 'chosen' && <div style={{ color: ds.gray, fontSize: 13 }}>People you choose see only the sales points they are chosen for, and take no room orders. Managers see everything.</div>}
+        {others.length > 0 && (
+          <div style={{ border: `1.5px solid ${ds.border}`, borderRadius: 12, padding: '10px 12px' }}>
+            <div style={{ ...lab, marginBottom: 2 }}>Also ring up sales for {f.name.trim() || 'this point'} from other points</div>
+            <div style={{ color: ds.gray, fontSize: 13, marginBottom: 4 }}>Staff of the points ticked here can open {f.name.trim() || 'its'} orders from their own screen. The sale still counts for {f.name.trim() || 'this point'}: its prices, its stock, its tickets.</div>
+            {others.map((o) => (
+              <label key={o.id} style={{ display: 'flex', gap: 10, alignItems: 'center', minHeight: 40, fontSize: 14, color: ds.dark }}>
+                <input type="checkbox" checked={f.sold_from_ids.includes(o.id)} onChange={() => toggleFrom(o.id)} />{o.name}</label>))}
+          </div>)}
         {point && <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
           <span style={{ fontSize: 14, color: ds.dark }}>{priced ? `${priced} item${priced === 1 ? '' : 's'} priced differently` : 'Uses the menu prices'}</span>
           <button type="button" style={{ ...btnG, ...btnIcon, minHeight: 40 }} onClick={onPrices}><Pencil size={15} aria-hidden="true" />Change prices on the Menu tab</button></div>}
@@ -144,7 +155,7 @@ export default function SalesPoints({ property, setErr, onPrices }) {
           <div key={p.id} style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', padding: '12px 16px', borderBottom: `1px solid ${HAIR}`, opacity: p.is_active ? 1 : 0.55 }}>
             <MapPin size={18} aria-hidden="true" color={ds.gray} />
             <div style={{ flex: '1 1 140px', minWidth: 0 }}><b style={{ color: ds.dark }}>{p.name}</b>
-              <div style={{ fontSize: 12.5, color: ds.gray }}>{p.tables} table{p.tables === 1 ? '' : 's'} · {p.staff_mode === 'chosen' ? `${p.staff_ids.length} chosen staff` : 'All staff'}{!p.is_active ? ' · Hidden' : ''}</div></div>
+              <div style={{ fontSize: 12.5, color: ds.gray }}>{p.tables} table{p.tables === 1 ? '' : 's'} · {p.staff_mode === 'chosen' ? `${p.staff_ids.length} chosen staff` : 'All staff'}{(p.sold_from_ids || []).length ? ` · Also rung up from ${p.sold_from_ids.map((id) => data.points.find((x) => x.id === id)?.name).filter(Boolean).join(', ')}` : ''}{!p.is_active ? ' · Hidden' : ''}</div></div>
             <div style={{ flex: phone ? '1 1 100%' : '0 0 200px' }}>{source(p, 'bar')}</div>
             <div style={{ flex: phone ? '1 1 100%' : '0 0 200px' }}>{source(p, 'kitchen')}</div>
             <button type="button" style={{ ...btnG, ...btnIcon, minHeight: 40 }} onClick={() => setEdit(p)} aria-label={`Edit ${p.name}`}><Pencil size={15} aria-hidden="true" />Edit</button>
@@ -159,7 +170,7 @@ export default function SalesPoints({ property, setErr, onPrices }) {
             {roomChoice('drinks_point_id', 'drinks_source', 'Drinks come from', 'bar')}
           </div>
         </div>)}
-      {edit && <Editor key={edit.id || 'new'} property={property} point={edit === 'new' ? null : edit} staff={data.staff || []} locations={locations} priced={edit === 'new' ? 0 : priced(edit.id)}
+      {edit && <Editor key={edit.id || 'new'} property={property} point={edit === 'new' ? null : edit} staff={data.staff || []} locations={locations} others={data.points.filter((p) => p.id !== edit.id)} priced={edit === 'new' ? 0 : priced(edit.id)}
         onClose={() => setEdit(null)} onSaved={() => { setEdit(null); load() }} onPrices={onPrices} />}
     </div>)
 }

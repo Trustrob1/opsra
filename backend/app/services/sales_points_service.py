@@ -60,6 +60,17 @@ def _staff_ids(row: dict) -> list:
     return [str(x) for x in (row.get("staff_ids") or []) if x]
 
 
+def _sold_from(row: dict) -> list:
+    """SELL-FOR-1: the other points whose staff may also ring up this point's sales (empty for every hotel until set)."""
+    v = row.get("sold_from_ids")
+    return [str(x) for x in v if x] if isinstance(v, list) else []
+
+
+def _also(points: list, base: frozenset) -> frozenset:
+    """The points a person may use, plus every point that lists one of them as allowed to ring up its sales."""
+    return base | frozenset(str(r["id"]) for r in points if any(b in base for b in _sold_from(r)))
+
+
 def access(db, org_ctx: dict, property_id: Any) -> Access:
     if hosp.can_manage(org_ctx):
         return ALL
@@ -67,10 +78,10 @@ def access(db, org_ctx: dict, property_id: Any) -> Access:
     me = str(org_ctx.get("id") or "")
     mine = frozenset(str(r["id"]) for r in points if r.get("staff_mode") == "chosen" and me in _staff_ids(r))
     if mine:
-        return Access(mine, True)
+        return Access(_also(points, mine), True)
     if not any(r.get("staff_mode") == "chosen" for r in points):
         return ALL
-    return Access(frozenset(str(r["id"]) for r in points if r.get("staff_mode") != "chosen"), False)
+    return Access(_also(points, frozenset(str(r["id"]) for r in points if r.get("staff_mode") != "chosen")), False)
 
 
 def order_allowed(acc: Access, order: dict) -> bool:
@@ -198,6 +209,13 @@ def clean(db, org_id: str, property_id: Any, body: dict, current: Optional[dict]
         if any(i not in known for i in ids):
             raise hosp._bad("Choose people from your staff list.", "staff_ids")
         out["staff_ids"] = ids
+    if body.get("sold_from_ids") is not None:      # SELL-FOR-1: only written when it changes, so a plain save never touches the column
+        others = {str(r["id"]) for r in rows(db, org_id, property_id) if str(r["id"]) != str(current.get("id"))}
+        ids = list(dict.fromkeys(str(x) for x in body["sold_from_ids"]))
+        if any(i not in others for i in ids):
+            raise hosp._bad("Choose from your other sales points.", "sold_from_ids")
+        if ids != _sold_from(current):
+            out["sold_from_ids"] = ids
     if out.get("staff_mode", current.get("staff_mode")) == "chosen" and ("staff_mode" in out or "staff_ids" in out) and not out.get("staff_ids", _staff_ids(current)):
         raise hosp._bad("Choose at least one person, or let all staff sell here.", "staff_ids")
     return out
@@ -241,7 +259,8 @@ def overview(db, org_ctx: dict, property_id: Any) -> dict:
              "drinks_source": r.get("drinks_source") or "main", "food_source": r.get("food_source") or "main"}
         if manage:
             p.update({"bar_location_id": r.get("bar_location_id"), "kitchen_location_id": r.get("kitchen_location_id"),
-                      "staff_mode": r.get("staff_mode") or "all", "staff_ids": _staff_ids(r), "tables": tables.get(str(r["id"]), 0)})
+                      "staff_mode": r.get("staff_mode") or "all", "staff_ids": _staff_ids(r), "tables": tables.get(str(r["id"]), 0),
+                      "sold_from_ids": _sold_from(r)})
         points.append(p)
     out = {"points": points, "stations": stations(db, org_id, prop["id"], acc), "chosen": acc.chosen, "rooms": acc.rooms,
            "restricted": acc.points is not None}
