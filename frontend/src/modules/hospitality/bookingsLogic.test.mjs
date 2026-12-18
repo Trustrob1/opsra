@@ -105,3 +105,27 @@ test('tick state of a section', () => {
   assert.equal(pickState(['a', 'b'], ['a']), 'some')
   assert.equal(pickState(['a', 'b'], ['b', 'a', 'z']), 'all')
 })
+
+// RES-UNIFY-2
+import { summaryOf } from './bookingsLogic.js'
+test('summary cards add up the rows shown, one set per status', () => {
+  const r = [
+    { id: '1', status: 'confirmed', nights: 2, total_kobo: 1000, balance_kobo: 400, rv: { id: '1', state: 'overdue' } },
+    { id: '2', status: 'held', nights: 3, total_kobo: 2000, balance_kobo: 2000, rv: { id: '2', state: 'waiting' } },
+    { id: '3', status: 'cancelled', nights: 4, total_kobo: 9000, balance_kobo: -500 },
+    { id: '4', status: 'no_show', nights: 1, total_kobo: 700, balance_kobo: 0 },
+  ]
+  const ended = new Set()
+  const all = summaryOf('all', r, ended)
+  assert.deepEqual(all.map((c) => c[1]), [4, 5, 3000, 2400])           // cancelled and no-show nights and money never count
+  assert.deepEqual(all[3].slice(3), ['bad', 'owes'])
+  const res = summaryOf('waiting', r.slice(0, 2), ended)
+  assert.deepEqual(res.map((c) => c[0]), ['Rooms reserved', 'Need you now', 'On hold', 'Still owed'])
+  assert.deepEqual(res.map((c) => c[1]), [2, 1, 1, 2400])
+  assert.equal(res[1][4], 'needs')
+  const off = summaryOf('off', r.slice(2), ended)
+  assert.deepEqual(off.map((c) => c[1]), [2, 1, 5, 500])               // freed nights count the cancelled ones; money left is what was paid
+  assert.deepEqual(off[3].slice(3), ['good', 'left'])
+  assert.deepEqual(summaryOf('house', [], ended).map((c) => c[1]), [0, 0, 0, 0])
+  assert.equal(summaryOf('done', r, ended)[3][0], 'Left owing')
+})

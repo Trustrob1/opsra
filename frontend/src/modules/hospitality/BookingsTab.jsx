@@ -18,7 +18,7 @@ import { Drop, QuietTabs, Radios, Segmented, Tag } from './toolbarUi'
 import { bar, outline } from './toolbarStyles'
 import { sourceLabel } from './sources'
 import { readScreen, writeScreen } from '../../utils/screenCache'   // RES-SPEED-1
-import { STATUS_FILTERS, PAYMENTS, GROUP_FILTERS, GROUP_BY, balanceOf, byChannel, byGroup, byPayment, byStay, byType, channelTotals, mergeReserved, needsYou, owingTotal, roomNights, roomTotal, searchRows, sectionsOf, toCsv } from './bookingsLogic'
+import { STATUS_FILTERS, PAYMENTS, GROUP_FILTERS, GROUP_BY, balanceOf, byChannel, byGroup, byPayment, byStay, byType, channelTotals, mergeReserved, needsYou, searchRows, sectionsOf, summaryOf, toCsv } from './bookingsLogic'
 
 const money = (k) => nairaShort(toNaira(k))
 const VIEWS = [['all', 'All'], ['waiting', 'Reserved'], ['house', 'In house'], ['done', 'Checked out'], ['off', 'Cancelled']]
@@ -155,7 +155,8 @@ export default function BookingsTab({ property, view, setView, initial, groupsVi
   const dated = (d) => (start.slice(0, 4) === last.slice(0, 4) ? niceDay(d) : `${niceDay(d)} ${d.slice(0, 4)}`)     // a range over New Year says which year
   const dateTag = `${by === 'booked' ? 'Booked' : 'Stays'}: ${dated(start)} to ${dated(last)}`
   const heading = (text) => <div style={{ padding: '10px 14px 2px', fontSize: 12, fontWeight: 700, color: ds.gray }}>{text}</div>
-  const owing = owingTotal(shown)
+  const cards = summaryOf(status, shown, ended)
+  const tapCard = (tap) => { if (tap === 'needs') setNeeds((v) => !v); else setPay((p) => (p === tap ? 'all' : tap)) }
   const statusName = views.find((v) => v[0] === status)?.[1]
   const needsChip = (
     <button type="button" aria-pressed={needs} onClick={() => setNeeds((v) => !v)}
@@ -165,8 +166,27 @@ export default function BookingsTab({ property, view, setView, initial, groupsVi
     <button type="button" aria-pressed={selectOn} onClick={toggleSelect} style={{ ...outline(selectOn), minHeight: phone ? 40 : 36 }}>
       <CheckSquare size={15} aria-hidden="true" />{selectOn ? 'Done' : 'Select'}</button>) : null
 
+  const cardRow = (
+    <div role="group" aria-label="Totals for what is shown" style={{ display: 'flex', gap: phone ? 8 : 12, padding: phone ? '10px 10px 2px' : '14px 14px 4px', overflowX: phone ? 'auto' : 'visible' }}>
+      {cards.map(([label, value, kindOf, tone, tap]) => {
+        const text = !rows ? '—' : kindOf === 'kobo' ? money(value) : String(value)
+        const color = rows && value > 0 && tone === 'bad' ? '#9B1C1C' : rows && value > 0 && tone === 'good' ? '#136B3A' : ds.dark
+        const on = (tap === 'needs' && needs) || (tap && tap !== 'needs' && pay === tap)
+        const box = { position: 'relative', flex: phone ? 'none' : '1 1 0', width: phone ? 138 : undefined, minWidth: 0, boxSizing: 'border-box', textAlign: 'left', fontFamily: ds.fontDm, background: on ? '#F3F7FE' : '#fff', border: `1px solid ${on ? ds.teal : ds.border}`, borderRadius: 12, padding: phone ? '10px 12px' : '12px 16px' }
+        const inner = (<>
+          <span style={{ display: 'block', fontSize: phone ? 12.5 : 13, color: ds.gray, whiteSpace: 'nowrap' }}>{label}</span>
+          <span style={{ display: 'block', fontSize: phone ? 20 : 24, fontWeight: 800, color, marginTop: 2, whiteSpace: 'nowrap' }}>{text}</span>
+          {tap && <span aria-hidden="true" style={{ position: 'absolute', top: 10, right: 12, color: '#98A2B3', fontSize: 18, lineHeight: 1 }}>›</span>}
+        </>)
+        return tap
+          ? <button key={label} type="button" aria-pressed={on} onClick={() => tapCard(tap)} style={{ ...box, cursor: 'pointer' }}>{inner}</button>
+          : <div key={label} style={box}>{inner}</div>
+      })}
+    </div>)
+
   return (
     <div>
+      {cardRow}
       <div style={bar(phone)}>
         <QuietTabs label="Show bookings" items={tabs} value={status} onChange={(k) => { setView(k); setPicked([]) }} phone={phone} />
         {needsChip}
@@ -193,9 +213,6 @@ export default function BookingsTab({ property, view, setView, initial, groupsVi
           {groupFilter !== 'any' && <Tag label="booking group" onRemove={() => setGroupFilter('any')}>{groupLabel}</Tag>}
           {changed && <button type="button" onClick={clearAll} style={{ border: 0, background: 'none', color: ds.teal, cursor: 'pointer', fontFamily: ds.fontDm, fontSize: 12.5, fontWeight: 700, minHeight: 28 }}>Clear all</button>}
         </>}
-        <span role="status" style={{ marginLeft: 'auto', fontSize: 13.5, fontWeight: 700, color: ds.dark, textAlign: 'right' }}>
-          {rows ? <>{shown.length} booking{shown.length === 1 ? '' : 's'} · {roomNights(shown)} room night{roomNights(shown) === 1 ? '' : 's'} · {money(roomTotal(shown))}{owing > 0 && <span style={{ color: '#9B1C1C' }}> · {money(owing)} owing</span>}</> : 'Loading…'}
-        </span>
         {!phone && (
           <span style={{ flexBasis: '100%', display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'flex-end' }}>
             {selectBtn}

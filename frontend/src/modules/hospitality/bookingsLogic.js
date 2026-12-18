@@ -83,3 +83,19 @@ export function sectionsOf(rows, mode, ctx = {}) {
 }
 // the tick boxes of one section: all ticked, some ticked, or none
 export const pickState = (ids, picked) => { const n = ids.filter((i) => picked.includes(i)).length; return n === 0 ? 'none' : n === ids.length ? 'all' : 'some' }
+
+// RES-UNIFY-2: the four summary cards above the list. They add up the rows on screen, whatever the filters.
+// [label, value, kind (n = number, kobo = money), tone (bad = red when above zero, good = green when above zero), tap (the filter a tap sets)]
+const sumNights = (rows) => rows.reduce((n, r) => n + (r.nights || 0), 0)
+export function summaryOf(status, rows, ended) {
+  const owing = owingTotal(rows)
+  const money = (label, value, tone, tap) => [label, value, 'kobo', tone, tap]
+  const num = (label, value, tone, tap) => [label, value, 'n', tone, tap]
+  if (status === 'waiting') return [num('Rooms reserved', rows.length), num('Need you now', rows.filter((r) => needsYou(r, ended)).length, 'bad', 'needs'),
+    num('On hold', rows.filter((r) => reservedPart(r, ended) === 'hold').length), money('Still owed', owing, 'bad', 'owes')]
+  if (status === 'house') return [num('Rooms in house', rows.length), num('Room nights', roomNights(rows)), money('Room total', roomTotal(rows)), money('Still owing', owing, 'bad', 'owes')]
+  if (status === 'done') return [num('Checked out', rows.length), num('Room nights', roomNights(rows)), money('Room total', roomTotal(rows)), money('Left owing', owing, 'bad', 'owes')]
+  if (status === 'off') return [num('Cancelled', rows.length), num('Of which no-shows', rows.filter((r) => r.status === 'no_show').length), num('Room nights freed', sumNights(rows)),
+    money('Money left on bills', rows.reduce((n, r) => { const b = balanceOf(r); return n + (b.kind === 'left' ? b.kobo : 0) }, 0), 'good', 'left')]
+  return [num('Bookings', rows.length), num('Room nights', roomNights(rows)), money('Room total', roomTotal(rows)), money('Still owing', owing, 'bad', 'owes')]
+}
