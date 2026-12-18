@@ -48,3 +48,37 @@ export function stationPills(stations) {
 export function openLines(o, pill) {
   return o.lines.filter((l) => l.status !== 'served' && (!pill || pill.place === 'all' || (l.place === pill.place && (l.point_id || 'main') === pill.pointId)))
 }
+
+const hhmm = (iso) => (iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Lagos' }) : '')
+
+/** KITCHEN-PROGRESS-1: how far an order has got, for managers. Counts the items of the chosen station (served ones too), not the ones that need no cooking. */
+export function progress(o, pill) {
+  const mine = o.lines.filter((l) => !pill || pill.place === 'all' || (l.place === pill.place && (l.point_id || 'main') === pill.pointId))
+  const total = mine.length
+  const done = mine.filter((l) => l.status === 'ready' || l.status === 'served').length
+  const begun = mine.filter((l) => l.status !== 'sent')
+  const first = begun.map((l) => l.started_at).filter(Boolean).sort()[0] || null
+  let label = 'Not started'
+  if (total && done === total) label = 'All ready'
+  else if (begun.length) label = first ? `Started ${hhmm(first)}` : 'Started'
+  return { total, done, started: begun.length, label, stuck: !!o.late && begun.length === 0 }
+}
+
+/** One item's story, oldest first: [title, detail] pairs. now is a Date (so it can be tested). */
+export function itemSteps(l, now = new Date()) {
+  const steps = []
+  if (l.sent_at) steps.push(['Sent', hhmm(l.sent_at)])
+  const started = l.started_at ? ['Started', [l.started_by && `by ${l.started_by}`, hhmm(l.started_at)].filter(Boolean).join(' · ')] : null
+  if (started) steps.push(started)
+  else if (l.status === 'preparing' || l.status === 'ready' || l.status === 'served') steps.push(['Started', 'time not recorded'])
+  if (l.status === 'sent') steps.push(['Not started yet', l.sent_at ? `waiting ${waitText(Math.max(0, Math.floor((now - new Date(l.sent_at)) / 60000)))}` : ''])
+  if (l.ready_at) {
+    const took = l.started_at ? Math.max(0, Math.round((new Date(l.ready_at) - new Date(l.started_at)) / 60000)) : null
+    steps.push(['Ready', [l.ready_by && `by ${l.ready_by}`, hhmm(l.ready_at), took !== null && `${took} min to prepare`].filter(Boolean).join(' · ')])
+  }
+  if (l.served_at) steps.push(['Served', hhmm(l.served_at)])
+  return steps
+}
+
+/** A short line under an item on the board card: who started it, and who finished it. */
+export const lineSub = (l) => [l.started_by && l.status !== 'sent' && `Started ${hhmm(l.started_at)} by ${l.started_by}`, l.status === 'ready' && l.ready_at && `Ready ${hhmm(l.ready_at)}`].filter(Boolean).join(' · ')

@@ -472,6 +472,9 @@ def set_line_status(db, org_id: str, user_id: Optional[str], line_id: Any, statu
     if KITCHEN_STEPS.index(status) <= KITCHEN_STEPS.index(ln["status"]):
         raise _state(f"That item is already {ln['status']}.")
     patch = {"status": status}
+    if status == "preparing":                                        # KITCHEN-PROGRESS-1: who started it, and when
+        patch["started_at"] = _now()
+        patch["started_by"] = user_id
     if status == "ready":
         patch["ready_at"] = _now()
         patch["ready_by"] = user_id
@@ -479,7 +482,14 @@ def set_line_status(db, org_id: str, user_id: Optional[str], line_id: Any, statu
         patch["served_at"] = _now()
         patch["served_by"] = user_id
         patch.setdefault("ready_at", ln.get("ready_at") or _now())
-    _patch_lines(db, org_id, [ln["id"]], patch)
+    try:
+        _patch_lines(db, org_id, [ln["id"]], patch)
+    except Exception:
+        if "started_at" not in patch:
+            raise
+        logger.warning("kitchen progress columns missing: starting without the name", exc_info=True)   # the 2027_01_25 SQL has not run yet
+        patch.pop("started_at"); patch.pop("started_by")
+        _patch_lines(db, org_id, [ln["id"]], patch)
     if status == "ready":                                            # MENU-1: tell whoever took the order
         try:
             alerts.ready_to_carry(db, org_id, _order(db, org_id, ln["order_id"]), _lines(db, org_id, ln["order_id"]), user_id)

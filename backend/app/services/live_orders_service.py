@@ -36,10 +36,12 @@ def _mins(since: Optional[datetime], now: datetime) -> int:
     return max(0, int((now - since).total_seconds() // 60)) if since else 0
 
 
-def _line(ln: dict, station: Optional[str] = None) -> dict:
+def _line(ln: dict, station: Optional[str] = None, names: Optional[dict] = None) -> dict:
     """station: the sales point's id when an own bar or kitchen of that point makes this item, else None (the main one)."""
     return {"id": ln["id"], "name": ln.get("name"), "quantity": int(ln.get("quantity") or 0), "place": orders._place_of(ln.get("outlet")),
             "status": ln.get("status"), "sent_at": ln.get("sent_at"), "ready_at": ln.get("ready_at"), "served_at": ln.get("served_at"),
+            "started_at": ln.get("started_at"), "started_by": (names or {}).get(str(ln.get("started_by"))) if ln.get("started_by") else None,
+            "ready_by": (names or {}).get(str(ln.get("ready_by"))) if ln.get("ready_by") else None,
             "note": ln.get("note"), "point_id": station}
 
 
@@ -69,7 +71,8 @@ def live(db, org_id: str, property_id: Any, place: str = "all", acc: sp.Access =
         if ln.get("status") != "void":
             by.setdefault(str(ln["order_id"]), []).append(ln)
     from app.services import invoice_service as inv
-    names = inv.staff_names(db, org_id, [o.get("opened_by") for o in heads.values()])
+    names = inv.staff_names(db, org_id, [o.get("opened_by") for o in heads.values()]
+                            + [ln.get(k) for lns in by.values() for ln in lns for k in ("started_by", "ready_by")])
     out = []
     for oid, o in heads.items():
         lines = by.get(oid, [])
@@ -86,7 +89,7 @@ def live(db, org_id: str, property_id: Any, place: str = "all", acc: sp.Access =
                     "guest_name": o.get("guest_name"), "section_name": o.get("section_name"), "note": o.get("note"), "taken_by": names.get(o.get("opened_by")),
                     "stage": STAGE[min(RANK[ln["status"]] for ln in open_)], "places": sorted({orders._place_of(ln.get("outlet")) for ln in open_}),
                     "sent_at": oldest.isoformat() if oldest else None, "wait_minutes": _mins(oldest, now), "late": is_late,
-                    "lines": [_line(ln, sp.station_for(o, ln.get("outlet"), points, s)) for ln in lines]})
+                    "lines": [_line(ln, sp.station_for(o, ln.get("outlet"), points, s), names) for ln in lines]})
     out.sort(key=lambda t: (str(t["sent_at"] or "9"), str(t["number"])))
     n = len(out)
     counts = {"live": n, "late": sum(1 for t in out if t["late"]), "average_wait": round(sum(t["wait_minutes"] for t in out) / n) if n else 0}

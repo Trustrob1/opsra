@@ -17,7 +17,7 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import { playAlert } from '../../utils/sound'
 import { getLiveOrders, getSalesPoints, setLineStatus, hospError } from '../../services/hospitality.service'
 import { OrderScreen } from './OrdersModule'
-import { STAGES, STAGE_WORD, NEXT, waitText, whereText, placesText, shown, newlyLate, lateIds, tiles, stationPills, openLines } from './liveLogic'
+import { STAGES, STAGE_WORD, NEXT, waitText, whereText, placesText, shown, newlyLate, lateIds, tiles, stationPills, openLines, progress, itemSteps, lineSub } from './liveLogic'
 
 const OUTLET = { restaurant: 'Restaurant', bar: 'Bar', room_service: 'Room service' }
 const RED = ['#8A1C1C', '#FBE4E4', '#E4A0A0']
@@ -34,15 +34,25 @@ function LineRow({ l, canWork, busy, onMove, first }) {
   const next = NEXT[l.status]
   return (
     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center', padding: '7px 0', borderTop: first ? 0 : `1px solid ${ds.border}` }}>
-      <span style={{ color: ds.dark, fontWeight: 600, fontSize: 14.5 }}>{l.quantity} × {l.name}{l.note && <span style={{ display: 'block', color: '#7A5300', fontWeight: 700, fontSize: 13 }}>{l.note}</span>}</span>
+      <span style={{ color: ds.dark, fontWeight: 600, fontSize: 14.5 }}>{l.quantity} × {l.name}{l.note && <span style={{ display: 'block', color: '#7A5300', fontWeight: 700, fontSize: 13 }}>{l.note}</span>}{!canWork && lineSub(l) && <span style={{ display: 'block', color: ds.gray, fontWeight: 400, fontSize: 12 }}>{lineSub(l)}</span>}</span>
       {!canWork ? <Chip tone={TONE[l.status === 'sent' ? 'in_kitchen' : l.status]}>{STAGE_WORD[l.status === 'sent' ? 'in_kitchen' : l.status]}</Chip>
         : next ? <button type="button" disabled={busy} onClick={() => onMove(l.id, next[0])} style={disabled({ ...(l.status === 'preparing' ? btnP : btnG), minHeight: 40, minWidth: 76, padding: '0 14px' }, busy)}>{next[1]}</button>
           : <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: '#1B6B3A', fontWeight: 800, fontSize: 13.5 }}><Check size={15} aria-hidden="true" />Ready</span>}
     </div>)
 }
 
-function OrderCard({ o, lines, on, onOpen, canWork, busy, onMove }) {
+function Progress({ p }) {
+  const col = p.total && p.done === p.total ? '#1B6B3A' : p.started ? ds.teal : '#C4C9D2'
+  return (
+    <div style={{ margin: '0 0 6px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, fontWeight: 700, color: ds.dark }}><span>{p.label}</span><span style={{ color: ds.gray }}>{p.done} of {p.total} ready</span></div>
+      <div style={{ height: 6, borderRadius: 99, background: '#E7EAF0', marginTop: 4, overflow: 'hidden' }}><div style={{ width: `${p.total ? Math.round((100 * p.done) / p.total) : 0}%`, height: '100%', background: col }} /></div>
+    </div>)
+}
+
+function OrderCard({ o, lines, on, onOpen, canWork, busy, onMove, pill_ }) {
   const late = o.late
+  const prog = !canWork ? progress(o, pill_) : null
   return (
     <div style={{ display: 'grid', gap: 2, background: '#fff', padding: '12px 14px', borderRadius: 12, boxSizing: 'border-box', border: `${on || late ? 2 : 1}px solid ${late ? '#D14343' : on ? ds.teal : ds.border}` }}>
       <button type="button" onClick={onOpen} aria-label={`${whereText(o, OUTLET)}, ${waitText(o.wait_minutes)}${late ? ', late' : ''}, ${STAGE_WORD[o.stage]}. Show the order`}
@@ -53,6 +63,8 @@ function OrderCard({ o, lines, on, onOpen, canWork, busy, onMove }) {
         </span>
         <span style={{ fontSize: 12.5, color: ds.gray }}>{[`#${o.number}`, o.taken_by, placesText(o), o.section_name].filter(Boolean).join(' · ')}</span>
       </button>
+      {prog && <Progress p={prog} />}
+      {prog && prog.stuck && <div style={{ color: '#8A1C1C', background: '#FBE4E4', borderRadius: 6, padding: '3px 8px', fontSize: 12.5, fontWeight: 700, margin: '0 0 4px' }}>Nobody has started this for {waitText(o.wait_minutes)}</div>}
       {o.note && <div style={{ color: '#7A5300', background: '#FFF1D6', borderRadius: 6, padding: '3px 8px', fontSize: 13, fontWeight: 700, margin: '2px 0 4px' }}>{o.note}</div>}
       <div style={{ borderTop: `1px solid ${ds.border}` }}>
         {lines.map((l, i) => <LineRow key={l.id} l={l} first={i === 0} canWork={canWork} busy={busy} onMove={onMove} />)}
@@ -75,8 +87,8 @@ function Detail({ o, late, canOpen, onOpen, onClose, sheet }) {
       <div style={{ border: `1px solid ${ds.border}`, borderRadius: 12, background: '#fff' }}>
         {o.lines.map((l, i) => (
           <div key={l.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center', padding: '10px 12px', borderTop: i ? `1px solid ${ds.border}` : 0 }}>
-            <span><span style={{ display: 'block', fontWeight: 700, fontSize: 14, color: ds.dark }}>{l.quantity} {l.name}</span>
-              <span style={{ fontSize: 12.5, color: ds.gray }}>{[l.place === 'bar' ? 'Bar' : 'Kitchen', l.served_at ? `served ${clock(l.served_at)}` : l.ready_at ? `ready ${clock(l.ready_at)}` : l.sent_at ? `sent ${clock(l.sent_at)}` : ''].filter(Boolean).join(' · ')}</span></span>
+            <span><span style={{ display: 'block', fontWeight: 700, fontSize: 14, color: ds.dark }}>{l.quantity} {l.name} <span style={{ fontWeight: 400, fontSize: 12.5, color: ds.gray }}>{l.place === 'bar' ? 'Bar' : 'Kitchen'}</span></span>
+              {itemSteps(l).map(([t, d]) => <span key={t} style={{ display: 'block', fontSize: 12.5, color: ds.gray }}><b style={{ color: ds.dark, fontWeight: 600 }}>{t}</b>{d ? ` · ${d}` : ''}</span>)}</span>
             <Chip tone={TONE[l.status] || TONE.served}>{STAGE_WORD[l.status === 'sent' ? 'in_kitchen' : l.status] || 'Served'}</Chip>
           </div>))}
       </div>
@@ -135,7 +147,7 @@ export default function LiveOrders({ property, setErr, canOpen = false, canWork 
   const chosen = orders.find((o) => o.order_id === pick)
   const open = (o) => setPick(o.order_id === pick ? '' : o.order_id)
   const counts = data?.counts
-  const card = (o) => <OrderCard key={o.order_id} o={o} lines={openLines(o, pill_)} on={o.order_id === pick} onOpen={() => open(o)} canWork={canWork} busy={busy} onMove={move} />
+  const card = (o) => <OrderCard key={o.order_id} o={o} lines={openLines(o, pill_)} on={o.order_id === pick} onOpen={() => open(o)} canWork={canWork} busy={busy} onMove={move} pill_={pill_} />
   const tile = ([label, value, kind]) => (
     <div key={label} style={{ flex: 1, minWidth: 0, background: kind === 'late' && value ? RED[1] : '#fff', border: `1px solid ${kind === 'late' && value ? RED[2] : ds.border}`, borderRadius: 12, padding: '8px 12px' }}>
       <div style={{ fontSize: 12.5, fontWeight: 700, color: kind === 'late' && value ? RED[0] : ds.gray }}>{label}</div>

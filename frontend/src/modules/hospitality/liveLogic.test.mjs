@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { waitText, whereText, itemsText, placesText, shown, newlyLate, lateIds, tiles, STAGES, NEXT, stationPills, openLines } from './liveLogic.js'
+import { waitText, whereText, itemsText, placesText, shown, newlyLate, lateIds, tiles, STAGES, NEXT, stationPills, openLines, progress, itemSteps, lineSub } from './liveLogic.js'
 
 const o = (id, stage, extra = {}) => ({ order_id: id, number: `N${id}`, stage, late: false, table_name: null, room_number: null, guest_name: null, taken_by: 'Ada', places: ['kitchen'],
   lines: [{ name: 'Jollof rice', quantity: 2, status: 'preparing' }, { name: 'Salad', quantity: 1, status: 'served' }], ...extra })
@@ -50,4 +50,26 @@ test('only the items of the chosen station, and none already served', () => {
   const names = (pill) => openLines(ord, pill).map((l) => l.name)
   assert.deepEqual(names(null), ['Rice', 'Beer', 'Gulder']); assert.deepEqual(names({ place: 'all' }), ['Rice', 'Beer', 'Gulder'])
   assert.deepEqual(names({ place: 'bar', pointId: 'pool' }), ['Beer']); assert.deepEqual(names({ place: 'bar', pointId: 'main' }), ['Gulder']); assert.deepEqual(names({ place: 'kitchen', pointId: 'main' }), ['Rice'])
+})
+
+test('progress: not started, started, all ready, stuck', () => {
+  const mk = (lines, extra = {}) => o(1, 'in_kitchen', { lines, ...extra })
+  const L = (status, extra = {}) => ({ name: 'x', status, place: 'kitchen', point_id: null, ...extra })
+  assert.deepEqual(progress(mk([L('sent'), L('sent')]), null), { total: 2, done: 0, started: 0, label: 'Not started', stuck: false })
+  assert.equal(progress(mk([L('sent')], { late: true }), null).stuck, true)
+  const p = progress(mk([L('preparing', { started_at: '2027-01-12T11:41:00Z' }), L('sent'), L('ready', { started_at: '2027-01-12T11:50:00Z' })], { late: true }), null)
+  assert.equal(p.total, 3); assert.equal(p.done, 1); assert.equal(p.started, 2); assert.equal(p.label, 'Started 12:41'); assert.equal(p.stuck, false)
+  assert.equal(progress(mk([L('ready'), L('served')]), null).label, 'All ready')
+  assert.equal(progress(mk([L('preparing')]), null).label, 'Started')                       // started before the names were recorded
+  assert.equal(progress(mk([L('sent', { place: 'bar' }), L('preparing', { place: 'kitchen', started_at: '2027-01-12T11:41:00Z' })]), { place: 'bar', pointId: 'main' }).label, 'Not started')
+})
+
+test('item steps and the short line under an item', () => {
+  const now = new Date('2027-01-12T12:00:00Z')
+  assert.deepEqual(itemSteps({ status: 'sent', sent_at: '2027-01-12T11:48:00Z' }, now), [['Sent', '12:48'], ['Not started yet', 'waiting 12 min']])
+  const d = itemSteps({ status: 'ready', sent_at: '2027-01-12T11:36:00Z', started_at: '2027-01-12T11:41:00Z', started_by: 'Chidi', ready_at: '2027-01-12T11:49:00Z', ready_by: 'Bisi' }, now)
+  assert.deepEqual(d, [['Sent', '12:36'], ['Started', 'by Chidi · 12:41'], ['Ready', 'by Bisi · 12:49 · 8 min to prepare']])
+  assert.deepEqual(itemSteps({ status: 'preparing', sent_at: '2027-01-12T11:36:00Z' }, now)[1], ['Started', 'time not recorded'])
+  assert.equal(lineSub({ status: 'preparing', started_at: '2027-01-12T11:41:00Z', started_by: 'Chidi' }), 'Started 12:41 by Chidi')
+  assert.equal(lineSub({ status: 'sent' }), '')
 })
