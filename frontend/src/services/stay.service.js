@@ -10,6 +10,9 @@ const pub = axios.create({ baseURL: BASE, timeout: 30000 })
 const unwrap = (res) => res.data?.data
 export const stayError = (e, fallback = 'Something went wrong. Please try again.') =>
   e?.response?.data?.error?.message ?? e?.response?.data?.detail?.message ?? fallback
+// An "I have paid" with no receipt photo sends no body at all. An empty multipart body is refused by the server's upload reader
+// (python-multipart 0.0.9: "Did not find CR at end of boundary"), which showed the guest "Something went wrong".
+const proof = (file) => { if (!file) return undefined; const fd = new FormData(); fd.append('file', file); return fd }
 export const stayErrorField = (e) => e?.response?.data?.error?.field || null
 
 export const getStay        = (slug) => pub.get(`/api/v1/public/stay/${encodeURIComponent(slug)}`).then(unwrap)
@@ -19,9 +22,7 @@ export const joinStayWaitlist = (slug, body) => pub.post(`/api/v1/public/stay/${
 export const getStayBooking = (token) => pub.get(`/api/v1/public/stay/manage/${token}`).then(unwrap)
 // HOSP-BANK-1 - "I have paid" after a bank transfer; the receipt photo is optional
 export const claimStayPaid = (token, file) => {
-  const fd = new FormData()
-  if (file) fd.append('file', file)
-  return pub.post(`/api/v1/public/stay/manage/${token}/paid`, fd).then(unwrap)
+  return pub.post(`/api/v1/public/stay/manage/${token}/paid`, proof(file)).then(unwrap)
 }
 export const cancelStayBooking = (token) => pub.post(`/api/v1/public/stay/manage/${token}/cancel`).then(unwrap)
 
@@ -29,9 +30,7 @@ export const cancelStayBooking = (token) => pub.post(`/api/v1/public/stay/manage
 export const holdStayGroup = (slug, body) => pub.post(`/api/v1/public/stay/${encodeURIComponent(slug)}/hold-group`, body).then(unwrap)
 export const getStayGroup = (token) => pub.get(`/api/v1/public/stay/group/${token}`).then(unwrap)
 export const claimStayGroupPaid = (token, file) => {
-  const fd = new FormData()
-  if (file) fd.append('file', file)
-  return pub.post(`/api/v1/public/stay/group/${token}/paid`, fd).then(unwrap)
+  return pub.post(`/api/v1/public/stay/group/${token}/paid`, proof(file)).then(unwrap)
 }
 export const cancelStayGroup = (token) => pub.post(`/api/v1/public/stay/group/${token}/cancel`).then(unwrap)
 export const removeStayGroupRoom = (token, n) => pub.post(`/api/v1/public/stay/group/${token}/rooms/${n}/cancel`).then(unwrap)
@@ -58,9 +57,7 @@ export const callReception = (token, body) => pub.post(`/api/v1/public/room/${to
 // ONLINE-TOPUP-1 - add spending money to a booked stay: start it, "I have paid" for a transfer, or change your mind
 export const addStayMoney = (token, body) => pub.post(`/api/v1/public/stay/manage/${token}/topup`, body).then(unwrap)
 export const claimStayTopupPaid = (token, reference, file) => {
-  const fd = new FormData()
-  if (file) fd.append('file', file)
-  return pub.post(`/api/v1/public/stay/manage/${token}/topup/${encodeURIComponent(reference)}/paid`, fd).then(unwrap)
+  return pub.post(`/api/v1/public/stay/manage/${token}/topup/${encodeURIComponent(reference)}/paid`, proof(file)).then(unwrap)
 }
 export const cancelStayTopup = (token, reference) => pub.post(`/api/v1/public/stay/manage/${token}/topup/${encodeURIComponent(reference)}/cancel`).then(unwrap)
 
@@ -78,9 +75,7 @@ export const cancelRoomTopup  = (token, session, reference) => pub.post(`/api/v1
 
 // ROOM-REQ-1 - paying for a room-page service by transfer, and the driver's no-login trip page
 export const claimRequestPaid = (rtoken, file) => {
-  const fd = new FormData()
-  if (file) fd.append('file', file)
-  return pub.post(`/api/v1/public/room/request/${rtoken}/paid`, fd).then(unwrap)
+  return pub.post(`/api/v1/public/room/request/${rtoken}/paid`, proof(file)).then(unwrap)
 }
 export const getTrip = (token) => pub.get(`/api/v1/public/trip/${token}`).then(unwrap)
 export const tripAct = (token, action, fareKobo) => pub.post(`/api/v1/public/trip/${token}/status`, { action, ...(fareKobo != null ? { fare_kobo: fareKobo } : {}) }).then(unwrap)
