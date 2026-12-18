@@ -19,12 +19,13 @@ const ICONS = {
   laundry: icon('M8 3l-5 4 3 3 2-1v11h8V9l2 1 3-3-5-4a4 4 0 0 1-8 0z'),
   car_wash: icon('M5 16l1.5-5.5A2 2 0 0 1 8.4 9h7.2a2 2 0 0 1 1.9 1.5L19 16M3 16h18v3H3zM7 19v1.5M17 19v1.5'),
   other: icon('M12 3l2.5 5.5L20 9l-4 4 1 6-5-3-5 3 1-6-4-4 5.5-.5z'),
+  ride: icon('M5 16l1.5-5.5A2 2 0 0 1 8.4 9h7.2a2 2 0 0 1 1.9 1.5L19 16M3 16h18v3H3zM8 13h8'),
   housekeeping: icon('M4 20l10-10M14 10l-2-5 3-2 4 4-2 3-5-2z'),
   problem: icon('M12 3l10 18H2zM12 10v5M12 18v.5'),
   reception: icon('M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z'),
   info: icon('M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8v.5'),
 }
-const TINT = { food: ['#E8EEFD', '#1E4FD8'], laundry: ['#E8EEFD', '#1E4FD8'], car_wash: ['#E3F4EE', '#0F8A63'], other: ['#F3E9FB', '#7B3FB5'], housekeeping: ['#FFF1D6', '#B26A00'], problem: ['#FDE7E7', '#C0392B'], reception: ['#E3F4EE', '#0F8A63'], info: ['#E8EEFD', '#1E4FD8'] }
+const TINT = { food: ['#E8EEFD', '#1E4FD8'], laundry: ['#E8EEFD', '#1E4FD8'], car_wash: ['#E3F4EE', '#0F8A63'], other: ['#F3E9FB', '#7B3FB5'], ride: ['#E3F4EE', '#0F8A63'], housekeeping: ['#FFF1D6', '#B26A00'], problem: ['#FDE7E7', '#C0392B'], reception: ['#E3F4EE', '#0F8A63'], info: ['#E8EEFD', '#1E4FD8'] }
 
 function Tile({ kind, title, hint, onClick }) {
   const [bg, fg] = TINT[kind] || TINT.other
@@ -37,7 +38,7 @@ function Tile({ kind, title, hint, onClick }) {
   )
 }
 
-const hintFor = (s) => (s.price_mode === 'flat' ? naira(s.flat_price_kobo) : s.price_mode === 'per_item' ? `From ${naira(Math.min(...s.items.map((i) => i.price_kobo)))}` : 'Price on request')
+const hintFor = (s) => (s.pay_to === 'provider' ? 'Agree the price with the driver' : s.price_mode === 'flat' ? naira(s.flat_price_kobo) : s.price_mode === 'per_item' ? `From ${naira(Math.min(...s.items.map((i) => i.price_kobo)))}` : 'Price on request')
 
 const getSession = () => { try { return sessionStorage.getItem('rs_session') || '' } catch { return '' } }
 const keep = (session, surname) => { try { sessionStorage.setItem('rs_session', session); if (surname) sessionStorage.setItem('rs_surname', surname) } catch { /* private mode */ } }
@@ -125,7 +126,7 @@ export default function RoomOrderPage({ code, orderToken, requestToken }) {
   if (view === 'reception') return <ReceptionView code={code} menu={menu} onBack={home} />
   if (view === 'info') return <InfoView menu={menu} onBack={home} />
   const svc = (menu.services || []).find((s) => `svc:${s.id}` === view)
-  if (svc) return <ServiceForm code={code} service={svc} onBack={home} />
+  if (svc) return <ServiceForm code={code} service={svc} onBack={home} ways={menu.pay_online || {}} />
   return (
     <div style={page}><div style={shell}>
       <div style={{ fontSize: 13, color: GREY }}>{menu.property}</div>
@@ -144,7 +145,7 @@ export default function RoomOrderPage({ code, orderToken, requestToken }) {
         </button>
       )}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-        {(menu.services || []).map((s) => <Tile key={s.id} kind={s.kind} title={s.name} hint={hintFor(s)} onClick={() => setView(`svc:${s.id}`)} />)}
+        {(menu.services || []).map((s) => <Tile key={s.id} kind={['airport_pickup', 'shuttle', 'taxi'].includes(s.kind) ? 'ride' : s.kind} title={s.name} hint={hintFor(s)} onClick={() => setView(`svc:${s.id}`)} />)}
         <Tile kind="housekeeping" title="Housekeeping" hint="Towels, a clean room" onClick={() => setView('hk')} />
         <Tile kind="problem" title="Report a problem" hint="AC, TV, water..." onClick={() => setView('problem')} />
         <Tile kind="reception" title="Call reception" hint={menu.info?.reception_phone ? 'Call or leave a message' : 'Ask them to get in touch'} onClick={() => setView('reception')} />

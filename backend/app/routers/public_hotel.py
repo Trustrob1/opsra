@@ -204,6 +204,9 @@ class GuestRequestIn(_Strict):
     plate: Optional[str] = Field(None, max_length=20)
     pickup: Optional[str] = Field(None, max_length=20)
     hk_type: Optional[str] = Field(None, max_length=20)
+    pay_when: Optional[str] = Field(None, pattern="^(before|after|deposit)$")
+    pay_method: Optional[str] = Field(None, pattern="^(room_bill|cash|card|bank_transfer|pos)$")
+    deposit_kobo: Optional[int] = Field(None, ge=0, le=100_000_000)
     quantity: Optional[int] = Field(None, ge=1, le=5)
     category: Optional[str] = Field(None, max_length=20)
     note: Optional[str] = Field(None, max_length=500)
@@ -268,6 +271,17 @@ def room_request_status(rtoken: str, request: Request, response: Response, db=De
         return _fail(e)
 
 
+@router.post("/public/room/request/{rtoken}/paid")
+async def room_request_paid(rtoken: str, request: Request, response: Response, file: Optional[UploadFile] = File(None), db=Depends(get_supabase)):
+    if (r := _limit(request, "rrp", 10, 60)):
+        return r
+    data = await file.read(online.PROOF_MAX + 1) if file is not None else None
+    try:
+        return _done(guestsvc.claim_payment(db, rtoken, data or None, file.content_type if file is not None else None), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
 @router.post("/public/room/request/{rtoken}/cancel")
 def room_request_cancel(rtoken: str, request: Request, response: Response, db=Depends(get_supabase)):
     if (r := _limit(request, "rrc", 12, 600)):
@@ -290,6 +304,32 @@ def room_request(token: str, body: GuestRequestIn, request: Request, response: R
         data = body.model_dump()
         data["lines"] = [ln.model_dump() for ln in body.lines] if body.lines else None
         return _done(guestsvc.place(db, token, data), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+class TripActIn(_Strict):
+    action: str = Field(..., pattern="^(accept|on_way|picked_up|done|decline)$")
+    fare_kobo: Optional[int] = Field(None, ge=0, le=100_000_000)
+
+
+@router.get("/public/trip/{token}")
+def trip_view(token: str, request: Request, response: Response, db=Depends(get_supabase)):
+    """ROOM-REQ-1: the page an outside provider (driver, taxi) opens from the link the desk sent. No login."""
+    if (r := _limit(request, "tv", 60, 60)):
+        return r
+    try:
+        return _done(guestsvc.trip_view(db, token), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/public/trip/{token}/status")
+def trip_status(token: str, body: TripActIn, request: Request, response: Response, db=Depends(get_supabase)):
+    if (r := _limit(request, "ta", 40, 600)):
+        return r
+    try:
+        return _done(guestsvc.trip_act(db, token, body.model_dump()), response)
     except hosp.HospError as e:
         return _fail(e)
 

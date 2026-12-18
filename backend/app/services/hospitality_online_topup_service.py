@@ -31,9 +31,10 @@ def add_money(db, token: str, body: dict) -> dict:
     return add_money_for(db, r, org_id, st, f"{o.public_base()}/stay/manage/{token}?topup=1", body)
 
 
-def add_money_for(db, r: dict, org_id: str, st: dict, return_url: str, body: dict) -> dict:
-    """Start a top-up for this stay. The booking page and the room page (ROOM-GATE-1) both come here."""
-    if not st.get("online_topup"):
+def add_money_for(db, r: dict, org_id: str, st: dict, return_url: str, body: dict, for_service: bool = False) -> dict:
+    """Start a top-up for this stay. The booking page and the room page (ROOM-GATE-1) both come here.
+    for_service (ROOM-REQ-1): the guest is paying up front for a room-page service. The hotel's top-up switch and its smallest and largest top-up do not apply."""
+    if not for_service and not st.get("online_topup"):
         raise o._err(422, "TOPUP_OFF", "This property does not take spending money online. Please ask at reception.")
     if r.get("status") not in ("confirmed", "checked_in"):
         raise o._err(409, "NOT_OPEN", "Your booking is not paid yet, or the stay has ended, so money cannot be added.")
@@ -43,9 +44,9 @@ def add_money_for(db, r: dict, org_id: str, st: dict, return_url: str, body: dic
         amount = int(round(float(body.get("amount_kobo"))))
     except (TypeError, ValueError):
         raise hosp._bad("Enter how much you want to add.", "amount_kobo")
-    if amount < blk["min_kobo"]:
-        raise hosp._bad(f"The smallest amount is {folio._money(blk['min_kobo'])}.", "amount_kobo")
-    if blk["max_kobo"] and amount > blk["max_kobo"]:
+    if amount < (100 if for_service else blk["min_kobo"]):
+        raise hosp._bad(f"The smallest amount is {folio._money(100 if for_service else blk['min_kobo'])}.", "amount_kobo")
+    if not for_service and blk["max_kobo"] and amount > blk["max_kobo"]:
         raise hosp._bad(f"The most you can add at once is {folio._money(blk['max_kobo'])}.", "amount_kobo")
     method = body.get("method") or "paystack"
     if method not in ("paystack", "bank_transfer"):

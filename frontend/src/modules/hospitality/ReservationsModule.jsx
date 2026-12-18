@@ -32,10 +32,14 @@ import { Chip, GroupChip } from './TodayRow'
 import TodayBoard from './TodayBoard'     // TODAY-3
 import { Dialog } from './BookingScreenParts'
 import ReservationSearch from './ReservationSearch'     // TODAY-DESK-1d
-import { ArrowLeft, Plus, Sun, BedDouble, CalendarCheck, Wallet } from 'lucide-react'
+import { ArrowLeft, Plus, Sun, BedDouble, CalendarCheck, Wallet, ConciergeBell, ListChecks } from 'lucide-react'
 import RoomsBoard from './RoomsBoard'   // HOSP-8a
 import BookingsTab from './BookingsTab'   // DASH-2
 import TopupsTab from './TopupsTab'   // TOPUP-PANEL-1
+import RequestsTab from './RequestsTab'   // ROOM-REQ-1
+import AllRequests from './AllRequests'
+import { requestTabsOnly } from './requestsLogic'
+import { useHotelHas } from '../../utils/hotelPlan'
 import { peekNav, clearNav } from './hospNav'
 import { readScreen, writeScreen } from '../../utils/screenCache'   // RES-SPEED-1
 
@@ -50,7 +54,7 @@ function Row({ r, onOpen, onOpenGroup }) {
   )
 }
 
-function TodayTab({ property, refreshKey, onOpen, onOpenGroup, onReviewHolds, counts, canAct, canManage, onChanged, toolSlot, onUsage }) {
+function TodayTab({ property, refreshKey, onOpen, onOpenGroup, onReviewHolds, counts, canAct, canManage, onChanged, toolSlot, onUsage, onSeeRequests }) {
   const name = `res-today:${property.id}:${isoToday()}`     // RES-SPEED-1: last rows first, fresh ones replace them
   const lateName = `res-late:${property.id}:${isoToday()}`
   const [b, setB] = useState(() => readScreen(name))
@@ -77,7 +81,7 @@ function TodayTab({ property, refreshKey, onOpen, onOpenGroup, onReviewHolds, co
       {canManage && <DiscountApprovals property={property} signal={counts?.discount_approvals} onChanged={onChanged} />}
       {canManage && <CompApprovals property={property} signal={counts} onChanged={onChanged} />}
       <GuestCalls property={property} scope="reception" setErr={setErr} signal={counts?.reception_calls} />
-      <GuestRequests property={property} scope="desk" setErr={setErr} signal={counts?.desk_requests} />
+      <GuestRequests property={property} scope="desk" setErr={setErr} signal={counts?.desk_requests} onChanged={onChanged} onSeeAll={onSeeRequests} />
       </div>
       <TodayBoard board={b} canAct={canAct} canManage={canManage} lateIds={lateIds} onOpen={onOpen} onOpenGroup={onOpenGroup} onChanged={onChanged}
         onShowLate={() => setShowLate(true)} toolSlot={toolSlot} />
@@ -140,7 +144,9 @@ export default function ReservationsModule() {
   const [properties, setProperties] = useState(home?.properties ?? [])
   const [propertyId, setPropertyId] = useState(home?.properties?.[0]?.id || '')
   const [nav, setNav] = useState(() => peekNav('hosp-res'))     // opened from Home with a filter or a booking
-  const [tab, setTab] = useState(() => nav?.tab || 'today')
+  const requestOnly = requestTabsOnly(useAuthStore.getState().user?.roles?.permissions || {})     // ROOM-REQ-1: guest-services staff see only the request tabs
+  const hasQr = useHotelHas('hotel_guest_qr')
+  const [tab, setTab] = useState(() => nav?.tab || (requestOnly ? 'requests' : 'today'))
   const [roomsMode, setRoomsMode] = useState('now')     // now | calendar | block
   const [view, setView] = useState(() => nav?.show || 'all')
   useEffect(() => { clearNav() }, [])
@@ -179,13 +185,18 @@ export default function ReservationsModule() {
     counts.reception_calls > 0 && plural(counts.reception_calls, 'guest asking for reception', 'guests asking for reception'),
     canManage && counts.discount_approvals > 0 && plural(counts.discount_approvals, 'discount to approve', 'discounts to approve')].filter(Boolean)
   const filtering = tab === 'bookings' || tab === 'topups'
+  const showRequests = hasQr && (canAct || requestOnly)
   const openTab = (id) => { setNav(null); setTab(id); setPrefill(null); setQuery(''); if (id === 'rooms') setRoomsMode('now'); if (id === 'bookings') { setView('all'); setGroupsView('open') } }
   const openBooking = (id, mode = '') => { setOpenMode(typeof mode === 'string' ? mode : ''); setOpenId(id) }
 
   return (
     <div style={pad}>
-      <NavSections value={tab} onChange={openTab} groups={[{ items: [
+      <NavSections value={tab} onChange={openTab} groups={[{ items: requestOnly ? [
+        { key: 'requests', label: 'Requests', icon: ConciergeBell, n: counts.desk_requests || 0 },
+        { key: 'allrequests', label: 'All requests', icon: ListChecks },
+      ] : [
         { key: 'today', label: 'Today', icon: Sun, n: (counts.desk_requests || 0) + (counts.reception_calls || 0) + (counts.late_arrivals || 0) },
+        ...(showRequests ? [{ key: 'requests', label: 'Requests', icon: ConciergeBell, n: counts.desk_requests || 0 }, { key: 'allrequests', label: 'All requests', icon: ListChecks }] : []),
         { key: 'rooms', label: 'Rooms', icon: BedDouble },
         { key: 'bookings', label: 'Bookings', icon: CalendarCheck, n: counts.group_holds_ended || 0 },
         ...(canAct ? [{ key: 'topups', label: 'Top-ups', icon: Wallet, n: counts.topups_waiting || 0 }] : []),
@@ -202,26 +213,32 @@ export default function ReservationsModule() {
           <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setTab('today'); setPrefill(null); setSaved(null) }}><ArrowLeft size={16} aria-hidden="true" />Today</button>
           <h2 style={{ margin: 0, fontSize: 20, color: ds.dark }}>New booking</h2>
         </div>)}
-      {tab !== 'today' && tab !== 'new' && waiting.length > 0 && (
+      {tab !== 'today' && tab !== 'new' && !requestOnly && waiting.length > 0 && (
         <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', background: '#FFF1D6', border: '1px solid #F0D9A0', borderRadius: 12, padding: '10px 16px', marginBottom: 12, fontFamily: ds.fontDm }}>
           <Chip tone="warn">Needs you now</Chip>
           <span style={{ fontWeight: 600, fontSize: 15, color: '#5E3C00' }}>{waiting.join(' · ')}</span>
           <button type="button" style={{ ...btnG, minHeight: 40, marginLeft: 'auto' }} onClick={() => { setTab('today'); setPrefill(null) }}>Go to Today</button>
         </div>)}
 
-      {tab !== 'new' && (
+      {tab !== 'new' && requestOnly && (
+        <div style={{ background: '#fff', border: `1px solid ${ds.border}`, borderRadius: 14 }}>
+          {isMobile && <div style={bar(isMobile)}><Segmented tabs label="Requests" grow value={tab} onChange={openTab} items={[['requests', 'Requests', <Badge key="n" n={counts.desk_requests || 0} />], ['allrequests', 'All requests']]} /></div>}
+          {tab === 'requests' && <RequestsTab key={property.id} property={property} refreshKey={bump} onChanged={changed} />}
+          {tab === 'allrequests' && <AllRequests key={property.id} property={property} refreshKey={bump} onChanged={changed} />}
+        </div>)}
+      {tab !== 'new' && !requestOnly && (
         <div style={{ background: '#fff', border: `1px solid ${ds.border}`, borderRadius: 14 }}>
           {/* TOOLBAR-1: the tabs, the search and New booking sit on the list itself and stay put from tab to tab */}
           <div style={bar(isMobile)}>
             {isMobile && <Segmented tabs label="Reservations" grow={isMobile} value={tab} onChange={openTab}
-              items={[['today', 'Today', <Badge key="n" n={(counts.desk_requests || 0) + (counts.reception_calls || 0) + (counts.late_arrivals || 0)} />], ['rooms', 'Rooms'], ['bookings', 'Bookings', <Badge key="n" n={counts.group_holds_ended || 0} />], ...(canAct ? [['topups', 'Top-ups', <Badge key="n" n={counts.topups_waiting || 0} />]] : [])]} />}
+              items={[['today', 'Today', <Badge key="n" n={(counts.desk_requests || 0) + (counts.reception_calls || 0) + (counts.late_arrivals || 0)} />], ...(showRequests ? [['requests', 'Requests', <Badge key="r" n={counts.desk_requests || 0} />], ['allrequests', 'All requests']] : []), ['rooms', 'Rooms'], ['bookings', 'Bookings', <Badge key="n" n={counts.group_holds_ended || 0} />], ...(canAct ? [['topups', 'Top-ups', <Badge key="n" n={counts.topups_waiting || 0} />]] : [])]} />}
             <ReservationSearch key={property.id} property={property} canAct={canAct} refreshKey={bump} onOpen={openBooking}
               filtering={filtering} value={filtering ? query : undefined} onType={filtering ? setQuery : undefined} placeholder={isMobile ? 'Search guest or room' : undefined} />
             {tab === 'today' && <span ref={setFloorSlot} style={{ display: 'contents' }} />}
             {canAct && <button type="button" aria-label="New booking" style={{ ...btnP, minHeight: 42, ...(isMobile ? { width: 44, padding: 0, justifyContent: 'center' } : {}) }} onClick={() => { setPrefill(null); setSaved(null); setTab('new') }}><Plus size={18} aria-hidden="true" />{!isMobile && 'New booking'}</button>}
           </div>
 
-          {tab === 'today' && <TodayTab key={property.id} property={property} refreshKey={bump} onOpen={openBooking} counts={counts} canAct={canAct} canManage={canManage} onChanged={changed} toolSlot={floorSlot} onUsage={onUsage} onOpenGroup={setGroupId} onReviewHolds={() => { setGroupsView('ended'); setView('groups'); setTab('bookings') }} />}
+          {tab === 'today' && <TodayTab key={property.id} property={property} refreshKey={bump} onOpen={openBooking} counts={counts} canAct={canAct} canManage={canManage} onChanged={changed} toolSlot={floorSlot} onUsage={onUsage} onSeeRequests={showRequests ? () => setTab('requests') : undefined} onOpenGroup={setGroupId} onReviewHolds={() => { setGroupsView('ended'); setView('groups'); setTab('bookings') }} />}
           {tab === 'rooms' && roomsMode !== 'block' && (
             <div style={bar(isMobile)}>
               <Segmented label="Show rooms" items={[['now', 'Now'], ['calendar', 'Calendar']]} value={roomsMode} onChange={setRoomsMode} />
@@ -235,6 +252,8 @@ export default function ReservationsModule() {
             <div><button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => setRoomsMode('now')}><ArrowLeft size={16} aria-hidden="true" />Rooms</button></div>
             <BlocksTab key={property.id} property={property} canManage={canManage} />
           </div>}
+          {tab === 'requests' && showRequests && <RequestsTab key={property.id} property={property} refreshKey={bump} onChanged={changed} />}
+          {tab === 'allrequests' && showRequests && <AllRequests key={property.id} property={property} refreshKey={bump} onChanged={changed} />}
           {tab === 'topups' && canAct && <TopupsTab key={property.id} property={property} canAct={canAct} refreshKey={bump} q={query} onOpen={openBooking} onChanged={changed} />}
           {tab === 'bookings' && <BookingsTab key={property.id} property={property} view={view} setView={setView} initial={nav} groupsView={groupsView} canAct={canAct} refreshKey={bump} q={query} onClearSearch={() => setQuery('')} onOpen={openBooking} onOpenGroup={setGroupId} onChanged={changed} />}
         </div>)}

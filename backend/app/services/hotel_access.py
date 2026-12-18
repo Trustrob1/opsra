@@ -19,7 +19,7 @@ from typing import Optional
 
 logger = logging.getLogger(__name__)
 
-HOTEL_JOB_KEYS = ("front_desk", "pos_cashier", "order_taker", "kitchen", "housekeeping", "hk_supervisor", "storekeeper")
+HOTEL_JOB_KEYS = ("front_desk", "pos_cashier", "order_taker", "kitchen", "housekeeping", "hk_supervisor", "guest_services", "storekeeper")
 
 _API = "/api/v1/"
 _AREAS = {

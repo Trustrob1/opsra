@@ -265,7 +265,11 @@ export const updateHotelService   = (sid, body) => api.patch(`/api/v1/hospitalit
 export const getGuestRequests     = (id, scope) => api.get(`${P(id)}/guest-requests`, { params: { scope } }).then(d)
 export const confirmGuestRequest  = (rid) => api.post(`/api/v1/hospitality/guest-requests/${rid}/confirm`).then(d)
 export const declineGuestRequest  = (rid, reason) => api.post(`/api/v1/hospitality/guest-requests/${rid}/decline`, { reason: reason || null }).then(d)
-export const doneGuestRequest     = (rid, amountKobo) => api.post(`/api/v1/hospitality/guest-requests/${rid}/done`, amountKobo == null ? {} : { amount_kobo: amountKobo }).then(d)
+export const doneGuestRequest     = (rid, amountKobo, payMethod, receivedKobo) => api.post(`/api/v1/hospitality/guest-requests/${rid}/done`,
+  { ...(amountKobo == null ? {} : { amount_kobo: amountKobo }), ...(payMethod ? { pay_method: payMethod } : {}), ...(receivedKobo == null ? {} : { received_kobo: receivedKobo }) }).then(d)
+// ROOM-REQ-1 - the Requests tab, the All requests log, and the link that goes to an outside driver
+export const getGuestRequestLog   = (id, params) => api.get(`${P(id)}/guest-requests/log`, { params }).then(d)
+export const sendProviderLink     = (rid) => api.post(`/api/v1/hospitality/guest-requests/${rid}/provider-link`).then(d)
 
 // HOSP-9c - hotel info page, and guest calls (waiter, bill, reception)
 export const getHotelInfo   = (pid) => api.get(`/api/v1/hospitality/properties/${pid}/hotel-info`).then(d)

@@ -21,6 +21,7 @@ const SCREENS_BY_JOB = {
   order_taker: ['hosp-rb'],
   kitchen: ['hosp-rb'],
   housekeeping: ['hosp-hk'],
+  guest_services: ['hosp-res'],       // ROOM-REQ-1: laundry, taxi and other guest requests only
   hk_supervisor: ['hosp-hk'],
   storekeeper: ['hosp-rb', 'inventory'],
 }

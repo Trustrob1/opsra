@@ -286,6 +286,12 @@ export default function App() {
     const RoomOrderPage = require('./pages/RoomOrderPage').default
     return <RoomOrderPage code={_roomMatch?.[1]} orderToken={_roomOrder?.[1]} requestToken={_roomRequest?.[1]} />
   }
+  // ROOM-REQ-1 — an outside driver opens the trip link the hotel sends (/trip/:token); no login, no money.
+  const _tripMatch = window.location.pathname.match(/^\/trip\/([A-Za-z0-9_-]{16,80})$/)
+  if (_tripMatch) {
+    const TripPage = require('./pages/TripPage').default
+    return <TripPage token={_tripMatch[1]} />
+  }
   // HOSP-9a — anyone in the restaurant orders from the QR code on their table (/table/:code); no login.
   const _tableMatch = window.location.pathname.match(/^\/table\/([A-Za-z0-9_-]{16,80})$/)
   if (_tableMatch) {
@@ -949,6 +955,7 @@ function AppShell() {
     const p = user?.roles?.permissions || {}
     let home = 'hosp-res'
     if (hotelManager) home = 'hospitality'
+    else if (!p.front_desk && p.guest_services) home = 'hosp-res'     // ROOM-REQ-1: guest-services staff open on their requests
     else if (!p.front_desk && (p.hk_supervisor || p.housekeeping)) home = 'hosp-hk'     // HK-CLEAN-1: cleaners start on their rooms
     else if (!p.front_desk && (p.pos_cashier || p.order_taker || p.kitchen || p.storekeeper)) home = 'hosp-rb'
     setView(home); setActiveNav(home)

@@ -6,7 +6,8 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { ui } from './GuestMenu'
-import { placeGuestRequest, getGuestRequest, cancelGuestRequest, callReception, stayError } from '../services/stay.service'
+import { placeGuestRequest, getGuestRequest, cancelGuestRequest, callReception, claimRequestPaid, stayError } from '../services/stay.service'
+import { payChoices, firstChoice, payNote, depositProblem, depositLeast, HOW, WHEN } from '../modules/hospitality/requestsLogic'   // ROOM-REQ-1
 
 const { NAVY, BLUE, GREY, LINE, RED, shell, page, card, primary, ghost, input, stepBtn, linkBtn, naira } = ui
 const PICKUPS = [['now', 'Now'], ['this_evening', 'This evening'], ['tomorrow', 'Tomorrow']]
@@ -52,6 +53,7 @@ function useForm(code, onSent) {
     setBusy(true); setErr('')
     try {
       const r = await placeGuestRequest(code, { surname: surname.trim(), session: getSession() || undefined, website, ...body })
+      if (r.payment?.pay_url) { window.location.assign(r.payment.pay_url); return }      // ROOM-REQ-1: a card paid up front goes to the card page first
       if (r.token) { window.location.assign(`/room/request/${r.token}`); return }
       onSent(r)
     } catch (e) { setErr(stayError(e)) } finally { setBusy(false) }
@@ -60,17 +62,26 @@ function useForm(code, onSent) {
 }
 
 /** Laundry, car wash or any other service the hotel has switched on. */
-export function ServiceForm({ code, service, onBack }) {
+export function ServiceForm({ code, service, onBack, ways = {} }) {
   const f = useForm(code, () => {})
   const [qty, setQty] = useState({})
   const [option, setOption] = useState(service.options?.[0] || '')
   const [pickup, setPickup] = useState('now')
   const [plate, setPlate] = useState('')
   const [note, setNote] = useState('')
+  const outside = service.provider === 'outside' || service.pay_to === 'provider'
+  const [choice, setChoice] = useState(() => firstChoice(service, service.price_mode === 'flat' ? service.flat_price_kobo : 1, ways))
+  const [depText, setDepText] = useState('')
   const picked = (service.items || []).filter((i) => qty[i.name] > 0)
   const count = picked.reduce((s, i) => s + qty[i.name], 0)
   const total = service.price_mode === 'per_item' ? picked.reduce((s, i) => s + i.price_kobo * qty[i.name], 0) : service.price_mode === 'flat' ? service.flat_price_kobo : 0
-  const ready = !f.busy && f.surname.trim().length >= 2 && (service.price_mode !== 'per_item' || count > 0) && (!service.asks_plate || plate.trim().length >= 2)
+  const choices = payChoices(service, total, ways)
+  const when = choices.whens.includes(choice.when) ? choice.when : choices.whens[0] || 'after'
+  const hows = choices.howFor(when)
+  const how = hows.includes(choice.how) ? choice.how : hows[0] || 'room_bill'
+  const depKobo = Math.round(Number(depText || 0) * 100)
+  const depBad = !outside && when === 'deposit' ? depositProblem(depKobo, total, service.deposit_min_pct) : ''
+  const ready = !f.busy && f.surname.trim().length >= 2 && (service.price_mode !== 'per_item' || count > 0 || outside) && (!service.asks_plate || plate.trim().length >= 2) && !depBad
   const words = service.name.split(' ')
   const bump = (n, d) => setQty((q) => ({ ...q, [n]: Math.max(0, Math.min(30, (q[n] || 0) + d)) }))
   return (
@@ -92,7 +103,8 @@ export function ServiceForm({ code, service, onBack }) {
         </div>
       )}
       {service.price_mode === 'flat' && <div style={{ ...card, fontWeight: 800, fontSize: 18 }}>{naira(service.flat_price_kobo)}</div>}
-      {service.price_mode === 'on_request' && <div style={{ ...card, color: GREY }}>The team will tell you the price before it is added to your bill.</div>}
+      {outside && <div style={{ ...card, color: GREY }}>{service.provider_name ? `${service.provider_name} will do this for you. ` : ''}You agree the price and pay the driver directly{service.provider_accepts?.length ? ` (${service.provider_accepts.map((m) => HOW[m].toLowerCase()).join(', ')})` : ''}. The hotel does not set it.</div>}
+      {!outside && service.price_mode === 'on_request' && <div style={{ ...card, color: GREY }}>The team will tell you the price before it is added to your bill.</div>}
       {service.asks_plate && (
         <div style={card}>
           <label htmlFor="gs-plate" style={{ fontWeight: 700, display: 'block' }}>Car plate number</label>
@@ -104,10 +116,23 @@ export function ServiceForm({ code, service, onBack }) {
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>{PICKUPS.map(([v, l]) => <button key={v} type="button" style={chip(pickup === v)} aria-pressed={pickup === v} onClick={() => setPickup(v)}>{l}</button>)}</div>
         <input aria-label="Note" style={{ ...input, marginTop: 12 }} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note, for example: starch the shirts" />
       </div>
+      {!outside && (choices.whens.length > 1 || hows.length > 1) && (
+        <div style={card}>
+          {choices.whens.length > 1 && <>
+            <div style={{ fontWeight: 700, marginBottom: 8 }}>When do you want to pay?</div>
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>{choices.whens.map((w) => <button key={w} type="button" style={chip(when === w)} aria-pressed={when === w} onClick={() => setChoice({ when: w, how: choices.howFor(w)[0] })}>{WHEN[w]}</button>)}</div></>}
+          {when === 'deposit' && <>
+            <label htmlFor="gs-dep" style={{ fontWeight: 700, display: 'block' }}>Deposit now (₦, at least {(depositLeast(total, service.deposit_min_pct) / 100).toLocaleString('en-NG')})</label>
+            <input id="gs-dep" inputMode="decimal" style={{ ...input, marginBottom: 12 }} value={depText} onChange={(e) => setDepText(e.target.value.replace(/[^\d.]/g, ''))} />
+            {depText && depBad && <div role="alert" style={{ color: RED, marginBottom: 10, fontSize: 14 }}>{depBad}</div>}</>}
+          <div style={{ fontWeight: 700, marginBottom: 8 }}>How do you want to pay?</div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>{hows.map((h) => <button key={h} type="button" style={chip(how === h)} aria-pressed={how === h} onClick={() => setChoice({ when, how: h })}>{HOW[h]}</button>)}</div>
+        </div>)}
       <Who {...f} />
-      <p style={{ color: GREY, fontSize: 12 }}>The front desk confirms it and adds it to your room bill when it is done.</p>
-      <Bar label={f.busy ? 'Sending…' : 'Send request'} right={service.price_mode === 'on_request' ? '' : naira(total)} enabled={ready}
-        onClick={() => f.send({ kind: 'service', service_id: service.id, option: option || null, pickup, plate: service.asks_plate ? plate : null, note: note.trim() || null, lines: service.price_mode === 'per_item' ? picked.map((i) => ({ name: i.name, quantity: qty[i.name] })) : null })} />
+      <p style={{ color: GREY, fontSize: 12 }}>{outside ? 'The front desk passes your request to the driver and tells you when it is accepted.' : `The front desk confirms it. ${payNote({ when, how }, total, depKobo)}`}</p>
+      <Bar label={f.busy ? 'Sending…' : outside || service.price_mode === 'on_request' ? 'Send request' : (when !== 'after' && (how === 'card' || how === 'bank_transfer')) ? `Send and pay ${naira(when === 'deposit' ? depKobo : total)}` : 'Send request'} right={outside || service.price_mode === 'on_request' ? '' : naira(total)} enabled={ready}
+        onClick={() => f.send({ kind: 'service', service_id: service.id, option: option || null, pickup, plate: service.asks_plate ? plate : null, note: note.trim() || null, lines: service.price_mode === 'per_item' ? picked.map((i) => ({ name: i.name, quantity: qty[i.name] })) : null,
+          ...(outside ? {} : { pay_when: when, pay_method: how, deposit_kobo: when === 'deposit' ? depKobo : undefined }) })} />
     </div></div>
   )
 }
@@ -196,13 +221,15 @@ export function RequestTrack({ token }) {
   const [r, setR] = useState(null)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
+  const [shot, setShot] = useState(null)
   const load = useCallback(() => { getGuestRequest(token).then(setR).catch((e) => setErr(stayError(e, 'We could not find this request.'))) }, [token])
   useEffect(() => { load(); const t = setInterval(() => { if (document.visibilityState === 'visible') load() }, 6000); return () => clearInterval(t) }, [load])
+  const claim = async () => { setBusy(true); setErr(''); try { setR(await claimRequestPaid(token, shot)) } catch (e) { setErr(stayError(e)) } finally { setBusy(false) } }
   const cancel = async () => { setBusy(true); setErr(''); try { await cancelGuestRequest(token); load() } catch (e) { setErr(stayError(e)) } finally { setBusy(false) } }
   if (!r) return <div style={page}><div style={shell}>{err ? <div style={card} role="alert">{err}</div> : 'Loading…'}</div></div>
   const [title, line] = STATUS[r.status] || ['Your request', '']
   const [first, ...rest] = title.split(' ')
-  const detail = r.status === 'declined' ? r.reason : r.status === 'done' && r.total_kobo > 0 ? `${naira(r.total_kobo)} has been added to your room bill.` : line
+  const detail = r.status === 'declined' ? r.reason : r.status === 'done' && r.total_kobo > 0 && r.pay_method === 'room_bill' && r.pay_to !== 'provider' ? `${naira(r.total_kobo)} has been added to your room bill.` : line
   return (
     <div style={page}><div style={shell} aria-live="polite">
       <div style={{ fontSize: 28, lineHeight: 1.05, margin: '8px 0 6px' }}><span style={{ fontWeight: 300 }}>{first} </span><span style={{ fontWeight: 900 }}>{rest.join(' ')}</span></div>
@@ -213,14 +240,28 @@ export function RequestTrack({ token }) {
         {r.plate && <div style={{ color: GREY, fontSize: 14 }}>Car: {r.plate}</div>}
         {r.pickup && <div style={{ color: GREY, fontSize: 14 }}>When: {r.pickup}</div>}
         {r.lines.map((l, i) => <div key={i} style={{ padding: '3px 0' }}>{l.quantity} × {l.name}</div>)}
-        {r.total_kobo > 0 && <div style={{ marginTop: 8, paddingTop: 8, borderTop: `1px solid ${LINE}`, fontWeight: 800, display: 'flex', justifyContent: 'space-between' }}><span>Added to your room bill when done</span><span>{naira(r.total_kobo)}</span></div>}
+        {r.total_kobo > 0 && <div style={{ marginTop: 8, paddingTop: 8, borderTop: `1px solid ${LINE}`, fontWeight: 800, display: 'flex', justifyContent: 'space-between' }}><span>{r.pay_method === 'room_bill' || !r.pay_method ? 'Added to your room bill when done' : 'Total'}</span><span>{naira(r.total_kobo)}</span></div>}
       </div>
+      {r.pay_to === 'provider' && <div style={card}>{r.provider_name ? `${r.provider_name} will do this. ` : ''}You pay the driver directly{r.provider_phone ? <> · <a href={tel(r.provider_phone)} style={{ color: BLUE }}>{r.provider_phone}</a></> : ''}.{r.provider_status && TRIP[r.provider_status] ? <div style={{ marginTop: 6, fontWeight: 700 }}>{TRIP[r.provider_status]}</div> : null}</div>}
+      {r.payment && r.payment.state === 'waiting' && r.payment.method === 'card' && r.payment.pay_url && <a href={r.payment.pay_url} style={{ ...primary, display: 'block', textAlign: 'center', textDecoration: 'none', marginBottom: 10 }}>Pay {naira(r.payment.amount_kobo)} by card</a>}
+      {r.payment && r.payment.state === 'waiting' && r.payment.method === 'bank_transfer' && r.payment.bank && (
+        <div style={card}>
+          <div style={{ fontWeight: 800, marginBottom: 6 }}>Send exactly {naira(r.payment.amount_kobo)}</div>
+          {[['Bank', r.payment.bank.bank_name], ['Account name', r.payment.bank.account_name], ['Account number', r.payment.bank.account_number], ['Put this in the description', r.payment.reference]].map(([k, v]) => (
+            <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '3px 0' }}><span style={{ color: GREY }}>{k}</span><b>{v}</b></div>))}
+          <label htmlFor="rt-shot" style={{ display: 'block', color: GREY, fontSize: 13, marginTop: 10 }}>Photo of your receipt (optional)</label>
+          <input id="rt-shot" type="file" accept="image/*" onChange={(e) => setShot(e.target.files?.[0] || null)} style={{ fontSize: 14, marginBottom: 10 }} />
+          <button type="button" style={{ ...primary, opacity: busy ? 0.6 : 1 }} disabled={busy} onClick={claim}>{busy ? 'One moment…' : 'I have paid'}</button>
+        </div>)}
+      {r.payment && r.payment.state === 'claimed' && <div style={{ ...card, color: GREY }} role="status">Thank you. The hotel is checking your transfer of {naira(r.payment.amount_kobo)}.</div>}
+      {r.payment && r.payment.state === 'paid' && <div style={{ ...card, color: GREY }} role="status">Your payment of {naira(r.payment.amount_kobo)} has been received.</div>}
       {err && <div role="alert" style={{ color: RED, marginBottom: 10 }}>{err}</div>}
       {r.can_cancel && <button type="button" style={{ ...ghost, color: RED, opacity: busy ? 0.6 : 1 }} disabled={busy} onClick={cancel}>{busy ? 'Cancelling…' : 'Cancel this request'}</button>}
     </div></div>
   )
 }
 
+const TRIP = { sent: 'Sent to the driver', accepted: 'The driver accepted', on_way: 'The driver is on the way', picked_up: 'You are on your trip', done: 'Trip finished', declined: 'The driver cannot do it. The front desk will arrange another.' }
 const tel = (p) => `tel:${String(p).replace(/[^\d+]/g, '')}`
 
 /** Reception: ring them, or leave a short message so they get in touch. */

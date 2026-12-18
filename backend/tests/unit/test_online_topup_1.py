@@ -151,3 +151,11 @@ def test_an_in_house_guests_transfer_shows_on_the_in_house_list(stay):
     tu.claim_topup(db, tok, got["reference"], None, None)
     house = bf.reserved_rooms(db, ORG, prop["id"])["house"]
     assert len(house) == 1 and house[0]["id"] == r["id"] and house[0]["needs_action"] and house[0]["topup"] and house[0]["payment_kobo"] == 5000000
+
+
+def test_a_top_up_reads_as_an_advance_on_the_guest_statement(stay):
+    db, prop, r, tok, *_ = stay
+    tu.add_money(db, tok, {"amount_kobo": 5000000, "method": "bank_transfer"})
+    online.confirm_transfer(db, ORG, USER, topups(db)[0]["id"])
+    receipts = [x for x in db.t.get("receipts", []) if str(x.get("description", "")).startswith("Advance")]
+    assert receipts, "the receipt for a top-up must start with 'Advance' so the statement labels it that way"

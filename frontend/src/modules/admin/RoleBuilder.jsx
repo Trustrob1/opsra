@@ -38,6 +38,7 @@ const HOTEL_KEYS = [
   { key: 'order_taker',    label: 'Order taker',            sub: 'Takes orders, no money' },
   { key: 'kitchen',        label: 'Kitchen',                sub: 'Sees and cooks tickets' },
   { key: 'housekeeping',   label: 'Housekeeping',           sub: 'Rooms and cleaning' },
+  { key: 'guest_services', label: 'Guest services',         sub: 'Laundry, taxi and other guest requests' },
   { key: 'hk_supervisor',  label: 'Housekeeping supervisor', sub: 'Checks rooms and marks them clean' },
   { key: 'storekeeper',    label: 'Storekeeper',            sub: 'Stock and supplies' },
 ]
@@ -61,6 +62,7 @@ const HOTEL_ROLES = [
   { name: 'Cashier', template: 'support_agent', jobs: ['pos_cashier'] },
   { name: 'Waiter', template: 'support_agent', jobs: ['order_taker'] },
   { name: 'Kitchen', template: 'support_agent', jobs: ['kitchen'] },
+  { name: 'Guest services', template: 'support_agent', jobs: ['guest_services'] },
   { name: 'Cleaner', template: 'support_agent', jobs: ['housekeeping'] },
   { name: 'Housekeeping supervisor', template: 'support_agent', jobs: ['hk_supervisor', 'housekeeping'] },
   { name: 'Storekeeper', template: 'support_agent', jobs: ['storekeeper'] },

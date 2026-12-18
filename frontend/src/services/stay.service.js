@@ -75,3 +75,12 @@ export const claimRoomTopupPaid = (token, session, reference, file) => {
   return pub.post(`/api/v1/public/room/${token}/topup/${encodeURIComponent(reference)}/paid`, fd).then(unwrap)
 }
 export const cancelRoomTopup  = (token, session, reference) => pub.post(`/api/v1/public/room/${token}/topup/${encodeURIComponent(reference)}/cancel`, { session }).then(unwrap)
+
+// ROOM-REQ-1 - paying for a room-page service by transfer, and the driver's no-login trip page
+export const claimRequestPaid = (rtoken, file) => {
+  const fd = new FormData()
+  if (file) fd.append('file', file)
+  return pub.post(`/api/v1/public/room/request/${rtoken}/paid`, fd).then(unwrap)
+}
+export const getTrip = (token) => pub.get(`/api/v1/public/trip/${token}`).then(unwrap)
+export const tripAct = (token, action, fareKobo) => pub.post(`/api/v1/public/trip/${token}/status`, { action, ...(fareKobo != null ? { fare_kobo: fareKobo } : {}) }).then(unwrap)
