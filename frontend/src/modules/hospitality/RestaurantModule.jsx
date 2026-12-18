@@ -47,6 +47,7 @@ function TablesTab({ property, canManage, setErr }) {
   const [f, setF] = useState({ name: '', area: '', section_id: '', seats: '' })
   const [sections, setSections] = useState([])
   const [busy, setBusy] = useState(false)
+  const qrOpen = useHotelHas('hotel_guest_qr')      // PLAN-HOTEL-1: table QR codes (was used here without being defined, which crashed Tables)
   useEffect(() => { getSections(property.id).then(setSections).catch(() => setSections([])) }, [property.id])
   const load = useCallback(() => { getTables(property.id, true).then((x) => { setRows(x); writeScreen(`rb-tables:${property.id}`, x) }).catch((e) => setErr(hospError(e))) }, [property.id, setErr])
   useEffect(() => { load() }, [load])
