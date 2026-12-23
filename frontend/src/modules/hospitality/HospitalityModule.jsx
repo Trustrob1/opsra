@@ -16,6 +16,7 @@ import HospitalityRooms from './HospitalityRooms'
 import HospitalitySettings from './HospitalitySettings'
 import HospitalityAccounts from './HospitalityAccounts'   // HOSP-2c
 import { HospitalityDashboard } from './HospitalityDashboard'   // HOSP-7b
+import BranchesOverview from './BranchesOverview'   // BRANCHES-4a
 import OnlineBooking from './OnlineBooking'
 import LockedFeature from '../billing/LockedFeature'   // PLAN-HOTEL-1
 import { useHotelHas } from '../../utils/hotelPlan'
@@ -33,6 +34,7 @@ export default function HospitalityModule() {
   const [overview, setOverview] = useState(saved?.overview ?? null)
   const [properties, setProperties] = useState(saved?.properties ?? [])
   const propertyId = useBranch(properties)     // BRANCHES-3a: chosen in the header
+  const all = useBranchStore((s) => s.all)     // BRANCHES-4a
   const [setup, setSetup] = useState(false)       // true = the Setup page is showing
   const [setupTab, setSetupTab] = useState('rooms')
   const [wizard, setWizard] = useState(false)
@@ -58,6 +60,7 @@ export default function HospitalityModule() {
 
   const canManage = !!overview.can_manage
   const property = properties.find((p) => p.id === propertyId) || null
+  const showAll = all && canManage && properties.length > 1 && !setup
 
   if (wizard || (properties.length === 0 && !overview.onboarding?.completed)) {
     return (
@@ -73,16 +76,16 @@ export default function HospitalityModule() {
     <div style={pad}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
         <div>
-          <h1 style={{ margin: 0, fontSize: 22, color: ds.dark }}>{property ? property.name : 'Hotel and shortlets'}</h1>
-          {property && <div style={{ color: ds.gray, fontSize: 14, marginTop: 2 }}>{niceDay(isoToday())}{property.city ? ` · ${property.city}` : ''}</div>}
+          <h1 style={{ margin: 0, fontSize: 22, color: ds.dark }}>{showAll ? 'All branches' : property ? property.name : 'Hotel and shortlets'}</h1>
+          {property && <div style={{ color: ds.gray, fontSize: 14, marginTop: 2 }}>{niceDay(isoToday())}{!showAll && property.city ? ` · ${property.city}` : ''}</div>}
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-          {canManage && !setup && <button type="button" style={btnG} onClick={() => setSetup(true)}><Settings size={16} aria-hidden="true" />Setup</button>}
+          {canManage && !setup && !showAll && <button type="button" style={btnG} onClick={() => setSetup(true)}><Settings size={16} aria-hidden="true" />Setup</button>}
           {canManage && !overview.limited && <button type="button" style={btnG} onClick={() => setWizard(true)}><Plus size={16} aria-hidden="true" />Add a property</button>}
         </div>
       </div>
 
-      {setup && canManage ? (
+      {showAll ? <BranchesOverview /> : setup && canManage ? (
         <div>
           <div style={{ marginBottom: 14 }}>
             <button type="button" onClick={() => setSetup(false)} style={{ ...btnG, minHeight: 40 }}><ChevronLeft size={16} aria-hidden="true" />Back to {property ? property.name : 'hotel'}</button>

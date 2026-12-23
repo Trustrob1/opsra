@@ -6,6 +6,9 @@ import { create } from 'zustand'
 
 const KEY = 'opsra_branch'
 const saved = () => { try { return localStorage.getItem(KEY) || '' } catch { return '' } }
+const ALL = 'opsra_branch_all'      // BRANCHES-4a: Home shows every branch side by side
+const savedAll = () => { try { return localStorage.getItem(ALL) === '1' } catch { return false } }
+const keep = (key, value) => { try { localStorage.setItem(key, value) } catch { /* private window */ } }
 
 export const pickBranch = (properties, id = saved()) =>
   (properties?.some((p) => p.id === id) ? id : properties?.[0]?.id || '')
@@ -14,7 +17,9 @@ export const useBranchStore = create((set) => ({
   branchId: saved(),
   properties: [],
   loadedFor: '',          // whose list this is: cleared when someone else signs in on the same device
-  setBranch: (id) => { try { localStorage.setItem(KEY, id) } catch { /* private window */ } set({ branchId: id }) },
+  all: savedAll(),
+  setBranch: (id) => { keep(KEY, id); keep(ALL, ''); set({ branchId: id, all: false }) },
+  setAll: () => { keep(ALL, '1'); set({ all: true }) },
   setProperties: (properties) => set({ properties: properties || [] }),
 }))
 

@@ -1099,7 +1099,7 @@ function AppShell() {
   const openSetup = () => { setMoreOpen(false); window.dispatchEvent(new Event('opsra:open-setup')) }
   const goTo = (id) => { setMoreOpen(false); setActiveNav(id); setView(id); setSelectedLeadId(null) }
   useEffect(() => {          // WEBCHAT-RESULTS-1: other screens (Admin > Web chat) open a menu page without knowing about this component
-    const go = (e) => { const id = e?.detail; if (['webchat', 'conversations', 'hosp-res', 'hosp-rb', 'hosp-hk', 'accounts'].includes(id)) goTo(id) }
+    const go = (e) => { const id = e?.detail; if (['webchat', 'conversations', 'hospitality', 'hosp-res', 'hosp-rb', 'hosp-hk', 'accounts'].includes(id)) goTo(id) }
     window.addEventListener('opsra:goto', go)
     return () => window.removeEventListener('opsra:goto', go)
   }, [])
@@ -1156,7 +1156,7 @@ function AppShell() {
         </div>}
 
         <div style={{ marginLeft: isMobile ? 0 : 'auto', display: 'flex', alignItems: 'center', gap: isMobile ? 4 : 14 }}>
-          {isHospitality && ['hospitality', 'hosp-res', 'hosp-hk', 'hosp-rb'].includes(view) && <BranchSwitcher userId={user?.id} compact={isMobile} />}
+          {isHospitality && ['hospitality', 'hosp-res', 'hosp-hk', 'hosp-rb'].includes(view) && <BranchSwitcher userId={user?.id} compact={isMobile} canAll={hotelManager} onHome={view === 'hospitality'} />}
           {!isMobile && (
             <>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>

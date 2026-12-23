@@ -43,6 +43,7 @@ from app.services import hospitality_board_service as board
 from app.services import hospitality_dashboard_service as dash
 from app.services import hospitality_report_service as hreport
 from app.services import branch_access
+from app.services import branch_overview_service as branch_overview
 from app.services import hospitality_service as hosp
 from app.services import plan_gate_service as plan_gate
 
@@ -184,6 +185,17 @@ def overview(db=Depends(get_supabase), org=Depends(get_current_org)):
         return ok(data={"vertical": hosp.get_vertical(db, org_id), "can_manage": hosp.can_manage(org),
                         "properties": len(props), "onboarding": hosp.get_onboarding(db, org_id), "point_only": _point_only(db, org),
                         "limited": bool(org.get("branch_ids"))})
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.get("/hospitality/branches/overview")
+def branches_overview(db=Depends(get_supabase), org=Depends(get_current_org)):
+    """BRANCHES-4a: today at every branch this manager works at, side by side."""
+    if not hosp.can_manage(org):
+        return _deny()
+    try:
+        return ok(data=branch_overview.overview(db, _org_id(org), branch_access.only(org, hosp.list_properties(db, _org_id(org)))))
     except hosp.HospError as e:
         return _fail(e)
 
