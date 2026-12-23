@@ -7,7 +7,8 @@
  */
 import Loading from '../../components/Loading'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { roomLinkNote } from './bookingsLogic'
+import { roomLinkNote, roomPinNote } from './bookingsLogic'
+import RoomPinCard from './RoomPinCard'
 import { createPortal } from 'react-dom'
 import { ArrowLeft, ChevronDown, MoreHorizontal } from 'lucide-react'
 import ReservationBill from './ReservationBill'
@@ -127,7 +128,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
                   </div>)}
                 <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
                   <button type="button" style={disabled(btnP, busy)} disabled={busy}
-                    onClick={() => run(async () => { const x = await checkInGuest(r.id, { id_type: form.id_type.trim() || null, id_number: form.id_number.trim() || null, override_reason: form.override_reason.trim() || null }); setLinkNote(roomLinkNote(x?.room_link)) })}><Ic n="checkin" />Check in</button>
+                    onClick={() => run(async () => { const x = await checkInGuest(r.id, { id_type: form.id_type.trim() || null, id_number: form.id_number.trim() || null, override_reason: form.override_reason.trim() || null }); setLinkNote([roomLinkNote(x?.room_link), roomPinNote(x?.room_pin)].filter(Boolean).join(' ')) })}><Ic n="checkin" />Check in</button>
                   <button type="button" style={btnG} onClick={() => { setMode(''); setNeedOverride(false) }}><Ic n="back" />Back</button>
                 </div>
               </div>)}
@@ -267,6 +268,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
               {parts.summary}
               {parts.notices}
               {r && canAct && inHouse && <MinibarAsk key={r.unit_id} reservationId={r.id} onAnswered={onCounted} />}
+              {r && canAct && (inHouse || r.status === 'confirmed') && <RoomPinCard r={r} phone={phone} onChanged={() => { load(); onChanged() }} />}
               {wide ? (
                 <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
                   <div style={{ flex: 1, minWidth: 0 }}>{parts.table}</div>

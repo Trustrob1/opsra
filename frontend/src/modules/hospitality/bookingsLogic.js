@@ -108,3 +108,8 @@ export const roomLinkNote = (why) => ({
   off: 'Room link emails are switched off for this hotel. Hand the guest the QR card for the room.',
   plan: 'Room link emails are not part of this hotel\'s plan. Hand the guest the QR card for the room.',
 }[why] || '')
+
+// ROOMPIN-1: what reception should know about the room PIN after a check-in ('' when nothing needs doing)
+export const roomPinNote = (state) => ({
+  none: 'This booking has no room PIN and no email to send one to. Open "Room PIN" on this booking and make one to show once, then hand the guest the printed slip.',
+}[state] || '')

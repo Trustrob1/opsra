@@ -29,8 +29,8 @@ def stay(env, taken, receipts, monkeypatch):
     return db, prop, guest, code["url"].rsplit("/", 1)[1], soup, rice, hidden, told
 
 
-def body(items, surname="Eze", pay="room", **kw):
-    return {"surname": surname, "phone": "08031234567", "pay": pay, "lines": [{"menu_item_id": i["id"], "quantity": q} for i, q in items], **kw}
+def body(items, pin="123456", pay="room", **kw):
+    return {"pin": pin, "pay": pay, "lines": [{"menu_item_id": i["id"], "quantity": q} for i, q in items], **kw}
 
 
 def test_every_room_gets_its_own_code_and_a_rotated_code_kills_the_old_one(stay):
@@ -54,13 +54,13 @@ def test_the_menu_is_room_service_only_and_never_shows_the_room_number(stay):
     assert "101" not in str(m) and "Hall buffet" not in str(m)
 
 
-def test_the_surname_must_match_the_guest_checked_in_to_that_room(stay):
+def test_the_room_pin_must_match_the_guest_checked_in_to_that_room(stay):
     db, prop, guest, tok, soup, rice, *_ = stay
-    for bad in ("Obi", "", "E", "Chidi Obi"):
+    for bad in ("000000", "", "12", "1234567"):
         with pytest.raises(hosp.HospError) as e:
-            ro.place(db, tok, body([(soup, 1)], surname=bad))
+            ro.place(db, tok, body([(soup, 1)], pin=bad))
         assert e.value.status == 403
-    assert ro.place(db, tok, body([(soup, 1)], surname="  chídi "))["status"] == "waiting"      # case, accents and either name are fine
+    assert ro.place(db, tok, body([(soup, 1)], pin=" 123 456 "))["status"] == "waiting"      # spaces do not matter
     guest["status"] = "checked_out"
     with pytest.raises(hosp.HospError) as e:
         ro.place(db, tok, body([(soup, 1)]))

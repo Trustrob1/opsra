@@ -279,6 +279,11 @@ export default function App() {
     return <StayPage slug={_stayMatch?.[1]} token={_stayManage?.[1]} groupToken={_stayGroup?.[1]} />
   }
   // HOSP-3k — a guest orders room service from the QR code in their room (/room/:code) and follows the order (/room/order/:token); no login.
+  const _roomApprove = window.location.pathname.match(/^\/room\/approve\/([A-Za-z0-9_-]{16,80})$/)      // ROOMPIN-1: the room guest answers a visitor's request
+  if (_roomApprove) {
+    const RoomApprovePage = require('./pages/RoomApprovePage').default
+    return <RoomApprovePage token={_roomApprove[1]} />
+  }
   const _roomOrder = window.location.pathname.match(/^\/room\/order\/([A-Za-z0-9_-]{16,80})$/)
   const _roomRequest = window.location.pathname.match(/^\/room\/request\/([A-Za-z0-9_-]{16,80})$/)
   const _roomMatch = window.location.pathname.match(/^\/room\/([A-Za-z0-9_-]{16,80})$/)

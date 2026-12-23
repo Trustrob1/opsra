@@ -276,6 +276,11 @@ def _decorate(rows: list, units: list, types: list, can_view_id: bool) -> list:
         r["type_name"] = (t.get(str(r.get("unit_type_id"))) or {}).get("name")
         if not can_view_id:
             r["guest_id_number"] = "••••" if r.get("guest_id_number") else None
+        has_pin = bool(r.get("room_pin_hash"))                           # ROOMPIN-1: staff see whether a PIN exists, never the PIN or its hash
+        from app.services import hospitality_roompin_service as _pin      # late import: that module imports this one
+        r["room_pin"] = {**_pin.state(r), "state": "set" if has_pin else "none"}
+        for k in ("room_pin_hash", "room_pin_failed", "room_pin_locked_until", "room_pin_sent_to", "room_pin_set_at"):
+            r.pop(k, None)
         out.append(r)
     return out
 
@@ -764,6 +769,10 @@ def no_show(db, org_id: str, user_id: Optional[str], reservation_id: Any, today:
     return {**r, **patch}
 
 
+def _scrub_pin(r: dict) -> dict:
+    return {k: v for k, v in r.items() if k not in ("room_pin_hash", "room_pin_failed", "room_pin_locked_until")}
+
+
 def check_in(db, org_id: str, user_id: Optional[str], reservation_id: Any, body: Optional[dict] = None,
              today: Optional[date] = None, is_manager: bool = False) -> dict:
     body = body or {}
@@ -799,7 +808,13 @@ def check_in(db, org_id: str, user_id: Optional[str], reservation_id: Any, body:
         link = _gate.send_at_checkin_why(db, org_id, {**r, **patch})
     except Exception:
         pass
-    return {**r, **patch, "room_link": link}
+    pin = "none"
+    try:                                       # ROOMPIN-1: make sure the booking has a PIN; with no email, reception makes one on screen
+        from app.services import hospitality_roompin_service as _pin
+        pin = _pin.at_checkin(db, org_id, user_id, {**r, **patch})
+    except Exception:
+        pass
+    return {**_scrub_pin({**r, **patch}), "room_link": link, "room_pin": pin}
 
 
 def check_out(db, org_id: str, user_id: Optional[str], reservation_id: Any, today: Optional[date] = None,

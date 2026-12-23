@@ -61,7 +61,12 @@ export const claimStayTopupPaid = (token, reference, file) => {
 }
 export const cancelStayTopup = (token, reference) => pub.post(`/api/v1/public/stay/manage/${token}/topup/${encodeURIComponent(reference)}/cancel`).then(unwrap)
 
-// ROOM-GATE-1 - the room QR code: surname + phone (or a session) opens the guest's page; spending money from the room page
+// ROOMPIN-1 - "I forgot my PIN", and the room guest's answer when a visitor asks to charge an order to their room
+export const askNewPin     = (token) => pub.post(`/api/v1/public/room/${token}/pin-request`).then(unwrap)
+export const getApproval   = (atoken) => pub.get(`/api/v1/public/room/approve/${atoken}`).then(unwrap)
+export const decideApproval = (atoken, approve) => pub.post(`/api/v1/public/room/approve/${atoken}`, { approve }).then(unwrap)
+
+// ROOM-GATE-1 - the room QR code: the room PIN (or a session) opens the guest's page; spending money from the room page
 export const enterRoom        = (token, body) => pub.post(`/api/v1/public/room/${token}/enter`, body).then(unwrap)
 export const roomStayAgain    = (token, session) => pub.post(`/api/v1/public/room/${token}/stay`, { session }).then(unwrap)
 export const addRoomMoney     = (token, session, body) => pub.post(`/api/v1/public/room/${token}/topup`, { session, ...body }).then(unwrap)

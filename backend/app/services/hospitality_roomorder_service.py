@@ -9,12 +9,13 @@ import re
 import secrets
 import unicodedata
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from app.services import hotel_alerts as alerts
 from app.services import folio_service as folio
 from app.services import hospitality_online_service as online
+from app.services import hospitality_roompin_service as roompin
 from app.services import hospitality_service as hosp
 from app.services import orders_service as orders
 from app.services import reservation_service as rs
@@ -137,24 +138,17 @@ def _from_session(db, org_id: str, unit: dict, session: Any) -> Optional[dict]:
     return r
 
 
-def _stay(db, org_id: str, unit: dict, surname: Any, phone: Any = None, session: Any = None, strict: bool = False) -> dict:
-    """The checked-in booking for this room. From the room QR code (strict) the guest needs a signed session, or the surname AND the phone number on the
-    booking. The restaurant table page still takes a surname only. Never says which part was wrong."""
+def _stay(db, org_id: str, unit: dict, surname: Any = None, phone: Any = None, session: Any = None, strict: bool = False, pin: Any = None) -> dict:
+    """ROOMPIN-1: the checked-in booking for this room. From the room QR code (strict) the guest needs a signed session, or the room PIN of the booking.
+    (The surname and phone arguments are no longer used for the room QR code.) Never says which part was wrong."""
     if session:
         r = _from_session(db, org_id, unit, session)
         if r:
             return r
-        raise hosp.HospError("SESSION_ENDED", "Please enter your details again to continue.", 403, "session")
-    s = _norm(surname)
-    p = _digits(phone)
-    deny = hosp.HospError("NOT_VERIFIED", "We couldn't match those details to a guest staying in this room. Please check the surname and phone number on your booking.", 403, "surname")
-    if len(s) < 2 or (strict and not p):
-        raise deny
-    for r in rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("unit_id", str(unit["id"])).eq("status", "checked_in").execute()):
-        words = [_norm(w) for w in str(r.get("guest_name") or "").split()]
-        if s in [w for w in words if len(w) >= 2] and (not strict or p == _digits(r.get("guest_phone"))):
-            return r
-    raise deny
+        raise hosp.HospError("SESSION_ENDED", "Please enter your PIN again to continue.", 403, "session")
+    if strict:
+        return roompin.verify(db, org_id, unit, pin)
+    raise hosp.HospError("NOT_VERIFIED", "We couldn't verify you. Please enter your room PIN.", 403, "pin")
 
 
 # ------------------------------------------------------------------ the menu (public)
@@ -191,7 +185,7 @@ def _clean(db, org_id: str, prop: dict, raw: Any, outlets: tuple = ("room_servic
 
 def place(db, token: str, body: dict) -> dict:
     unit, org_id, prop = _room(db, token)
-    res = _stay(db, org_id, unit, body.get("surname"), body.get("phone"), body.get("session"), strict=True)
+    res = _stay(db, org_id, unit, session=body.get("session"), strict=True, pin=body.get("pin"))
     choice = body.get("pay")
     if choice not in ("room", "paystack"):
         raise hosp._bad("Choose to charge it to your room or pay now.", "pay")
@@ -210,7 +204,7 @@ def place(db, token: str, body: dict) -> dict:
     made = rs._rows(db.table("hotel_guest_orders").insert(row).execute())
     if not made:
         raise hosp.HospError("INTEGRATION_ERROR", "We couldn't place the order. Please try again.", 503)
-    out = {"token": tok, "status": row["status"], "total_kobo": total}
+    out = {"token": tok, "status": row["status"], "total_kobo": total, "session": make_session(res, unit)}
     if choice == "paystack":
         ref = f"hotelfood_{uuid.uuid4().hex[:18]}"
         try:
@@ -272,12 +266,14 @@ def _new_line_ids(db, org_id: str, order_id: Any) -> list:
 def _guest_view(o: dict, progress: Optional[str] = None) -> dict:
     return {"progress": progress, "status": o["status"], "total_kobo": int(o.get("total_kobo") or 0), "pay": o["pay_choice"], "lines": [{"name": x["name"], "quantity": x["quantity"]} for x in o.get("lines") or []],
             "reason": o.get("decline_reason"), "refund": bool(o.get("refunded")), "source": o.get("source") or "room", "table": o.get("table_name"),
-            "can_cancel": o["status"] in ("awaiting_payment", "waiting")}
+            "can_cancel": o["status"] in ("awaiting_payment", "awaiting_approval", "waiting"),
+            "approval": {"by": o.get("approval_by_name"), "expires_at": o.get("approval_expires_at")} if o["status"] == "awaiting_approval" else None}
 
 
 def status(db, otoken: str) -> dict:
     """What the guest sees. A pay-now order is checked with Paystack here, so it moves on as soon as the money is in."""
     o = _by_token(db, otoken)
+    o = _expire_approval(db, o)
     if o["status"] == "awaiting_payment" and o.get("pay_reference"):
         p = {"reference": o["pay_reference"], "amount_kobo": o["total_kobo"]}
         if online._paystack_paid(db, o["org_id"], p):
@@ -367,7 +363,7 @@ def decline(db, org_id: str, user_id: Optional[str], oid: Any, reason: Any = Non
 def cancel_by_guest(db, otoken: str) -> dict:
     """The guest cancels while the team has not confirmed yet. A pay-now order that was already paid is refunded."""
     o = _by_token(db, otoken)
-    got = rs._rows(db.table("hotel_guest_orders").update({"status": "cancelled", "updated_at": _now()}).eq("id", o["id"]).in_("status", ["awaiting_payment", "waiting"]).execute())
+    got = rs._rows(db.table("hotel_guest_orders").update({"status": "cancelled", "updated_at": _now()}).eq("id", o["id"]).in_("status", ["awaiting_payment", "awaiting_approval", "waiting"]).execute())
     if not got:
         raise hosp.HospError("INVALID_STATE", "The team has already picked this order up, so it can't be cancelled here. Please call reception.", 409)
     refunded = False
@@ -447,10 +443,16 @@ def place_table(db, token: str, body: dict) -> dict:
     lines, total = _clean(db, org_id, prop, body.get("lines"), TABLE_OUTLETS)
     if total <= 0:
         raise hosp._bad("There is nothing to pay on this order.", "lines")
-    res = None
+    res, approval = None, bool(choice == "room" and body.get("approval"))
     if choice == "room":
-        res = _stay(db, org_id, _room_by_number(db, org_id, prop, body.get("room")), body.get("surname"))
+        room_unit = _room_by_number(db, org_id, prop, body.get("room"))
+        if approval:
+            res = _approver(db, org_id, room_unit)
+        else:
+            res = roompin.verify(db, org_id, room_unit, body.get("pin"))
     who = hosp._text(body.get("name"), "name", 40)
+    if approval and len(who or "") < 2:
+        raise hosp._bad("Please tell the guest your first name.", "name")
     open_ones = rs._rows(db.table("hotel_guest_orders").select("id").eq("org_id", org_id).eq("table_id", str(tbl["id"])).eq("status", "waiting").execute())
     if len(open_ones) >= 4:
         raise hosp.HospError("TOO_MANY", "This table already has orders waiting for the team. Please wait a moment, or call a waiter.", 429)
@@ -458,12 +460,98 @@ def place_table(db, token: str, body: dict) -> dict:
     row = {"org_id": org_id, "property_id": str(prop["id"]), "reservation_id": str(res["id"]) if res else None, "unit_id": str(res["unit_id"]) if res else None,
            "room_number": str(body.get("room")).strip() if res else None, "guest_name": (res.get("guest_name") if res else None) or who, "table_id": str(tbl["id"]), "table_name": tbl.get("name"),
            "lines": lines, "note": hosp._text(body.get("note"), "note", 300), "pay_choice": choice, "total_kobo": total, "source": "table", "status": "waiting",
-           "token_hash": _hash(tok), "created_at": _now(), "updated_at": _now()}
+           "verified_by": "pin" if (choice == "room" and not approval) else None, "token_hash": _hash(tok), "created_at": _now(), "updated_at": _now()}
+    atok = None
+    if approval:
+        atok = secrets.token_urlsafe(18)
+        row.update({"status": "awaiting_approval", "approval_token_hash": _hash(atok), "approval_by_name": who, "verified_by": "resident",
+                    "approval_expires_at": _iso(datetime.now(timezone.utc) + timedelta(minutes=APPROVAL_MINUTES))})
     made = rs._rows(db.table("hotel_guest_orders").insert(row).execute())
     if not made:
         raise hosp.HospError("INTEGRATION_ERROR", "We couldn't place the order. Please try again.", 503)
+    if approval:
+        if not _ask_resident(db, org_id, prop, res, made[0], atok, who):
+            db.table("hotel_guest_orders").delete().eq("id", made[0]["id"]).execute()
+            raise hosp.HospError("NO_CONTACT", "We could not reach the guest in that room. Ask them for their PIN, or choose another way to pay.", 422, "room")
+        return {"token": tok, "status": "awaiting_approval", "total_kobo": total}
     _tell_table(db, org_id, made[0], who)
     return {"token": tok, "status": "waiting", "total_kobo": total}
+
+
+# ------------------------------------------------------------------ ROOMPIN-1: the room guest approves an order from the lounge or bar
+APPROVAL_MINUTES = 10
+APPROVALS_PER_HOUR = 3
+
+
+def _iso(dt: datetime) -> str:
+    return dt.astimezone(timezone.utc).isoformat()
+
+
+def _approver(db, org_id: str, unit: dict) -> dict:
+    """The booking an approval request goes to: the guest checked in to that room, with an email on the booking. Throttled per room."""
+    deny = hosp.HospError("NOT_VERIFIED", "We could not reach a guest in that room. Ask them for their PIN, or choose another way to pay.", 403, "room")
+    r = roompin._checked_in(db, org_id, unit["id"])
+    if not r or not (r.get("guest_email") or "").strip():
+        raise deny
+    since = _iso(datetime.now(timezone.utc) - timedelta(hours=1))
+    recent = rs._rows(db.table("hotel_guest_orders").select("id, approval_token_hash").eq("org_id", org_id).eq("unit_id", str(unit["id"])).gte("created_at", since).execute())
+    if len([x for x in recent if x.get("approval_token_hash")]) >= APPROVALS_PER_HOUR:
+        raise hosp.HospError("TOO_MANY", "That room has had several requests just now. Please ask the guest for their PIN, or choose another way to pay.", 429, "room")
+    return r
+
+
+def _ask_resident(db, org_id: str, prop: dict, res: dict, o: dict, atok: str, who: str) -> bool:
+    first = (str(res.get("guest_name") or "").split() or ["there"])[0]
+    link = f"{_base()}/room/approve/{atok}"
+    place = o.get("table_name") or "the hotel"
+    items = [f"{x['quantity']} x {x['name']}" for x in o.get("lines") or []]
+    return bool(online._email(res.get("guest_email"), prop.get("name"), f"{who} wants to charge {folio._money(int(o['total_kobo']))} to your room", [
+        f"Hello {first}, {who} is at {place} and wants to charge an order to your room.", "Order: " + ", ".join(items) + f". Total {folio._money(int(o['total_kobo']))}.",
+        "Only approve it if you know this person. If you approve, it goes on your room bill and you pay for it at check-out.", f"Approve or decline here (valid for {APPROVAL_MINUTES} minutes):", link]))
+
+
+def _expire_approval(db, o: dict) -> dict:
+    if o.get("status") == "awaiting_approval":
+        try:
+            z = datetime.fromisoformat(str(o.get("approval_expires_at")).replace("Z", "+00:00"))
+            if z.tzinfo is None:
+                z = z.replace(tzinfo=timezone.utc)
+        except (TypeError, ValueError):
+            z = None
+        if z and z <= datetime.now(timezone.utc):
+            got = rs._rows(db.table("hotel_guest_orders").update({"status": "expired", "decline_reason": "The room guest did not answer in time.", "updated_at": _now()}).eq("id", o["id"]).eq("status", "awaiting_approval").execute())
+            return got[0] if got else {**o, "status": "expired"}
+    return o
+
+
+def _by_approval(db, atoken: str) -> dict:
+    rows = rs._rows(db.table("hotel_guest_orders").select("*").eq("approval_token_hash", _hash(str(atoken))).limit(1).execute()) if atoken and len(atoken) <= 80 else []
+    if not rows:
+        raise hosp._missing("Request")
+    return _expire_approval(db, rows[0])
+
+
+def approval_view(db, atoken: str) -> dict:
+    """What the room guest sees before deciding. Nothing about the guest or the bill."""
+    o = _by_approval(db, atoken)
+    prop = hosp._property(db, o["org_id"], o["property_id"])
+    return {"hotel": prop.get("name"), "by": o.get("approval_by_name"), "place": o.get("table_name"), "room": o.get("room_number"), "total_kobo": int(o.get("total_kobo") or 0),
+            "lines": [{"name": x["name"], "quantity": x["quantity"]} for x in o.get("lines") or []], "status": o["status"], "expires_at": o.get("approval_expires_at"),
+            "reason": o.get("decline_reason")}
+
+
+def approval_decide(db, atoken: str, approve: bool) -> dict:
+    o = _by_approval(db, atoken)
+    if o["status"] != "awaiting_approval":
+        return approval_view(db, atoken)
+    if approve:
+        got = rs._rows(db.table("hotel_guest_orders").update({"status": "waiting", "updated_at": _now()}).eq("id", o["id"]).eq("status", "awaiting_approval").execute())
+        if got:
+            _tell_table(db, o["org_id"], got[0], o.get("approval_by_name"))
+    else:
+        db.table("hotel_guest_orders").update({"status": "declined", "decline_reason": "The room guest said no. Nothing was charged.", "updated_at": _now()}).eq("id", o["id"]).eq("status", "awaiting_approval").execute()
+    return approval_view(db, atoken)
+
 
 
 def _tell_table(db, org_id: str, o: dict, who: Optional[str]) -> None:

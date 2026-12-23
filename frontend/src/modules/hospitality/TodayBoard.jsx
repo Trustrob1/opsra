@@ -11,7 +11,8 @@ import { ArrowLeftRight, Banknote, CalendarDays, ChevronDown, ChevronRight, Chev
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { btnP, btnG, nairaShort } from '../inventory/stockUi'
-import { roomLinkNote } from './bookingsLogic'
+import { roomLinkNote, roomPinNote } from './bookingsLogic'
+import PinRequests from './PinRequests'
 import { checkInGuest, checkOutGuest, hospError, niceDay, toNaira } from '../../services/hospitality.service'
 import { MinibarAsk } from './MinibarCheck'
 import { useHotelHas } from '../../utils/hotelPlan'   // PLAN-HOTEL-1
@@ -245,11 +246,12 @@ export default function TodayBoard({ board: b, canAct, canManage, lateIds, onOpe
     let done = 0
     const failed = []
     const noLink = []
+    const noPin = []
     for (const r of group.ready) {
-      try { const x = await checkInGuest(r.id, {}); done += 1; if (roomLinkNote(x?.room_link)) noLink.push(r.unit_number) } catch (e) { failed.push(`Room ${r.unit_number}: ${hospError(e)}`) }
+      try { const x = await checkInGuest(r.id, {}); done += 1; if (roomLinkNote(x?.room_link)) noLink.push(r.unit_number); if (roomPinNote(x?.room_pin)) noPin.push(r.unit_number) } catch (e) { failed.push(`Room ${r.unit_number}: ${hospError(e)}`) }
     }
     setWorking(false); setGroup(null)
-    setNote({ ok: failed.length === 0, text: `${plural(done, 'guest')} checked in.${failed.length ? ` Not checked in: ${failed.join(' ')}` : ''}${noLink.length ? ` No room link was emailed for room ${noLink.join(', ')}: hand over the QR card.` : ''}` })
+    setNote({ ok: failed.length === 0, text: `${plural(done, 'guest')} checked in.${failed.length ? ` Not checked in: ${failed.join(' ')}` : ''}${noLink.length ? ` No room link was emailed for room ${noLink.join(', ')}: hand over the QR card.` : ''}${noPin.length ? ` Room ${noPin.join(', ')} has no room PIN and no email: open the booking and make a PIN.` : ''}` })
     onChanged()
   }
   const ctx = { phone, today: b.date, waiting, canAct, canManage, openKey, setOpenKey, busyId, errors, checkOut, onOpen, onOpenGroup, onChanged, askGroup: setGroup }
@@ -294,6 +296,7 @@ export default function TodayBoard({ board: b, canAct, canManage, lateIds, onOpe
           <option value="">All floors</option>{floors.map((f) => <option key={f} value={f}>{f}</option>)}</select>, toolSlot)}
       {note && <div role="status" style={{ display: 'flex', gap: 10, alignItems: 'center', background: note.ok ? '#DDF3E6' : '#FBE4E4', color: note.ok ? '#136B3A' : OWES, borderRadius: 10, padding: '8px 14px', margin: '8px 10px', fontSize: 14, fontWeight: 600 }}>
         <span style={{ flex: 1 }}>{note.text}</span><button type="button" style={{ ...btnG, minHeight: 34 }} onClick={() => setNote(null)}>OK</button></div>}
+      <PinRequests phone={phone} canAct={canAct} />
       {phone ? (<>
         <div role="tablist" aria-label="Lists" style={{ display: 'flex', borderBottom: `1px solid ${ds.border}` }}>
           {[['leaving', 'Leaving', L.count], ['arriving', 'Arriving', A.count], ['staying', 'Staying', S.count]].map(([id, label, n]) => <button key={id} type="button" role="tab" aria-selected={list === id} onClick={() => { setList(id); setOpenKey('') }}

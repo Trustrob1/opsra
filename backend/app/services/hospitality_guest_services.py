@@ -329,7 +329,7 @@ def _hk_request(body: dict) -> dict:
 
 def place(db, token: str, body: dict) -> dict:
     unit, org_id, prop = ro._room(db, token)
-    res = ro._stay(db, org_id, unit, body.get("surname"), body.get("phone"), body.get("session"), strict=True)
+    res = ro._stay(db, org_id, unit, session=body.get("session"), strict=True, pin=body.get("pin"))
     kind = body.get("kind")
     if kind == "problem":
         cat = body.get("category")

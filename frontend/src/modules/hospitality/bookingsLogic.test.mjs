@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { balanceOf, byPayment, byStay, byType, owingTotal, searchRows } from './bookingsLogic.js'
+import { balanceOf, byPayment, byStay, byType, owingTotal, roomPinNote, searchRows } from './bookingsLogic.js'
 
 const rows = [
   { id: 'abcd1234-x', guest_name: 'Ada Obi', guest_phone: '0803', unit_number: '101', type_name: 'Standard', check_in: '2030-01-12', status: 'confirmed', balance_kobo: 500 },
@@ -135,4 +135,11 @@ test('mergeReserved gives an in-house guest their waiting spending-money transfe
   const out = mergeReserved([{ id: 'a', status: 'checked_in' }, { id: 'b', status: 'confirmed' }], [{ id: 'b', state: 'paid' }], [{ id: 'a', topup: true, needs_action: true }])
   assert.equal(out[0].rv.topup, true)
   assert.equal(out[1].rv.state, 'paid')
+})
+
+test('roomPinNote only speaks when a booking has no PIN and no email to send one to', () => {
+  assert.match(roomPinNote('none'), /make one|make a PIN|Room PIN/)
+  assert.equal(roomPinNote('sent'), '')
+  assert.equal(roomPinNote('exists'), '')
+  assert.equal(roomPinNote(undefined), '')
 })

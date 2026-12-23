@@ -32,6 +32,7 @@ from app.dependencies import get_current_org
 from app.models.common import ok
 from app.routers.hospitality import _deny, _fail
 from app.services import hosp_statement_service as statements
+from app.services import hospitality_roompin_service as roompin
 from app.services import hospitality_service as hosp
 from app.services import plan_gate_service as plan_gate
 from app.services import reservation_service as rs
@@ -246,6 +247,66 @@ def check_in(reservation_id: UUID, body: CheckInIn, db=Depends(get_supabase), or
         return _deny()
     try:
         return ok(data=rs.check_in(db, _org_id(org), _user_id(org), reservation_id, body.model_dump(), is_manager=hosp.can_manage(org)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+class PinIssueIn(BaseModel):
+    mode: str = Field("email", pattern="^(email|show)$")
+
+
+class PinApproveIn(BaseModel):
+    mode: str = Field("email", pattern="^(email|show)$")
+    checks: dict = Field(default_factory=dict)
+
+
+@router.post("/hospitality/reservations/{reservation_id}/room-pin")
+def room_pin_issue(reservation_id: UUID, body: PinIssueIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    """ROOMPIN-1: a new room PIN. 'email' sends it to the booking's email (nobody here sees it); 'show' returns it once for the screen and the slip."""
+    if not can_front_desk(org):
+        return _deny()
+    try:
+        return ok(data=roompin.issue(db, _org_id(org), _user_id(org), reservation_id, body.mode))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/reservations/{reservation_id}/room-pin/unlock")
+def room_pin_unlock(reservation_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_front_desk(org):
+        return _deny()
+    try:
+        return ok(data=roompin.unlock(db, _org_id(org), _user_id(org), reservation_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.get("/hospitality/room-pin-requests")
+def room_pin_requests(property_id: Optional[UUID] = None, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_front_desk(org):
+        return _deny()
+    try:
+        return ok(data=roompin.list_requests(db, _org_id(org), property_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/room-pin-requests/{request_id}/approve")
+def room_pin_request_approve(request_id: UUID, body: PinApproveIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_front_desk(org):
+        return _deny()
+    try:
+        return ok(data=roompin.approve_request(db, _org_id(org), _user_id(org), request_id, body.model_dump()))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/room-pin-requests/{request_id}/decline")
+def room_pin_request_decline(request_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_front_desk(org):
+        return _deny()
+    try:
+        return ok(data=roompin.decline_request(db, _org_id(org), _user_id(org), request_id))
     except hosp.HospError as e:
         return _fail(e)
 

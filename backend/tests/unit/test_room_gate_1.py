@@ -19,23 +19,24 @@ def lines(items):
     return [{"menu_item_id": i["id"], "quantity": q} for i, q in items]
 
 
-def test_the_page_shows_nothing_but_the_hotel_until_the_guest_enters(stay):
+def test_the_page_shows_the_hotel_and_the_menu_but_nothing_about_the_guest_until_the_pin(stay):
     db, prop, guest, tok, soup, rice, hidden, told = stay
     out = gate.front(db, tok)
-    assert out["gate"] is True and out["property"]["name"] and "items" not in out and "services" not in out
+    assert out["gate"] is True and out["property"]["name"] and out["items"] and "services" not in out and "stay" not in out
+    assert "Chidi" not in str(out) and "guest_name" not in str(out)
 
 
-def test_surname_alone_or_a_wrong_phone_does_not_get_in(stay):
+def test_the_surname_and_phone_no_longer_get_in_only_the_room_pin_does(stay):
     db, prop, guest, tok, *_ = stay
-    for bad in ({"surname": "Eze"}, {"surname": "Eze", "phone": "08099999999"}, {"surname": "Obi", "phone": PHONE}, {"phone": PHONE}, {}):
+    for bad in ({"surname": "Eze", "phone": PHONE}, {"pin": "000000"}, {"pin": ""}, {}):
         with pytest.raises(hosp.HospError) as e:
             gate.enter(db, tok, bad)
         assert e.value.code == "NOT_VERIFIED"
 
 
-def test_surname_and_phone_open_the_page_with_the_guest_name_bill_and_a_session(stay):
+def test_the_room_pin_opens_the_page_with_the_guest_name_bill_and_a_session(stay):
     db, prop, guest, tok, soup, rice, hidden, told = stay
-    out = gate.enter(db, tok, {"surname": "eze", "phone": "+234 803 123 4567"})        # spacing, case and country code do not matter
+    out = gate.enter(db, tok, {"pin": "123 456"})        # spacing does not matter
     st = out["stay"]
     assert st["guest_name"] == "Chidi Eze" and st["room"] and st["session"] and out["items"]
     assert set(st["bill"]) == {"charges_kobo", "paid_kobo", "balance_kobo", "credit_kobo"}
@@ -45,18 +46,18 @@ def test_surname_and_phone_open_the_page_with_the_guest_name_bill_and_a_session(
 
 def test_a_session_places_an_order_and_nothing_else_works_without_details(stay):
     db, prop, guest, tok, soup, rice, hidden, told = stay
-    ses = gate.enter(db, tok, {"surname": "Eze", "phone": PHONE})["stay"]["session"]
+    ses = gate.enter(db, tok, {"pin": "123456"})["stay"]["session"]
     out = ro.place(db, tok, {"session": ses, "pay": "room", "lines": lines([(soup, 1)])})
     assert out["status"] == "waiting"
     with pytest.raises(hosp.HospError):
-        ro.place(db, tok, {"surname": "Eze", "pay": "room", "lines": lines([(soup, 1)])})        # surname alone is no longer enough here
+        ro.place(db, tok, {"surname": "Eze", "pay": "room", "lines": lines([(soup, 1)])})        # a surname is not enough: it needs the PIN or a session
     with pytest.raises(hosp.HospError):
         ro.place(db, tok, {"session": ses + "x", "pay": "room", "lines": lines([(soup, 1)])})    # tampered
 
 
 def test_a_session_for_one_room_does_not_open_another(stay):
     db, prop, guest, tok, *_ = stay
-    ses = gate.enter(db, tok, {"surname": "Eze", "phone": PHONE})["stay"]["session"]
+    ses = gate.enter(db, tok, {"pin": "123456"})["stay"]["session"]
     other = next(c for c in ro.room_codes(db, ORG, prop["id"]) if c["url"].rsplit("/", 1)[1] != tok)["url"].rsplit("/", 1)[1]
     with pytest.raises(hosp.HospError):
         gate.enter(db, other, {"session": ses})
@@ -64,9 +65,9 @@ def test_a_session_for_one_room_does_not_open_another(stay):
 
 def test_after_check_out_the_same_code_and_session_stop_working(stay):
     db, prop, guest, tok, soup, *_ = stay
-    ses = gate.enter(db, tok, {"surname": "Eze", "phone": PHONE})["stay"]["session"]
+    ses = gate.enter(db, tok, {"pin": "123456"})["stay"]["session"]
     guest["status"] = "checked_out"
-    for attempt in ({"session": ses}, {"surname": "Eze", "phone": PHONE}):
+    for attempt in ({"session": ses}, {"pin": "123456"}):
         with pytest.raises(hosp.HospError):
             gate.enter(db, tok, attempt)
     with pytest.raises(hosp.HospError):
@@ -79,7 +80,7 @@ def test_spending_money_from_the_room_page(stay, monkeypatch):
     guest["status"] = "checked_in"
     acct = folio.create_account(db, ORG, USER, prop["id"], {"kind": "bank", "label": "GTB", "bank_name": "GTBank", "account_name": "Palm Hotel", "account_number": "0123456789"})
     online.update_online(db, ORG, prop["id"], {"topup": True, "bank_transfer": True, "bank_account_id": acct["id"]})
-    ses = gate.enter(db, tok, {"surname": "Eze", "phone": PHONE})["stay"]["session"]
+    ses = gate.enter(db, tok, {"pin": "123456"})["stay"]["session"]
     got = gate.add_money(db, tok, {"session": ses, "amount_kobo": 5000000, "method": "bank_transfer"})
     assert got["bank"]["reference"].startswith("BK-") and got["stay"]["topup"]["items"][0]["status"] == "pending"
     gate.claim_topup(db, tok, ses, got["reference"], None, None)
@@ -97,7 +98,7 @@ def test_the_room_link_is_emailed_at_check_in(stay, monkeypatch):
     mails = []
     monkeypatch.setattr(online, "_email", lambda to, biz, subj, lines_: mails.append((to, subj, " ".join(lines_))) or True)
     assert gate.send_at_checkin(db, ORG, guest) is True
-    assert mails[0][0] == "chidi@example.com" and f"/room/{tok}" in mails[0][2] and "surname" in mails[0][2]
+    assert mails[0][0] == "chidi@example.com" and f"/room/{tok}" in mails[0][2] and "PIN" in mails[0][2]
     online.update_online(db, ORG, prop["id"], {"room_link": False})
     assert gate.send_at_checkin(db, ORG, guest) is False and len(mails) == 1
     online.update_online(db, ORG, prop["id"], {"room_link": True})

@@ -37,7 +37,7 @@ def lines(items):
 # ---------------------------------------------------------------- cancelling
 def test_a_guest_can_cancel_while_the_team_has_not_confirmed(venue):
     db, prop, guest, unit_no, rtok, ttok, soup, *_ = venue
-    out = ro.place(db, rtok, {"surname": "Eze", "phone": "08031234567", "pay": "room", "lines": lines([(soup, 1)])})
+    out = ro.place(db, rtok, {"pin": "123456", "pay": "room", "lines": lines([(soup, 1)])})
     assert ro.status(db, out["token"])["can_cancel"] is True
     assert ro.cancel_by_guest(db, out["token"])["cancelled"] is True
     st = ro.status(db, out["token"])
@@ -47,7 +47,7 @@ def test_a_guest_can_cancel_while_the_team_has_not_confirmed(venue):
 
 def test_a_cancelled_order_cannot_be_confirmed_and_a_confirmed_one_cannot_be_cancelled(venue):
     db, prop, guest, unit_no, rtok, ttok, soup, *_ = venue
-    first = ro.place(db, rtok, {"surname": "Eze", "phone": "08031234567", "pay": "room", "lines": lines([(soup, 1)])})
+    first = ro.place(db, rtok, {"pin": "123456", "pay": "room", "lines": lines([(soup, 1)])})
     oid = ro.waiting(db, ORG, prop["id"])[0]["id"]
     ro.cancel_by_guest(db, first["token"])
     with pytest.raises(hosp.HospError) as e:
@@ -56,7 +56,7 @@ def test_a_cancelled_order_cannot_be_confirmed_and_a_confirmed_one_cannot_be_can
     with pytest.raises(hosp.HospError) as e:
         ro.cancel_by_guest(db, first["token"])                                  # already cancelled
     assert e.value.status == 409
-    second = ro.place(db, rtok, {"surname": "Eze", "phone": "08031234567", "pay": "room", "lines": lines([(soup, 1)])})
+    second = ro.place(db, rtok, {"pin": "123456", "pay": "room", "lines": lines([(soup, 1)])})
     ro.confirm(db, ORG, USER, ro.waiting(db, ORG, prop["id"])[0]["id"])
     with pytest.raises(hosp.HospError) as e:
         ro.cancel_by_guest(db, second["token"])
@@ -106,15 +106,15 @@ def test_a_table_order_waits_for_staff_then_goes_to_the_kitchen_on_the_tables_bi
     assert len(db.t["pos_orders"]) == 1                                           # a second order joins the same table bill
 
 
-def test_paying_to_a_room_needs_the_room_and_surname_and_charges_only_that_order(venue):
+def test_paying_to_a_room_needs_the_room_and_pin_and_charges_only_that_order(venue):
     db, prop, guest, unit_no, rtok, ttok, soup, suya, beer, t4 = venue
-    for bad in ({"room": unit_no, "surname": "Obi"}, {"room": "999", "surname": "Eze", "phone": "08031234567"}, {"room": None, "surname": "Eze", "phone": "08031234567"}, {"room": unit_no, "surname": ""}):
+    for bad in ({"room": unit_no, "pin": "000000"}, {"room": "999", "pin": "123456"}, {"room": None, "pin": "123456"}, {"room": unit_no, "pin": ""}):
         with pytest.raises(hosp.HospError) as e:
             ro.place_table(db, ttok, {"pay": "room", "lines": lines([(suya, 1)]), **bad})
         assert e.value.status == 403
     ro.place_table(db, ttok, {"pay": "table", "name": "Someone else", "lines": lines([(beer, 1)])})
     ro.confirm(db, ORG, USER, ro.waiting(db, ORG, prop["id"])[0]["id"])           # another person's open bill on T4
-    ro.place_table(db, ttok, {"pay": "room", "room": unit_no, "surname": "Eze", "phone": "08031234567", "lines": lines([(suya, 1)])})
+    ro.place_table(db, ttok, {"pay": "room", "room": unit_no, "pin": "123456", "lines": lines([(suya, 1)])})
     w = ro.waiting(db, ORG, prop["id"])[0]
     assert w["guest_name"] == "Chidi Eze" and w["pay"] == "room"
     ro.confirm(db, ORG, USER, w["id"])

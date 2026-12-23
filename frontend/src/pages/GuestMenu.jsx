@@ -43,6 +43,7 @@ export function CallBar({ code }) {
 }
 
 const STATUS = {
+  awaiting_approval: ['Waiting for the room guest', 'We asked the guest in that room to say yes. This page updates by itself.'],
   awaiting_payment: ['Waiting for your payment', 'Finish paying on Paystack and this page updates by itself.'],
   waiting: ['Order received', 'The team is confirming it. This page updates by itself.'],
   confirmed: ['Confirmed', 'Your order is with the kitchen or bar.'],
@@ -84,7 +85,7 @@ export function OrderTrack({ orderToken, onMore }) {
     try { await cancelRoomOrder(orderToken); load() } catch (e) { setErr(stayError(e)) } finally { setBusy(false) }
   }
   if (!o) return err ? <div style={{ ...sh.card, marginTop: 24 }} role="alert">{err}</div> : <div style={{ ...sh.card, marginTop: 24 }}>Loading…</div>
-  const [title, line] = STATUS[o.status] || ['Your order', '']
+  const [title, line] = STATUS[o.status] || (o.status === 'expired' ? ['The room guest did not answer', 'Nothing was charged. You can order again and pay another way.'] : ['Your order', ''])
   const where = o.source === 'table' ? `We bring it to ${o.table || 'your table'}.` : 'It will be brought to your room.'
   const rank = { received: 1, preparing: 2, ready: 3, served: 4 }[o.progress] || 0
   const table = o.source === 'table'
@@ -93,14 +94,16 @@ export function OrderTrack({ orderToken, onMore }) {
     : [['Received', true], ['Confirmed by the team', o.status === 'confirmed'], [table ? 'On its way to you' : 'On its way to your room', false]]
   const now = steps.findIndex(([, done]) => !done)
   const kitchenLine = { received: 'Your order is with the kitchen or bar.', preparing: 'It is being prepared now.', ready: table ? 'It is ready and coming to your table.' : 'It is ready and on its way to your room.', served: 'Served. Enjoy!' }[o.progress]
-  const paid = o.pay === 'room' ? 'Charged to your room' : o.pay === 'paystack' ? 'Paid online' : o.pay === 'counter' ? 'Pay at the counter' : 'Pay at the table'
-  const bad = o.status === 'declined' || o.status === 'cancelled'
+  const paid = o.pay === 'room' && asking ? 'Waiting to be charged to a room' : o.pay === 'room' ? 'Charged to your room' : o.pay === 'paystack' ? 'Paid online' : o.pay === 'counter' ? 'Pay at the counter' : 'Pay at the table'
+  const bad = o.status === 'declined' || o.status === 'cancelled' || o.status === 'expired'
+  const asking = o.status === 'awaiting_approval'
   return (
     <div aria-live="polite">
       <TopBar title={title} sub={table ? o.table : 'Room service'} />
-      <p style={{ color: MUTE, margin: '0 2px 14px', lineHeight: 1.45 }}>{o.status === 'declined' ? `${o.reason || ''}${o.refund ? ' Your payment has been refunded.' : ''}` : o.status === 'cancelled' ? `${line}${o.refund ? ' Your payment has been refunded.' : ''}` : o.status === 'confirmed' && kitchenLine ? kitchenLine : `${line} ${o.status === 'confirmed' ? where : ''}`}</p>
+      <p style={{ color: MUTE, margin: '0 2px 14px', lineHeight: 1.45 }}>{o.status === 'declined' ? `${o.reason || ''}${o.refund ? ' Your payment has been refunded.' : ''}` : o.status === 'cancelled' || o.status === 'expired' ? `${line}${o.refund ? ' Your payment has been refunded.' : ''}` : o.status === 'confirmed' && kitchenLine ? kitchenLine : `${line} ${o.status === 'confirmed' ? where : ''}`}</p>
       {(o.status === 'waiting' || o.status === 'confirmed') && <div style={sh.card}><Steps steps={steps} current={o.status === 'waiting' ? 1 : now} /></div>}
-      {bad && <Notice kind={o.status === 'declined' ? 'err' : 'warn'}>{o.status === 'declined' ? 'This order was not taken.' : 'This order was cancelled.'}</Notice>}
+      {asking && <Notice kind="warn">We emailed the guest in that room. Nothing is charged unless they approve it{o.approval && o.approval.expires_at ? ` within 10 minutes` : ''}. You can cancel below.</Notice>}
+      {bad && <Notice kind={o.status === 'declined' ? 'err' : 'warn'}>{o.status === 'declined' ? 'This order was not taken.' : o.status === 'expired' ? 'Nobody answered, so nothing was charged.' : 'This order was cancelled.'}</Notice>}
       <div style={sh.card}>
         {o.lines.map((l, i) => <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '4px 0', fontWeight: 600 }}><span>{l.quantity} × {l.name}</span></div>)}
         <div style={{ marginTop: 8, paddingTop: 10, borderTop: `1px solid ${LINE}`, fontWeight: 800, display: 'flex', justifyContent: 'space-between' }}><span>{paid}</span><span>{naira(o.total_kobo)}</span></div>
@@ -110,6 +113,17 @@ export function OrderTrack({ orderToken, onMore }) {
       {table && tableCode() && !bad && <CallBar code={tableCode()} />}
       {onMore && <button type="button" style={sh.ghost} onClick={onMore}>Order something else</button>}
     </div>
+  )
+}
+
+/** ROOMPIN-1: the six-digit room PIN. One field that shows the digits in two groups of three. */
+export function PinBox({ id, value, onChange, err }) {
+  const digits = String(value || '').replace(/\D/g, '').slice(0, 6)
+  const shown = digits.length > 3 ? `${digits.slice(0, 3)} ${digits.slice(3)}` : digits
+  return (
+    <Field id={id} label="Room PIN (6 digits)" error={err}>
+      <input id={id} style={{ ...sh.input, borderColor: err ? BAD : LINE, fontSize: 26, letterSpacing: '.28em', textAlign: 'center', fontWeight: 800 }} inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={shown} onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="••• •••" />
+    </Field>
   )
 }
 
@@ -155,7 +169,8 @@ export default function GuestMenu({ mode, menu, onPlace, onHome, code }) {
   const [notes, setNotes] = useState({})
   const [name, setName] = useState('')
   const entered = mode === 'room' && !!menu.stay                                         // ROOM-GATE-1: already verified at the gate, no surname box
-  const [surname, setSurname] = useState(entered ? (menu.stay.guest_name || '').split(' ').slice(-1)[0] : '')
+  const [pin, setPin] = useState('')                    // ROOMPIN-1: the room PIN, asked only when the order is billed to a room
+  const [way, setWay] = useState('pin')                  // table page, "Charge to my room": 'pin' (I have the PIN) or 'ask' (ask the room guest)
   const [room, setRoom] = useState('')
   const [pay, setPay] = useState(mode === 'room' ? 'room' : 'table')
   const [website, setWebsite] = useState('')
@@ -166,8 +181,9 @@ export default function GuestMenu({ mode, menu, onPlace, onHome, code }) {
   const total = picked.reduce((s, i) => s + i.price_kobo * qty[i.id], 0)
   const bump = (id, n) => setQty((q) => ({ ...q, [id]: Math.max(0, Math.min(10, (q[id] || 0) + n)) }))
   const needsRoom = mode === 'table' && pay === 'room'
-  const needsName = (mode === 'room' && !entered) || needsRoom
-  const ready = !busy && count > 0 && (!needsName || surname.trim().length >= 2) && (!needsRoom || room.trim().length > 0)
+  const needsPin = (mode === 'room' && !entered && pay === 'room') || (needsRoom && way === 'pin')
+  const needsAsk = needsRoom && way === 'ask'
+  const ready = !busy && count > 0 && (!needsPin || pin.replace(/\D/g, '').length === 6) && (!needsRoom || room.trim().length > 0) && (!needsAsk || name.trim().length >= 2)
   const shown = cats.filter((c) => !cat || c === cat)
   // GUEST-UI-1: phone back / swipe-back closes the dish sheet, then leaves "Your order", before it leaves the menu.
   const step = (kind) => { try { window.history.pushState({ gm: kind }, '') } catch { /* old browser */ } }
@@ -183,18 +199,20 @@ export default function GuestMenu({ mode, menu, onPlace, onHome, code }) {
     setBusy(true); setErr('')
     try {
       const lines = picked.map((i) => ({ menu_item_id: i.id, quantity: qty[i.id], note: (notes[i.id] || '').trim() || null }))
-      const body = mode === 'room' ? { surname: surname.trim(), pay, website, lines } : { pay, name: name.trim() || null, room: needsRoom ? room.trim() : null, surname: needsRoom ? surname.trim() : null, website, lines }
+      const body = mode === 'room'
+        ? { pay, website, lines, ...(needsPin ? { pin: pin.replace(/\D/g, '') } : {}) }
+        : { pay, name: name.trim() || null, room: needsRoom ? room.trim() : null, pin: needsPin ? pin.replace(/\D/g, '') : null, approval: needsAsk, website, lines }
       const r = await onPlace(body)
       if (r.pay_url) { window.location.href = r.pay_url; return }
       window.location.assign(`/room/order/${r.token}`)
-    } catch (e) { setErr(stayError(e)) } finally { setBusy(false) }
+    } catch (e) { setErr(stayError(e)); if (needsPin) setPin('') } finally { setBusy(false) }
   }
 
   if (items.length === 0) return <Screen><TopBar title="Food and drinks" onBack={onHome} /><div style={sh.card}>{mode === 'table' ? 'The menu is not available right now. Please ask a waiter.' : 'Room service is not available right now. Please call reception.'}</div></Screen>
 
   if (view === 'order') {
     return (
-      <Screen bar={count > 0 ? <BottomBar label={busy ? 'Sending…' : mode === 'room' && pay === 'paystack' ? 'Pay now' : 'Send order to the team'} right={naira(total)} enabled={ready} onClick={send} note="The team confirms before the kitchen starts." /> : null}>
+      <Screen bar={count > 0 ? <BottomBar label={busy ? 'Sending…' : mode === 'room' && pay === 'paystack' ? 'Pay now' : needsAsk ? 'Ask the room guest' : 'Send order to the team'} right={naira(total)} enabled={ready} onClick={send} note="The team confirms before the kitchen starts." /> : null}>
         <TopBar title="Your order" sub={mode === 'table' ? `${menu.table || 'Your table'} · we bring it to you` : 'Check everything before you send it'} onBack={back}
           right={count > 0 ? <button type="button" style={{ ...sh.link, color: BAD }} onClick={() => { setQty({}); setNotes({}); back() }}>Cancel order</button> : null} />
         {count === 0 && <div style={sh.card}>Your order is empty. <button type="button" style={sh.link} onClick={back}>Choose something</button></div>}
@@ -225,18 +243,23 @@ export default function GuestMenu({ mode, menu, onPlace, onHome, code }) {
                 </div>
                 {needsRoom && <div style={sh.card}>
                   <Field id="gm-room" label="Room number"><input id="gm-room" style={sh.input} maxLength={20} value={room} onChange={(e) => setRoom(e.target.value)} inputMode="numeric" /></Field>
-                  <Field id="gm-sur" label="Surname on your booking"><input id="gm-sur" style={sh.input} autoComplete="family-name" value={surname} onChange={(e) => setSurname(e.target.value)} /></Field>
+                  <div role="radiogroup" aria-label="How do we check it is the room guest?">
+                    <Choice on={way === 'pin'} icon="lock" title="I have the room PIN" onClick={() => setWay('pin')} />
+                    <Choice on={way === 'ask'} icon="phone" title="Ask the room guest to approve" sub="We email them. They have 10 minutes." onClick={() => setWay('ask')} />
+                  </div>
+                  {way === 'pin' && <PinBox id="gm-pin" value={pin} onChange={setPin} err={!!err} />}
+                  {way === 'ask' && <Field id="gm-who" label="Your first name (the room guest will see it)"><input id="gm-who" style={sh.input} maxLength={40} autoComplete="given-name" value={name} onChange={(e) => setName(e.target.value)} /></Field>}
                 </div>}
               </>
             )}
             {mode === 'room' && (
               <>
-                {!entered && <Field id="gm-sur2" label="Your surname (as on your booking)"><input id="gm-sur2" style={sh.input} autoComplete="family-name" value={surname} onChange={(e) => setSurname(e.target.value)} /></Field>}
                 <Label>How would you like to pay?</Label>
                 <div role="radiogroup" aria-label="How would you like to pay?">
-                  <Choice on={pay === 'room'} icon="bill" title="Add it to my room bill" sub="You pay at check-out" onClick={() => setPay('room')} />
+                  <Choice on={pay === 'room'} icon="bill" title="Add it to my room bill" sub={entered ? 'You pay at check-out' : 'Staying here? Enter your room PIN. You pay at check-out.'} onClick={() => setPay('room')} />
                   {menu.can_pay_online && <Choice on={pay === 'paystack'} icon="card" title="Pay now with card or transfer" sub="On Paystack, the team starts once it is paid" onClick={() => setPay('paystack')} />}
                 </div>
+                {needsPin && <div style={sh.card}><PinBox id="gm-pin" value={pin} onChange={setPin} err={!!err} /></div>}
               </>
             )}
             <input tabIndex={-1} autoComplete="off" aria-hidden="true" style={{ position: 'absolute', left: '-9999px', height: 0, width: 0, opacity: 0 }} value={website} onChange={(e) => setWebsite(e.target.value)} name="website" />

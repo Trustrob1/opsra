@@ -1,16 +1,17 @@
 /**
  * frontend/src/pages/RoomOrderPage.jsx
+ * ROOMPIN-1: the six-digit room PIN (not surname + phone) opens the guest's page, and the menu can be browsed with no PIN.
  * HOSP-3k / HOSP-9a / HOSP-9b / GUEST-UI-1 - a guest scans the QR code in their room. The home screen offers food and drinks, any hotel services switched on
  * (laundry, car wash, ...), housekeeping and problem reports. No login: the code names the room, and (ROOM-GATE-1) the surname AND phone number
  * of the guest checked in to it open the page. After check-out the code only shows the hotel, a way to book again and a way to call.
  * Food lives in GuestMenu (shared with the restaurant table page); the other forms live in GuestServices; adding money in RoomTopup.
  */
 import { useEffect, useState } from 'react'
-import GuestMenu, { OrderTrack } from './GuestMenu'
+import GuestMenu, { OrderTrack, PinBox } from './GuestMenu'
 import { ServiceForm, HousekeepingForm, ProblemForm, RequestTrack, ReceptionView, InfoView } from './GuestServices'
 import RoomTopup from './RoomTopup'
 import { T, sh, Icon, Tile, KIND, Screen, RoomChip, Field, Notice, Foot } from './guestKit'
-import { getRoomMenu, placeRoomOrder, enterRoom, roomStayAgain, addRoomMoney, claimRoomTopupPaid, cancelRoomTopup, stayError } from '../services/stay.service'
+import { getRoomMenu, placeRoomOrder, enterRoom, roomStayAgain, addRoomMoney, claimRoomTopupPaid, cancelRoomTopup, askNewPin, stayError } from '../services/stay.service'
 
 const { INK, MUTE, LINE, ACC } = T
 const naira = (k) => `₦${(Number(k || 0) / 100).toLocaleString('en-NG', { maximumFractionDigits: 2 })}`
@@ -29,21 +30,26 @@ function ServiceTile({ kind, title, hint, onClick }) {
 const hintFor = (s) => (s.pay_to === 'provider' ? 'Agree the price with the driver' : s.price_mode === 'flat' ? naira(s.flat_price_kobo) : s.price_mode === 'per_item' ? `From ${naira(Math.min(...s.items.map((i) => i.price_kobo)))}` : 'Price on request')
 
 const getSession = () => { try { return sessionStorage.getItem('rs_session') || '' } catch { return '' } }
-const keep = (session, surname) => { try { sessionStorage.setItem('rs_session', session); if (surname) sessionStorage.setItem('rs_surname', surname) } catch { /* private mode */ } }
+const keep = (session) => { try { sessionStorage.setItem('rs_session', session) } catch { /* private mode */ } }
 const forget = () => { try { sessionStorage.removeItem('rs_session') } catch { /* private mode */ } }
 
-/** The door: what anyone can see, and where a guest types their surname and phone number. */
-function Gate({ front, onEnter, ended }) {
+/** The door: what anyone can see, where a guest types the six-digit room PIN, "I forgot my PIN", and the menu (no PIN needed to look). */
+function Gate({ front, onEnter, ended, onBrowse, onForgot }) {
   const p = front.property || {}
-  const [surname, setSurname] = useState('')
-  const [phone, setPhone] = useState('')
+  const [pin, setPin] = useState('')
   const [website, setWebsite] = useState('')
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
-  const ready = !busy && surname.trim().length >= 2 && phone.replace(/\D/g, '').length >= 7
+  const [asked, setAsked] = useState('')
+  const digits = pin.replace(/\D/g, '')
+  const ready = !busy && digits.length === 6
   const go = async () => {
     setBusy(true); setErr('')
-    try { await onEnter({ surname: surname.trim(), phone: phone.trim(), website }) } catch (e) { setErr(stayError(e)) } finally { setBusy(false) }
+    try { await onEnter({ pin: digits, website }) } catch (e) { setErr(stayError(e)); setPin('') } finally { setBusy(false) }
+  }
+  const forgot = async () => {
+    setBusy(true); setErr('')
+    try { await onForgot(); setAsked('We told reception. They will check it is you and send a new PIN to the email on your booking.') } catch (e) { setErr(stayError(e)) } finally { setBusy(false) }
   }
   const call = p.phone ? `tel:${String(p.phone).replace(/[^\d+]/g, '')}` : ''
   if (ended) {
@@ -52,7 +58,7 @@ function Gate({ front, onEnter, ended }) {
         <div style={{ padding: '70px 10px 0', textAlign: 'center' }}>
           <span style={{ width: 84, height: 84, borderRadius: '50%', background: T.GOODS, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}><Icon n="check" size={40} color={T.GOOD} w={2.2} /></span>
           <div style={{ fontSize: 28, fontWeight: 800, letterSpacing: '-.02em', marginTop: 22, lineHeight: 1.15 }}>Your session has ended</div>
-          <div style={{ fontSize: 15.5, color: MUTE, marginTop: 10, lineHeight: 1.5 }}>If you are still staying with us, enter your details again below. If your stay is over, thank you for choosing {p.name || 'us'}.</div>
+          <div style={{ fontSize: 15.5, color: MUTE, marginTop: 10, lineHeight: 1.5 }}>If you are still staying with us, enter your room PIN again below. If your stay is over, thank you for choosing {p.name || 'us'}.</div>
         </div>
         <div style={{ display: 'grid', gap: 12, marginTop: 26 }}>
           {p.book_url && <a href={p.book_url} style={sh.primary}>Book your next stay</a>}
@@ -68,24 +74,22 @@ function Gate({ front, onEnter, ended }) {
         <div style={{ width: 64, height: 64, borderRadius: 20, background: INK, color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 28, fontWeight: 800 }}>{String(p.name || 'H').charAt(0).toUpperCase()}</div>
         <div style={{ fontSize: 14, color: MUTE, fontWeight: 600, marginTop: 22 }}>{p.name}</div>
         <div style={{ fontSize: 32, fontWeight: 800, letterSpacing: '-.02em', lineHeight: 1.1, marginTop: 4 }}>Welcome to<br />your room</div>
-        <div style={{ fontSize: 15, color: MUTE, marginTop: 10, lineHeight: 1.45 }}>Confirm it is you to order food, ask for services or check your bill.</div>
+        <div style={{ fontSize: 15, color: MUTE, marginTop: 10, lineHeight: 1.45 }}>Enter your room PIN to see your bill and ask for services. It was in your booking email.</div>
       </div>
       <div style={{ ...sh.card, marginTop: 24, padding: 18 }}>
-        <Field id="rg-sur" label="Surname on the booking" error={!!err}>
-          <input id="rg-sur" style={{ ...sh.input, borderColor: err ? T.BAD : LINE }} autoComplete="family-name" value={surname} onChange={(e) => setSurname(e.target.value)} />
-        </Field>
-        <Field id="rg-ph" label="Phone number on the booking" error={!!err}>
-          <input id="rg-ph" style={{ ...sh.input, borderColor: err ? T.BAD : LINE }} autoComplete="tel" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
-        </Field>
+        <PinBox id="rg-pin" value={pin} onChange={setPin} err={!!err} />
         <input tabIndex={-1} autoComplete="off" aria-hidden="true" style={{ position: 'absolute', left: '-9999px', height: 0, width: 0, opacity: 0 }} value={website} onChange={(e) => setWebsite(e.target.value)} name="website" />
         {err && <Notice kind="err">{err}</Notice>}
+        {asked && <Notice kind="ok">{asked}</Notice>}
         <button type="button" disabled={!ready} style={{ ...sh.primary, opacity: ready ? 1 : 0.45, cursor: ready ? 'pointer' : 'not-allowed' }} onClick={go}>{busy ? 'One moment…' : 'Open my room page'}</button>
+        {!asked && <button type="button" disabled={busy} style={{ ...sh.link, width: '100%', marginTop: 6 }} onClick={forgot}>I forgot my PIN</button>}
       </div>
       <div style={{ display: 'grid', gap: 10, marginTop: 6 }}>
+        {(front.items || []).length > 0 && <button type="button" style={sh.ghost} onClick={onBrowse}><Icon n="food" size={20} /> Browse the food and drinks menu</button>}
         {call && <a href={call} style={{ ...sh.link, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, textDecoration: 'none' }}><Icon n="phone" size={18} color={ACC} /> Call reception for help</a>}
         {p.book_url && <a href={p.book_url} style={{ ...sh.link, textAlign: 'center', textDecoration: 'none', color: MUTE }}>Not staying with us now? Book a stay</a>}
       </div>
-      <Foot>Only guests who are checked in can use this page.</Foot>
+      <Foot>You can look at the menu without a PIN. The PIN is only asked when you add something to your room bill.</Foot>
     </Screen>
   )
 }
@@ -125,7 +129,12 @@ export default function RoomOrderPage({ code, orderToken, requestToken }) {
   if (orderToken) return <Screen><OrderTrack orderToken={orderToken} /></Screen>
   if (fatal) return <Screen><div style={{ ...sh.card, marginTop: 40 }} role="alert">{fatal}</div></Screen>
   if (!front) return <Screen><div style={{ padding: '60px 6px', color: MUTE }}>Loading…</div></Screen>
-  if (!menu) return <Gate front={front} ended={ended} onEnter={async (body) => { const m = await enterRoom(code, body); keep(m.stay.session, body.surname); setEnded(false); setMenu(m) }} />
+  if (!menu && view === 'browse') {
+    // Looking at the menu with no PIN. The PIN is asked only when the guest bills the order to the room; a good one hands back a session, kept for the stay.
+    const open = { property: front.property?.name, items: front.items || [], can_pay_online: front.can_pay_online }
+    return <GuestMenu mode="room" menu={open} onHome={() => { try { window.history.back() } catch { setView('home') } }} onPlace={async (body) => { const r = await placeRoomOrder(code, body); if (r.session) keep(r.session); return r }} />
+  }
+  if (!menu) return <Gate front={front} ended={ended} onBrowse={() => go('browse')} onForgot={() => askNewPin(code)} onEnter={async (body) => { const m = await enterRoom(code, body); keep(m.stay.session); setEnded(false); setMenu(m) }} />
   const ses = menu.stay.session
   const home = () => { if (view === 'home') return; try { window.history.back() } catch { setView('home') } }
   const hasFood = (menu.items || []).length > 0

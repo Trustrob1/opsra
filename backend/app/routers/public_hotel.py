@@ -36,6 +36,7 @@ from app.services import hospitality_roomgate_service as roomgate
 from app.services import hospitality_guest_calls as guestcalls
 from app.services import hospitality_guest_services as guestsvc
 from app.services import hospitality_roomorder_service as roomorder
+from app.services import hospitality_roompin_service as roompin
 from app.services import hospitality_share_service as share
 from app.services import hospitality_service as hosp
 from app.services import plan_gate_service as plan_gate
@@ -180,8 +181,9 @@ class RoomLineIn(_Strict):
 
 class RoomOrderIn(_Strict):
     surname: Optional[str] = Field(None, max_length=60)
-    phone: Optional[str] = Field(None, max_length=25)                                # ROOM-GATE-1: the room QR code needs surname + phone, or a session
+    phone: Optional[str] = Field(None, max_length=25)                                # no longer used: ROOMPIN-1 asks for the room PIN
     session: Optional[str] = Field(None, max_length=200)
+    pin: Optional[str] = Field(None, max_length=12)                                  # ROOMPIN-1
     pay: str = Field(..., pattern="^(room|paystack)$")
     lines: list[RoomLineIn] = Field(..., min_length=1, max_length=20)
     note: Optional[str] = Field(None, max_length=300)
@@ -198,6 +200,7 @@ class GuestRequestIn(_Strict):
     surname: Optional[str] = Field(None, max_length=60)
     phone: Optional[str] = Field(None, max_length=25)
     session: Optional[str] = Field(None, max_length=200)
+    pin: Optional[str] = Field(None, max_length=12)                                  # ROOMPIN-1
     service_id: Optional[str] = Field(None, max_length=60)
     lines: Optional[list[RequestLineIn]] = Field(None, max_length=30)
     option: Optional[str] = Field(None, max_length=30)
@@ -217,7 +220,9 @@ class TableOrderIn(_Strict):
     pay: str = Field(..., pattern="^(table|counter|room)$")
     name: Optional[str] = Field(None, max_length=40)
     room: Optional[str] = Field(None, max_length=20)
-    surname: Optional[str] = Field(None, max_length=60)
+    surname: Optional[str] = Field(None, max_length=60)                              # no longer used: ROOMPIN-1
+    pin: Optional[str] = Field(None, max_length=12)                                  # ROOMPIN-1: the room PIN, or...
+    approval: bool = False                                                           # ...ask the room guest to approve
     lines: list[RoomLineIn] = Field(..., min_length=1, max_length=20)
     note: Optional[str] = Field(None, max_length=300)
     website: Optional[str] = Field(None, max_length=200)      # honeypot
@@ -344,6 +349,7 @@ class ReceptionCallIn(_Strict):
     surname: Optional[str] = Field(None, max_length=60)
     phone: Optional[str] = Field(None, max_length=25)
     session: Optional[str] = Field(None, max_length=200)
+    pin: Optional[str] = Field(None, max_length=12)                                  # ROOMPIN-1
     message: Optional[str] = Field(None, max_length=200)
     website: Optional[str] = Field(None, max_length=200)      # honeypot
 
@@ -387,6 +393,7 @@ def room_order_status(otoken: str, request: Request, response: Response, db=Depe
 
 
 class RoomEnterIn(_Strict):
+    pin: Optional[str] = Field(None, max_length=12)                                  # ROOMPIN-1
     surname: Optional[str] = Field(None, max_length=60)
     phone: Optional[str] = Field(None, max_length=25)
     session: Optional[str] = Field(None, max_length=200)
@@ -413,16 +420,55 @@ def _gate_limited(request: Request, token: str, bucket: str):
 
 @router.post("/public/room/{token}/enter")
 def room_enter(token: str, body: RoomEnterIn, request: Request, response: Response, db=Depends(get_supabase)):
-    """ROOM-GATE-1: surname AND phone number of a checked-in booking, or a still-valid session, opens the room page."""
+    """ROOMPIN-1: the room PIN of the checked-in booking, or a still-valid session, opens the room page."""
     if body.website:
-        return _fail(hosp.HospError("NOT_VERIFIED", "We couldn't match those details to a guest staying in this room.", 403, "surname"))
-    if body.session and not body.surname:
+        return _fail(hosp.HospError("NOT_VERIFIED", "That PIN is not right.", 403, "pin"))
+    if body.session and not body.pin:
         if (r := _limit(request, "rer", 60, 60)):                 # reopening with a session guesses nothing
             return r
     elif (r := _gate_limited(request, token, "re")):
         return r
     try:
         return _done(roomgate.enter(db, token, body.model_dump()), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/public/room/{token}/pin-request")
+def room_pin_request(token: str, request: Request, response: Response, db=Depends(get_supabase)):
+    """ROOMPIN-1: "I forgot my PIN". Reception is told; it answers the same whoever asks."""
+    if (r := _limit(request, "rpq", 6, 600)):
+        return r
+    if wc.rate_limited(f"roompinreq:{token[:24]}", 3, 600):
+        return _fail(hosp.HospError("RATE_LIMITED", "Please ask reception for help.", 429))
+    try:
+        unit, org_id, _prop = roomorder._room(db, token)
+        return _done(roompin.ask_for_new(db, org_id, unit), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+class ApprovalIn(_Strict):
+    approve: bool
+
+
+@router.get("/public/room/approve/{atoken}")
+def room_approval_view(atoken: str, request: Request, response: Response, db=Depends(get_supabase)):
+    """ROOMPIN-1: the room guest sees what a visitor wants to charge to their room."""
+    if (r := _limit(request, "rav", 60, 60)):
+        return r
+    try:
+        return _done(roomorder.approval_view(db, atoken), response)
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/public/room/approve/{atoken}")
+def room_approval_decide(atoken: str, body: ApprovalIn, request: Request, response: Response, db=Depends(get_supabase)):
+    if (r := _limit(request, "rad", 20, 60)):
+        return r
+    try:
+        return _done(roomorder.approval_decide(db, atoken, body.approve), response)
     except hosp.HospError as e:
         return _fail(e)
 
@@ -474,7 +520,7 @@ def room_menu(token: str, request: Request, response: Response, db=Depends(get_s
     if (r := _limit(request, "rm", 60, 60)):
         return r
     try:
-        return _done(roomgate.front(db, token), response)                   # ROOM-GATE-1: no menu until the guest has entered
+        return _done(roomgate.front(db, token), response)                   # ROOMPIN-1: the hotel and the menu; nothing about the guest until the room PIN
     except hosp.HospError as e:
         return _fail(e)
 

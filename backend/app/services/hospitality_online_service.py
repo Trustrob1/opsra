@@ -717,7 +717,19 @@ def _group_confirmation(db, org_id: str, rooms: list, p: dict) -> None:
         lines = [f"Hello {_first(lead.get('guest_name'))}, your booking at {prop.get('name')} is confirmed: {len(rooms)} rooms, {_nice(lead['check_in'])} to {_nice(lead['check_out'])}.", ""]
         lines += [f"{i}. {types.get(x.get('unit_type_id'), 'Room')}{f' (room {no})' if (no := rs.unit_number(db, org_id, x)) else ''} for {x.get('guest_name')}" for i, x in enumerate(rooms, start=1)]
         lines += ["", f"Paid: {folio._money(_int(p['amount_kobo']))}.", "When each guest checks in, we email them a link for food and drinks, other services and calling reception (if their email is on the booking).", f"See every room, share each guest's link or change your booking here: {link}" if link else ""]
-        _email(lead.get("guest_email"), prop.get("name"), f"Your booking at {prop.get('name')} is confirmed", [x for x in lines if x is not None])
+        from app.services import hospitality_roompin_service as roompin      # ROOMPIN-1: one PIN for each room, in the booker's email
+        made = []
+        for x in rooms:
+            pin = roompin.for_booking_email(db, org_id, x, email=lead.get("guest_email"))
+            if pin:
+                made.append((x, pin))
+        if made:
+            lines += ["", "ROOM PINS (give each guest their own):"] + [f"Room {rs.unit_number(db, org_id, x) or '?'}: {roompin.spaced(pin)}" for x, pin in made]
+            lines += ["A PIN puts food and drinks on that room's bill, and works once the guest has checked in. Keep it to yourselves. Lost one? Ask reception for a new one."]
+        sent = _email(lead.get("guest_email"), prop.get("name"), f"Your booking at {prop.get('name')} is confirmed", [x for x in lines if x is not None])
+        if made and not sent:
+            for x, _pin in made:
+                roompin.undo_booking_email(db, org_id, x)
         ref = str(lead.get("group_id") or lead["id"])[:8].upper()
         text = f"Hello {_first(lead.get('guest_name'))}, your booking at {prop.get('name')} is confirmed. {len(rooms)} rooms, {_nice(lead['check_in'])} to {_nice(lead['check_out'])}. Reference {ref}. We look forward to hosting you."
         _whatsapp(db, org_id, lead.get("guest_phone"), text, CONFIRM_TEMPLATE,
@@ -769,7 +781,11 @@ def _confirmation_email(db, org_id: str, r: dict) -> None:
     try:
         text = folio.confirmation_text(db, org_id, r["id"])["text"]
         prop = rs._property(db, org_id, r["property_id"])
-        _email(r.get("guest_email"), prop.get("name"), f"Your booking at {prop.get('name')} is confirmed", text.split("\n") + ["", "When you check in, we will email you a link for food and drinks, other services and calling reception.", "You can see or cancel your booking from the link on the page you paid on."])
+        from app.services import hospitality_roompin_service as roompin      # ROOMPIN-1: the room PIN goes in the confirmation email
+        pin = roompin.for_booking_email(db, org_id, r)
+        sent = _email(r.get("guest_email"), prop.get("name"), f"Your booking at {prop.get('name')} is confirmed", text.split("\n") + (roompin.pin_lines(pin) if pin else []) + ["", "When you check in, we will email you a link for food and drinks, other services and calling reception.", "You can see or cancel your booking from the link on the page you paid on."])
+        if pin and not sent:
+            roompin.undo_booking_email(db, org_id, r)
     except Exception:
         logger.warning("online booking: confirmation email failed", exc_info=True)
 

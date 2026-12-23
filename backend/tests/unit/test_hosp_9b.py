@@ -29,7 +29,7 @@ def stay(env, taken, receipts, monkeypatch):
 
 
 def ask(db, tok, **kw):
-    return gs.place(db, tok, {"surname": "Eze", "phone": "08031234567", **kw})
+    return gs.place(db, tok, {"pin": "123456", **kw})
 
 
 # ---------------------------------------------------------------- the manager's list
@@ -61,7 +61,7 @@ def test_laundry_is_priced_by_the_server_and_the_guest_must_be_the_guest(stay):
     db, prop, guest, tok = stay
     svc = gs.create_service(db, ORG, prop["id"], LAUNDRY)
     lines = [{"name": "Shirt", "quantity": 3}, {"name": "Suit", "quantity": 1}]
-    for bad in ({"surname": "Obi"}, {"surname": ""}):
+    for bad in ({"pin": "000000"}, {"pin": ""}):
         with pytest.raises(hosp.HospError) as e:
             gs.place(db, tok, {"kind": "service", "service_id": svc["id"], "lines": lines, "option": "Iron only", **bad})
         assert e.value.status == 403
@@ -155,7 +155,7 @@ def test_a_problem_report_lands_on_the_housekeeping_problems_list_and_cannot_flo
     with pytest.raises(hosp.HospError):
         ask(db, tok, kind="problem", category="ghosts")
     with pytest.raises(hosp.HospError) as e:
-        gs.place(db, tok, {"surname": "Obi", "kind": "problem", "category": "ac"})
+        gs.place(db, tok, {"pin": "000000", "kind": "problem", "category": "ac"})
     assert e.value.status == 403
     assert ask(db, tok, kind="problem", category="ac", note="It drips")["reported"] is True
     issues = db.t["hk_issues"]

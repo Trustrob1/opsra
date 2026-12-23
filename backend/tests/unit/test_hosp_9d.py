@@ -30,7 +30,7 @@ def test_the_counts_follow_a_table_order_from_the_qr_to_the_kitchen_and_the_bar(
     ro.place_table(db, ttok, {"pay": "table", "lines": lines([(suya, 1), (beer, 1)])})
     gc.call_waiter(db, ttok, {})
     gc.call_waiter(db, ttok, {"kind": "bill"})
-    gc.call_reception(db, rtok, {"surname": "Eze", "phone": "08031234567"})
+    gc.call_reception(db, rtok, {"pin": "123456"})
     p = zero(db, prop)
     assert (p["guest_orders"], p["table_calls"], p["reception_calls"], p["kitchen"], p["bar"]) == (1, 2, 1, 0, 0)    # nothing is in the kitchen until staff confirm
     ro.confirm(db, ORG, USER, ro.waiting(db, ORG, prop["id"])[0]["id"])
@@ -50,7 +50,7 @@ def test_the_counts_follow_a_table_order_from_the_qr_to_the_kitchen_and_the_bar(
 def test_a_person_only_gets_the_counts_they_can_act_on(venue):
     db, prop, guest, unit_no, rtok, ttok, soup, suya, beer, t4 = venue
     ro.place_table(db, ttok, {"pay": "table", "lines": lines([(suya, 1)])})
-    gc.call_reception(db, rtok, {"surname": "Eze", "phone": "08031234567"})
+    gc.call_reception(db, rtok, {"pin": "123456"})
     p = act.pending(db, ORG, prop["id"], orders_on=False, kitchen_on=True, desk_on=False, hk_on=False)
     assert p["guest_orders"] == 0 and p["reception_calls"] == 0
     p = act.pending(db, ORG, prop["id"], orders_on=True, kitchen_on=False, desk_on=True, hk_on=False)

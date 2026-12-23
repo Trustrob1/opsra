@@ -105,7 +105,7 @@ def call_waiter(db, token: str, body: dict) -> dict:
 
 def call_reception(db, token: str, body: dict) -> dict:
     unit, org_id, prop = ro._room(db, token)
-    res = ro._stay(db, org_id, unit, body.get("surname"), body.get("phone"), body.get("session"), strict=True)
+    res = ro._stay(db, org_id, unit, session=body.get("session"), strict=True, pin=body.get("pin"))
     if len(_open_calls(db, org_id, unit_id=unit["id"])) >= MAX_OPEN_ROOM:
         return {"called": True, "already": True}
     msg = hosp._text(body.get("message"), "message", 200)

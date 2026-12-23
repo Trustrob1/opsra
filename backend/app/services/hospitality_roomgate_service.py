@@ -31,7 +31,8 @@ def _outside(db, org_id: str, prop: dict) -> dict:
 
 def front(db, token: str) -> dict:
     unit, org_id, prop = ro._room(db, token)
-    return {"gate": True, "property": _outside(db, org_id, prop)}
+    m = ro.menu(db, token)                                    # ROOMPIN-1: the food menu is open to anyone who scans; the PIN is asked when paying
+    return {"gate": True, "property": _outside(db, org_id, prop), "items": m["items"], "can_pay_online": m["can_pay_online"]}
 
 
 def _stay_view(db, org_id: str, unit: dict, r: dict) -> dict:
@@ -44,15 +45,15 @@ def _stay_view(db, org_id: str, unit: dict, r: dict) -> dict:
 
 
 def enter(db, token: str, body: dict) -> dict:
-    """Surname AND phone (or a still-valid session) -> the room page for the guest staying here."""
+    """The room PIN (or a still-valid session) -> the room page for the guest staying here."""
     unit, org_id, prop = ro._room(db, token)
-    r = ro._stay(db, org_id, unit, body.get("surname"), body.get("phone"), body.get("session"), strict=True)
+    r = ro._stay(db, org_id, unit, session=body.get("session"), strict=True, pin=body.get("pin"))
     return {**guestsvc.menu(db, token), "stay": _stay_view(db, org_id, unit, r)}
 
 
 def _guest(db, token: str, session: Any) -> tuple:
     unit, org_id, prop = ro._room(db, token)
-    r = ro._stay(db, org_id, unit, None, None, session, strict=True)
+    r = ro._stay(db, org_id, unit, session=session, strict=True)
     st = {**hosp.SETTING_DEFAULTS, **hosp.ensure_settings(db, org_id, r["property_id"])}
     return unit, org_id, r, st
 
@@ -108,7 +109,7 @@ def send_at_checkin_why(db, org_id: str, r: dict) -> str:
             f"Hello {first}, welcome. You are in room {unit.get('number')}.",
             "Use this link for food and drinks, laundry and other services, to call reception, and to add spending money to your stay:",
             link,
-            "It asks for your surname and the phone number on your booking, and it stops working for you when you check out."])
+            "To put an order on your room bill it asks for your room PIN (we emailed it when you booked), and the page stops working for you when you check out."])
         if sent:
             rs._event(db, org_id, r["id"], "room_link_sent", None, {"channel": "email"})
         return "sent" if sent else "failed"

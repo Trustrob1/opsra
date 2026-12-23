@@ -51,6 +51,12 @@ export const getRoomOptions    = (rid, params = {}) => api.get(`/api/v1/hospital
 export const changeDates       = (rid, body) => api.post(`/api/v1/hospitality/reservations/${rid}/dates`, body).then(d)
 export const cancelReservation = (rid, reason) => api.post(`/api/v1/hospitality/reservations/${rid}/cancel`, { reason }).then(d)
 export const markNoShow        = (rid, reason) => api.post(`/api/v1/hospitality/reservations/${rid}/no-show`, { reason }).then(d)
+// ROOMPIN-1: the room PIN. Reception never reads it: 'email' sends it to the booking's email, 'show' returns it once for the screen and the printed slip.
+export const issueRoomPin      = (rid, mode) => api.post(`/api/v1/hospitality/reservations/${rid}/room-pin`, { mode }).then(d)
+export const unlockRoomPin     = (rid) => api.post(`/api/v1/hospitality/reservations/${rid}/room-pin/unlock`).then(d)
+export const getPinRequests    = () => api.get('/api/v1/hospitality/room-pin-requests').then(d)
+export const approvePinRequest = (id, mode, checks) => api.post(`/api/v1/hospitality/room-pin-requests/${id}/approve`, { mode, checks }).then(d)
+export const declinePinRequest = (id) => api.post(`/api/v1/hospitality/room-pin-requests/${id}/decline`).then(d)
 export const checkInGuest      = (rid, body = {}) => api.post(`/api/v1/hospitality/reservations/${rid}/check-in`, body).then(d)
 export const checkOutGuest     = (rid, override_reason) => api.post(`/api/v1/hospitality/reservations/${rid}/check-out`, override_reason ? { override_reason } : {}).then(d)
 export const getBlocks         = (id) => api.get(`${P(id)}/blocks`).then(d)
