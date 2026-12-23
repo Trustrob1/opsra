@@ -5,6 +5,7 @@
  *   1 Dates  2 Rooms needed (one or several)  3 Choose rooms (type, then the actual room number)  4 Guests
  *   5 Payment (who pays, discount, deposit)  6 Review and save
  */
+import IdTypeSelect from './IdTypeSelect'
 import Loading from '../../components/Loading'
 import { useState } from 'react'
 import { Plus, BedDouble, BedSingle, Sparkles, Check, X } from 'lucide-react'
@@ -472,7 +473,7 @@ export function StepReview({ b }) {
           <h3 style={{ ...sec, fontSize: 16 }}>ID details for check-in (if required)</h3>
           <div style={grid}>
             <div><label style={lab} htmlFor="gs-it">ID type</label>
-              <input id="gs-it" style={inp} maxLength={40} placeholder="Passport, NIN, driver’s licence…" value={g.id_type} onChange={(e) => b.setG('id_type', e.target.value)} /></div>
+              <IdTypeSelect id="gs-it" style={inp} value={g.id_type} onChange={(v) => b.setG('id_type', v)} /></div>
             <div><label style={lab} htmlFor="gs-in">ID number</label>
               <input id="gs-in" style={{ ...inp, ...(b.field === 'id_number' ? bad : {}) }} maxLength={60} value={g.id_number} onChange={(e) => b.setG('id_number', e.target.value)} /></div>
           </div>

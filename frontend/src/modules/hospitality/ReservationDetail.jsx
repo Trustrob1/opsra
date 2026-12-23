@@ -5,6 +5,7 @@
  * LEDGER-4: it fills the whole screen. A fixed header carries the main actions and a More menu; the money is across the top, the
  * statement beside the guest, stay and history cards. Phones: the main buttons sit at the bottom. Forms open in a box on top.
  */
+import IdTypeSelect from './IdTypeSelect'
 import Loading from '../../components/Loading'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { roomLinkNote, roomPinNote } from './bookingsLogic'
@@ -122,7 +123,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
                   : <div role="status" style={{ background: '#DDF3E6', color: '#136B3A', borderRadius: 8, padding: '8px 12px', marginBottom: 10, fontSize: 14, fontWeight: 600 }}>Paid in full.</div>)}
                 <p style={{ margin: '0 0 10px', color: ds.gray, fontSize: 14 }}>If your settings ask for the guest’s ID, enter it here.</p>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
-                  <div><label style={lab} htmlFor="ci-t">ID type</label><input id="ci-t" style={inp} maxLength={40} value={form.id_type} onChange={(e) => set('id_type', e.target.value)} /></div>
+                  <div><label style={lab} htmlFor="ci-t">ID type</label><IdTypeSelect id="ci-t" style={inp} value={form.id_type} onChange={(v) => set('id_type', v)} /></div>
                   <div><label style={lab} htmlFor="ci-n">ID number</label><input id="ci-n" style={{ ...inp, ...(field === 'id_number' ? { borderColor: '#C53030' } : {}) }} maxLength={60} value={form.id_number} onChange={(e) => set('id_number', e.target.value)} /></div>
                 </div>
                 {needOverride && (

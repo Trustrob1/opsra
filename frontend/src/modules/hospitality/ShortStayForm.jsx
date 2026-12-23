@@ -3,6 +3,7 @@
  * SHORT-STAY-2 — New booking › Short stay: plan, when, a vacant room, the guest (all optional) and payment, on one screen.
  * The server says which rooms are vacant for the whole time and why the others are not offered.
  */
+import IdTypeSelect from './IdTypeSelect'
 import { useCallback, useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -140,7 +141,7 @@ export default function ShortStayForm({ property, plans, settings, onBooked }) {
             <div><label style={lab} htmlFor="sf-n">Name (optional)</label><input id="sf-n" style={inp} maxLength={120} value={guest.guest_name} onChange={(e) => setGuest({ ...guest, guest_name: e.target.value })} /></div>
             <div><label style={lab} htmlFor="sf-p">Phone (optional)</label><input id="sf-p" style={inp} maxLength={40} inputMode="tel" value={guest.guest_phone} onChange={(e) => setGuest({ ...guest, guest_phone: e.target.value })} /></div>
             {settings.ss_require_id && <>
-              <div><label style={lab} htmlFor="sf-it">ID type</label><input id="sf-it" style={inp} maxLength={40} value={guest.id_type} onChange={(e) => setGuest({ ...guest, id_type: e.target.value })} /></div>
+              <div><label style={lab} htmlFor="sf-it">ID type</label><IdTypeSelect id="sf-it" style={inp} value={guest.id_type} onChange={(v) => setGuest({ ...guest, id_type: v })} /></div>
               <div><label style={lab} htmlFor="sf-in">ID number</label><input id="sf-in" style={inp} maxLength={60} value={guest.id_number} onChange={(e) => setGuest({ ...guest, id_number: e.target.value })} /></div>
             </>}
           </div>
