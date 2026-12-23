@@ -15,12 +15,36 @@ import WhyDisabled from '../../shared/WhyDisabled'   // HINT-1
 
 const h = { margin: '0 0 12px', fontSize: 16, color: ds.dark }
 
-function LocationRow({ loc, regions, onSaved, onError }) {
+// LOC-ROLE-1: what a place is for, for hotels, shortlets and restaurants (a label; approval is the tick beside it)
+const ROLE_CHOICES = [
+  ['store', 'Main store room'], ['kitchen', 'Kitchen'], ['bar', 'Bar'], ['housekeeping', 'Housekeeping / linen room'],
+  ['laundry', 'Laundry'], ['frontdesk', 'Front desk / mini-bar'], ['maintenance', 'Maintenance'], ['other', 'Other'],
+]
+
+function RoleFields({ idp, role, onRole, approval, onApproval }) {
+  return (
+    <>
+      <div><label style={lab} htmlFor={`${idp}-role`}>What is it for?</label>
+        <select id={`${idp}-role`} style={inp} value={role} onChange={(e) => onRole(e.target.value)}>
+          <option value="">Choose…</option>
+          {ROLE_CHOICES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select></div>
+      <label htmlFor={`${idp}-ok`} style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 42, fontSize: 13.5, color: ds.dark, cursor: 'pointer' }}>
+        <input id={`${idp}-ok`} type="checkbox" checked={approval} onChange={(e) => onApproval(e.target.checked)} style={{ width: 18, height: 18 }} />
+        Owner must approve before stock leaves here
+      </label>
+    </>)
+}
+
+function LocationRow({ loc, regions, hospitality, onSaved, onError }) {
   const [name, setName] = useState(loc.name)
   const [region, setRegion] = useState(loc.region || '')
   const [kind, setKind] = useState(loc.kind || 'showroom')   // STOCK-4
+  const [role, setRole] = useState(loc.role || '')   // LOC-ROLE-1
+  const [approval, setApproval] = useState(!!loc.needs_approval)
   const [busy, setBusy] = useState(false)
-  const changed = name.trim() !== loc.name || (region || null) !== (loc.region || null) || kind !== (loc.kind || 'showroom')
+  const changed = name.trim() !== loc.name || (region || null) !== (loc.region || null)
+    || (hospitality ? (role || null) !== (loc.role || null) || approval !== !!loc.needs_approval : kind !== (loc.kind || 'showroom'))
   const run = async (body) => {
     setBusy(true); onError('')
     try { await updateLocation(loc.id, body); onSaved() } catch (e) { onError(stockError(e, 'Could not save the location.')) } finally { setBusy(false) }
@@ -36,13 +60,16 @@ function LocationRow({ loc, regions, onSaved, onError }) {
             {regions.map((r) => <option key={r} value={r}>{r}</option>)}
           </select></div>
       )}
-      <div><label style={lab} htmlFor={`loc-k-${loc.id}`}>Type</label>
-        <select id={`loc-k-${loc.id}`} style={inp} value={kind} onChange={(e) => setKind(e.target.value)}>
-          <option value="warehouse">Warehouse</option>
-          <option value="showroom">Showroom / store</option>
-        </select></div>
+      {hospitality
+        ? <RoleFields idp={`loc-${loc.id}`} role={role} onRole={setRole} approval={approval} onApproval={setApproval} />
+        : (
+          <div><label style={lab} htmlFor={`loc-k-${loc.id}`}>Type</label>
+            <select id={`loc-k-${loc.id}`} style={inp} value={kind} onChange={(e) => setKind(e.target.value)}>
+              <option value="warehouse">Warehouse</option>
+              <option value="showroom">Showroom / store</option>
+            </select></div>)}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        {changed && <button type="button" style={disabled(btnP, busy || !name.trim())} disabled={busy || !name.trim()} onClick={() => run({ name: name.trim(), region: region || null, kind })}>Save</button>}
+        {changed && <button type="button" style={disabled(btnP, busy || !name.trim())} disabled={busy || !name.trim()} onClick={() => run(hospitality ? { name: name.trim(), region: region || null, role: role || null, needs_approval: approval } : { name: name.trim(), region: region || null, kind })}>Save</button>}
         {loc.is_default
           ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: ds.tealDark, fontWeight: 600, fontSize: 13.5, minHeight: 42 }}><Star size={15} />Main location</span>
           : loc.is_active && <button type="button" style={btnG} disabled={busy} onClick={() => run({ is_default: true })}>Make main</button>}
@@ -56,17 +83,19 @@ function LocationRow({ loc, regions, onSaved, onError }) {
 
 export default function InventorySettings({ onChanged }) {
   const [settings, setSettings] = useState(null)
-  const [locs, setLocs] = useState({ locations: [], regions: [] })
+  const [locs, setLocs] = useState({ locations: [], regions: [], hospitality: false })
   const [reorder, setReorder] = useState('')
   const [confirm, setConfirm] = useState(false)
   const [newName, setNewName] = useState('')
   const [newRegion, setNewRegion] = useState('')
   const [newKind, setNewKind] = useState('showroom')   // STOCK-4
+  const [newRole, setNewRole] = useState('')             // LOC-ROLE-1
+  const [newApproval, setNewApproval] = useState(null)   // null = follow the role (a store room asks, the rest do not)
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
   const [msg, setMsg] = useState('')
 
-  const loadLocs = useCallback(() => getLocations().then((r) => setLocs({ locations: r?.locations || [], regions: r?.regions || [] })).catch(() => {}), [])
+  const loadLocs = useCallback(() => getLocations().then((r) => setLocs({ locations: r?.locations || [], regions: r?.regions || [], hospitality: !!r?.hospitality })).catch(() => {}), [])
   useEffect(() => {
     getStockSettings().then((s) => { setSettings(s); setReorder(String(s.default_reorder_level ?? 5)) })
       .catch((e) => setErr(stockError(e, 'Could not load the settings. Please refresh.')))
@@ -85,8 +114,10 @@ export default function InventorySettings({ onChanged }) {
   const addLocation = async () => {
     setBusy('loc'); setErr(''); setMsg('')
     try {
-      await createLocation({ name: newName.trim(), region: newRegion || null, kind: newKind })
-      setNewName(''); setNewRegion(''); setNewKind('showroom'); loadLocs(); onChanged?.()
+      await createLocation(locs.hospitality
+        ? { name: newName.trim(), region: newRegion || null, role: newRole || null, needs_approval: newApproval ?? newRole === 'store' }
+        : { name: newName.trim(), region: newRegion || null, kind: newKind })
+      setNewName(''); setNewRegion(''); setNewKind('showroom'); setNewRole(''); setNewApproval(null); loadLocs(); onChanged?.()
     } catch (e) { setErr(stockError(e, 'Could not add the location.')) } finally { setBusy('') }
   }
 
@@ -181,14 +212,17 @@ export default function InventorySettings({ onChanged }) {
 
       <section style={card}>
         <h3 style={{ ...h, display: 'flex', alignItems: 'center', gap: 8 }}><MapPin size={17} color={ds.teal} />Locations</h3>
-        <p style={{ color: ds.gray, fontSize: 13.5, margin: '0 0 4px' }}>Stores or warehouses where you keep stock. The main location is used for the starting numbers. A location can be turned off once it has no stock. Stock leaving a warehouse, moved to another location or delivered to a customer, needs the business owner's approval first.</p>
+        <p style={{ color: ds.gray, fontSize: 13.5, margin: '0 0 4px' }}>
+          {locs.hospitality
+            ? "Places where you keep stock, like your store room, kitchen, bar and linen room. Say what each place is for and the kitchen, bar and housekeeping settings fill in by themselves. The main location is used for the starting numbers. A place can be turned off once it has no stock. Where the owner-approval tick is on, stock leaving that place needs the business owner's approval first."
+            : "Stores or warehouses where you keep stock. The main location is used for the starting numbers. A location can be turned off once it has no stock. Stock leaving a warehouse, moved to another location or delivered to a customer, needs the business owner's approval first."}</p>
         {locs.locations.map((l) => (
-          <LocationRow key={`${l.id}-${l.name}-${l.region}-${l.kind}-${l.is_default}-${l.is_active}`} loc={l} regions={locs.regions}
+          <LocationRow key={`${l.id}-${l.name}-${l.region}-${l.kind}-${l.role}-${l.is_default}-${l.is_active}`} loc={l} regions={locs.regions} hospitality={locs.hospitality}
             onSaved={() => { loadLocs(); onChanged?.() }} onError={setErr} />
         ))}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10, alignItems: 'end', paddingTop: 12, borderTop: `1px solid ${ds.border}` }}>
           <div><label style={lab} htmlFor="loc-new">New location</label>
-            <input id="loc-new" style={inp} maxLength={100} placeholder="e.g. Lekki showroom" value={newName} onChange={(e) => setNewName(e.target.value)} /></div>
+            <input id="loc-new" style={inp} maxLength={100} placeholder={locs.hospitality ? 'e.g. Kitchen, Bar, Linen room' : 'e.g. Lekki showroom'} value={newName} onChange={(e) => setNewName(e.target.value)} /></div>
           {locs.regions.length > 0 && (
             <div><label style={lab} htmlFor="loc-new-r">Region</label>
               <select id="loc-new-r" style={inp} value={newRegion} onChange={(e) => setNewRegion(e.target.value)}>
@@ -196,11 +230,14 @@ export default function InventorySettings({ onChanged }) {
                 {locs.regions.map((r) => <option key={r} value={r}>{r}</option>)}
               </select></div>
           )}
-          <div><label style={lab} htmlFor="loc-new-k">Type</label>
-            <select id="loc-new-k" style={inp} value={newKind} onChange={(e) => setNewKind(e.target.value)}>
-              <option value="warehouse">Warehouse</option>
-              <option value="showroom">Showroom / store</option>
-            </select></div>
+          {locs.hospitality
+            ? <RoleFields idp="loc-new" role={newRole} onRole={setNewRole} approval={newApproval ?? newRole === 'store'} onApproval={setNewApproval} />
+            : (
+              <div><label style={lab} htmlFor="loc-new-k">Type</label>
+                <select id="loc-new-k" style={inp} value={newKind} onChange={(e) => setNewKind(e.target.value)}>
+                  <option value="warehouse">Warehouse</option>
+                  <option value="showroom">Showroom / store</option>
+                </select></div>)}
           <div><button type="button" style={disabled(btnP, !!busy || !newName.trim())} disabled={!!busy || !newName.trim()} onClick={addLocation}>Add location</button></div>
         </div>
       </section>

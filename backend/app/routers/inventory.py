@@ -114,7 +114,9 @@ class LocationIn(_Strict):
     name: str = Field(..., min_length=1, max_length=100)
     region: Optional[str] = Field(None, max_length=255)
     is_default: bool = False
-    kind: Literal["warehouse", "showroom"] = "showroom"   # STOCK-4
+    kind: Optional[Literal["warehouse", "showroom"]] = None   # STOCK-4
+    role: Optional[Literal["store", "kitchen", "bar", "housekeeping", "laundry", "frontdesk", "maintenance", "other"]] = None   # LOC-ROLE-1
+    needs_approval: Optional[bool] = None   # LOC-ROLE-1: owner must approve before stock leaves here
 
 
 class LocationPatch(_Strict):
@@ -123,6 +125,8 @@ class LocationPatch(_Strict):
     is_default: Optional[bool] = None
     is_active: Optional[bool] = None
     kind: Optional[Literal["warehouse", "showroom"]] = None   # STOCK-4
+    role: Optional[Literal["store", "kitchen", "bar", "housekeeping", "laundry", "frontdesk", "maintenance", "other"]] = None   # LOC-ROLE-1
+    needs_approval: Optional[bool] = None
 
 
 class ReceiveLine(_Strict):
@@ -469,7 +473,8 @@ async def get_attention(org: dict = Depends(get_current_org), db=Depends(get_sup
 @router.get("/inventory/locations")
 async def get_locations(org: dict = Depends(get_current_org), db=Depends(get_supabase)):
     return ok(data={"locations": stock.list_locations(db, _org_id(org)), "regions": sales.regions(db, _org_id(org)),
-                    "enabled": stock.stock_on(db, _org_id(org))})   # STOCK-2: the invoice editor reads enabled
+                    "enabled": stock.stock_on(db, _org_id(org)),
+                    "hospitality": _has_hospitality(db, _org_id(org))})   # LOC-ROLE-1: hotels get the department types   # STOCK-2: the invoice editor reads enabled
 
 
 @router.get("/inventory/held")
@@ -541,10 +546,30 @@ async def get_availability(location_id: UUID, product_ids: str = Query(..., max_
                     "products": inv_stock.availability(db, _org_id(org), str(location_id), ids)})
 
 
+def _has_hospitality(db, org_id: str) -> bool:
+    try:
+        from app.services import hospitality_service as hosp
+        return bool(hosp.list_properties(db, org_id))
+    except Exception:
+        return False
+
+
+def _autopick(db, org_id: str, loc: dict) -> None:
+    """LOC-ROLE-1: a kitchen, bar, housekeeping or store place fills the matching hospitality setting when it is empty."""
+    try:
+        from app.services import hospitality_service as hosp
+        hosp.autopick_places(db, org_id, loc)
+    except Exception:   # never block saving a location
+        import logging
+        logging.getLogger(__name__).exception("location auto-pick failed")
+
+
 @router.post("/inventory/locations")
 async def post_location(body: LocationIn, org: dict = Depends(_manager), db=Depends(get_supabase)):
     try:
-        return ok(data=stock.create_location(db, _org_id(org), body.model_dump()))
+        made = stock.create_location(db, _org_id(org), body.model_dump())
+        _autopick(db, _org_id(org), made)
+        return ok(data=made)
     except stock.StockError as e:
         return _fail(e)
 
@@ -552,7 +577,9 @@ async def post_location(body: LocationIn, org: dict = Depends(_manager), db=Depe
 @router.patch("/inventory/locations/{location_id}")
 async def patch_location(location_id: UUID, body: LocationPatch, org: dict = Depends(_manager), db=Depends(get_supabase)):
     try:
-        return ok(data=stock.update_location(db, _org_id(org), str(location_id), body.model_dump(exclude_unset=True)))
+        saved = stock.update_location(db, _org_id(org), str(location_id), body.model_dump(exclude_unset=True))
+        _autopick(db, _org_id(org), saved)
+        return ok(data=saved)
     except stock.StockError as e:
         return _fail(e)
 

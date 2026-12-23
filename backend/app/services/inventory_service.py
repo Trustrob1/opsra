@@ -330,6 +330,8 @@ def list_locations(db, org_id: str, include_inactive: bool = True) -> list:
         q = q.eq("is_active", True)
     rows = _rows(q.execute())
     rows.sort(key=lambda r: (not r.get("is_active"), not r.get("is_default"), str(r.get("name") or "").lower()))
+    for r in rows:
+        r["needs_approval"] = (r.get("kind") or "showroom") == "warehouse"   # LOC-ROLE-1
     return rows
 
 
@@ -340,6 +342,26 @@ def _default_location(db, org_id: str) -> Optional[dict]:
 
 
 LOCATION_KINDS = ("warehouse", "showroom")   # STOCK-4: stock leaving a warehouse needs the owner's approval
+# LOC-ROLE-1: what a place is for (a label for hotels, shortlets and restaurants). Approval stays on "kind".
+LOCATION_ROLES = ("store", "kitchen", "bar", "housekeeping", "laundry", "frontdesk", "maintenance", "other")
+
+
+def clean_role(value: Any) -> Optional[str]:
+    v = str(value or "").strip().lower()
+    if not v:
+        return None
+    if v not in LOCATION_ROLES:
+        raise StockError("VALIDATION_ERROR", "Choose what this place is for from the list.", 422, "role")
+    return v
+
+
+def _kind_from(body: dict, role: Optional[str]) -> str:
+    """A tick 'owner must approve' wins; else an explicit kind; else a store room needs approval, anything else does not."""
+    if body.get("needs_approval") is not None:
+        return "warehouse" if body["needs_approval"] else "showroom"
+    if body.get("kind") is not None:
+        return clean_kind(body["kind"])
+    return "warehouse" if role == "store" else "showroom"
 
 
 def clean_kind(value: Any) -> str:
@@ -378,8 +400,10 @@ def create_location(db, org_id: str, body: dict) -> dict:
                                                           for r in list_locations(db, org_id))
     if make_default:
         _unset_default(db, org_id)
+    role = clean_role(body.get("role"))   # LOC-ROLE-1
     row = {"org_id": org_id, "name": name, "region": region, "is_default": make_default, "is_active": True,
-           "kind": clean_kind(body.get("kind")),   # STOCK-4
+           "kind": _kind_from(body, role),   # STOCK-4
+           "role": role,
            "created_at": _now(), "updated_at": _now()}
     return _rows(db.table("stock_locations").insert(row).execute())[0]
 
@@ -399,8 +423,10 @@ def update_location(db, org_id: str, location_id: Any, body: dict) -> dict:
         patch["name"] = _clean_name(db, org_id, body["name"], skip_id=loc["id"])
     if "region" in body:
         patch["region"] = sales.clean_region(db, org_id, body.get("region"))
-    if body.get("kind") is not None:   # STOCK-4: warehouse or showroom
-        patch["kind"] = clean_kind(body.get("kind"))
+    if body.get("kind") is not None or body.get("needs_approval") is not None:   # STOCK-4: warehouse or showroom
+        patch["kind"] = _kind_from(body, None)
+    if "role" in body:   # LOC-ROLE-1
+        patch["role"] = clean_role(body.get("role"))
     if body.get("is_active") is False and loc.get("is_active"):
         if loc.get("is_default"):
             raise StockError("VALIDATION_ERROR", "Make another location the main one before turning this one off.",

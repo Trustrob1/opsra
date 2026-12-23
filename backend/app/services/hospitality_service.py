@@ -343,6 +343,27 @@ def get_settings(db, org_id: str, property_id: Any) -> dict:
     return {**SETTING_DEFAULTS, **ensure_settings(db, org_id, property_id)}
 
 
+PLACE_SETTING = {"store": "store_stock_location_id", "kitchen": "kitchen_stock_location_id", "bar": "bar_stock_location_id",
+                 "housekeeping": "hk_stock_location_id"}   # LOC-ROLE-1
+
+
+def autopick_places(db, org_id: str, location: dict) -> int:
+    """A stock place whose role is kitchen, bar, housekeeping or store becomes that property setting where it is still empty.
+    Never replaces a choice someone already made. Returns how many settings were filled."""
+    key = PLACE_SETTING.get(location.get("role") or "")
+    if not key or not location.get("is_active", True):
+        return 0
+    filled = 0
+    for prop in list_properties(db, org_id):
+        current = ensure_settings(db, org_id, prop["id"])
+        if current.get(key):
+            continue
+        db.table("hospitality_settings").update({key: str(location["id"]), "updated_at": _now()}) \
+            .eq("org_id", org_id).eq("property_id", str(prop["id"])).execute()
+        filled += 1
+    return filled
+
+
 def update_settings(db, org_id: str, property_id: Any, body: dict) -> dict:
     _property(db, org_id, property_id)
     current = ensure_settings(db, org_id, property_id)
