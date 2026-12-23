@@ -57,9 +57,20 @@ class DB:
 @pytest.fixture
 def db(monkeypatch):
     d = DB()
-    d.places = []   # stock locations created through the (faked) stock service
-    monkeypatch.setattr(svc.stock, "list_locations", lambda db, org_id: [{"name": n} for n in d.places])
-    monkeypatch.setattr(svc.stock, "create_location", lambda db, org_id, body: d.places.append(body["name"]) or body)
+    d.places = []   # names of the stock locations created through the (faked) stock service
+    d.locs = []     # the same locations as rows
+    d.stock = {"enabled": False}
+
+    def make(db, org_id, body):
+        row = {"id": f"loc-{len(d.locs) + 1}", "name": body["name"], "role": body.get("role"), "is_active": True,
+               "kind": "warehouse" if body.get("needs_approval") else "showroom"}
+        d.places.append(body["name"])
+        d.locs.append(row)
+        return row
+    monkeypatch.setattr(svc.stock, "list_locations", lambda db, org_id: list(d.locs))
+    monkeypatch.setattr(svc.stock, "create_location", make)
+    monkeypatch.setattr(svc.stock, "stock_on", lambda db, org_id: d.stock["enabled"])
+    monkeypatch.setattr(svc.stock, "save_settings", lambda db, org_id, user, body: d.stock.update(enabled=bool(body.get("enabled"))) or d.stock)
     return d
 
 
@@ -218,6 +229,13 @@ def test_onboarding_apply_is_idempotent(db):
     assert len(db.places) == 4
     assert svc.get_settings(db, ORG, first["property_id"])["deposit_value"] == 50
     assert svc.get_onboarding(db, ORG)["completed"] is True
+    # STOCK-IMPORT-3: the places know what they are for, the kitchen / bar / housekeeping / store settings are filled in, stock is on
+    assert first["stock_on"] is True and db.stock["enabled"] is True
+    st = svc.get_settings(db, ORG, first["property_id"])
+    ids = {l["name"]: l["id"] for l in db.locs}
+    assert (st["kitchen_stock_location_id"], st["bar_stock_location_id"], st["hk_stock_location_id"], st["store_stock_location_id"]) \
+        == (ids["Kitchen"], ids["Bar"], ids["Linen room"], ids["Main store"])
+    assert all(l["kind"] == "showroom" for l in db.locs)                 # no new approval rule for hotels set up this way
 
 
 def test_onboarding_apply_needs_a_property_name(db):

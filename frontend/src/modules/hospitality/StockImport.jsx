@@ -9,6 +9,7 @@ import { ds } from '../../utils/ds'
 import { inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
 import { Dialog } from './BookingScreenParts'
 import { Pager } from './listUi'
+import StarterList from './StarterList'      // STOCK-IMPORT-3
 import {
   getStockTemplate, readStockFile, checkStockRows, commitStockRows, hospError,
 } from '../../services/hospitality.service'
@@ -33,7 +34,7 @@ function Chip({ text, k }) {
   return <span style={{ background: bg, color: fg, borderRadius: 99, padding: '3px 11px', fontSize: 12.5, fontWeight: 800, whiteSpace: 'nowrap' }}>{text}</span>
 }
 
-function Start({ property, busy, onFile, setFail }) {
+function Start({ property, busy, onFile, setFail, onStarter }) {
   const input = useRef(null)
   const [over, setOver] = useState(false)
   const get = (format) => getStockTemplate(property.id, format)
@@ -41,6 +42,13 @@ function Start({ property, busy, onFile, setFail }) {
   const take = (f) => { if (f) onFile(f) }
   return (
     <div style={{ display: 'grid', gap: 14 }}>
+      <div style={{ border: `1px solid ${ds.teal}`, background: ds.mint, borderRadius: 12, padding: 14, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+        <div style={{ flex: '1 1 260px' }}>
+          <div style={{ fontWeight: 800, color: ds.dark, fontSize: 15.5 }}>No spreadsheet? Start from a list.</div>
+          <div style={{ color: '#475569', fontSize: 13.5, marginTop: 3, lineHeight: 1.5 }}>Tick the kitchen, bar and room items you use, then fill in the amounts on the next screen.</div>
+        </div>
+        <button type="button" style={{ ...btnP, ...tap }} onClick={onStarter}>Pick from a list</button>
+      </div>
       <div style={{ border: `1px solid ${ds.border}`, borderRadius: 12, padding: 14 }}>
         <div style={{ fontWeight: 800, color: ds.dark, fontSize: 15.5 }}>1. Get the spreadsheet</div>
         <div style={{ color: '#475569', fontSize: 13.5, margin: '6px 0 10px', lineHeight: 1.5 }}>
@@ -139,7 +147,7 @@ function Review({ rows, checks, counts, only, setOnly, page, setPage, onEdit, up
 }
 
 export default function StockImport({ property, phone, onClose, onDone }) {
-  const [stage, setStage] = useState('start')             // start | review | saving | done
+  const [stage, setStage] = useState('start')             // start | starter | review | saving | done
   const [rows, setRows] = useState([])
   const [checks, setChecks] = useState([])
   const [counts, setCounts] = useState({ rows: 0, ok: 0, check: 0, fix: 0, importable: 0 })
@@ -152,6 +160,7 @@ export default function StockImport({ property, phone, onClose, onDone }) {
   const [progress, setProgress] = useState(0)
   const [result, setResult] = useState(null)
   const [dirty, setDirty] = useState(0)
+  const [note, setNote] = useState('')
   const live = useRef(0)
 
   const recheck = useCallback((list, upd) => {
@@ -176,6 +185,15 @@ export default function StockImport({ property, phone, onClose, onDone }) {
       await recheck(read.rows, update)
       setStage('review')
     } catch (e) { setFail(hospError(e)) } finally { setBusy(false) }
+  }
+  const useStarter = async (list) => {                  // STOCK-IMPORT-3: the ticked starter items become rows on the check screen
+    setFail(''); setBusy(true)
+    try {
+      setRows(list); setFileName('Starter list'); setOnly(false); setPage(1)
+      setNote('Fill in how many you have now (Opening qty) and what each cost. Things you sell need a Sell price. Leave a cell blank for none.')
+      await recheck(list, update)
+      setStage('review')
+    } finally { setBusy(false) }
   }
   const onEdit = (n, field, value) => { setRows((r) => editRow(r, n, field, value)); setDirty((d) => d + 1) }
   const flip = (v) => { setUpdate(v); setDirty((d) => d + 1) }
@@ -204,9 +222,11 @@ export default function StockImport({ property, phone, onClose, onDone }) {
   return (
     <Dialog title="Add many items from a spreadsheet" subtitle={stage === 'review' ? fileName : undefined} onClose={() => (stage === 'saving' ? null : onClose(stage === 'done'))} phone={phone} width={1080}>
       {fail && <div style={errBox} role="alert">{fail}</div>}
-      {stage === 'start' && <Start property={property} busy={busy} onFile={onFile} setFail={setFail} />}
+      {stage === 'start' && <Start property={property} busy={busy} onFile={onFile} setFail={setFail} onStarter={() => setStage('starter')} />}
+      {stage === 'starter' && <StarterList onUse={useStarter} onBack={() => setStage('start')} />}
+      {stage === 'review' && note && <div style={{ background: ds.mint, border: `1px solid ${ds.teal}`, borderRadius: 10, padding: '8px 12px', color: ds.dark, fontSize: 13.5, marginBottom: 10 }}>{note}</div>}
       {stage === 'review' && <Review rows={rows} checks={checks} counts={counts} only={only} setOnly={setOnly} page={page} setPage={setPage} onEdit={onEdit}
-        update={update} setUpdate={flip} busy={busy} onImport={run} onBack={() => { live.current += 1; setStage('start'); setRows([]); setChecks([]); setDirty(0) }} onProblems={problems} />}
+        update={update} setUpdate={flip} busy={busy} onImport={run} onBack={() => { live.current += 1; setStage('start'); setRows([]); setChecks([]); setDirty(0); setNote('') }} onProblems={problems} />}
       {stage === 'saving' && (
         <div role="status" style={{ padding: '24px 0', textAlign: 'center' }}>
           <div style={{ fontWeight: 800, color: ds.dark }}>Saving your items…</div>

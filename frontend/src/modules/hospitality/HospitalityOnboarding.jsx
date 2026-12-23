@@ -7,6 +7,7 @@ import Loading from '../../components/Loading'
 import { useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
+import StockImport from './StockImport'   // STOCK-IMPORT-3
 import { getOnboarding, saveOnboarding, applyOnboarding, hospError, toKobo, toNaira } from '../../services/hospitality.service'
 
 const STEP_NAMES = ['Your property', 'Room types', 'Room numbers', 'Kitchen and bar', 'Your team', 'Payments', 'Review']
@@ -48,6 +49,9 @@ export default function HospitalityOnboarding({ onDone }) {
   const [loaded, setLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const [ready, setReady] = useState(null)        // STOCK-IMPORT-3: the set-up result, shown with the 'Stock and menu' step
+  const [upload, setUpload] = useState(false)
+  const [added, setAdded] = useState('')
 
   useEffect(() => {
     let live = true
@@ -66,10 +70,31 @@ export default function HospitalityOnboarding({ onDone }) {
 
   const finish = async () => {
     setBusy(true); setErr('')
-    try { await saveOnboarding(7, toAnswers(s)); await applyOnboarding(); onDone() } catch (e) { setErr(hospError(e, 'Could not finish the set-up.')) } finally { setBusy(false) }
+    try { await saveOnboarding(7, toAnswers(s)); setReady(await applyOnboarding()) } catch (e) { setErr(hospError(e, 'Could not finish the set-up.')) } finally { setBusy(false) }
   }
 
   if (!loaded) return <div style={{ padding: 24, color: ds.gray }}><Loading icon="hotel" text="Getting your setup…" /></div>
+
+  if (ready) {
+    return (
+      <div style={{ maxWidth: 760, margin: '0 auto', padding: '8px 0 40px' }}>
+        <h2 style={{ margin: '0 0 4px', color: ds.dark }}>Your property is ready</h2>
+        <p style={hint}>Your rooms and stock places are set up. One more thing makes the first day easier.</p>
+        <div style={card}>
+          <div style={{ fontWeight: 800, color: ds.dark, fontSize: 16 }}>Stock and menu</div>
+          <p style={{ ...hint, margin: '6px 0 12px' }}>
+            Add your kitchen ingredients, bar drinks, room supplies, dishes and prices in one go. Pick from a list of common items, or upload a spreadsheet. You see everything before it is saved, and you can skip this and do it later from Restaurant and Bar, Stock.
+          </p>
+          {added && <div role="status" style={{ color: ds.tealDark, fontSize: 14, marginBottom: 10 }}>{added}</div>}
+          {ready.stock_on === false && <div style={errBox} role="alert">Stock is not switched on yet. Turn it on in Inventory, Settings before adding stock.</div>}
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <button type="button" style={{ ...btnP, minHeight: 44 }} onClick={() => setUpload(true)}>Add stock and menu</button>
+            <button type="button" style={{ ...btnG, minHeight: 44 }} onClick={onDone}>{added ? 'Go to my property' : 'Do this later'}</button>
+          </div>
+        </div>
+        {upload && <StockImport property={{ id: ready.property_id }} phone={false} onClose={() => setUpload(false)} onDone={setAdded} />}
+      </div>)
+  }
 
   const needName = step === 1 && !s.property.name.trim()
   const totalRooms = s.types.reduce((n, t) => n + (t.name.trim() ? (t.numbering === 'floor' ? (Number(t.floors) || 0) * (Number(t.per_floor) || 0) : Number(t.count) || 0) : 0), 0)

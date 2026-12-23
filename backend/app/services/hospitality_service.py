@@ -637,6 +637,9 @@ def _stock_places(answers: dict) -> list:
     return places
 
 
+_PLACE_ROLE = {"Main store": "store", "Linen room": "housekeeping", "Kitchen": "kitchen", "Bar": "bar", "Mini-bars": "frontdesk"}
+
+
 def apply_onboarding(db, org_id: str) -> dict:
     """Creates what the saved answers describe. Idempotent: an existing property, type, room number or stock place is
     reused, never duplicated. Answers: property{name,kind,address,city,phone}, room_types[{name,max_guests,base_rate_kobo,
@@ -663,12 +666,24 @@ def apply_onboarding(db, org_id: str) -> dict:
                 "prefix": t.get("prefix") or "", "start": t.get("start", 1), "count": t.get("count", 0),
                 "floors": t.get("floors") or 0, "per_floor": t.get("per_floor") or 0})["created"])
     places = []
-    have = {str(l.get("name") or "").lower() for l in stock.list_locations(db, org_id)}
+    have = {str(l.get("name") or "").lower(): l for l in stock.list_locations(db, org_id)}
     for name in _stock_places(a):
-        if name.lower() not in have:
-            stock.create_location(db, org_id, {"name": name})
+        loc = have.get(name.lower())
+        if not loc:
+            # STOCK-IMPORT-3: each place says what it is for (so the kitchen, bar and housekeeping settings fill in by themselves)
+            # and keeps the old behaviour: no owner-approval tick.
+            loc = stock.create_location(db, org_id, {"name": name, "role": _PLACE_ROLE.get(name), "needs_approval": False})
+        if loc.get("role") in PLACE_SETTING:
+            autopick_places(db, org_id, loc)
         places.append(name)
+    stock_on = False
+    try:   # the hotel's stock places exist now: switch stock on (a new hotel has nothing to copy in)
+        if not stock.stock_on(db, org_id):
+            stock.save_settings(db, org_id, None, {"enabled": True})
+        stock_on = True
+    except Exception:
+        logging.getLogger(__name__).warning("stock not switched on during set-up", exc_info=True)
     now = _now()
     db.table("hospitality_onboarding").update({"property_id": prop["id"], "step": STEPS, "completed_at": now,
                                                "updated_at": now}).eq("org_id", org_id).execute()
-    return {"property_id": prop["id"], "units_created": created_units, "stock_places": places, "completed": True}
+    return {"property_id": prop["id"], "units_created": created_units, "stock_places": places, "stock_on": stock_on, "completed": True}
