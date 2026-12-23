@@ -13,7 +13,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { readScreen, writeScreen } from '../../utils/screenCache'   // SCREEN-SPEED-1
 import {
   ArrowLeftRight, BarChart3, Barcode, Boxes, Calculator, CheckCheck, Columns3, FileText, Hand, History, Inbox, PackageCheck,
-  PackagePlus, PauseCircle, Percent, Plus, Search, Settings, ShoppingCart, SlidersHorizontal, Tags, Truck,
+  PackagePlus, PauseCircle, Percent, Plus, Search, Settings, ShoppingCart, SlidersHorizontal, Tags, Truck, Upload,
 } from 'lucide-react'
 import SideMenu from '../../components/SideMenu'   // INV-NAV-1
 import { ds } from '../../utils/ds'
@@ -35,6 +35,7 @@ import MoveRecords from './MoveRecords'                         // STOCK-4
 import OnHold, { CheckLine } from './OnHold'                    // HOLDS-1
 import StockModal from './StockModal'
 import AddProduct from './AddProduct'                           // TRACE-1
+import InventoryImport from './InventoryImport'                 // INV-IMPORT-1
 import StockCount from './StockCount'                           // COUNT-1
 import PurchaseOrders from './PurchaseOrders'                   // PO-1
 import BarcodeLabels from './BarcodeLabels'                     // BARCODE-1
@@ -159,6 +160,7 @@ export default function InventoryModule() {
     <>
       <SideMenu title="Inventory" icon={Boxes} value={tab} onChange={(k) => { setHistoryOf(null); setTab(k) }} groups={groups} actions={<>
         {canSettings && <button type="button" style={btnG} onClick={() => setForm({ kind: 'product' })}><Plus size={16} />Add product</button>}
+        {canSettings && <button type="button" style={btnG} onClick={() => setForm({ kind: 'upload' })}><Upload size={16} />Upload a spreadsheet</button>}
         {canManage && enabled && <>
           <button type="button" style={btnG} onClick={() => setForm({ kind: 'adjust' })}><SlidersHorizontal size={16} />Adjust</button>
           {locations.filter((l) => l.is_active).length > 1 && <button type="button" style={btnG} onClick={() => setForm({ kind: 'move' })}><Truck size={16} />Move stock</button>}
@@ -289,6 +291,7 @@ export default function InventoryModule() {
         onReceive={(preset) => { setPanel(null); setForm({ kind: 'receive', preset }) }}
         onAdjust={(preset) => { setPanel(null); setForm({ kind: 'adjust', preset }) }} />}
       {form?.kind === 'product' && <AddProduct onClose={() => setForm(null)} onDone={done} />}
+      {form?.kind === 'upload' && <InventoryImport onClose={() => setForm(null)} onDone={done} />}
       {form?.kind === 'receive' && <ReceiveStock locations={locations} preset={form.preset} onClose={() => setForm(null)} onDone={done} />}
       {form?.kind === 'move' && <MoveStock locations={locations} isOwner={isOwner} onClose={() => setForm(null)} onDone={(text, asked) => { done(text); setTab(asked ? 'requests' : 'moves') }} />}
       {form?.kind === 'adjust' && <AdjustStock locations={locations} preset={form.preset} onClose={() => setForm(null)} onDone={done} />}

@@ -68,6 +68,7 @@ from app.services import discount_service as discounts   # DISCOUNT-1
 from app.services import product_history_service as phist   # PRODUCT-HISTORY-1
 from app.services import history_list_service as hlist      # HISTORY-LIST-1
 from app.services import plan_gate_service as plan_gate
+from app.services import inventory_import_service as iimp   # INV-IMPORT-1
 
 logger = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(plan_gate.require("inventory"))])
@@ -693,6 +694,51 @@ async def post_adjust(body: AdjustIn, org: dict = Depends(_handler), db=Depends(
 async def patch_item(body: ItemPatch, org: dict = Depends(_handler), db=Depends(get_supabase)):
     try:
         return ok(data=stock.update_item(db, _org_id(org), body.model_dump(mode="json", exclude_unset=True), user_id=_uid(org)))
+    except stock.StockError as e:
+        return _fail(e)
+
+
+# ───────────────────────────── INV-IMPORT-1: products and opening stock from a spreadsheet ─────────────────────────────
+
+class InvImportIn(_Strict):
+    rows: List[dict] = Field(..., min_length=1, max_length=500)
+    file_name: Optional[str] = Field(None, max_length=200)
+
+
+@router.get("/inventory/import/template")
+async def get_import_template(format: Literal["xlsx", "csv"] = Query("xlsx"), org: dict = Depends(_manager), db=Depends(get_supabase)):
+    if format == "csv":
+        return Response(content=iimp.template_csv(), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="opsra-products-and-stock-template.csv"', "Cache-Control": "no-store"})
+    places = [l["name"] for l in stock.list_locations(db, _org_id(org), include_inactive=False)]
+    return Response(content=iimp.template_xlsx(places), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="opsra-products-and-stock-template.xlsx"', "Cache-Control": "no-store"})
+
+
+@router.post("/inventory/import/read")
+async def post_import_read(file: UploadFile = File(...), org: dict = Depends(_manager)):
+    """Reads the spreadsheet into rows to look at. Writes nothing."""
+    data = await file.read()
+    if len(data) > 2 * 1024 * 1024:
+        return _fail(stock.StockError("VALIDATION_ERROR", "That file is over 2 MB.", 422, "file"))
+    try:
+        return ok(data={"rows": iimp.read_file(data, file.filename or ""), "file_name": (file.filename or "")[:200]})
+    except stock.StockError as e:
+        return _fail(e)
+
+
+@router.post("/inventory/import/check")
+async def post_import_check(body: InvImportIn, org: dict = Depends(_manager), db=Depends(get_supabase)):
+    try:
+        return ok(data=iimp.check(db, _org_id(org), body.rows))
+    except stock.StockError as e:
+        return _fail(e)
+
+
+@router.post("/inventory/import/commit")
+async def post_import_commit(body: InvImportIn, org: dict = Depends(_manager), db=Depends(get_supabase)):
+    try:
+        return ok(data=iimp.commit(db, _org_id(org), _uid(org), body.rows, body.file_name or ""))
     except stock.StockError as e:
         return _fail(e)
 

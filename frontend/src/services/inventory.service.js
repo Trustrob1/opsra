@@ -167,3 +167,8 @@ export const assignCategory       = (productIds, categoryId, subcategoryId) => a
 export const setCategorySale      = (id, notForSale) => api.patch(`/api/v1/inventory/categories/${id}/sale`, { not_for_sale: !!notForSale }).then(d)   // not-for-sale switch
 export const setProductsSale      = (productIds, notForSale) => api.post('/api/v1/inventory/categories/products/sale', { product_ids: productIds, not_for_sale: !!notForSale }).then(d)
 export const importBarcodes        = (rows, replace) => api.post('/api/v1/inventory/barcodes/import', { rows, replace: !!replace }).then(d)   // BARCODE-2
+// INV-IMPORT-1: products and opening stock from a spreadsheet
+export const getImportTemplate = (format = 'xlsx') => api.get('/api/v1/inventory/import/template', { params: { format }, responseType: 'blob' }).then((r) => r.data)
+export const readImportFile    = (file) => { const form = new FormData(); form.append('file', file); return api.post('/api/v1/inventory/import/read', form).then(d) }
+export const checkImportRows   = (rows) => api.post('/api/v1/inventory/import/check', { rows }).then(d)
+export const commitImportRows  = (rows, fileName = '') => api.post('/api/v1/inventory/import/commit', { rows, file_name: fileName }).then(d)
