@@ -52,11 +52,11 @@ class _Strict(BaseModel):
 class ChargeIn(_Strict):
     kind: Literal["extra", "discount"]
     description: str = Field(..., max_length=200)
-    amount_kobo: int = Field(..., ge=1, le=1_000_000_000)
+    amount_kobo: int = Field(..., ge=1, le=1_000_000_000_000_000)
 
 
 class PaymentIn(_Strict):
-    amount_kobo: int = Field(..., ge=1, le=1_000_000_000)
+    amount_kobo: int = Field(..., ge=1, le=1_000_000_000_000_000)
     method: Method
     reference: Optional[str] = Field(None, max_length=200)
     note: Optional[str] = Field(None, max_length=200)
@@ -73,7 +73,7 @@ class KeepIn(_Strict):
 
 
 class RefundIn(_Strict):
-    amount_kobo: int = Field(..., ge=1, le=1_000_000_000)
+    amount_kobo: int = Field(..., ge=1, le=1_000_000_000_000_000)
     method: Method
     reason: str = Field(..., max_length=200)
     payment_account_id: Optional[UUID] = None

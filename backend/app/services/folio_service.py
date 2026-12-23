@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 
 PAY_METHODS = ("cash", "pos", "bank_transfer", "ussd", "other")
 BILLABLE = ("confirmed", "held", "checked_in", "checked_out")
-MAX_KOBO = 1_000_000_000          # N10,000,000 in one entry is a typing mistake
+MAX_KOBO = 1_000_000_000_000_000   # no practical limit: only a guard against overflowing the database
 ENTRY_COLS = "id, kind, description, amount_kobo, method, payment_account_label, created_by, created_at, voided_at, void_reason, is_comp"
 
 

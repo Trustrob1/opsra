@@ -58,13 +58,13 @@ class RoomIn(_Strict):
 
 class DiscountIn(_Strict):
     percent: Optional[float] = Field(None, gt=0, le=100)
-    amount_kobo: Optional[int] = Field(None, ge=1, le=1_000_000_000)
+    amount_kobo: Optional[int] = Field(None, ge=1, le=1_000_000_000_000_000)
     reason: str = Field(..., max_length=200)
 
 
 class PaymentIn(_Strict):
     kind: Literal["deposit", "full", "other", "later", "guests"] = "later"
-    amount_kobo: Optional[int] = Field(None, ge=1, le=1_000_000_000)
+    amount_kobo: Optional[int] = Field(None, ge=1, le=1_000_000_000_000_000)
     method: Optional[Method] = None
     reference: Optional[str] = Field(None, max_length=200)
     payment_account_id: Optional[UUID] = None
@@ -95,7 +95,7 @@ class BookingFlowIn(_Strict):
 
 
 class GroupPaymentIn(_Strict):
-    amount_kobo: int = Field(..., ge=1, le=1_000_000_000)
+    amount_kobo: int = Field(..., ge=1, le=1_000_000_000_000_000)
     method: Method
     reference: Optional[str] = Field(None, max_length=200)
     payment_account_id: Optional[UUID] = None
@@ -135,7 +135,7 @@ class AddRoomIn(_Strict):
 
 class AskIn(_Strict):
     percent: Optional[float] = Field(None, gt=0, le=100)
-    amount_kobo: Optional[int] = Field(None, ge=1, le=1_000_000_000)
+    amount_kobo: Optional[int] = Field(None, ge=1, le=1_000_000_000_000_000)
     reason: str = Field(..., max_length=200)
 
 

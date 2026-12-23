@@ -51,7 +51,7 @@ def test_extras_and_discounts_change_the_bill_and_are_recorded_in_history(env):
 def test_entry_rules(env):
     db = env[0]
     r = stay(env)
-    for bad in (0, -5, 1.5, "abc", 2_000_000_000):
+    for bad in (0, -5, 1.5, "abc", -1_000):
         with pytest.raises(hosp.HospError):
             folio.add_entry(db, ORG, USER, r["id"], "extra", "x", bad)
     with pytest.raises(hosp.HospError):
@@ -364,3 +364,10 @@ def test_accounts_over_http_managers_manage_staff_only_see(client):
     assert client.get(base).status_code == 404
     assert client.patch(f"/api/v1/hospitality/payment-accounts/{aid}", json={"label": "Stolen"}).status_code == 404
     assert client.post(base, json={"kind": "bank", "bank_name": "X", "account_number": "0123456789", "org_id": OTHER_ORG}).status_code == 422
+
+
+def test_a_payment_of_any_size_is_accepted(env):
+    db = env[0]
+    r = stay(env)
+    out = folio.record_payment(db, ORG, USER, r["id"], 2_520_000_000, "bank_transfer", advance=True)     # N25,200,000
+    assert out["receipt"]["amount"] == 25_200_000
