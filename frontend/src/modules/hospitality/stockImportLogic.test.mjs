@@ -1,8 +1,9 @@
 // node src/modules/hospitality/stockImportLogic.test.mjs
 import assert from 'node:assert/strict'
-import { typeValue, editRow, shownRows, saveable, chunk, doneText, problemCsv, tidyNumber, levelBox, levelWords, lowSource, sameUnit, PAGE } from './stockImportLogic.js'
+import { typeValue, dishesLast, editRow, shownRows, saveable, chunk, doneText, problemCsv, tidyNumber, levelBox, levelWords, lowSource, sameUnit, PAGE } from './stockImportLogic.js'
 
-assert.equal(typeValue('drinks'), 'Drink'); assert.equal(typeValue(' Room Supplies '), 'Room supply'); assert.equal(typeValue('Kitchen'), 'Ingredient'); assert.equal(typeValue('Dish'), 'Dish'); assert.equal(typeValue(null), '')
+assert.equal(typeValue('drinks'), 'Drink'); assert.equal(typeValue(' Room Supplies '), 'Room supply'); assert.equal(typeValue('Kitchen'), 'Ingredient'); assert.equal(typeValue('Dish'), 'Dish'); assert.equal(typeValue('shop item'), 'Other sellable'); assert.equal(typeValue('Meal'), 'Dish'); assert.equal(typeValue(null), '')
+assert.deepEqual(dishesLast([{ n: 1, type: 'dish' }, { n: 2, type: 'Drink' }, { n: 3, type: 'Dish' }, { n: 4, type: 'Ingredient' }]).map((r) => r.n), [2, 4, 1, 3])
 
 const rows = [{ n: 2, name: 'Rice' }, { n: 3, name: 'Beer' }, { n: 4, name: 'Dish' }]
 const next = editRow(rows, 3, 'name', 'Star')
@@ -16,7 +17,7 @@ assert.equal(shownRows(many, manyChecks, false, 1).part.length, PAGE); assert.eq
 assert.equal(shownRows([], [], false, 1).last, 1)
 assert.deepEqual(chunk([1, 2, 3, 4, 5], 2), [[1, 2], [3, 4], [5]]); assert.deepEqual(chunk([], 2), [])
 
-assert.equal(doneText({ created: 4, skipped: 1 }), '4 items added, 1 row skipped.'); assert.equal(doneText({ created: 1, stocked: 2 }), '1 item added, 2 items had stock added.'); assert.equal(doneText({}), 'Nothing was imported.')
+assert.equal(doneText({ created: 4, skipped: 1 }), '4 items added, 1 row skipped.'); assert.equal(doneText({ created: 1, stocked: 2 }), '1 item added, 2 items had stock added.'); assert.equal(doneText({}), 'Nothing was imported.'); assert.equal(doneText({ created: 2, menu: 3 }), '2 items added, 3 menu items added.'); assert.equal(doneText({ menu: 1 }), '1 menu item added.')
 
 const csv = problemCsv([{ n: 2, name: 'A "x"', type: 'Drink' }, { n: 3, name: 'B' }], [{ status: 'fix', messages: [{ text: 'Name is odd.' }, { text: 'Fix it.' }] }, { status: 'ok', messages: [] }])
 assert.ok(csv.startsWith('\uFEFF"Row in file"')); assert.ok(csv.includes('"A ""x"""') && csv.includes('"Name is odd. Fix it."')); assert.equal(csv.trim().split('\r\n').length, 2)

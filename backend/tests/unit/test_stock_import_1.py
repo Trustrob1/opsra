@@ -39,7 +39,7 @@ def places(db, prop):
 
 
 def row(n=2, **kw):
-    base = {"n": n, "type": "", "name": "", "unit": "", "qty": "", "cost": "", "pack_name": "", "pack_size": "", "low": "", "category": "", "sell": ""}
+    base = {"n": n, "type": "", "name": "", "unit": "", "qty": "", "cost": "", "pack_name": "", "pack_size": "", "low": "", "category": "", "sell": "", "sell_at": "", "ingredients": ""}
     base.update(kw)
     return base
 
@@ -108,13 +108,13 @@ def test_a_good_row_is_ok_and_units_convert(env):
 def test_each_kind_of_mistake_gets_its_own_plain_message(env):
     db, prop, *_ = env
     places(db, prop)
-    rows = [row(2, type="Dish", name="Jollof"), row(3, type="Snack", name="Chin chin"), row(4, type="Drink", name=""),
+    rows = [row(2, type="Dish", name="Jollof"), row(3, type="Spa treatment", name="Chin chin"), row(4, type="Drink", name=""),
             row(5, type="Drink", name="Fanta", unit="kg"), row(6, type="Drink", name="Chapman", unit="pcs", qty="1.5"),
             row(7, type="Drink", name="Sprite", unit="pcs", cost="65,00"), row(8, type="Drink", name="Cola", unit="pcs", qty="-3"),
             row(9, type="Drink", name="Water", unit="bottles", low="abc"), row(10, type="Drink", name="Juice", pack_size="1", unit="pcs")]
     r = by_n(himp.check(db, ORG, prop["id"], rows))
     texts = {n: " ".join(m["text"] for m in r[n]["messages"]) for n in r}
-    assert "can't be uploaded yet" in texts[2] and "Type must be" in texts[3] and "Name is blank" in texts[4]
+    assert "Sell price is needed for a dish" in texts[2] and "Type must be" in texts[3] and "Name is blank" in texts[4]
     assert r[5]["status"] == "ok"                                    # kg for a drink is accepted as a weight; the item is simply counted in grams
     assert r[6]["status"] == "fix" and "Opening quantity" in texts[6]
     assert "decimal comma" in texts[7] and r[8]["status"] == "fix" and "Low-stock level" in texts[9] and "at least 2" in texts[10]
@@ -152,7 +152,7 @@ def test_commit_creates_items_saves_opening_stock_once_per_place_and_skips_fixes
             row(5, type="Drink", name="Water", unit="pcs"),                       # no quantity: made, no stock entry
             row(6, type="Dish", name="Jollof")]                                  # needs a fix: skipped
     out = himp.commit(db, ORG, USER, prop["id"], rows, file_name="stock.xlsx")
-    assert out == {"created": 4, "stocked": 0, "updated": 0, "skipped": 1}
+    assert out == {"created": 4, "stocked": 0, "updated": 0, "menu": 0, "skipped": 1}
     titles = {p["title"]: p for p in db.t["products"]}
     assert set(titles) == {"Rice", "Beans", "Star beer", "Water"}
     assert titles["Star beer"]["custom_fields"]["pack_size"] == 12 and titles["Star beer"]["custom_fields"]["item_kind"] == "drink"
@@ -339,3 +339,122 @@ def test_the_routes_read_check_commit_and_set_levels(client, fake_stock):
     assert bad.status_code == 422
     client.state["org"] = _payload("front_desk")
     assert client.get(f"{base}/stock-levels").status_code == 403 and client.post(f"{base}/stock-import/check", json={"rows": rows}).status_code == 403
+
+
+# ───────────────────────────── STOCK-IMPORT-2: dishes, things to sell, selling prices ─────────────────────────────
+
+def test_price_and_ingredient_parsing():
+    assert himp._price("3,500") == 350000 and himp._price("₦650.50") == 65050 and himp._price("") is None
+    for bad in ("6,50", "abc", "-5", "99999999"):
+        with pytest.raises(ValueError):
+            himp._price(bad)
+    items = {"rice, long grain": {"base": "g", "label": "Rice, long grain"}, "egg": {"base": "pcs", "label": "Egg"}, "oil": {"base": "ml", "label": "Oil"}}
+    lines, bad = himp._parse_ingredients("Rice, long grain 200 g; Egg 2; Oil: 50ml\n1.5 l oil", items)
+    assert [(x["key"], x["qty"]) for x in lines] == [("rice, long grain", 200), ("egg", 2), ("oil", 50)]
+    assert any("listed twice" in b for b in bad)
+    _, bad = himp._parse_ingredients("Rice 2 kg; Salt 5 g; Oil 50; Egg 1,5; Egg lots", items)
+    assert any("not in your stock list" in b for b in bad) and any("counted in millilitres" in b for b in bad) and any("decimals" in b for b in bad)
+    assert any("write the ingredient" in b for b in bad)
+    _, bad = himp._parse_ingredients("Rise 200 g", items)
+    assert "Did you mean" in bad[0] or "not in your stock list" in bad[0]
+
+
+def test_dish_check_uses_stock_in_the_file_and_in_the_hotel(env):
+    db, prop, *_ = env
+    places(db, prop)
+    hs.create_item(db, ORG, USER, prop["id"], {"name": "Palm oil", "kind": "ingredient", "unit": "ml"})
+    rows = [row(2, type="Dish", name="Jollof rice", sell="3500", sell_at="Restaurant", category="Mains", ingredients="Rice 200 g; Palm oil 50 ml"),
+            row(3, type="Ingredient", name="Rice", unit="kg", qty="5"),
+            row(4, type="Dish", name="Soup", sell="2000", ingredients="Okra 100 g"),
+            row(5, type="Dish", name="Plain", sell="", ingredients=""),
+            row(6, type="Dish", name="Fried egg", sell="800", unit="pcs", qty="3")]
+    res = himp.check(db, ORG, prop["id"], rows, with_plan=True)
+    r = by_n(res)
+    assert r[2]["status"] == "ok" and r[2]["plan"]["action"] == "dish" and r[2]["plan"]["price_kobo"] == 350000
+    assert [(x["key"], x["qty"]) for x in r[2]["plan"]["lines"]] == [("rice", 200), ("palm oil", 50)]
+    assert r[2]["what"] == "Add to the Restaurant menu at ₦3,500.00, 2 ingredients"
+    assert r[4]["status"] == "fix" and "not in your stock list" in r[4]["messages"][0]["text"]
+    assert r[5]["status"] == "fix" and any("Sell price is needed" in m["text"] for m in r[5]["messages"])
+    assert r[6]["status"] == "check" and any("no stock of its own" in m["text"] for m in r[6]["messages"]) and r[6]["plan"]["action"] == "dish"
+    assert res["counts"]["importable"] == 3
+
+
+def test_a_dish_cannot_use_a_file_row_that_needs_a_fix(env):
+    db, prop, *_ = env
+    places(db, prop)
+    r = by_n(himp.check(db, ORG, prop["id"], [row(2, type="Ingredient", name="Rice", unit="bad"), row(3, type="Dish", name="Jollof", sell="100", ingredients="Rice 100 g")]))
+    assert r[2]["status"] == "fix" and r[3]["status"] == "fix"
+
+
+def test_selling_price_rules_on_stock_rows(env):
+    db, prop, *_ = env
+    places(db, prop)
+    rows = [row(2, type="Drink", name="Star", unit="pcs", qty="10", cost="900", sell="1500"),
+            row(3, type="Other sellable", name="Water", qty="5", sell="500", sell_at="Restaurant"),
+            row(4, type="Other sellable", name="Biscuit", qty="5"),
+            row(5, type="Other sellable", name="Cheese", unit="kg", sell="100"),
+            row(6, type="Ingredient", name="Flour", unit="kg", sell="100"),
+            row(7, type="Room supply", name="Soap", unit="pcs", sell="100"),
+            row(8, type="Drink", name="Cheap", unit="pcs", cost="900", sell="500"),
+            row(9, type="Other sellable", name="Peanuts", sell="300", sell_at="Bar"),
+            row(10, type="Drink", name="Fanta", unit="pcs", sell="400", sell_at="Lounge")]
+    r = by_n(himp.check(db, ORG, prop["id"], rows, with_plan=True))
+    assert r[2]["status"] == "ok" and r[2]["plan"]["menu"] == {"name": "Star", "outlet": "bar", "price_kobo": 150000}
+    assert r[3]["plan"]["kind"] == "ingredient" and r[3]["plan"]["menu"]["outlet"] == "restaurant" and r[3]["plan"]["base"] == "pcs"
+    assert r[4]["status"] == "fix" and "Sell price is needed" in r[4]["messages"][0]["text"]
+    assert r[5]["status"] == "fix" and "counted in pieces" in r[5]["messages"][0]["text"]
+    assert r[6]["status"] == "check" and "Make it a Dish" in r[6]["messages"][0]["text"] and r[6]["plan"]["menu"] is None
+    assert r[7]["status"] == "check" and "not sold from the menu" in r[7]["messages"][0]["text"]
+    assert r[8]["status"] == "check" and any("lower than what one piece cost" in m["text"] for m in r[8]["messages"]) and r[8]["plan"]["menu"]
+    assert r[9]["plan"]["kind"] == "drink" and r[9]["plan"]["menu"]["outlet"] == "bar"
+    assert r[10]["status"] == "fix" and "Sell at must be" in r[10]["messages"][0]["text"]
+
+
+def test_commit_makes_stock_menu_items_and_dishes_with_recipes(env, fake_stock):
+    db, prop, *_ = env
+    places(db, prop)
+    rows = [row(2, type="Dish", name="Jollof rice", sell="3500", category="Mains", ingredients="Rice 200 g; Egg 1"),
+            row(3, type="Ingredient", name="Rice", unit="kg", qty="5", cost="1200"),
+            row(4, type="Ingredient", name="Egg", unit="pcs", qty="30", sell="300"),
+            row(5, type="Drink", name="Star beer", unit="pcs", qty="24", sell="1500"),
+            row(6, type="Other sellable", name="Bottled water", qty="10", sell="500", sell_at="Restaurant"),
+            row(7, type="Dish", name="Ghost dish", sell="100", ingredients="Unicorn 1 g")]
+    out = himp.commit(db, ORG, USER, prop["id"], rows, file_name="menu.xlsx")
+    assert out == {"created": 4, "stocked": 0, "updated": 0, "menu": 4, "skipped": 1}
+    menu = {m["name"]: m for m in db.t["menu_items"]}
+    assert set(menu) == {"Jollof rice", "Egg", "Star beer", "Bottled water"}
+    assert menu["Jollof rice"]["outlet"] == "restaurant" and menu["Jollof rice"]["price_kobo"] == 350000 and menu["Jollof rice"]["category"] == "Mains"
+    assert menu["Star beer"]["outlet"] == "bar" and menu["Star beer"]["needs_prep"] is False
+    pid = {p["title"]: p["id"] for p in db.t["products"]}
+    rec = {(l["menu_item_id"], l["product_id"]): l["quantity"] for l in db.t["recipe_lines"]}
+    assert rec[(menu["Jollof rice"]["id"], pid["Rice"])] == 200 and rec[(menu["Jollof rice"]["id"], pid["Egg"])] == 1
+    assert rec[(menu["Star beer"]["id"], pid["Star beer"])] == 1 and rec[(menu["Bottled water"]["id"], pid["Bottled water"])] == 1
+
+
+def test_a_dish_in_a_later_chunk_uses_stock_saved_in_an_earlier_one(env, fake_stock):
+    db, prop, *_ = env
+    places(db, prop)
+    himp.commit(db, ORG, USER, prop["id"], [row(2, type="Ingredient", name="Rice", unit="kg", qty="5")])
+    out = himp.commit(db, ORG, USER, prop["id"], [row(3, type="Dish", name="Plain rice", sell="1000", ingredients="Rice 150 g")])
+    assert out["menu"] == 1 and out["skipped"] == 0
+    again = himp.commit(db, ORG, USER, prop["id"], [row(3, type="Dish", name="plain rice", sell="1000", ingredients="Rice 150 g")])
+    assert again["menu"] == 0 and again["skipped"] == 1            # already on the menu: never made twice
+
+
+def test_existing_item_with_a_price_goes_on_the_menu_once(env, fake_stock):
+    db, prop, *_ = env
+    places(db, prop)
+    hs.create_item(db, ORG, USER, prop["id"], {"name": "Cola", "kind": "drink", "unit": "pcs"})
+    out = himp.commit(db, ORG, USER, prop["id"], [row(2, type="Drink", name="Cola", unit="pcs", sell="400")])
+    assert out["menu"] == 1 and out["created"] == 0 and out["skipped"] == 0
+    assert himp.commit(db, ORG, USER, prop["id"], [row(2, type="Drink", name="Cola", unit="pcs", sell="400")])["menu"] == 0
+
+
+def test_template_has_the_new_columns_and_example_rows():
+    from openpyxl import load_workbook
+    ws = load_workbook(io.BytesIO(himp.template_xlsx({"ingredient": "Kitchen"})))["Items"]
+    head = [c.value for c in ws[1]]
+    assert head[-3:] == ["Sell price", "Sell at", "Ingredients"] and ws.max_row == 1 + len(himp.EXAMPLES)
+    assert all(len(r) == len(himp.HEADERS) for r in himp.EXAMPLES)
+    rows = himp.read_file(himp.template_csv().replace(b"EXAMPLE ", b""), "t.csv")
+    assert {r["type"] for r in rows} == {"Ingredient", "Drink", "Room supply", "Other sellable", "Dish"}

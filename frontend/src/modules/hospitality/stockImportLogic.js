@@ -2,7 +2,8 @@
 
 export const PAGE = 25
 export const SAVE_CHUNK = 100
-export const TYPES = [['Ingredient', 'Ingredient'], ['Drink', 'Drink'], ['Room supply', 'Room supply']]
+export const TYPES = [['Ingredient', 'Ingredient'], ['Drink', 'Drink'], ['Room supply', 'Room supply'], ['Other sellable', 'Other sellable'], ['Dish', 'Dish']]
+export const OUTLETS = [['', 'default'], ['Restaurant', 'Restaurant'], ['Bar', 'Bar'], ['Room service', 'Room service']]   // STOCK-IMPORT-2
 export const COUNTED = [['', 'blank'], ['pcs', 'pcs'], ['kg', 'kg'], ['g', 'g'], ['L', 'L'], ['ml', 'ml']]
 export const STATUS_WORD = { ok: 'OK', check: 'Check', fix: 'Fix' }
 
@@ -12,6 +13,8 @@ export function typeValue(raw) {
   if (['ingredient', 'ingredients', 'kitchen'].includes(t)) return 'Ingredient'
   if (['drink', 'drinks', 'bar'].includes(t)) return 'Drink'
   if (['room supply', 'room supplies', 'supply', 'supplies', 'housekeeping', 'consumable'].includes(t)) return 'Room supply'
+  if (['dish', 'dishes', 'menu item', 'meal', 'food'].includes(t)) return 'Dish'
+  if (['other sellable', 'other sellable item', 'sellable', 'something else to sell', 'shop', 'shop item', 'retail', 'for sale', 'item for sale', 'snack'].includes(t)) return 'Other sellable'
   return String(raw || '')
 }
 
@@ -34,6 +37,12 @@ export function saveable(rows, checks) {
   return rows.filter((_r, i) => checks[i] && checks[i].status !== 'fix')
 }
 
+/** Dishes go last, so the stock they use is saved first, even when it is in an earlier or later part of the file. */
+export function dishesLast(rows) {
+  const dish = (r) => typeValue(r.type) === 'Dish'
+  return [...rows.filter((r) => !dish(r)), ...rows.filter(dish)]
+}
+
 export function chunk(list, size = SAVE_CHUNK) {
   const out = []
   for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size))
@@ -41,21 +50,21 @@ export function chunk(list, size = SAVE_CHUNK) {
 }
 
 /** One sentence for the end of the import. */
-export function doneText({ created = 0, stocked = 0, updated = 0, skipped = 0 }) {
+export function doneText({ created = 0, stocked = 0, updated = 0, menu = 0, skipped = 0 }) {
   const part = (n, one, many) => (n ? `${n} ${n === 1 ? one : many}` : '')
-  const bits = [part(created, 'item added', 'items added'), part(stocked, 'item had stock added', 'items had stock added'), part(updated, 'item updated', 'items updated'), part(skipped, 'row skipped', 'rows skipped')].filter(Boolean)
+  const bits = [part(created, 'item added', 'items added'), part(stocked, 'item had stock added', 'items had stock added'), part(updated, 'item updated', 'items updated'), part(menu, 'menu item added', 'menu items added'), part(skipped, 'row skipped', 'rows skipped')].filter(Boolean)
   return bits.length ? `${bits.join(', ')}.` : 'Nothing was imported.'
 }
 
 const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`
 /** A CSV of the rows that need a look, with the reason, to fix in Excel and bring back. */
 export function problemCsv(rows, checks) {
-  const head = ['Row in file', 'Type', 'Name', 'Counted in', 'Opening quantity', 'Cost each', 'Pack name', 'Pack size', 'Low-stock level', 'Category', 'Problem']
+  const head = ['Row in file', 'Type', 'Name', 'Counted in', 'Opening quantity', 'Cost each', 'Pack name', 'Pack size', 'Low-stock level', 'Category', 'Sell price', 'Sell at', 'Ingredients', 'Problem']
   const lines = [head.map(q).join(',')]
   rows.forEach((r, i) => {
     const c = checks[i]
     if (!c || c.status === 'ok') return
-    lines.push([r.n, r.type, r.name, r.unit, r.qty, r.cost, r.pack_name, r.pack_size, r.low, r.category, (c.messages || []).map((m) => m.text).join(' ')].map(q).join(','))
+    lines.push([r.n, r.type, r.name, r.unit, r.qty, r.cost, r.pack_name, r.pack_size, r.low, r.category, r.sell, r.sell_at, r.ingredients, (c.messages || []).map((m) => m.text).join(' ')].map(q).join(','))
   })
   return `\uFEFF${lines.join('\r\n')}\r\n`
 }

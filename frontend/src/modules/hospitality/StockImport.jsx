@@ -13,7 +13,7 @@ import {
   getStockTemplate, readStockFile, checkStockRows, commitStockRows, hospError,
 } from '../../services/hospitality.service'
 import {
-  TYPES, COUNTED, STATUS_WORD, typeValue, editRow, shownRows, saveable, chunk, doneText, problemCsv, tidyNumber, PAGE,
+  TYPES, COUNTED, OUTLETS, STATUS_WORD, typeValue, dishesLast, editRow, shownRows, saveable, chunk, doneText, problemCsv, tidyNumber, PAGE,
 } from './stockImportLogic'
 
 const tap = { minHeight: 44 }
@@ -81,10 +81,15 @@ function Cells({ row, check, onEdit }) {
       <input aria-label={`Cost each, row ${row.n}`} inputMode="decimal" style={cellInp} value={row.cost} onChange={(ev) => onEdit(row.n, 'cost', ev.target.value.replace(/[^0-9.,₦NnGg]/g, ''))} />
       <input aria-label={`Low-stock level, row ${row.n}`} inputMode="decimal" style={cellInp} value={row.low} onChange={(ev) => onEdit(row.n, 'low', tidyNumber(ev.target.value))} />
       <input aria-label={`Category, row ${row.n}`} style={cellInp} maxLength={40} value={row.category} onChange={e('category')} />
+      <input aria-label={`Sell price, row ${row.n}`} inputMode="decimal" style={cellInp} value={row.sell || ''} onChange={(ev) => onEdit(row.n, 'sell', ev.target.value.replace(/[^0-9.,₦NnGg]/g, ''))} />
+      <select aria-label={`Sell at, row ${row.n}`} style={cellInp} value={row.sell_at || ''} onChange={e('sell_at')}>
+        {!OUTLETS.some(([v]) => v.toLowerCase() === String(row.sell_at || '').toLowerCase()) && <option value={row.sell_at}>{row.sell_at}</option>}
+        {OUTLETS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+      <input aria-label={`Ingredients, row ${row.n}`} style={cellInp} placeholder={typeValue(row.type) === 'Dish' ? 'Rice 200 g; Oil 50 ml' : ''} value={row.ingredients || ''} onChange={e('ingredients')} />
     </>)
 }
 
-const GRID = '64px 124px minmax(160px,1.4fr) 92px 96px 96px 96px minmax(110px,1fr)'
+const GRID = '64px 130px minmax(150px,1.2fr) 80px 90px 90px 84px minmax(100px,0.8fr) 90px 112px minmax(220px,1.6fr)'
 
 function Review({ rows, checks, counts, only, setOnly, page, setPage, onEdit, update, setUpdate, busy, onImport, onBack, onProblems }) {
   const v = shownRows(rows, checks, only, page)
@@ -98,9 +103,9 @@ function Review({ rows, checks, counts, only, setOnly, page, setPage, onEdit, up
         {counts.fix + counts.check > 0 && <button type="button" style={{ ...btnG, minHeight: 36 }} onClick={onProblems}>Download problem list</button>}
       </div>
       <div style={{ border: `1px solid ${ds.border}`, borderRadius: 12, overflowX: 'auto' }}>
-        <div style={{ minWidth: 980 }}>
+        <div style={{ minWidth: 1540 }}>
           <div style={{ display: 'grid', gridTemplateColumns: GRID, gap: 8, padding: '8px 12px', background: '#F3F5F9', fontSize: 11.5, fontWeight: 800, color: ds.gray, letterSpacing: '.05em' }}>
-            <span>{' '}</span><span>TYPE</span><span>NAME</span><span>COUNTED IN</span><span>OPENING QTY</span><span>COST EACH</span><span>LOW AT</span><span>CATEGORY</span></div>
+            <span>{' '}</span><span>TYPE</span><span>NAME</span><span>COUNTED IN</span><span>OPENING QTY</span><span>COST EACH</span><span>LOW AT</span><span>CATEGORY</span><span>SELL PRICE</span><span>SELL AT</span><span>INGREDIENTS (DISHES)</span></div>
           {v.part.length === 0 && <div style={{ padding: 16, color: ds.gray }}>No problems. Every row is ready.</div>}
           {v.part.map(({ row, check }) => {
             const k = check?.status || 'ok'
@@ -176,10 +181,10 @@ export default function StockImport({ property, phone, onClose, onDone }) {
   const flip = (v) => { setUpdate(v); setDirty((d) => d + 1) }
   const run = async () => {
     setBusy(true); setFail(''); setStage('saving'); setProgress(0)
-    const sum = { created: 0, stocked: 0, updated: 0, skipped: 0 }
+    const sum = { created: 0, stocked: 0, updated: 0, menu: 0, skipped: 0 }
     try {
       live.current += 1                                                  // a late "check" must not replace the screen while saving
-      const todo = saveable(rows, checks)
+      const todo = dishesLast(saveable(rows, checks))
       let done = 0
       for (const part of chunk(todo)) {
         const r = await commitStockRows(property.id, part, update, fileName)
