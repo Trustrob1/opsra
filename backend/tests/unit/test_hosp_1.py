@@ -238,6 +238,14 @@ def test_onboarding_apply_is_idempotent(db):
     assert all(l["kind"] == "showroom" for l in db.locs)                 # no new approval rule for hotels set up this way
 
 
+def test_onboarding_after_finishing_starts_a_new_set_up(db):
+    svc.save_onboarding(db, ORG, 7, ANSWERS)
+    svc.apply_onboarding(db, ORG)
+    out = svc.save_onboarding(db, ORG, 2, {"property": {"name": "Second Branch"}})
+    assert out["completed"] is False and out["property_id"] is None
+    assert out["answers"] == {"property": {"name": "Second Branch"}}
+
+
 def test_onboarding_apply_needs_a_property_name(db):
     svc.save_onboarding(db, ORG, 1, {})
     with pytest.raises(svc.HospError):

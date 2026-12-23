@@ -611,13 +611,16 @@ def get_onboarding(db, org_id: str) -> dict:
 
 
 def save_onboarding(db, org_id: str, step: int, answers: dict) -> dict:
-    """Saves progress. Answers are merged into what is already saved, so skipping a step loses nothing."""
+    """Saves progress. Answers are merged into what is already saved, so skipping a step loses nothing.
+    Once a set-up has been finished, the next save starts a new one (another property): nothing carries over."""
     step = _int(step, "step", 1, STEPS)
     if not isinstance(answers, dict) or len(str(answers)) > 20000:
         raise _bad("These answers are too long.", "answers")
     cur = get_onboarding(db, org_id)
-    merged = {**cur["answers"], **answers}
+    merged = {**({} if cur["completed"] else cur["answers"]), **answers}
     row = {"org_id": org_id, "step": step, "answers": merged, "updated_at": _now()}
+    if cur["completed"]:
+        row.update({"completed_at": None, "property_id": None})
     exists = _rows(db.table("hospitality_onboarding").select("org_id").eq("org_id", org_id).limit(1).execute())
     if exists:
         db.table("hospitality_onboarding").update({k: v for k, v in row.items() if k != "org_id"}).eq("org_id", org_id).execute()

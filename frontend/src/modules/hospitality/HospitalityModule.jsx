@@ -63,7 +63,7 @@ export default function HospitalityModule() {
     return (
       <div style={pad}>
         {canManage
-          ? <HospitalityOnboarding onDone={load} />
+          ? <HospitalityOnboarding onDone={load} taken={properties.map((p) => p.name)} onCancel={properties.length ? () => setWizard(false) : undefined} />
           : <div style={card}>Your property has not been set up yet. Ask the owner or a manager to finish the set-up.</div>}
       </div>
     )

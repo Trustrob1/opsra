@@ -43,7 +43,7 @@ function fromAnswers(a) {
   }
 }
 
-export default function HospitalityOnboarding({ onDone }) {
+export default function HospitalityOnboarding({ onDone, onCancel, taken = [] }) {
   const [step, setStep] = useState(1)
   const [s, setS] = useState(fromAnswers({}))
   const [loaded, setLoaded] = useState(false)
@@ -55,7 +55,8 @@ export default function HospitalityOnboarding({ onDone }) {
 
   useEffect(() => {
     let live = true
-    getOnboarding().then((o) => { if (!live) return; setS(fromAnswers(o.answers)); setStep(Math.min(o.step || 1, 7)); setLoaded(true) })
+    // A finished set-up is not reopened: "Add a property" starts blank. An unfinished one carries on where it stopped.
+    getOnboarding().then((o) => { if (!live) return; setS(fromAnswers(o.completed ? {} : o.answers)); setStep(o.completed ? 1 : Math.min(o.step || 1, 7)); setLoaded(true) })
       .catch((e) => { if (live) { setErr(hospError(e, 'Could not load your set-up.')); setLoaded(true) } })
     return () => { live = false }
   }, [])
@@ -96,7 +97,9 @@ export default function HospitalityOnboarding({ onDone }) {
       </div>)
   }
 
-  const needName = step === 1 && !s.property.name.trim()
+  // Finishing with the name of a property you already have would add rooms to that one
+  const nameUsed = taken.some((n) => String(n).trim().toLowerCase() === s.property.name.trim().toLowerCase())
+  const needName = step === 1 && (!s.property.name.trim() || nameUsed)
   const totalRooms = s.types.reduce((n, t) => n + (t.name.trim() ? (t.numbering === 'floor' ? (Number(t.floors) || 0) * (Number(t.per_floor) || 0) : Number(t.count) || 0) : 0), 0)
 
   return (
@@ -107,6 +110,7 @@ export default function HospitalityOnboarding({ onDone }) {
         {STEP_NAMES.map((n, i) => <div key={n} style={{ flex: 1, height: 5, borderRadius: 3, background: i < step ? ds.teal : ds.border }} />)}
       </div>
       {err && <div style={errBox} role="alert">{err}</div>}
+      {nameUsed && <div style={errBox} role="alert">You already have a property with this name. Give the new one a different name.</div>}
 
       <div style={card}>
         {step === 1 && (
@@ -215,12 +219,15 @@ export default function HospitalityOnboarding({ onDone }) {
       </div>
 
       <div style={{ display: 'flex', gap: 10, justifyContent: 'space-between', marginTop: 16, flexWrap: 'wrap' }}>
-        <div>{step > 1 && <button type="button" style={btnG} disabled={busy} onClick={() => save(step - 1)}>Back</button>}</div>
+        <div style={{ display: 'flex', gap: 10 }}>
+          {onCancel && <button type="button" style={btnG} disabled={busy} onClick={onCancel}>Cancel</button>}
+          {step > 1 && <button type="button" style={btnG} disabled={busy} onClick={() => save(step - 1)}>Back</button>}
+        </div>
         <div style={{ display: 'flex', gap: 10 }}>
           {step > 1 && step < 7 && <button type="button" style={btnG} disabled={busy} onClick={() => save(step + 1)}>Skip this step</button>}
           {step < 7
             ? <button type="button" style={disabled(btnP, busy || needName)} disabled={busy || needName} onClick={() => save(step + 1)}>Save and continue</button>
-            : <button type="button" style={disabled(btnP, busy || !s.property.name.trim())} disabled={busy || !s.property.name.trim()} onClick={finish}>{busy ? 'Setting up…' : 'Finish set-up'}</button>}
+            : <button type="button" style={disabled(btnP, busy || !s.property.name.trim() || nameUsed)} disabled={busy || !s.property.name.trim() || nameUsed} onClick={finish}>{busy ? 'Setting up…' : 'Finish set-up'}</button>}
         </div>
       </div>
     </div>
