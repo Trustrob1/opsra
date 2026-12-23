@@ -91,6 +91,8 @@ def _figures(r: dict, entries: list, receipts: list, today: Optional[date] = Non
             day = (today or rs.today_for({})).isoformat()
             ahead = sum(int(n.get("rate_kobo") or 0) for n in (r.get("nightly_rates") or []) if str(n.get("date"))[:10] >= day)
             set_aside = max(0, min(ahead, charges))
+            if r.get("kind") == "hours" and status != "checked_in":     # SHORT-STAY-1: nothing is used before the guest is in
+                set_aside = max(0, charges)
         used = charges - set_aside
     held = max(0, net_paid - used) if status in ENDED else 0
     return {
@@ -487,12 +489,18 @@ def confirmation_text(db, org_id: str, reservation_id: Any) -> dict:
     settings = {**hosp.SETTING_DEFAULTS, **hosp.ensure_settings(db, org_id, r["property_id"])}
     types = {t["id"]: t["name"] for t in hosp.list_unit_types(db, org_id, r["property_id"])}
     f = _view(db, org_id, r)
+    if r.get("kind") == "hours":                                  # SHORT-STAY-1
+        from app.services import short_stay_rules as short_rules
+        tz = short_rules.zone(prop)
+        a, b = (short_rules.moment(r[k]).astimezone(tz) for k in ("start_at", "end_at"))
+        when = [f"Date: {_nice(r['check_in'])}", f"Time: {a.strftime('%H:%M')} to {b.strftime('%H:%M')}"]
+    else:
+        when = [f"Check-in: {_nice(r['check_in'])} from {settings.get('check_in_time')}",
+                f"Check-out: {_nice(r['check_out'])} by {settings.get('check_out_time')}", f"Nights: {r.get('nights')}"]
     lines = [f"Hello {r.get('guest_name')}, your booking at {prop.get('name')} is confirmed.", "",
              f"Room type: {types.get(r.get('unit_type_id'), 'Room')}",
              *([f"Room number: {rno}"] if (rno := rs.unit_number(db, org_id, r)) else []),
-             f"Check-in: {_nice(r['check_in'])} from {settings.get('check_in_time')}",
-             f"Check-out: {_nice(r['check_out'])} by {settings.get('check_out_time')}",
-             f"Nights: {r.get('nights')}", f"Total: {_money(f['charges_kobo'])}"]
+             *when, f"Total: {_money(f['charges_kobo'])}"]
     if f["paid_kobo"] - f["refunded_kobo"] > 0:
         lines.append(f"Paid so far: {_money(f['net_paid_kobo'])}")
     if f["balance_kobo"] > 0:

@@ -20,6 +20,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 
 from app.services import hospitality_service as hosp
+from app.services import short_stay_rules as short_rules
 from app.services.hospitality_service import HospError
 
 logger = logging.getLogger(__name__)
@@ -112,11 +113,31 @@ def _units(db, org_id: str, property_id: str, type_id: Optional[str] = None) -> 
     return rows
 
 
+def _as_nights(db, org_id: str, property_id: str, rows: list) -> list:
+    """SHORT-STAY-1: a short stay, rewritten as the night dates it gets in the way of, so the night checks below see it."""
+    if not any(short_rules.is_hours(r) for r in rows):
+        return rows
+    prop = _property(db, org_id, property_id)
+    settings = {**hosp.SETTING_DEFAULTS, **hosp.ensure_settings(db, org_id, property_id)}
+    tz = short_rules.zone(prop)
+    out = []
+    for r in rows:
+        if not short_rules.is_hours(r):
+            out.append(r)
+            continue
+        bs, be = short_rules.nights_blocked_by(short_rules.moment(r["start_at"]), short_rules.moment(r["busy_until"]), settings, tz)
+        out.append({**r, "check_in": bs.isoformat(), "check_out": be.isoformat()})
+    return out
+
+
 def _load_busy(db, org_id: str, property_id: str, start: date, end: date, exclude_id: Optional[str] = None) -> tuple:
-    """Active reservations and blocks that touch [start, end)."""
-    res = [r for r in _rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", property_id)
-                            .in_("status", list(ACTIVE)).gt("check_out", start.isoformat()).lt("check_in", end.isoformat()).execute())
-           if str(r["id"]) != str(exclude_id)]
+    """Active reservations and blocks that touch [start, end). A short stay comes back with the dates it blocks for night
+    bookings (see _as_nights), not the day it is on: read the table directly to show or list short stays."""
+    rows = [r for r in _rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", property_id)
+                             .in_("status", list(ACTIVE)).gte("check_out", start.isoformat()).lt("check_in", (end + timedelta(days=1)).isoformat()).execute())
+            if str(r["id"]) != str(exclude_id)]
+    res = [r for r in _as_nights(db, org_id, property_id, rows)
+           if _overlap(start, end, _date(r["check_in"], "x"), _date(r["check_out"], "x"))]
     blocks = _rows(db.table("unit_blocks").select("*").eq("org_id", org_id)
                    .gt("end_date", start.isoformat()).lt("start_date", end.isoformat()).execute())
     return res, blocks
@@ -180,6 +201,12 @@ def _readiness(unit: dict, in_house: dict, today: date, settings: dict, now: dat
     """For a unit that is free tonight: {'state': 'ready'} or {'state': 'soon', 'ready_at': iso, 'why': text}.
     Estimates only - housekeeping timings arrive in HOSP-3."""
     occupant = in_house.get(str(unit["id"]))
+    if short_rules.is_hours(occupant):
+        end = short_rules.moment(occupant["end_at"])
+        if end <= datetime.now(timezone.utc):
+            return {"state": "none"}      # over time: not released until they are checked out
+        ready = (end + timedelta(minutes=CLEAN_MINUTES)).astimezone(timezone.utc).replace(tzinfo=None)
+        return {"state": "soon", "ready_at": ready.isoformat(), "why": "Short stay in the room; estimate"}
     if occupant is not None:
         due = _date(occupant["check_out"], "x")
         if due < today:
@@ -339,8 +366,10 @@ def list_reservations(db, org_id: str, property_id: Any, start: Any, end: Any, s
         first, after = (datetime(x.year, x.month, x.day, tzinfo=tz).astimezone(timezone.utc).isoformat() for x in (s, e))
         query = query.gte("created_at", first).lt("created_at", after)
     else:
-        query = query.gt("check_out", s.isoformat()).lt("check_in", e.isoformat())
+        query = query.gte("check_out", s.isoformat()).lt("check_in", e.isoformat())
     rows = _rows(query.execute())
+    if by != "booked":       # a short stay is on the same day it ends; a night stay leaving on the first day is not in it
+        rows = [r for r in rows if short_rules.is_hours(r) or _date(r["check_out"], "x") > s]
     if status:
         rows = [r for r in rows if r.get("status") == status]
     if q:
@@ -372,14 +401,18 @@ def calendar(db, org_id: str, property_id: Any, start: Any, days: int = 14) -> d
     if days not in (7, 14, 30):
         raise _bad("Choose 7, 14 or 30 days.", "days")
     e = s + timedelta(days=days)
-    res, blocks = _load_busy(db, org_id, prop["id"], s, e)
+    _, blocks = _load_busy(db, org_id, prop["id"], s, e)
+    res = [r for r in _rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", prop["id"])
+                            .in_("status", list(ACTIVE)).gte("check_out", s.isoformat()).lt("check_in", e.isoformat()).execute())
+           if short_rules.is_hours(r) or _date(r["check_out"], "x") > s]
     types = {str(t["id"]): t for t in hosp.list_unit_types(db, org_id, prop["id"])}
     units = [u for u in hosp.list_units(db, org_id, prop["id"])]
     return {"start": s.isoformat(), "days": [(s + timedelta(days=i)).isoformat() for i in range(days)],
             "units": [{"id": u["id"], "number": u["number"], "unit_type_id": u["unit_type_id"],
                        "type_name": (types.get(str(u["unit_type_id"])) or {}).get("name"), "hk_status": u.get("hk_status")} for u in units],
             "reservations": [{"id": r["id"], "unit_id": r["unit_id"], "guest_name": r["guest_name"], "check_in": r["check_in"],
-                              "check_out": r["check_out"], "status": r["status"]} for r in res],
+                              "check_out": r["check_out"], "status": r["status"], "kind": r.get("kind") or "night",
+                              "start_at": r.get("start_at"), "end_at": r.get("end_at")} for r in res],
             "blocks": [{"id": b["id"], "unit_id": b["unit_id"], "start_date": b["start_date"], "end_date": b["end_date"],
                         "reason": b.get("reason")} for b in blocks]}
 
@@ -627,6 +660,9 @@ def move_unit(db, org_id: str, user_id: Optional[str], reservation_id: Any, unit
     _need_status(r, ACTIVE, "moved")
     if str(unit_id) == str(r["unit_id"]):
         return r
+    if short_rules.is_hours(r):
+        from app.services import short_stay_service as ss       # lazy: it imports this module
+        return ss.move(db, org_id, user_id, r, unit_id)
     new = _new_room(db, org_id, r, unit_id)
     ci, co = _date(r["check_in"], "x"), _date(r["check_out"], "x")
     res, blocks = _load_busy(db, org_id, r["property_id"], ci, co, exclude_id=r["id"])
@@ -650,6 +686,8 @@ def move_unit(db, org_id: str, user_id: Optional[str], reservation_id: Any, unit
 
 
 def _new_dates(r: dict, check_in: Any, check_out: Any, today: date) -> tuple:
+    if short_rules.is_hours(r):
+        raise _bad("A short stay has no dates to change. Add time instead.", "check_out")
     old_ci, old_co = _date(r["check_in"], "x"), _date(r["check_out"], "x")
     ci = _date(check_in, "check_in") if check_in else old_ci
     co = _date(check_out, "check_out") if check_out else old_co
@@ -663,6 +701,28 @@ def _new_dates(r: dict, check_in: Any, check_out: Any, today: date) -> tuple:
     return ci, co
 
 
+def _short_room_options(db, org_id: str, r: dict) -> dict:
+    """Rooms vacant for the rest of a short stay. The price does not change."""
+    from app.services import short_stay_service as ss       # lazy: it imports this module
+    prop = _property(db, org_id, r["property_id"])
+    settings = ss.settings_of(db, org_id, prop["id"])
+    now = datetime.now(timezone.utc).replace(microsecond=0)
+    start = short_rules.moment(r["start_at"])
+    start = max(start, now) if r.get("status") == "checked_in" else start
+    busy = max(short_rules.moment(r["busy_until"]), start + timedelta(minutes=1))
+    types = {str(t["id"]): t for t in hosp.list_unit_types(db, org_id, r["property_id"])}
+    total = r.get("total_kobo")
+    rooms = []
+    for u in _units(db, org_id, r["property_id"]):
+        if str(u["id"]) == str(r["unit_id"]) or not ss._room_state(db, org_id, prop, settings, u, start, busy, now, exclude_id=r["id"])["free"]:
+            continue
+        t = types.get(str(u["unit_type_id"])) or {}
+        rooms.append({"unit_id": u["id"], "number": u.get("number"), "type_name": t.get("name"), "max_guests": t.get("max_guests"),
+                      "same_type": str(u["unit_type_id"]) == str(r["unit_type_id"]), "hk_status": u.get("hk_status"),
+                      "new_total_kobo": total, "keep_total_kobo": total})
+    return {"check_in": r["check_in"], "check_out": r["check_out"], "current_total_kobo": total, "rooms": rooms}
+
+
 def room_options(db, org_id: str, reservation_id: Any, check_in: Any = None, check_out: Any = None, today: Optional[date] = None) -> dict:
     """Other rooms this booking can go to (for its own dates, or the new dates asked for), each with the bill it would give."""
     r = _reservation(db, org_id, reservation_id)
@@ -670,6 +730,8 @@ def room_options(db, org_id: str, reservation_id: Any, check_in: Any = None, che
     prop = _property(db, org_id, r["property_id"])
     today = today or today_for(prop)
     changing = bool(check_in or check_out)
+    if short_rules.is_hours(r):
+        return _short_room_options(db, org_id, r)
     ci, co = _new_dates(r, check_in, check_out, today) if changing else (_date(r["check_in"], "x"), _date(r["check_out"], "x"))
     nights = _nights_of(ci, co)
     res, blocks = _load_busy(db, org_id, r["property_id"], ci, co, exclude_id=r["id"])
@@ -748,6 +810,8 @@ def cancel(db, org_id: str, user_id: Optional[str], reservation_id: Any, reason:
     # What the property's own rule says about the deposit (no money moves here; the bill side arrives in HOSP-2b).
     arrival = datetime.combine(_date(r["check_in"], "x"), datetime.min.time()).replace(
         hour=int(str(settings["check_in_time"]).split(":")[0]), minute=int(str(settings["check_in_time"]).split(":")[1]))
+    if short_rules.is_hours(r):
+        arrival = short_rules.moment(r["start_at"]).astimezone(short_rules.zone(prop)).replace(tzinfo=None)
     local_now = datetime.combine(today, datetime.min.time()).replace(hour=12) if today else _local_now(prop)
     hours_left = (arrival - local_now).total_seconds() / 3600
     before_cutoff = hours_left >= int(settings["cancel_cutoff_hours"])
@@ -774,17 +838,29 @@ def _scrub_pin(r: dict) -> dict:
 
 
 def check_in(db, org_id: str, user_id: Optional[str], reservation_id: Any, body: Optional[dict] = None,
-             today: Optional[date] = None, is_manager: bool = False) -> dict:
+             today: Optional[date] = None, is_manager: bool = False, now: Optional[datetime] = None) -> dict:
     body = body or {}
     r = _reservation(db, org_id, reservation_id)
     _need_status(r, ("held", "confirmed"), "checked in")
     prop = _property(db, org_id, r["property_id"])
     today = today or today_for(prop)
     ci, co = _date(r["check_in"], "x"), _date(r["check_out"], "x")
-    if today < ci:
-        raise _bad(f"This guest arrives on {ci.isoformat()}.")
-    if today >= co:
-        raise _bad("The stay has already ended. Change the dates first.")
+    hours = short_rules.is_hours(r)
+    if hours:                                                    # SHORT-STAY-1: by the clock, not by the date
+        now = now or datetime.now(timezone.utc)
+        start = short_rules.moment(r["start_at"])
+        if now < start - timedelta(minutes=15):
+            raise _bad(f"This short stay starts at {start.astimezone(short_rules.zone(prop)).strftime('%H:%M on %d %b')}.")
+        if now >= short_rules.moment(r["end_at"]):
+            raise _bad("This short stay has already ended.")
+    else:
+        if today < ci:
+            raise _bad(f"This guest arrives on {ci.isoformat()}.")
+        if today >= co:
+            raise _bad("The stay has already ended. Change the dates first.")
+    there = _in_house(db, org_id, r["property_id"]).get(str(r["unit_id"]))
+    if there is not None and (hours or short_rules.is_hours(there)):
+        raise _conflict("Someone is still in this room. Check them out or move this guest first.", "ROOM_OCCUPIED")
     unit = _rows(db.table("units").select("*").eq("org_id", org_id).eq("id", r["unit_id"]).limit(1).execute())[0]
     if unit.get("hk_status") == "out_of_service" or not unit.get("is_active", True):
         raise _conflict("This room is out of service. Move the guest to another room.", "UNIT_UNAVAILABLE")
@@ -796,7 +872,8 @@ def check_in(db, org_id: str, user_id: Optional[str], reservation_id: Any, body:
     id_type = hosp._text(body.get("id_type"), "id_type", 40)
     id_number = hosp._text(body.get("id_number"), "id_number", 60)
     patch = {"status": "checked_in", "checked_in_at": _now(), "updated_at": _now()}
-    if settings.get("id_details_enabled"):
+    wants_id = settings.get("ss_require_id") if hours else settings.get("id_details_enabled")
+    if wants_id:
         if not (id_type and id_number):
             raise _bad("Enter the guest's ID type and number.", "id_number")
         patch.update({"guest_id_type": id_type, "guest_id_number": id_number})
@@ -818,14 +895,18 @@ def check_in(db, org_id: str, user_id: Optional[str], reservation_id: Any, body:
 
 
 def check_out(db, org_id: str, user_id: Optional[str], reservation_id: Any, today: Optional[date] = None,
-              is_manager: bool = False, override_reason: Any = None) -> dict:
+              is_manager: bool = False, override_reason: Any = None, now: Optional[datetime] = None) -> dict:
     r = _reservation(db, org_id, reservation_id)
     _need_status(r, ("checked_in",), "checked out")
+    hours = short_rules.is_hours(r)
+    if hours:                                                    # SHORT-STAY-1: time over goes on the bill first
+        from app.services import short_stay_service as ss        # lazy: it imports this module
+        r = ss.charge_over_time(db, org_id, user_id, r, now)
     prop = _property(db, org_id, r["property_id"])
     today = today or today_for(prop)
     ci, co = _date(r["check_in"], "x"), _date(r["check_out"], "x")
     patch = {"status": "checked_out", "checked_out_at": _now(), "updated_at": _now()}
-    if ci < today < co:        # leaving early: the stay ends today and the nights not used drop off the total
+    if not hours and ci < today < co:        # leaving early: the stay ends today and the nights not used drop off the total
         rates = [x for x in (r.get("nightly_rates") or []) if _date(x["date"], "x") < today]
         patch.update({"check_out": today.isoformat(), "nights": (today - ci).days, "nightly_rates": rates,
                       "total_kobo": sum(x["rate_kobo"] for x in rates)})
@@ -874,7 +955,9 @@ def create_block(db, org_id: str, user_id: Optional[str], unit_id: Any, start: A
     if reason not in BLOCK_REASONS:
         raise _bad("Choose maintenance, owner use or other.", "reason")
     res, _ = _load_busy(db, org_id, unit["property_id"], s, e)
-    if any(str(r["unit_id"]) == str(unit["id"]) for r in res):
+    shorts = _rows(db.table("reservations").select("*").eq("org_id", org_id).eq("unit_id", str(unit["id"]))
+                   .in_("status", list(ACTIVE)).gte("check_out", s.isoformat()).lt("check_in", e.isoformat()).execute())
+    if any(str(r["unit_id"]) == str(unit["id"]) for r in res) or any(short_rules.is_hours(r) for r in shorts):
         raise _conflict("This room has a booking on those dates. Move the guest first.", "BLOCK_CONFLICT")
     row = {"org_id": org_id, "unit_id": unit["id"], "start_date": s.isoformat(), "end_date": e.isoformat(), "reason": reason,
            "note": hosp._text(note, "note", 500), "created_by": user_id, "created_at": _now()}

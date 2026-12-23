@@ -72,6 +72,10 @@ def _rooms(db, org_id: str, pid: str, start: date, end: date) -> dict:
     available = max(0, len(units) * days - blocked)
     res = rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", pid).in_("status", ["checked_in", "checked_out"])
                    .lt("check_in", (end + timedelta(days=1)).isoformat()).gt("check_out", start.isoformat()).execute())
+    short = [r for r in rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", pid)
+                                 .in_("status", ["checked_in", "checked_out"]).gte("check_in", start.isoformat())
+                                 .lt("check_in", (end + timedelta(days=1)).isoformat()).execute())
+             if r.get("kind") == "hours"]        # SHORT-STAY-1: counted apart, on the day they started
     by_day = {(start + timedelta(days=i)).isoformat(): [0, 0] for i in range(days)}
     by_source: dict = {}
     for r in res:
@@ -86,6 +90,7 @@ def _rooms(db, org_id: str, pid: str, start: date, end: date) -> dict:
     sold = sum(v[0] for v in by_day.values())
     revenue = sum(v[1] for v in by_day.values())
     return {"units": len(units), "available_nights": available, "sold_nights": sold, "revenue_kobo": revenue,
+            "short_stays": len(short), "short_stay_revenue_kobo": sum(_int(r.get("total_kobo")) for r in short),
             "occupancy_pct": round(100 * sold / available, 1) if available else 0,
             "adr_kobo": round(revenue / sold) if sold else 0, "revpar_kobo": round(revenue / available) if available else 0,
             "by_day": [{"date": d, "sold": v[0], "revenue_kobo": v[1]} for d, v in by_day.items()],

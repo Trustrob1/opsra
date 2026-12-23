@@ -59,7 +59,7 @@ def due_rooms(db, org_id: str, prop: dict, today: date, every: int) -> list:
     for r in res:
         ci, co = _day(r.get("check_in")), _day(r.get("check_out"))
         u = units.get(str(r["unit_id"]))
-        if not ci or not u or not u.get("is_active", True) or ci >= today or co == today:
+        if r.get("kind") == "hours" or not ci or not u or not u.get("is_active", True) or ci >= today or co == today:
             continue                                           # arrives today, or leaves today (made dirty at check-out)
         if (u.get("hk_status") or "clean") != "clean" or hk._live_task(db, org_id, u["id"]):
             continue                                           # out of service, dirty, being cleaned, waiting for inspection

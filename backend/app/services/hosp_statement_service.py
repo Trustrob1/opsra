@@ -129,10 +129,15 @@ def _rows(r: dict, f: dict, room: str, tz, today: str, details: dict) -> tuple[l
     whole = not ended and sum(n["kobo"] for n in nights) != f["room_kobo"]        # prices that do not add up night by night
     if whole:
         n = int(r.get("nights") or 0)
-        nights = [{"date": str(r["check_in"])[:10], "kobo": f["room_kobo"], "label": f"Room, {n} night{'' if n == 1 else 's'}"}]
+        label = f"Room, {n} night{'' if n == 1 else 's'}"
+        if r.get("kind") == "hours":                          # SHORT-STAY-1
+            label = f"Room {room} · short stay ({(r.get('stay_plan') or {}).get('name') or 'by the hour'})"
+        nights = [{"date": str(r["check_in"])[:10], "kobo": f["room_kobo"], "label": label}]
     for i, n in enumerate(nights):
         n["n"] = i + 1
     slept = [n for n in nights if not live or n["date"] < today or whole]
+    if r.get("kind") == "hours" and status in ("held", "confirmed"):
+        slept = []                                            # not started yet
     ahead = [n for n in nights if n not in slept]
 
     def night_date(d):

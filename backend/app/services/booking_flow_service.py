@@ -28,6 +28,7 @@ from typing import Any, Optional
 from app.services import folio_service as folio
 from app.services import hospitality_service as hosp
 from app.services import reservation_service as rs
+from app.services import short_stay_rules as short_rules
 
 logger = logging.getLogger(__name__)
 
@@ -961,10 +962,17 @@ def _late_rows(db, org_id: str, prop: dict) -> list:
     today = rs.today_for(prop)
     now = _now_utc()
     rows = rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"]))
-                    .in_("status", ["confirmed", "held"]).lt("check_in", (today + timedelta(days=1)).isoformat()).gt("check_out", today.isoformat()).execute())
+                    .in_("status", ["confirmed", "held"]).lt("check_in", (today + timedelta(days=1)).isoformat()).gt("check_out", (today - timedelta(days=1)).isoformat()).execute())
     out = []
     for r in rows:
         if r.get("status") == "held" and r.get("hold_expires_at"):
+            continue
+        if short_rules.is_hours(r):                                  # SHORT-STAY-1: late 30 minutes after the start time
+            start = _parse_time(r.get("start_at"))
+            if start and start + timedelta(minutes=30) < now:
+                out.append((r, "arrive_by", 0, start))
+            continue
+        if str(r["check_out"])[:10] <= today.isoformat():
             continue
         ab = _parse_time(r.get("arrive_by"))
         if str(r["check_in"]) < today.isoformat():
@@ -993,6 +1001,7 @@ def late_arrivals(db, org_id: str, property_id: Any) -> dict:
         d = dec[str(r["id"])]
         out.append({"id": r["id"], "guest_name": d.get("guest_name"), "guest_phone": d.get("guest_phone"), "unit_number": d.get("unit_number"), "type_name": d.get("type_name"),
                     "check_in": r["check_in"], "check_out": r["check_out"], "status": r["status"], "group_id": r.get("group_id"), "source": r.get("source"),
+                    "kind": r.get("kind") or "night", "start_at": r.get("start_at"), "end_at": r.get("end_at"),
                     "why": why, "days_late": days, "arrive_by": ab.isoformat() if ab else None, "paid_kobo": v["net_paid_kobo"], "balance_kobo": max(0, v["balance_kobo"])})
     out.sort(key=lambda x: (x["why"] != "arrive_by", str(x["check_in"])))
     return {"rows": out, "count": len(out)}
@@ -1030,7 +1039,8 @@ def reserved_rooms(db, org_id: str, property_id: Any) -> dict:
     prop = rs._property(db, org_id, property_id)
     today = rs.today_for(prop)
     rows = rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"]))
-                    .in_("status", ["confirmed", "held"]).gt("check_out", today.isoformat()).order("check_in").limit(RESERVED_CAP + 1).execute())
+                    .in_("status", ["confirmed", "held"]).gt("check_out", (today - timedelta(days=1)).isoformat()).order("check_in").limit(RESERVED_CAP + 1).execute())
+    rows = [r for r in rows if short_rules.is_hours(r) or str(r["check_out"])[:10] > today.isoformat()]   # SHORT-STAY-1: a short stay ends the day it starts
     truncated = len(rows) > RESERVED_CAP
     rows = rows[:RESERVED_CAP]
     late = {str(r["id"]): (why, days) for r, why, days, _ in _late_rows(db, org_id, prop)}
@@ -1064,6 +1074,7 @@ def reserved_rooms(db, org_id: str, property_id: Any) -> dict:
                     "needs_action": bool(t and t.get("guest_paid_at")), "topup": bool(t and t.get("kind") == "topup"),
                     "id": r["id"], "state": state, "guest_name": d.get("guest_name"), "guest_phone": d.get("guest_phone"), "unit_number": d.get("unit_number"),
                     "type_name": d.get("type_name"), "check_in": r["check_in"], "check_out": r["check_out"], "status": r["status"], "group_id": r.get("group_id"),
+                    "kind": r.get("kind") or "night", "start_at": r.get("start_at"), "end_at": r.get("end_at"),
                     "group_name": g.get("name"), "source": r.get("source"), "arrive_by": ab.isoformat() if ab else None, "hold_until": str(hold) if hold else None,
                     "days_late": late[str(r["id"])][1] if str(r["id"]) in late else 0, "paid_kobo": v["net_paid_kobo"], "balance_kobo": bal})
     order = {"overdue": 0, "waiting": 1, "unpaid": 2, "paid": 3}

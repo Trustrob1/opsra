@@ -103,7 +103,7 @@ def _load(db, org_id: str, since: Optional[str]) -> dict:
 
 
 def _history(c: dict, p: Period) -> list:
-    out = [(str(r.get("check_in"))[:10], f"{p.room_of(r)} · {_n(int(r.get('nights') or 0), 'night')}", f["charges_kobo"]) for r, f in c["stays"]]
+    out = [(str(r.get("check_in"))[:10], f"{p.room_of(r)} · {'short stay' if r.get('kind') == 'hours' else _n(int(r.get('nights') or 0), 'night')}", f["charges_kobo"]) for r, f in c["stays"]]
     out += [(str(i.get("issue_date"))[:10], f"Invoice {i.get('number') or ''}".strip(), kobo(i.get("total"))) for i in c["invoices"]]
     out += [(p.day_of(o.get("settled_at")), f"Order #{o.get('number')}", int(o.get("total_kobo") or 0)) for o in c["orders"] if o.get("status") == "paid"]
     return sorted(out, reverse=True)

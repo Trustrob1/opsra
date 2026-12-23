@@ -51,8 +51,8 @@ def _stay_rows(db, org_id: str, pid: str, day: date) -> dict:
     return {"in_house": rs._rows(base().eq("status", "checked_in").execute()),
             "arrivals": rs._rows(base().eq("check_in", day.isoformat()).in_("status", ["held", "confirmed", "checked_in"]).execute()),
             "leaving": rs._rows(base().lt("check_out", (day + timedelta(days=1)).isoformat()).eq("status", "checked_in").execute()),
-            "tonight": rs._rows(base().in_("status", ["checked_in", "checked_out"]).lt("check_in", (day + timedelta(days=1)).isoformat())
-                                .gt("check_out", day.isoformat()).execute())}
+            "tonight": [r for r in rs._rows(base().in_("status", ["checked_in", "checked_out"]).lt("check_in", (day + timedelta(days=1)).isoformat())
+                                            .gt("check_out", day.isoformat()).execute()) if r.get("kind") != "hours"]}
 
 
 def _rooms_now(units: list, in_house: list) -> dict:
@@ -128,7 +128,8 @@ def _forecast(db, org_id: str, pid: str, day: date, total: int, days: int = 14) 
     """HOSP-8b: how full the hotel is each of the next days (rooms taken by held, confirmed or checked-in bookings, check-out day is free)."""
     if not total:
         return []
-    rows = rs._rows(db.table("reservations").select("check_in, check_out, status").eq("org_id", org_id).eq("property_id", pid).in_("status", ["held", "confirmed", "checked_in"]).execute())
+    rows = [r for r in rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", pid).in_("status", ["held", "confirmed", "checked_in"]).execute())
+            if r.get("kind") != "hours"]                # SHORT-STAY-1: short stays are not room nights
     # a guest still checked in after their departure date takes the room tonight
     rows = [{**r, "check_out": (day + timedelta(days=1)).isoformat()} if r.get("status") == "checked_in" and str(r["check_out"])[:10] < day.isoformat() else r for r in rows]
     out = []

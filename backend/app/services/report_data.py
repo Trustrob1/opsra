@@ -174,11 +174,26 @@ class Period:
         return self.once("orders", read)
 
     # ------------------------------------------------------------ rooms: income earned, night by night
+    def _stays(self) -> list:
+        return self.once("stays", lambda: self.all(lambda: self.q("reservations").in_("status", list(STAYED))
+                                                   .lte("check_in", self.last.isoformat()).gte("check_out", self.first.isoformat()).order("id")))
+
+    def short_stays(self) -> list:
+        """SHORT-STAY-1: one row per short stay that started in the period: what it earned after discounts. Not a night."""
+        def read():
+            mine = [r for r in self._stays() if r.get("kind") == "hours" and str(r.get("check_in"))[:10] in set(self.days)
+                    and str(r.get("check_in"))[:10] <= self.today().isoformat()]
+            off: dict = {}
+            for e in self.by_ids("folio_entries", "reservation_id", [r["id"] for r in mine]):
+                if not e.get("voided_at") and e.get("kind") == "discount":
+                    off[e["reservation_id"]] = off.get(e["reservation_id"], 0) + _int(e.get("amount_kobo"))
+            return [{"day": str(r["check_in"])[:10], "res": r, "kobo": max(0, _int(r.get("total_kobo")) - off.get(r["id"], 0))} for r in mine]
+        return self.once("short_stays", read)
+
     def nights(self) -> list:
         """One row per guest night in the period: what it earned after complimentary and discounts."""
         def read():
-            stays = self.all(lambda: self.q("reservations").in_("status", list(STAYED)).lte("check_in", self.last.isoformat())
-                             .gte("check_out", self.first.isoformat()).order("id"))
+            stays = self._stays()
             entries: dict = {}
             for e in self.by_ids("folio_entries", "reservation_id", [r["id"] for r in stays]):
                 if not e.get("voided_at") and e.get("kind") == "discount":
@@ -229,6 +244,10 @@ class Period:
                 r = n["res"]
                 out.append({"day": n["day"], "dept": "room", "kobo": n["kobo"], "key": f"res:{r['id']}", "point": None, "staff": r.get("created_by"),
                             "who": f"{r.get('guest_name') or 'Guest'} · {self.room_of(r)}", "what": "Room night"})
+            for n in self.short_stays():
+                r = n["res"]
+                out.append({"day": n["day"], "dept": "room", "kobo": n["kobo"], "key": f"res:{r['id']}", "point": None, "staff": r.get("created_by"),
+                            "who": f"{r.get('guest_name') or 'Guest'} · {self.room_of(r)}", "what": "Short stay"})
             for e in self.extras():
                 r = e["res"]
                 out.append({"day": e["day"], "dept": "extras", "kobo": e["kobo"], "key": f"res:{r.get('id')}", "point": None, "staff": e.get("by"),

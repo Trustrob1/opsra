@@ -162,13 +162,13 @@ def _reduced(p: Period, keep, with_waste: bool) -> dict:
 def _sold_rows(p: Period, earned: list) -> list:
     out = []
     by = _group(earned, lambda x: x["dept"])
-    nights = len(p.nights())
+    nights, shorts = len(p.nights()), len(p.short_stays())
     for dept in DEPT:
         mine = by.get(dept)
         if not mine:
             continue
         if dept == "room":
-            count = _n(nights, "night")
+            count = _n(nights, "night") + (f", {_n(shorts, 'short stay')}" if shorts else "")
         elif dept in ("restaurant", "bar"):
             count = _n(len(mine), "order")
         else:
@@ -299,6 +299,7 @@ def sales(db, org_ctx: dict, first: Any = None, last: Any = None, department: st
 
     by = _group(earned, lambda x: x["dept"])
     nights = [n for n in p.nights() if keep({"dept": "room", "point": None, "staff": n["res"].get("created_by")})]
+    shorts = [n for n in p.short_stays() if keep({"dept": "room", "point": None, "staff": n["res"].get("created_by")})]
     dept_rows = []
     for dept in DEPT:
         mine = by.get(dept)
@@ -306,10 +307,11 @@ def sales(db, org_ctx: dict, first: Any = None, last: Any = None, department: st
             continue
         note, detail = "", None
         if dept == "room":
-            note = _n(len(nights), "night")
+            note = _n(len(nights), "night") + (f", {_n(len(shorts), 'short stay')}" if shorts else "")
             kinds = _group(nights, lambda n: (p.units().get(n["res"].get("unit_id")) or {}).get("type") or "Room")
             detail = _table("Rooms by type", ["Room type", "Nights", "Sales"],
-                            [[k, f"{len(v):,}", K(_total(v))] for k, v in sorted(kinds.items(), key=lambda kv: -_total(kv[1]))])
+                            [[k, f"{len(v):,}", K(_total(v))] for k, v in sorted(kinds.items(), key=lambda kv: -_total(kv[1]))]
+                            + ([["Short stays", f"{len(shorts):,}", K(_total(shorts))]] if shorts else []))
         elif dept in ("restaurant", "bar"):
             note = _n(sum(int(ln.get("quantity") or 0) for o in orders for ln in o["lines"]
                           if ("bar" if ln.get("outlet") == "bar" else "restaurant") == dept), "item")
