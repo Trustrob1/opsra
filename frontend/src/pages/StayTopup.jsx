@@ -7,6 +7,7 @@
 import { useState } from 'react'
 import { ds } from '../utils/ds'
 import { addStayMoney, claimStayTopupPaid, cancelStayTopup, getStayBooking, stayError } from '../services/stay.service'
+import ReceiptPick from './ReceiptPick'
 import { nairaToKobo, amountProblem, waitingTopups, naira } from './stayTopupLogic'
 
 const C = { dark: ds.dark, teal: ds.teal, tealDark: ds.tealDark, mint: ds.mint, border: ds.border, gray: ds.gray, red: '#B42318', redBg: '#FFF5F5', amber: '#8A5A00', amberBg: '#FFF6E0', green: '#0B6B3A', greenBg: '#E7F6EC', off: '#A9B8D6' }
@@ -36,7 +37,7 @@ function Waiting({ token, item, onBooking, setErr, api }) {
             <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}><span style={{ color: C.gray }}>{k}</span><b>{v}</b></div>))}
           <div style={{ color: C.gray, fontSize: 13 }}>There is no deadline on this. When the hotel sees the money, it appears in your spending balance and we message you.</div>
           <label style={{ ...smallCap, marginTop: 6 }} htmlFor={`shot-${item.reference}`}>Photo of your receipt (optional)</label>
-          <input id={`shot-${item.reference}`} type="file" accept="image/*" onChange={(e) => setShot(e.target.files?.[0] || null)} style={{ fontSize: 14 }} />
+          <ReceiptPick id={`shot-${item.reference}`} file={shot} onChange={setShot} />
         </div>)}
       {bank?.claimed && <div style={note('ok')}>Thank you. The hotel is checking your transfer and we will email you once it is on your stay.</div>}
       <div style={{ marginTop: 10, display: 'flex', gap: 10, flexWrap: 'wrap' }}>

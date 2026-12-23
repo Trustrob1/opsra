@@ -716,7 +716,7 @@ def _group_confirmation(db, org_id: str, rooms: list, p: dict) -> None:
             link = f"{public_base()}/stay/group/{derived_token('g', lead['group_id'])}"
         lines = [f"Hello {_first(lead.get('guest_name'))}, your booking at {prop.get('name')} is confirmed: {len(rooms)} rooms, {_nice(lead['check_in'])} to {_nice(lead['check_out'])}.", ""]
         lines += [f"{i}. {types.get(x.get('unit_type_id'), 'Room')}{f' (room {no})' if (no := rs.unit_number(db, org_id, x)) else ''} for {x.get('guest_name')}" for i, x in enumerate(rooms, start=1)]
-        lines += ["", f"Paid: {folio._money(_int(p['amount_kobo']))}.", f"See every room, share each guest's link or change your booking here: {link}" if link else ""]
+        lines += ["", f"Paid: {folio._money(_int(p['amount_kobo']))}.", "When each guest checks in, we email them a link for food and drinks, other services and calling reception (if their email is on the booking).", f"See every room, share each guest's link or change your booking here: {link}" if link else ""]
         _email(lead.get("guest_email"), prop.get("name"), f"Your booking at {prop.get('name')} is confirmed", [x for x in lines if x is not None])
         ref = str(lead.get("group_id") or lead["id"])[:8].upper()
         text = f"Hello {_first(lead.get('guest_name'))}, your booking at {prop.get('name')} is confirmed. {len(rooms)} rooms, {_nice(lead['check_in'])} to {_nice(lead['check_out'])}. Reference {ref}. We look forward to hosting you."
@@ -769,7 +769,7 @@ def _confirmation_email(db, org_id: str, r: dict) -> None:
     try:
         text = folio.confirmation_text(db, org_id, r["id"])["text"]
         prop = rs._property(db, org_id, r["property_id"])
-        _email(r.get("guest_email"), prop.get("name"), f"Your booking at {prop.get('name')} is confirmed", text.split("\n") + ["", "You can see or cancel your booking from the link on the page you paid on."])
+        _email(r.get("guest_email"), prop.get("name"), f"Your booking at {prop.get('name')} is confirmed", text.split("\n") + ["", "When you check in, we will email you a link for food and drinks, other services and calling reception.", "You can see or cancel your booking from the link on the page you paid on."])
     except Exception:
         logger.warning("online booking: confirmation email failed", exc_info=True)
 
@@ -998,6 +998,9 @@ def _payment_view(db, org_id: str, p: dict) -> dict:
     pending = p["status"] == "pending"
     out = {"status": p["status"], "amount_kobo": p["amount_kobo"], "pay_url": p.get("pay_url") if pending else None,
            "hold_expires_at": p.get("hold_expires_at") if pending else None, "method": p.get("method") or "paystack"}
+    if pending:                                                       # PAYPAGE-1: how long the hold was in all, for the bar on the guest page
+        a, z = _when(p.get("created_at")), _when(p.get("hold_expires_at"))
+        out["hold_seconds"] = int((z - a).total_seconds()) if a and z and z > a else None
     if out["method"] == "bank_transfer":
         out["claimed"] = bool(p.get("guest_paid_at"))
         out["has_proof"] = bool(p.get("proof_path"))

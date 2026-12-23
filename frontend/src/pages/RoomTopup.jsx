@@ -6,6 +6,7 @@
 import { useState } from 'react'
 import { T, sh, Tile, Screen, TopBar, BottomBar, Chip, Choice, Field, Notice, Label } from './guestKit'
 import { stayError } from '../services/stay.service'
+import ReceiptPick from './ReceiptPick'
 import { nairaToKobo, amountProblem, waitingTopups, naira } from './stayTopupLogic'
 
 const { INK, MUTE, LINE } = T
@@ -28,7 +29,7 @@ function Waiting({ item, api, onBooking, setErr }) {
             <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}><span style={{ color: MUTE }}>{k}</span><b style={{ textAlign: 'right', wordBreak: 'break-word' }}>{v}</b></div>))}
           <div style={{ color: MUTE, fontSize: 13 }}>There is no deadline on this. When the hotel sees the money, it appears in your spending money and we message you.</div>
           <label htmlFor={`shot-${item.reference}`} style={{ fontSize: 13, fontWeight: 700 }}>Photo of your receipt (optional)</label>
-          <input id={`shot-${item.reference}`} type="file" accept="image/*" onChange={(e) => setShot(e.target.files?.[0] || null)} style={{ fontSize: 14 }} />
+          <ReceiptPick id={`shot-${item.reference}`} file={shot} onChange={setShot} />
         </div>)}
       {bank?.claimed && <div style={{ marginTop: 10 }}><Notice kind="ok">Thank you. The hotel is checking your transfer and we will email you once it is on your stay.</Notice></div>}
       <div style={{ marginTop: 12, display: 'grid', gap: 10 }}>

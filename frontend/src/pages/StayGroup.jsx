@@ -9,6 +9,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ds } from '../utils/ds'
 import { holdStayGroup, getStayGroup, claimStayGroupPaid, cancelStayGroup, removeStayGroupRoom, stayError } from '../services/stay.service'
+import ReceiptPick from './ReceiptPick'
 import { roomsFrom, canAddMore, dueFor, totalFor, buildHold, roomState } from './stayGroupLogic'
 
 const C = { dark: ds.dark, teal: ds.teal, tealDark: ds.tealDark, mint: ds.mint, border: ds.border, gray: ds.gray, red: '#B42318', redBg: '#FFF5F5', amber: '#8A5A00', amberBg: '#FFF6E0', green: '#0B6B3A', greenBg: '#E7F6EC', navy: '#0F1B2D', off: '#9AA3B2' }
@@ -229,7 +230,7 @@ export function GroupManage({ token }) {
             {!bankPay.claimed && (
               <div style={{ marginTop: 14 }}>
                 <label style={{ ...smallCap, display: 'block', marginBottom: 6 }} htmlFor="gshot">Photo of your receipt (optional)</label>
-                <input id="gshot" type="file" accept="image/*" onChange={(e) => setShot(e.target.files?.[0] || null)} style={{ fontSize: 14 }} />
+                <ReceiptPick id="gshot" file={shot} onChange={setShot} />
                 <div style={{ marginTop: 12 }}><button type="button" disabled={busy} style={solid(busy)} onClick={iPaid}>{busy ? 'One moment…' : 'I have paid'}</button></div>
                 <div style={{ marginTop: 8, fontSize: 13, color: C.gray }}>Tap this after you have sent the money, so the hotel knows to check.</div>
               </div>)}

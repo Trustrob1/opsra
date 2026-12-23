@@ -6,6 +6,7 @@
  */
 import { useCallback, useEffect, useState } from 'react'
 import { placeGuestRequest, getGuestRequest, cancelGuestRequest, callReception, claimRequestPaid, stayError } from '../services/stay.service'
+import ReceiptPick from './ReceiptPick'
 import { payChoices, firstChoice, payNote, depositProblem, depositLeast, HOW, WHEN } from '../modules/hospitality/requestsLogic'   // ROOM-REQ-1
 import { T, sh, Icon, Tile, KIND, Screen, TopBar, BottomBar, Chip, Stepper, Choice, Field, Notice, Label, Foot } from './guestKit'
 
@@ -233,7 +234,7 @@ export function RequestTrack({ token }) {
             {[['Bank', r.payment.bank.bank_name], ['Account name', r.payment.bank.account_name], ['Account number', r.payment.bank.account_number], ['Put this in the description', r.payment.reference]].map(([k, v]) => (
               <div key={k} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '4px 0' }}><span style={{ color: MUTE }}>{k}</span><b style={{ textAlign: 'right', wordBreak: 'break-word' }}>{v}</b></div>))}
             <label htmlFor="rt-shot" style={{ display: 'block', color: MUTE, fontSize: 13, marginTop: 10 }}>Photo of your receipt (optional)</label>
-            <input id="rt-shot" type="file" accept="image/*" onChange={(e) => setShot(e.target.files?.[0] || null)} style={{ fontSize: 14, marginBottom: 12 }} />
+            <div style={{ marginBottom: 12 }}><ReceiptPick id="rt-shot" file={shot} onChange={setShot} /></div>
             <button type="button" style={{ ...sh.primary, opacity: busy ? 0.6 : 1 }} disabled={busy} onClick={claim}>{busy ? 'One moment…' : 'I have paid'}</button>
           </div>)}
         {r.payment && r.payment.state === 'claimed' && <Notice kind="warn" icon="clock">Thank you. The hotel is checking your transfer of {naira(r.payment.amount_kobo)}.</Notice>}

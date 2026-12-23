@@ -11,6 +11,7 @@ import { ArrowLeftRight, Banknote, CalendarDays, ChevronDown, ChevronRight, Chev
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { btnP, btnG, nairaShort } from '../inventory/stockUi'
+import { roomLinkNote } from './bookingsLogic'
 import { checkInGuest, checkOutGuest, hospError, niceDay, toNaira } from '../../services/hospitality.service'
 import { MinibarAsk } from './MinibarCheck'
 import { useHotelHas } from '../../utils/hotelPlan'   // PLAN-HOTEL-1
@@ -243,11 +244,12 @@ export default function TodayBoard({ board: b, canAct, canManage, lateIds, onOpe
     setWorking(true); setNote(null)
     let done = 0
     const failed = []
+    const noLink = []
     for (const r of group.ready) {
-      try { await checkInGuest(r.id, {}); done += 1 } catch (e) { failed.push(`Room ${r.unit_number}: ${hospError(e)}`) }
+      try { const x = await checkInGuest(r.id, {}); done += 1; if (roomLinkNote(x?.room_link)) noLink.push(r.unit_number) } catch (e) { failed.push(`Room ${r.unit_number}: ${hospError(e)}`) }
     }
     setWorking(false); setGroup(null)
-    setNote({ ok: failed.length === 0, text: `${plural(done, 'guest')} checked in.${failed.length ? ` Not checked in: ${failed.join(' ')}` : ''}` })
+    setNote({ ok: failed.length === 0, text: `${plural(done, 'guest')} checked in.${failed.length ? ` Not checked in: ${failed.join(' ')}` : ''}${noLink.length ? ` No room link was emailed for room ${noLink.join(', ')}: hand over the QR card.` : ''}` })
     onChanged()
   }
   const ctx = { phone, today: b.date, waiting, canAct, canManage, openKey, setOpenKey, busyId, errors, checkOut, onOpen, onOpenGroup, onChanged, askGroup: setGroup }

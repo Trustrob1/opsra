@@ -100,3 +100,11 @@ export function summaryOf(status, rows, ended) {
     money('Money left on bills', rows.reduce((n, r) => { const b = balanceOf(r); return n + (b.kind === 'left' ? b.kobo : 0) }, 0), 'good', 'left')]
   return [num('Bookings', rows.length), num('Room nights', roomNights(rows)), money('Room total', roomTotal(rows)), money('Still owing', owing, 'bad', 'owes')]
 }
+
+// PAYPAGE-1: what reception should know when the room link did not go out at check-in ('' when it was sent or nothing to say)
+export const roomLinkNote = (why) => ({
+  no_email: 'No room link sent: there is no email on this booking. Hand the guest the QR card for the room.',
+  failed: 'The room link email did not go out. Hand the guest the QR card for the room.',
+  off: 'Room link emails are switched off for this hotel. Hand the guest the QR card for the room.',
+  plan: 'Room link emails are not part of this hotel\'s plan. Hand the guest the QR card for the room.',
+}[why] || '')

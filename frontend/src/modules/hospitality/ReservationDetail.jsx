@@ -7,6 +7,7 @@
  */
 import Loading from '../../components/Loading'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { roomLinkNote } from './bookingsLogic'
 import { createPortal } from 'react-dom'
 import { ArrowLeft, ChevronDown, MoreHorizontal } from 'lucide-react'
 import ReservationBill from './ReservationBill'
@@ -38,6 +39,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
   const phone = !wide
   const [form, setForm] = useState({ id_type: '', id_number: '', override_reason: '', check_in: '', check_out: '', reason: '' })
   const [needOverride, setNeedOverride] = useState(false)
+  const [linkNote, setLinkNote] = useState('')       // PAYPAGE-1: shown after a check-in when no room link was emailed
   const [owedNote, setOwedNote] = useState('')     // CHECKOUT-1 / LEDGER-1: why the server stopped the check-out
   const [options, setOptions] = useState(null)   // BOOKING-MOVE-1: rooms it can move to {rooms, current_total_kobo, ...}
   const [taken, setTaken] = useState(null)       // the room is taken for the new dates: {message, dates}
@@ -125,7 +127,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
                   </div>)}
                 <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
                   <button type="button" style={disabled(btnP, busy)} disabled={busy}
-                    onClick={() => run(() => checkInGuest(r.id, { id_type: form.id_type.trim() || null, id_number: form.id_number.trim() || null, override_reason: form.override_reason.trim() || null }))}><Ic n="checkin" />Check in</button>
+                    onClick={() => run(async () => { const x = await checkInGuest(r.id, { id_type: form.id_type.trim() || null, id_number: form.id_number.trim() || null, override_reason: form.override_reason.trim() || null }); setLinkNote(roomLinkNote(x?.room_link)) })}><Ic n="checkin" />Check in</button>
                   <button type="button" style={btnG} onClick={() => { setMode(''); setNeedOverride(false) }}><Ic n="back" />Back</button>
                 </div>
               </div>)}
@@ -259,6 +261,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
         <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
           <div style={{ maxWidth: 1240, margin: '0 auto', boxSizing: 'border-box', padding: phone ? 12 : 24, display: 'grid', gap: phone ? 12 : 16 }}>
             {err && !mode && <div style={{ ...errBox, marginBottom: 0 }} role="alert">{err}</div>}
+            {linkNote && !err && <div role="status" style={{ background: '#FFF6E0', color: '#8A5A00', border: '1px solid #F0D58A', borderRadius: 10, padding: '10px 12px', fontSize: 14, fontWeight: 600 }}>{linkNote}</div>}
             {!r && !err && <div style={{ color: ds.gray }}><Loading icon="hotel" text="Getting this reservation…" /></div>}
             {r && parts && (<>
               {parts.summary}

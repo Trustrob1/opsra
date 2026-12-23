@@ -84,15 +84,18 @@ def settle_returning(db, token: str, session: Any) -> dict:
     return {"stay": _stay_view(db, org_id, unit, r)}
 
 
-def send_at_checkin(db, org_id: str, r: dict) -> bool:
-    """Email the guest their room link when they check in. Never stops a check-in."""
+def send_at_checkin_why(db, org_id: str, r: dict) -> str:
+    """Email the guest their room link when they check in. Never stops a check-in.
+    Returns why: sent / off (the hotel turned it off) / no_email / plan / failed. PAYPAGE-1: reception is told when it is not sent."""
     try:
         st = {**hosp.SETTING_DEFAULTS, **hosp.ensure_settings(db, org_id, r["property_id"])}
-        if st.get("online_send_room_link") is False or not (r.get("guest_email") or "").strip():
-            return False
+        if st.get("online_send_room_link") is False:
+            return "off"
+        if not (r.get("guest_email") or "").strip():
+            return "no_email"
         from app.services import hotel_plan_service as hotel_plan
         if not hotel_plan.allowed(db, org_id, "hotel_guest_qr"):
-            return False
+            return "plan"
         unit = rs._rows(db.table("units").select("*").eq("org_id", org_id).eq("id", r["unit_id"]).limit(1).execute())[0]
         tok = unit.get("order_token")
         if not tok:
@@ -108,7 +111,11 @@ def send_at_checkin(db, org_id: str, r: dict) -> bool:
             "It asks for your surname and the phone number on your booking, and it stops working for you when you check out."])
         if sent:
             rs._event(db, org_id, r["id"], "room_link_sent", None, {"channel": "email"})
-        return sent
+        return "sent" if sent else "failed"
     except Exception:
         logger.warning("room link at check-in failed", exc_info=True)
-        return False
+        return "failed"
+
+
+def send_at_checkin(db, org_id: str, r: dict) -> bool:
+    return send_at_checkin_why(db, org_id, r) == "sent"

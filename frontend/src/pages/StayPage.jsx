@@ -8,6 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ds } from '../utils/ds'
 import { RoomStepper, GroupPanel, GroupManage } from './StayGroup'
 import StayTopup from './StayTopup'
+import ReceiptPick from './ReceiptPick'
 import { countRooms } from './stayGroupLogic'
 import { getStay, searchStay, holdStay, joinStayWaitlist, getStayBooking, cancelStayBooking, claimStayPaid, stayError } from '../services/stay.service'
 
@@ -22,16 +23,16 @@ const btn = (off) => ({ minHeight: 46, padding: '0 20px', borderRadius: ds.radiu
 const ghost = { minHeight: 44, padding: '0 16px', borderRadius: ds.radius.md, border: `1.5px solid ${C.border}`, background: '#fff', color: C.tealDark, fontWeight: 600, fontSize: 14, cursor: 'pointer', fontFamily: font }
 const note = (kind) => ({ borderRadius: 10, padding: '10px 14px', marginBottom: 12, fontSize: 14, background: kind === 'err' ? C.redBg : C.amberBg, color: kind === 'err' ? C.red : C.amber, border: `1px solid ${kind === 'err' ? '#F5C2C2' : '#F0D9A0'}` })
 
-function Shell({ title, sub, children }) {
+function Shell({ title, sub, children, wide }) {
   return (
     <div style={{ minHeight: '100vh', background: ds.light, fontFamily: font, color: C.dark }}>
       <div style={{ background: C.navy, color: '#fff', padding: '26px 16px' }}>
-        <div style={{ maxWidth: 720, margin: '0 auto' }}>
+        <div style={{ maxWidth: wide ? 980 : 720, margin: '0 auto' }}>
           <div style={{ fontSize: 24, fontWeight: 800 }}>{title}</div>
           {sub && <div style={{ opacity: 0.85, marginTop: 4, fontSize: 14 }}>{sub}</div>}
         </div>
       </div>
-      <div style={{ maxWidth: 720, margin: '0 auto', padding: 16 }}>{children}</div>
+      <div style={{ maxWidth: wide ? 980 : 720, margin: '0 auto', padding: 16 }}>{children}</div>
     </div>
   )
 }
@@ -390,6 +391,93 @@ function Book({ slug }) {
 }
 
 // ───────────────────────────── the guest's own booking ─────────────────────────────
+
+// PAYPAGE-1: "2 h 44 min", "44 min", "3 min 20 s"
+const holdLeft = (sec) => {
+  const s = Math.max(0, Math.floor(sec || 0))
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60)
+  if (h > 0) return `${h} h ${m} min`
+  if (m >= 5) return `${m} min`
+  return `${m} min ${String(s % 60).padStart(2, '0')} s`
+}
+
+function Details({ b }) {
+  const rows = [['Guest', b.guest_name], ['Guests', `${b.adults} adult${b.adults === 1 ? '' : 's'}${b.children ? `, ${b.children} child${b.children === 1 ? '' : 'ren'}` : ''}`],
+    ['Check-in', `${nice(b.check_in)} from ${b.check_in_time}`], ['Check-out', `${nice(b.check_out)} by ${b.check_out_time}`], ['Room', b.room_type],
+    ['Total', money(b.total_kobo)], ['Paid', money(b.paid_kobo)], ['Pay at hotel', money(b.balance_kobo)]]
+  return (
+    <div style={card}>
+      <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 12 }}>Your booking</div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px 16px' }}>
+        {rows.map(([k, v]) => <div key={k}><div style={smallCap}>{k}</div><div style={{ fontWeight: 700, fontSize: 15, marginTop: 2 }}>{v}</div></div>)}
+      </div>
+      {b.room_number && <div style={{ marginTop: 12, fontSize: 14 }}><b>Room number:</b> {b.room_number} <span style={{ color: C.gray, fontSize: 13 }}>(the hotel may change it before you arrive)</span></div>}
+      <div style={{ color: C.gray, fontSize: 13, marginTop: 10 }}>Booking reference {b.reference}</div>
+    </div>)
+}
+
+// PAYPAGE-1: the bank-transfer view: amount and hold time first, then 1. Transfer to, 2. After you have sent it
+function BankView({ b, bankPay, left, copied, copy, shot, setShot, busy, iPaid }) {
+  const total = bankPay.hold_seconds || 0
+  const pct = total && left != null ? Math.max(4, Math.min(100, Math.round((left / total) * 100))) : null
+  const accRows = [['Bank', bankPay.bank.bank_name], ['Account name', bankPay.bank.account_name]]
+  const cpy = (key, v) => <button type="button" style={{ ...ghost, minHeight: 36, padding: '0 14px', fontSize: 13, fontWeight: 700 }} onClick={() => copy(key, v)}>{copied === key ? 'Copied' : 'Copy'}</button>
+  if (bankPay.claimed) {
+    return (
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 14, alignItems: 'start' }}>
+        <div style={card}>
+          <div aria-hidden="true" style={{ width: 52, height: 52, borderRadius: 99, background: C.mint, color: C.tealDark, fontSize: 28, fontWeight: 800, lineHeight: '52px', textAlign: 'center' }}>✓</div>
+          <div style={{ fontWeight: 800, fontSize: 20, marginTop: 12 }}>Thank you. {b.property.name} is checking your payment</div>
+          <div style={{ color: C.gray, fontSize: 14.5, marginTop: 6 }}>Your room stays held. We will email you as soon as it is confirmed.</div>
+          <div style={{ marginTop: 14, background: '#F4F8FF', border: `1px solid ${C.border}`, borderRadius: 12, padding: 12, display: 'grid', gap: 6, fontSize: 14.5 }}>
+            <div>You sent <b>{money(bankPay.amount_kobo)}</b></div>
+            {bankPay.has_proof && <div>Receipt photo attached</div>}
+            <div>Description code <b>{bankPay.bank.reference}</b></div>
+          </div>
+        </div>
+        <Details b={b} />
+      </div>)
+  }
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 14, alignItems: 'start' }}>
+      <div>
+        <div style={{ ...card, background: C.navy, color: '#fff', border: 'none' }}>
+          <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', opacity: 0.75 }}>Send this amount to confirm your room</div>
+          <div style={{ fontSize: 38, fontWeight: 800, margin: '4px 0 2px' }}>{money(bankPay.amount_kobo)}</div>
+          <div style={{ fontSize: 14, opacity: 0.85 }}>{b.room_type} · {nice(b.check_in)} to {nice(b.check_out)}</div>
+          {left != null && (
+            <div style={{ marginTop: 14 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13.5, fontWeight: 700 }}><span>Your room is held for</span><span>{holdLeft(left)}</span></div>
+              {pct != null && <div style={{ height: 8, borderRadius: 99, background: 'rgba(255,255,255,0.2)', marginTop: 6 }}><div style={{ width: `${pct}%`, height: 8, borderRadius: 99, background: '#7FE0B3' }} /></div>}
+            </div>)}
+        </div>
+        <div style={card}>
+          <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 12 }}>1. Transfer to</div>
+          {accRows.map(([k, v]) => <div key={k} style={{ padding: '8px 0', borderBottom: `1px solid ${C.border}` }}><div style={smallCap}>{k}</div><div style={{ fontWeight: 700, fontSize: 16, marginTop: 2 }}>{v}</div></div>)}
+          <div style={{ padding: '10px 0', borderBottom: `1px solid ${C.border}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <div><div style={smallCap}>Account number</div><div style={{ fontWeight: 800, fontSize: 26, letterSpacing: '0.06em', marginTop: 2 }}>{bankPay.bank.account_number}</div></div>
+            {cpy('num', bankPay.bank.account_number)}
+          </div>
+          <div style={{ padding: '10px 0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <div><div style={smallCap}>Amount</div><div style={{ fontWeight: 800, fontSize: 18, marginTop: 2 }}>{money(bankPay.amount_kobo)}</div></div>
+            {cpy('amt', String(bankPay.amount_kobo / 100))}
+          </div>
+          <div style={{ marginTop: 6, border: `1.5px dashed ${C.teal}`, background: '#F4F8FF', borderRadius: 12, padding: 12, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <div><div style={smallCap}>Put this in the description</div><div style={{ fontWeight: 800, fontSize: 18, marginTop: 2, wordBreak: 'break-all' }}>{bankPay.bank.reference}</div></div>
+            {cpy('ref', bankPay.bank.reference)}
+          </div>
+        </div>
+        <div style={card}>
+          <div style={{ fontWeight: 800, fontSize: 16, marginBottom: 12 }}>2. After you have sent it</div>
+          <ReceiptPick id="shot" file={shot} onChange={setShot} />
+          <button type="button" disabled={busy} style={{ ...btn(busy), width: '100%', minHeight: 54, fontSize: 17, marginTop: 14 }} onClick={iPaid}>{busy ? 'One moment…' : 'I have paid'}</button>
+          <div style={{ marginTop: 8, fontSize: 13, color: C.gray, textAlign: 'center' }}>Tap this after you have sent the money, so the hotel knows to check.</div>
+        </div>
+      </div>
+      <Details b={b} />
+    </div>)
+}
+
 function Manage({ token }) {
   const [b, setB] = useState(null)
   const [fatal, setFatal] = useState(null)
@@ -432,10 +520,13 @@ function Manage({ token }) {
   const bankPay = b.payment?.method === 'bank_transfer' ? b.payment : null
   const headline = { confirmed: 'Your booking is confirmed', held: pending ? (bankPay?.claimed ? 'We are checking your payment' : bankPay ? 'Send your transfer to confirm' : 'Waiting for your payment') : 'Your booking is being confirmed', cancelled: 'This booking is cancelled', checked_in: 'You are checked in', checked_out: 'Thank you for staying with us', no_show: 'This booking was not used' }[b.status] || 'Your booking'
 
+  const showBank = pending && !!bankPay?.bank && left !== 0
   return (
-    <Shell title={b.property.name} sub={[b.property.address].filter(Boolean).join(', ')}>
+    <Shell title={b.property.name} sub={[b.property.address].filter(Boolean).join(', ')} wide={showBank}>
       {err && <div role="alert" style={note('err')}>{err}</div>}
       {result && <div style={note('ok')}>{result.refund === 'refunded' ? `Your booking is cancelled. ${money(result.refund_kobo)} is on its way back to you.` : result.refund === 'refund_due' ? `Your booking is cancelled. The property will refund ${money(result.refund_kobo)} to you shortly.` : 'Your booking is cancelled.'}</div>}
+      {showBank && <BankView b={b} bankPay={bankPay} left={left} copied={copied} copy={copy} shot={shot} setShot={setShot} busy={busy} iPaid={iPaid} />}
+      {!showBank && (
       <div style={card}>
         <div style={{ fontWeight: 800, fontSize: 18 }}>{headline}</div>
         {pending && left != null && left > 0 && !bankPay?.claimed && <div style={{ ...note('ok'), marginTop: 10 }}>Your room is held for {mm}. Finish paying to keep it.</div>}
@@ -452,31 +543,13 @@ function Manage({ token }) {
           <div><b>Total:</b> {money(b.total_kobo)} · <b>Paid:</b> {money(b.paid_kobo)} · <b>To pay at the hotel:</b> {money(b.balance_kobo)}</div>
           <div style={{ color: C.gray, fontSize: 13 }}>Booking reference {b.reference}</div>
         </div>
-        {pending && bankPay?.bank && left !== 0 && (
-          <div style={{ marginTop: 14, borderTop: `1px solid ${C.border}`, paddingTop: 14 }}>
-            <div style={smallCap}>Transfer {money(bankPay.amount_kobo)} to</div>
-            <div style={{ marginTop: 8, display: 'grid', gap: 8 }}>
-              {[['Bank', bankPay.bank.bank_name, null], ['Account name', bankPay.bank.account_name, null], ['Account number', bankPay.bank.account_number, 'num'], ['Amount', money(bankPay.amount_kobo), null], ['Put this in the description', bankPay.bank.reference, 'ref']].map(([k, v, c]) => (
-                <div key={k} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, fontSize: 15 }}>
-                  <span style={{ color: C.gray }}>{k}</span>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700 }}>{v}{c && <button type="button" style={{ ...ghost, minHeight: 32, padding: '0 10px', fontSize: 12 }} onClick={() => copy(c, v)}>{copied === c ? 'Copied' : 'Copy'}</button>}</span>
-                </div>))}
-            </div>
-            {!bankPay.claimed && (
-              <div style={{ marginTop: 14 }}>
-                <label style={{ ...smallCap, display: 'block', marginBottom: 6 }} htmlFor="shot">Photo of your receipt (optional)</label>
-                <input id="shot" type="file" accept="image/*" onChange={(e) => setShot(e.target.files?.[0] || null)} style={{ fontSize: 14 }} />
-                <div style={{ marginTop: 12 }}><button type="button" disabled={busy} style={btn(busy)} onClick={iPaid}>{busy ? 'One moment…' : 'I have paid'}</button></div>
-                <div style={{ marginTop: 8, fontSize: 13, color: C.gray }}>Tap this after you have sent the money, so the hotel knows to check.</div>
-              </div>)}
-          </div>)}
         {pending && b.payment.pay_url && left !== 0 && <div style={{ marginTop: 14 }}><a href={b.payment.pay_url} style={{ ...btn(false), display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }}>Pay {money(b.payment.amount_kobo)} now</a></div>}
-      </div>
+      </div>)}
       <StayTopup token={token} topup={b.topup} onBooking={setB} />
       {b.can_cancel && !result && (
         <div style={card}>
           <div style={{ color: C.gray, fontSize: 14 }}>{b.policy} {b.will_refund ? 'If you cancel now, you will be refunded under this rule.' : 'Cancelling now is after the free-cancellation time.'}</div>
-          {!confirm ? <div style={{ marginTop: 10 }}><button type="button" style={ghost} onClick={() => setConfirm(true)}>Cancel this booking</button></div>
+          {!confirm ? <div style={{ marginTop: 10 }}><button type="button" style={{ background: 'none', border: 0, padding: '10px 0', minHeight: 44, color: C.red, fontWeight: 700, fontSize: 14, cursor: 'pointer', fontFamily: font }} onClick={() => setConfirm(true)}>Cancel this booking</button></div>
             : <div style={{ marginTop: 10, display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
                 <span style={{ fontWeight: 700 }}>Cancel this booking?</span>
                 <button type="button" disabled={busy} style={{ ...btn(busy), background: busy ? C.off : C.red }} onClick={cancel}>{busy ? 'One moment…' : 'Yes, cancel it'}</button>
