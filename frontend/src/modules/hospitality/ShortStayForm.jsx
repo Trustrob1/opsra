@@ -32,6 +32,7 @@ export default function ShortStayForm({ property, plans, settings, onBooked }) {
   const [accts, setAccts] = useState([])
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
+  const [showOff, setShowOff] = useState(false)     // rooms not offered are folded away
 
   const plan = plans.find((p) => p.id === planId) || plans[0]
   const n = plan.mode === 'per_hour' ? Math.min(plan.max_hours, Math.max(plan.min_hours, Number(hours) || plan.min_hours)) : plan.hours
@@ -113,19 +114,24 @@ export default function ShortStayForm({ property, plans, settings, onBooked }) {
           <div style={head}>3 · Choose a room</div>
           {!av && !err && timeReady && <div style={{ color: ds.gray }}><Loading list /></div>}
           {av && !av.rooms.length && <p style={{ color: ds.dark, margin: '0 0 8px', fontWeight: 600 }}>No room is vacant for the whole of that time.</p>}
-          {av?.rooms.map((r) => { const on = r.unit_id === unitId; return (
-            <button key={r.unit_id} type="button" aria-pressed={on} onClick={() => setUnitId(r.unit_id)} style={{ display: 'flex', width: '100%', gap: 12, flexWrap: 'wrap', alignItems: 'center', textAlign: 'left', border: `${on ? 2 : 1}px solid ${on ? '#2467E3' : ds.border}`, background: on ? '#E4EDFD' : '#fff', borderRadius: 12, padding: '10px 14px', marginBottom: 8, cursor: 'pointer', fontFamily: 'inherit' }}>
-              <b style={{ fontSize: 16, color: ds.dark, minWidth: 80 }}>Room {r.number}</b>
-              <span style={{ flex: '1 1 140px' }}><span style={{ display: 'block', fontWeight: 700, color: ds.dark, fontSize: 14 }}>{r.type_name}</span>
-                <span style={{ fontSize: 13, color: r.state === 'ready' ? ds.gray : '#8A5A00' }}>{r.state === 'ready' ? (later ? 'Vacant then' : 'Vacant now') : 'Being cleaned'}</span></span>
-              <b style={{ color: ds.dark }}>{money(r.total_kobo)}</b>
-              <span style={{ fontSize: 12.5, fontWeight: 700, borderRadius: 999, padding: '3px 10px', background: '#DDF3E6', color: '#136B3A' }}>{r.free_until ? `Free until ${whenText(r.free_until)}` : 'Nothing booked after'}</span>
-            </button>) })}
-          {av?.unavailable.map((r) => (
-            <div key={r.unit_id} style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', background: '#F6F7FA', borderRadius: 12, padding: '10px 14px', marginBottom: 8, color: ds.gray, fontSize: 13.5 }}>
-              <b style={{ fontSize: 15, minWidth: 80 }}>Room {r.number}</b><span style={{ flex: '1 1 140px' }}>{r.type_name}</span>
-              <span>Not offered: {r.why}{r.until ? ` (leaves ${whenText(r.until)})` : ''}</span>
-            </div>))}
+          {av && av.rooms.length > 0 && (
+            <div style={{ display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${phone ? 130 : 160}px, 1fr))`, gap: 8, maxHeight: 290, overflowY: 'auto', padding: 2 }}>
+              {av.rooms.map((r) => { const on = r.unit_id === unitId; return (
+                <button key={r.unit_id} type="button" aria-pressed={on} onClick={() => setUnitId(r.unit_id)} style={{ display: 'grid', gap: 2, alignContent: 'start', textAlign: 'left', border: `2px solid ${on ? '#2467E3' : ds.border}`, background: on ? '#E4EDFD' : '#fff', borderRadius: 12, padding: '8px 10px', cursor: 'pointer', fontFamily: 'inherit', minWidth: 0 }}>
+                  <b style={{ fontSize: 15.5, color: ds.dark }}>Room {r.number}</b>
+                  <span style={{ fontSize: 12.5, color: ds.gray, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.type_name}</span>
+                  <b style={{ fontSize: 14, color: ds.dark }}>{money(r.total_kobo)}</b>
+                  {r.state !== 'ready' && <span style={{ fontSize: 12, fontWeight: 700, color: '#8A5A00' }}>Being cleaned</span>}
+                  {r.free_until && <span style={{ fontSize: 12, color: '#136B3A' }}>Free until {whenText(r.free_until)}</span>}
+                </button>) })}
+            </div>)}
+          {av && av.unavailable.length > 0 && (
+            <div style={{ marginTop: 10 }}>
+              <button type="button" aria-expanded={showOff} onClick={() => setShowOff((v) => !v)} style={{ border: 0, background: 'none', padding: '6px 0', color: '#2467E3', fontWeight: 700, fontSize: 13.5, fontFamily: 'inherit', cursor: 'pointer' }}>
+                {showOff ? 'Hide' : 'Show'} {av.unavailable.length} room{av.unavailable.length === 1 ? '' : 's'} not offered</button>
+              {showOff && av.unavailable.map((r) => (
+                <div key={r.unit_id} style={{ fontSize: 13, color: ds.gray, padding: '4px 0' }}><b>Room {r.number}</b> · {r.type_name}: {r.why}{r.until ? ` (leaves ${whenText(r.until)})` : ''}</div>))}
+            </div>)}
         </section>
 
         <section style={card} aria-label="Guest">
