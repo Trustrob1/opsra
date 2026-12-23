@@ -70,7 +70,7 @@ function leftText(h) {
   return s >= 86400 ? `${Math.floor(s / 86400)} day${s >= 172800 ? 's' : ''} left` : s >= 7200 ? `${Math.floor(s / 3600)}h left` : s >= 60 ? `${Math.floor(s / 60)} min left` : 'Hold ending now'
 }
 
-export default function ReservationsList({ sections, rows, loading, dir = 1, onSort, canAct, selecting, picked, setPicked, property, ended, onOpen, onOpenGroup, onChanged, empty, onClear }) {
+export default function ReservationsList({ sections, rows, loading, dir = 0, onSort, canAct, selecting, picked, setPicked, property, ended, onOpen, onOpenGroup, onChanged, empty, onClear }) {
   const phone = useIsMobile()
   const [err, setErr] = useState('')
   const [note, setNote] = useState('')
@@ -186,10 +186,11 @@ export default function ReservationsList({ sections, rows, loading, dir = 1, onS
       {s.title} · {s.rows.length}{s.note && <span style={{ fontWeight: 500, textTransform: 'none', letterSpacing: 0 }}> · {s.note}</span>}</h3>) : null)
 
   const Arrow = dir > 0 ? ArrowUp : ArrowDown
+  const order = dir === 0 ? 'today first' : dir > 0 ? 'earliest first' : 'latest first'
   const head = phone ? null : (
     <div style={{ display: 'grid', gridTemplateColumns: COLS, gap: 14, padding: '10px 16px', borderBottom: `1px solid ${ds.border}`, background: '#FAFBFC', color: ds.gray, fontSize: 12, fontWeight: 700, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
       <span />{['Room', 'Guest'].map((c) => <span key={c}>{c}</span>)}
-      <button type="button" onClick={onSort} aria-label={`Sorted by stay date, ${dir > 0 ? 'earliest' : 'latest'} first. Change the order`} style={{ display: 'flex', alignItems: 'center', gap: 4, border: 0, background: 'none', padding: 0, cursor: 'pointer', font: 'inherit', letterSpacing: 'inherit', textTransform: 'inherit', color: ds.dark }}>Stay<Arrow size={13} aria-hidden="true" /></button>
+      <button type="button" onClick={onSort} aria-label={`Sorted by stay date, ${order}. Change the order`} style={{ display: 'flex', alignItems: 'center', gap: 4, border: 0, background: 'none', padding: 0, cursor: 'pointer', font: 'inherit', letterSpacing: 'inherit', textTransform: 'inherit', color: ds.dark }}>Stay{dir === 0 ? <span style={{ fontWeight: 500, textTransform: 'none' }}> · today first</span> : <Arrow size={13} aria-hidden="true" />}</button>
       {['Booked through', 'Status', 'Money'].map((c) => <span key={c}>{c}</span>)}<span />
     </div>)
 

@@ -51,7 +51,7 @@ export default function BookingsTab({ property, view, setView, initial, groupsVi
   const [needs, setNeeds] = useState(view === 'groups' && groupsView === 'ended')      // "Needs you now" on top of the status
   const [selecting, setSelecting] = useState(false)
   const [picked, setPicked] = useState([])
-  const [dir, setDir] = useState(1)
+  const [dir, setDir] = useState(0)                           // today first; the Stay heading changes it
   const [got, setGot] = useState(null)                         // { key, list }: rows only count for the dates they were read for
   const [around, setAround] = useState(null)                   // bookings around today whatever the filters, for a typed search
   const [err, setErr] = useState('')
@@ -99,7 +99,7 @@ export default function BookingsTab({ property, view, setView, initial, groupsVi
   const base = byChannel(filtered, channel)
   const inStatus = base.filter(kind(status))
   const shown = needs ? inStatus.filter((r) => needsYou(r, ended)) : inStatus
-  const sorted = byStay(shown, dir)
+  const sorted = byStay(shown, dir, isoToday())
   const mode = groupBy || (status === 'waiting' ? 'status' : 'none')
   const sections = sectionsOf(sorted, mode, { groups, ended, day: niceDay })
   const types = [...new Set((rows || []).map((r) => r.type_name).filter(Boolean))].sort()
@@ -230,7 +230,7 @@ export default function BookingsTab({ property, view, setView, initial, groupsVi
         </div>)}
       {rows && rows.length >= 500 && <div role="status" style={{ padding: '8px 14px', color: '#9A4B00', fontSize: 13.5 }}>Only the first 500 bookings are loaded, so these totals are not complete. Choose a shorter period.</div>}
 
-      <ReservationsList sections={sections} rows={sorted} loading={!rows} dir={dir} onSort={() => setDir((d) => -d)} canAct={canAct} selecting={selecting} picked={pickedNow} setPicked={setPicked}
+      <ReservationsList sections={sections} rows={sorted} loading={!rows} dir={dir} onSort={() => setDir((d) => (d === 0 ? 1 : d === 1 ? -1 : 0))} canAct={canAct} selecting={selecting} picked={pickedNow} setPicked={setPicked}
         property={property} ended={ended} onOpen={onOpen} onOpenGroup={onOpenGroup} onChanged={() => { setPicked([]); onChanged?.() }}
         empty={q.trim() ? 'No booking in these filters matches your search.' : 'No bookings match these filters.'} onClear={changed || q || status !== 'all' ? () => { clearAll(); setView('all'); onClearSearch?.() } : null} />
 

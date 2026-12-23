@@ -39,7 +39,16 @@ export function searchRows(rows, q) {
   if (!needle) return rows
   return rows.filter((r) => `${r.guest_name || ''} ${r.guest_phone || ''} ${r.unit_number || ''} ${String(r.id || '').slice(0, 8)}`.toLowerCase().includes(needle))
 }
-export const byStay = (rows, dir) => [...rows].sort((a, b) => dir * (String(a.check_in).localeCompare(String(b.check_in)) || String(a.guest_name).localeCompare(String(b.guest_name))))
+// dir 1 = earliest first, -1 = latest first, 0 = today's arrivals, then upcoming (soonest first), then past (newest first)
+const byName = (a, b) => String(a.guest_name).localeCompare(String(b.guest_name))
+export function byStay(rows, dir, today = '') {
+  const asc = (a, b) => String(a.check_in).localeCompare(String(b.check_in)) || byName(a, b)
+  if (dir) return [...rows].sort((a, b) => dir * asc(a, b))
+  const part = (r) => (r.check_in === today ? 0 : r.check_in > today ? 1 : 2)
+  return [...rows].sort((a, b) => part(a) - part(b)
+    || (part(a) === 2 ? String(b.check_in).localeCompare(String(a.check_in)) : String(a.check_in).localeCompare(String(b.check_in)))
+    || String(a.start_at || '').localeCompare(String(b.start_at || '')) || byName(a, b))
+}
 
 // RES-UNIFY-1: one list for every status. The bookings list is joined with what Reserved rooms knows (state, bank transfer, hold),
 // then filtered and grouped on the screen, so every status and every grouping answers to the same filters.

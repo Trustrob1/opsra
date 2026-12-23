@@ -143,3 +143,10 @@ test('roomPinNote only speaks when a booking has no PIN and no email to send one
   assert.equal(roomPinNote('exists'), '')
   assert.equal(roomPinNote(undefined), '')
 })
+
+test('opens on today, then upcoming, then past newest first', async () => {
+  const { byStay } = await import('./bookingsLogic.js')
+  const rows = ['2026-12-02', '2026-12-30', '2026-12-23', '2026-12-10', '2026-12-24'].map((d) => ({ check_in: d, guest_name: d }))
+  assert.deepEqual(byStay(rows, 0, '2026-12-23').map((r) => r.check_in.slice(8)), ['23', '24', '30', '10', '02'])
+  assert.deepEqual(byStay(rows, 1).map((r) => r.check_in.slice(8)), ['02', '10', '23', '24', '30'])
+})
