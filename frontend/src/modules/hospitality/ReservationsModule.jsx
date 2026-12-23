@@ -192,9 +192,9 @@ export default function ReservationsModule() {
         { key: 'requests', label: 'Requests', icon: ConciergeBell, n: counts.desk_requests || 0 },
       ] : [
         { key: 'today', label: 'Today', icon: Sun, n: (counts.reception_calls || 0) + (counts.late_arrivals || 0) },
-        ...(showRequests ? [{ key: 'requests', label: 'Requests', icon: ConciergeBell, n: counts.desk_requests || 0 }] : []),
+        { key: 'bookings', label: 'Bookings', icon: CalendarCheck, n: counts.group_holds_ended || 0 },        // NAV-ORDER-1: Today, Bookings, Rooms, Requests, Top-ups
         { key: 'rooms', label: 'Rooms', icon: BedDouble },
-        { key: 'bookings', label: 'Bookings', icon: CalendarCheck, n: counts.group_holds_ended || 0 },
+        ...(showRequests ? [{ key: 'requests', label: 'Requests', icon: ConciergeBell, n: counts.desk_requests || 0 }] : []),
         ...(canAct ? [{ key: 'topups', label: 'Top-ups', icon: Wallet, n: counts.topups_waiting || 0 }] : []),
       ] }]} />
       <div style={{ display: 'flex', alignItems: 'baseline', gap: '4px 12px', flexWrap: 'wrap', marginBottom: isMobile ? 12 : 16 }}>
@@ -225,7 +225,7 @@ export default function ReservationsModule() {
           {/* TOOLBAR-1: the tabs, the search and New booking sit on the list itself and stay put from tab to tab */}
           <div style={bar(isMobile)}>
             {isMobile && <Segmented tabs label="Reservations" grow={isMobile} value={tab} onChange={openTab}
-              items={[['today', 'Today', <Badge key="n" n={(counts.reception_calls || 0) + (counts.late_arrivals || 0)} />], ...(showRequests ? [['requests', 'Requests', <Badge key="r" n={counts.desk_requests || 0} />]] : []), ['rooms', 'Rooms'], ['bookings', 'Bookings', <Badge key="n" n={counts.group_holds_ended || 0} />], ...(canAct ? [['topups', 'Top-ups', <Badge key="n" n={counts.topups_waiting || 0} />]] : [])]} />}
+              items={[['today', 'Today', <Badge key="n" n={(counts.reception_calls || 0) + (counts.late_arrivals || 0)} />], ['bookings', 'Bookings', <Badge key="n" n={counts.group_holds_ended || 0} />], ['rooms', 'Rooms'], ...(showRequests ? [['requests', 'Requests', <Badge key="r" n={counts.desk_requests || 0} />]] : []), ...(canAct ? [['topups', 'Top-ups', <Badge key="n" n={counts.topups_waiting || 0} />]] : [])]} />}
             <ReservationSearch key={property.id} property={property} canAct={canAct} refreshKey={bump} onOpen={openBooking}
               filtering={filtering} value={filtering ? query : undefined} onType={filtering ? setQuery : undefined} placeholder={isMobile ? 'Search guest or room' : undefined} />
             {tab === 'today' && <span ref={setFloorSlot} style={{ display: 'contents' }} />}
