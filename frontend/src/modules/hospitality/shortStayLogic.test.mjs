@@ -36,3 +36,15 @@ test('lengths, totals, time over and end times', () => {
   assert.equal(overText(80), '1 h 20 min over')
   assert.equal(endsAt(3, '2030-01-10', '23:00').getDate(), 11)
 })
+
+test('countdown and timeline for the front desk', async () => {
+  const { countdown, durationText, timelineRange, hourLabel } = await import('./shortStayLogic.js')
+  const stay = { start_at: '2026-12-23T10:00:00Z', end_at: '2026-12-23T13:00:00Z' }
+  const at = (t) => new Date(t).getTime()
+  assert.deepEqual(countdown(stay, at('2026-12-23T12:35:00Z')), { over: false, soon: true, pct: 86, label: '25 min left' })
+  assert.equal(countdown(stay, at('2026-12-23T13:20:00Z')).label, '20 min over')
+  assert.equal(durationText(85), '1 h 25 min')
+  const rooms = [{ bars: [{ kind: 'short', from: '2026-12-23T09:30:00Z', to: '2026-12-23T12:00:00Z' }, { kind: 'night', from: '2026-12-23T00:00:00Z', to: '2026-12-24T00:00:00Z' }] }]
+  assert.deepEqual(timelineRange(rooms, '2026-12-23T00:00:00Z'), [9, 22])
+  assert.equal(hourLabel(12), '12 pm')
+})

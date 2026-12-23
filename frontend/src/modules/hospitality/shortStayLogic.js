@@ -73,3 +73,33 @@ export function endsAt(hours, day, time, now = new Date()) {
   const start = day && time ? new Date(`${day}T${time}:00`) : now
   return new Date(start.getTime() + hours * HOUR)
 }
+
+// SHORT-STAY-2b: the front desk's countdown and day timeline
+export function durationText(mins) {
+  const m = Math.max(0, Math.round(mins))
+  const h = Math.floor(m / 60)
+  return h ? (m % 60 ? `${h} h ${m % 60} min` : `${h} h`) : `${m} min`
+}
+
+export function countdown(stay, now = Date.now()) {
+  const start = new Date(stay.start_at).getTime(), end = new Date(stay.end_at).getTime()
+  const left = Math.ceil((end - now) / 60000)
+  const over = now > end
+  const pct = Math.min(100, Math.max(0, Math.round(((now - start) / Math.max(1, end - start)) * 100)))
+  return { over, soon: !over && left <= 30, pct, label: over ? `${durationText((now - end) / 60000)} over` : `${durationText(left)} left` }
+}
+
+/** Hours from the start of the day that the timeline covers: 12 pm to 10 pm, widened to fit every bar. */
+export function timelineRange(rooms, dayStart) {
+  const zero = new Date(dayStart).getTime()
+  const at = (t) => (new Date(t).getTime() - zero) / 3600000
+  let from = 12, to = 22
+  for (const room of rooms) for (const b of room.bars) {
+    if (b.kind === 'night') continue          // a night fills the day: it does not stretch the scale
+    from = Math.min(from, Math.floor(at(b.from)))
+    to = Math.max(to, Math.ceil(at(b.to)))
+  }
+  return [Math.max(0, from), Math.min(24, to)]
+}
+
+export const hourLabel = (h) => `${h % 12 || 12} ${h % 24 < 12 ? 'am' : 'pm'}`

@@ -128,8 +128,12 @@ def board(db, org_id: str, property_id: Any) -> dict:
                                                      .eq("property_id", str(prop["id"])).in_("status", list(LIVE)).execute())}
     issues = [i for i in rs._rows(db.table("hk_issues").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"])).execute())
               if i.get("status") == "open"]
-    res = [r for r in rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"])).execute())
-           if r.get("status") in ("confirmed", "held", "checked_in")]
+    every = rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"])).execute())
+    res = [r for r in every if r.get("status") in ("confirmed", "held", "checked_in")]
+    by_hour: dict = {}                                                                                              # SHORT-STAY-2b
+    for r in every:
+        if r.get("kind") == "hours" and r.get("status") in ("checked_in", "checked_out") and str(r.get("check_in")) == today.isoformat():
+            by_hour[str(r["unit_id"])] = by_hour.get(str(r["unit_id"]), 0) + 1
     arrivals = {str(r["unit_id"]) for r in res if r["status"] != "checked_in" and str(r["check_in"]) == today.isoformat()}
     occupied = {str(r["unit_id"]) for r in res if r["status"] == "checked_in"}
     due_out = {str(r["unit_id"]) for r in res if r["status"] == "checked_in" and str(r["check_out"]) == today.isoformat()}
@@ -151,7 +155,7 @@ def board(db, org_id: str, property_id: Any) -> dict:
             "id": u["id"], "number": u["number"], "floor": u.get("floor"), "type_name": types.get(u.get("unit_type_id"), ""),
             "hk_status": st, "arrival_today": uid in arrivals, "occupied": uid in occupied, "due_out_today": uid in due_out,
             "stay": ({"guest_name": stays[uid].get("guest_name"), "night": max(1, (today - date.fromisoformat(str(stays[uid]["check_in"])[:10])).days + 1)} if uid in stays else None),
-            "declined_today": uid in declined,
+            "declined_today": uid in declined, "short_stays_today": by_hour.get(uid, 0),
             "open_issues": sum(1 for i in issues if str(i["unit_id"]) == uid),
             "blocking_issue": any(str(i["unit_id"]) == uid and i.get("blocks_room") for i in issues),
             "task": ({"id": t["id"], "status": t["status"], "source": t["source"], "checklist": t.get("checklist") or [],

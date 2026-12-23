@@ -18,7 +18,8 @@ import { MinibarAsk } from './MinibarCheck'
 import { useHotelHas } from '../../utils/hotelPlan'   // PLAN-HOTEL-1
 import StatementSend from './StatementSend'
 import { Dialog } from './BookingScreenParts'
-import { arriving, floorsOf, isBlocked, isOverdue, leaving, shortStays, staying } from './todayLogic'
+import ShortStayDesk from './ShortStayDesk'     // SHORT-STAY-2b
+import { arriving, floorsOf, isBlocked, isOverdue, leaving, staying } from './todayLogic'
 import { isHours, clockText, timeRange, stayRange, minutesOver, overText } from './shortStayLogic'
 
 const OWES = '#9B1C1C'
@@ -216,7 +217,7 @@ function Column({ title, count, note, noteTone = 'plain', filters, active, onFil
     </section>)
 }
 
-export default function TodayBoard({ board: b, canAct, canManage, lateIds, onOpen, onOpenGroup, onChanged, onShowLate, toolSlot }) {
+export default function TodayBoard({ board: b, propertyId, canAct, canManage, lateIds, onOpen, onOpenGroup, onChanged, onShowLate, toolSlot }) {
   const phone = useIsMobile(1180)
   const surface = { background: '#fff' }
   const [openKey, setOpenKey] = useState('')
@@ -240,7 +241,6 @@ export default function TodayBoard({ board: b, canAct, canManage, lateIds, onOpe
   const L = leaving(b, pickedFloor, filters.leaving)
   const A = arriving(b, lateIds, pickedFloor, filters.arriving)
   const S = staying(b, pickedFloor, filters.staying)
-  const H = shortStays(b, pickedFloor)
   const waiting = new Map(b.arrivals.filter((r) => r.room_state === 'occupied').map((r) => [String(r.unit_id), String(r.guest_name || '').split(' ')[0]]))
 
   const checkOut = async (r) => {
@@ -303,14 +303,7 @@ export default function TodayBoard({ board: b, canAct, canManage, lateIds, onOpe
       {note && <div role="status" style={{ display: 'flex', gap: 10, alignItems: 'center', background: note.ok ? '#DDF3E6' : '#FBE4E4', color: note.ok ? '#136B3A' : OWES, borderRadius: 10, padding: '8px 14px', margin: '8px 10px', fontSize: 14, fontWeight: 600 }}>
         <span style={{ flex: 1 }}>{note.text}</span><button type="button" style={{ ...btnG, minHeight: 34 }} onClick={() => setNote(null)}>OK</button></div>}
       <PinRequests phone={phone} canAct={canAct} />
-      {H.length > 0 && (
-        <section aria-label="Short stays" style={{ ...surface, borderRadius: 0, overflow: 'hidden', borderBottom: `2px solid ${ds.border}` }}>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, padding: '14px 14px 10px' }}>
-            <h2 style={{ margin: 0, fontSize: 16, color: ds.dark }}>Short stays</h2><span style={{ fontSize: 16, color: ds.gray }}>{H.length}</span>
-            <span style={{ marginLeft: 'auto', fontSize: 13, fontWeight: 600, color: OWES }}>{H.some((r) => isOverdue(r, b.date)) ? `${H.filter((r) => isOverdue(r, b.date)).length} over time` : ''}</span>
-          </div>
-          {lines('leaving', H)}
-        </section>)}
+      <ShortStayDesk propertyId={propertyId} floor={pickedFloor} canAct={canAct} refreshKey={b} onOpen={onOpen} onChanged={onChanged} />
       {phone ? (<>
         <div role="tablist" aria-label="Lists" style={{ display: 'flex', borderBottom: `1px solid ${ds.border}` }}>
           {[['leaving', 'Leaving', L.count], ['arriving', 'Arriving', A.count], ['staying', 'Staying', S.count]].map(([id, label, n]) => <button key={id} type="button" role="tab" aria-selected={list === id} onClick={() => { setList(id); setOpenKey('') }}

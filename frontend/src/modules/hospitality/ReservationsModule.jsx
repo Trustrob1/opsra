@@ -82,7 +82,7 @@ function TodayTab({ property, refreshKey, onOpen, onOpenGroup, onReviewHolds, co
       {canManage && <CompApprovals property={property} signal={counts} onChanged={onChanged} />}
       <GuestCalls property={property} scope="reception" setErr={setErr} signal={counts?.reception_calls} />
       </div>
-      <TodayBoard board={b} canAct={canAct} canManage={canManage} lateIds={lateIds} onOpen={onOpen} onOpenGroup={onOpenGroup} onChanged={onChanged}
+      <TodayBoard board={b} propertyId={property.id} canAct={canAct} canManage={canManage} lateIds={lateIds} onOpen={onOpen} onOpenGroup={onOpenGroup} onChanged={onChanged}
         onShowLate={() => setShowLate(true)} toolSlot={toolSlot} />
       {showLate && (
         <Dialog title="Late arrivals" phone={phone} width={760} onClose={() => setShowLate(false)}>

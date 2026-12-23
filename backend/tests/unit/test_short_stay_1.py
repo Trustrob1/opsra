@@ -285,3 +285,21 @@ def test_board_marks_a_short_stay_over_time_by_the_clock():
     assert board._overdue(r, today, today) is True
     assert board._overdue({**r, "end_at": "2999-01-01T10:00:00+00:00"}, today, today) is False
     assert board._overdue({**r, "status": "confirmed"}, today, today) is False
+
+
+def test_front_desk_view_shows_time_over_cleaning_and_room_counts(env):
+    db, prop, std, units, plan = env
+    a = sell(env, when(12), unit_id=units["101"]["id"], check_in_now=True)
+    view = ss.today_view(db, ORG, prop["id"], now=when(15, 30))
+    assert view["on"] is True
+    assert view["counts"] == {"vacant": 1, "short": 1, "night": 0, "cleaning": 0}
+    stay = view["stays"][0]
+    assert (stay["id"], stay["over_minutes"], stay["over_kobo"]) == (a["id"], 30, 500_000)
+    bars = next(r for r in view["rooms"] if r["number"] == "101")["bars"]
+    assert [b["kind"] for b in bars] == ["short", "over"]
+
+    db.table("reservations").update({"status": "checked_out", "checked_out_at": when(15, 30).isoformat()}).eq("id", a["id"]).execute()
+    db.table("units").update({"hk_status": "dirty"}).eq("id", units["101"]["id"]).execute()
+    view = ss.today_view(db, ORG, prop["id"], now=when(15, 40))
+    assert view["counts"]["cleaning"] == 1 and view["stays"] == []
+    assert view["cleaning"][0]["number"] == "101"

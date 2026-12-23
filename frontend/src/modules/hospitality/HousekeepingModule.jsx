@@ -122,6 +122,7 @@ function RoomCard({ unit, perms, reload, setErr, setup, staff, meId }) {
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 6, fontSize: 13, color: ds.gray }}>
         {unit.arrival_today && <span style={{ color: '#9A4B00', fontWeight: 700 }}>Guest arriving today</span>}
         {unit.occupied && <span>{stayText(unit) || 'Guest in room'}{unit.due_out_today ? ' (leaving today)' : ''}</span>}
+        {unit.short_stays_today > 0 && <span style={{ color: '#1F54B8', fontWeight: 700 }}>{unit.short_stays_today} short stay{unit.short_stays_today === 1 ? '' : 's'} today</span>}
         {unit.declined_today && <span>Guest declined service today</span>}
         {unit.open_issues > 0 && <span style={{ color: '#9B2C2C' }}>{unit.open_issues} open problem{unit.open_issues === 1 ? '' : 's'}</span>}
         {t?.assigned_name && <span style={{ color: t.assigned_to === meId ? '#1F6F43' : ds.gray, fontWeight: t.assigned_to === meId ? 700 : 400 }}>{t.assigned_to === meId ? 'Assigned to you' : `Assigned to ${t.assigned_name}`}</span>}

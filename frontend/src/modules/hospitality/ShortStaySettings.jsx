@@ -104,6 +104,7 @@ export default function ShortStaySettings({ property, canManage }) {
       {err && !edit && <div style={errBox} role="alert">{err}</div>}
       {msg && <div role="status" style={{ color: ds.tealDark, fontSize: 14, fontWeight: 600 }}>{msg}</div>}
       <label style={check}><input type="checkbox" disabled={off || busy} checked={!!f.short_stay_enabled} onChange={(e) => switchOn(e.target.checked)} />Sell short stays at this property</label>
+      {f.short_stay_enabled && !data.plans.length && <div role="status" style={{ background: '#FFF1D6', color: '#7A5300', borderRadius: 10, padding: '10px 14px', fontSize: 14, fontWeight: 600 }}>Short stays can’t be booked yet. Add a plan with a price below.</div>}
 
       <div style={{ borderTop: `1px solid ${ds.border}`, paddingTop: 12 }}>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>

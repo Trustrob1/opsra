@@ -356,6 +356,7 @@ export const createShortStayPlan   = (id, body) => api.post(`${P(id)}/short-stay
 export const updateShortStayPlan   = (planId, body) => api.patch(`/api/v1/hospitality/short-stay/plans/${planId}`, body).then(d)
 export const removeShortStayPlan   = (planId) => api.delete(`/api/v1/hospitality/short-stay/plans/${planId}`).then(d)
 export const setShortStayPrices    = (planId, prices) => api.put(`/api/v1/hospitality/short-stay/plans/${planId}/prices`, { prices }).then(d)
+export const getShortStayToday     = (id) => api.get(`${P(id)}/short-stay/today`).then(d)
 export const getShortStayRooms     = (id, params) => api.get(`${P(id)}/short-stay/availability`, { params }).then(d)
 export const createShortStay       = (id, body) => api.post(`${P(id)}/short-stay/bookings`, body).then(d)
 export const addShortStayTime      = (rid, hours) => api.post(`/api/v1/hospitality/reservations/${rid}/add-time`, { hours }).then(d)

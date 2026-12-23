@@ -167,3 +167,8 @@ def sell(property_id: UUID, body: SellIn, db=Depends(get_supabase), org=Depends(
 @router.post("/hospitality/reservations/{reservation_id}/add-time")
 def add_time(reservation_id: UUID, body: AddTimeIn, db=Depends(get_supabase), org=Depends(get_current_org)):
     return _run(can_front_desk(org), lambda: ss.add_time(db, org["org_id"], org.get("id"), reservation_id, body.hours))
+
+
+@router.get("/hospitality/properties/{property_id}/short-stay/today")
+def today_view(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(can_front_desk(org), lambda: ss.today_view(db, org["org_id"], property_id))

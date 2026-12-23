@@ -504,3 +504,99 @@ def move(db, org_id: str, user_id: Optional[str], r: dict, unit_id: Any, now: Op
         rs._leave_room(db, org_id, r)
     rs._moved_event(db, org_id, user_id, r, new, True, r.get("total_kobo"))
     return rs._scrub_pin({**r, **patch})
+
+
+def today_view(db, org_id: str, property_id: Any, now: Optional[datetime] = None) -> dict:
+    """SHORT-STAY-2b: what the front desk shows for short stays: who is in by the hour, rooms being cleaned after one,
+    how the rooms are used now, and each room's day. Read only: time over is shown here but billed at check-out."""
+    from app.services import folio_service as folio          # lazy: folio_service imports the booking service
+    now = _now(now)
+    prop = rs._property(db, org_id, property_id)
+    settings = settings_of(db, org_id, prop["id"])
+    tz = rules.zone(prop)
+    today = rs.today_for(prop)
+    midnight = rules.at(today, rules.clock("00:00", "00:00"), tz)
+    end_of_day = midnight + timedelta(days=1)
+    in_house = rs._in_house(db, org_id, prop["id"])
+    rows = rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"]))
+                    .in_("status", ["held", "confirmed", "checked_in", "checked_out"])
+                    .gte("check_out", (today - timedelta(days=1)).isoformat()).lt("check_in", (today + timedelta(days=1)).isoformat()).execute())
+    seen = {str(r["id"]) for r in rows}
+    rows += [r for r in in_house.values() if str(r["id"]) not in seen]     # a guest long past the departure date
+    hourly = [r for r in in_house.values() if rules.is_hours(r)]
+    if not settings.get("short_stay_enabled") and not hourly:
+        return {"on": False}
+    units = [u for u in rs._all_units(db, org_id, prop["id"]) if u.get("is_active", True)]
+    types = {str(t["id"]): t.get("name") for t in hosp.list_unit_types(db, org_id, prop["id"])}
+    by_unit = {str(u["id"]): u for u in units}
+
+    decorated = rs._decorate(hourly, units, hosp.list_unit_types(db, org_id, prop["id"]), False)
+    bills = folio.views(db, org_id, decorated) if decorated else {}
+    stays = []
+    for r in decorated:
+        sold, charged_to = r.get("stay_plan") or {}, _charged_to(r)
+        unit = by_unit.get(str(r["unit_id"])) or {}
+        bill = bills.get(str(r["id"]))
+        over = max(0, int((now - charged_to).total_seconds() // 60))
+        stays.append({"id": r["id"], "unit_id": r["unit_id"], "number": unit.get("number"), "floor": unit.get("floor"),
+                      "type_name": types.get(str(unit.get("unit_type_id"))), "guest_name": r.get("guest_name"),
+                      "start_at": r.get("start_at"), "end_at": rules.stamp(charged_to), "over_minutes": over,
+                      "over_kobo": rules.over_time(now, charged_to, sold)[1], "grace_minutes": int(sold.get("grace_minutes") or 0),
+                      "extra_hour_kobo": rules.extra_hour_price(sold),
+                      "balance_kobo": bill["balance_kobo"] if bill else None})
+    stays.sort(key=lambda x: (rules.moment(x["end_at"]), str(x["number"])))
+
+    occupied = set(in_house)
+    last_out: dict = {}
+    for r in rows:
+        if r.get("status") == "checked_out" and r.get("checked_out_at"):
+            uid = str(r.get("unit_id"))
+            if uid not in last_out or rules.moment(r["checked_out_at"]) > rules.moment(last_out[uid]["checked_out_at"]):
+                last_out[uid] = r
+    cleaning, counts = [], {"vacant": 0, "short": len(hourly), "night": len(in_house) - len(hourly), "cleaning": 0}
+    for uid, u in by_unit.items():
+        st = u.get("hk_status")
+        if uid in occupied or st == "out_of_service":
+            continue
+        if st in rs.READY_STATES:
+            counts["vacant"] += 1
+            continue
+        counts["cleaning"] += 1
+        r = last_out.get(uid)
+        if r and rules.is_hours(r):
+            left = rules.moment(r["checked_out_at"])
+            gap = int((r.get("stay_plan") or {}).get("gap_minutes") or 0)
+            cleaning.append({"unit_id": u["id"], "number": u.get("number"), "floor": u.get("floor"), "type_name": types.get(str(u.get("unit_type_id"))),
+                             "left_at": rules.stamp(left), "ready_at": rules.stamp(left + timedelta(minutes=gap))})
+    cleaning.sort(key=lambda x: x["ready_at"])
+
+    bars: dict = {}
+
+    def bar(uid, kind, a, b, r):
+        a, b = max(a, midnight), min(b, end_of_day)
+        if b > a:
+            bars.setdefault(str(uid), []).append({"kind": kind, "from": rules.stamp(a), "to": rules.stamp(b),
+                                                  "name": r.get("guest_name"), "reservation_id": r["id"]})
+
+    for r in rows:
+        uid, status = str(r.get("unit_id")), r.get("status")
+        left = rules.moment(r["checked_out_at"]) if status == "checked_out" and r.get("checked_out_at") else None
+        if rules.is_hours(r):
+            start, end = rules.moment(r["start_at"]), _charged_to(r)
+            original = rules.moment(r["end_at"])
+            bar(uid, "short", start, min(end, left) if left else end, r)
+            out_at = left or (now if status == "checked_in" else None)
+            if out_at and out_at > original:
+                bar(uid, "over", original, out_at, r)
+            if left:
+                gap = int((r.get("stay_plan") or {}).get("gap_minutes") or 0)
+                bar(uid, "cleaning", left, left + timedelta(minutes=gap), r)
+        elif status in ("checked_in", "confirmed", "held"):
+            ci, co = rs._date(r["check_in"], "x"), rs._date(r["check_out"], "x")
+            a, b = rules.night_window(ci, co, settings, tz)
+            if status == "checked_in" and co < today:
+                b = end_of_day
+            bar(uid, "night", a, b, r)
+    rooms = [{"unit_id": u["id"], "number": u.get("number"), "floor": u.get("floor"), "bars": bars.get(str(u["id"]), [])} for u in units]
+    return {"on": True, "now": rules.stamp(now), "day_start": rules.stamp(midnight), "counts": counts,
+            "stays": stays, "cleaning": cleaning, "rooms": rooms}
