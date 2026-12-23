@@ -10,6 +10,7 @@ import { getBranchesOverview, hospError, toNaira } from '../../services/hospital
 import { useBranchStore } from './branchStore'
 import { branchColour } from './branchColours'
 import { goHosp } from './hospNav'
+import BranchesCompare from './BranchesCompare'   // BRANCHES-4b
 
 const money = (k) => (k === null || k === undefined ? '—' : nairaShort(toNaira(k)))
 
@@ -89,6 +90,8 @@ export default function BranchesOverview() {
             <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => open(n.branch.id, n.go, n.params)}>Open</button>
           </div>))}
       </section>
+
+      <BranchesCompare branches={d.branches} />
     </div>
   )
 }

@@ -312,10 +312,40 @@ def receipt_doc(db, org_id: str, r: dict) -> dict:
     return out
 
 
+def _with_branch(db, org_id: str, d: dict, settings: dict) -> tuple:
+    """BRANCHES-4b: a hotel receipt of a business with two or more branches carries the branch it was paid at: its name,
+    and its own address and phone where it has them. Any other receipt is left as it is; a failed look-up never stops one."""
+    try:
+        source = ("reservations", d.get("reservation_id")) if d.get("reservation_id") else ("pos_orders", d.get("pos_order_id"))
+        if not source[1]:
+            return d, settings
+        props = [p for p in (db.table("properties").select("id, name, address, city, phone, is_active").eq("org_id", org_id).execute().data or [])
+                 if p.get("is_active", True)]
+        if len(props) < 2:
+            return d, settings
+        found = db.table(source[0]).select("property_id").eq("org_id", org_id).eq("id", str(source[1])).limit(1).execute().data
+        pid = str(found[0].get("property_id")) if found else ""
+        branch = next((p for p in props if str(p["id"]) == pid), None)
+        if not branch:
+            return d, settings
+        issuer = dict(d.get("issuer") or settings or {})
+        issuer["branch_name"] = branch.get("name")
+        address = ", ".join(str(x).strip() for x in (branch.get("address"), branch.get("city")) if x and str(x).strip())
+        if address:
+            issuer["address"] = address
+        if branch.get("phone"):
+            issuer["phone"] = branch["phone"]
+        return {**d, "issuer": issuer}, issuer
+    except Exception:
+        logger.warning("invoice_payment: branch for receipt not read org=%s receipt=%s", org_id, d.get("id"), exc_info=True)
+        return d, settings
+
+
 def render_receipt(db, org_id: str, r: dict) -> tuple[bytes, str]:
     from app.services import invoice_pdf_service as pdf
     d = receipt_doc(db, org_id, r)
     settings = inv.get_settings(db, org_id) if not d.get("issuer") else {}
+    d, settings = _with_branch(db, org_id, d, settings)
     data, name = pdf.render(d, settings, "receipt")
     if not data:
         raise inv.InvoiceError("INTEGRATION_ERROR", "Could not make the PDF. Please try again.", 503)
@@ -327,6 +357,7 @@ def render_slip(db, org_id: str, r: dict, copy: bool = False) -> str:
     from app.services import invoice_pdf_service as pdf
     d = receipt_doc(db, org_id, r)
     settings = inv.get_settings(db, org_id) if not d.get("issuer") else {}
+    d, settings = _with_branch(db, org_id, d, settings)
     return pdf.build_slip_html(d, settings, copy)
 
 

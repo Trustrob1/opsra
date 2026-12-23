@@ -114,6 +114,8 @@ def build_html(doc: dict, settings: dict, kind: str) -> str:
 
     logo = f'<img class="logo" src="{_e(iss.get("logo_url"))}">' if _logo_allowed(iss.get("logo_url")) else ""
     biz_lines = [f'<div class="biz-name">{_e(iss.get("business_name") or "")}</div>']
+    if iss.get("branch_name") and iss.get("branch_name") != iss.get("business_name"):   # BRANCHES-4b
+        biz_lines.append(f"<div><b>{_e(iss.get('branch_name'))}</b></div>")
     for k in ("address", "phone", "email"):
         if iss.get(k):
             biz_lines.append(f"<div>{_br(iss.get(k))}</div>")
@@ -253,6 +255,8 @@ def build_slip_html(doc: dict, settings: dict, copy: bool = False) -> str:
     cur = doc.get("currency") or "NGN"
     voided = bool(doc.get("voided_at")) or doc.get("status") == "void"
     head = [f'<div class="c big">{_e(iss.get("business_name") or "")}</div>']
+    if iss.get("branch_name") and iss.get("branch_name") != iss.get("business_name"):   # BRANCHES-4b
+        head.append(f'<div class="c"><b>{_e(iss.get("branch_name"))}</b></div>')
     for k in ("address", "phone"):
         if iss.get(k):
             head.append(f'<div class="c">{_br(iss.get(k))}</div>')
