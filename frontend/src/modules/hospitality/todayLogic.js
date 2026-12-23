@@ -20,8 +20,15 @@ export function floorsOf(board) {
 
 const onFloor = (rows, floor) => (floor ? rows.filter((r) => r.floor === floor) : rows)
 
+// Short stays in the house have their own list at the top: the one ending soonest (or longest over) first
+const nightOnly = (rows) => rows.filter((r) => r.kind !== 'hours')
+export function shortStays(board, floor = '') {
+  const rows = onFloor([...board.departures, ...(board.staying || [])], floor).filter((r) => r.kind === 'hours')
+  return rows.sort((a, b) => String(a.end_at || '').localeCompare(String(b.end_at || '')) || byRoom(a, b))
+}
+
 export function leaving(board, floor = '', filter = 'all') {
-  const rows = onFloor(board.departures, floor)
+  const rows = nightOnly(onFloor(board.departures, floor))
   const test = { all: () => true, overdue: (r) => isOverdue(r, board.date), owing: (r) => owed(r) > 0, paid: (r) => r.balance_kobo === 0 }
   const shown = rows.filter(test[filter] || test.all)
   return {
@@ -62,7 +69,7 @@ export function arriving(board, lateIds = [], floor = '', filter = 'all') {
 }
 
 export function staying(board, floor = '', filter = '') {
-  const rows = onFloor(board.staying || [], floor)
+  const rows = nightOnly(onFloor(board.staying || [], floor))
   const owing = rows.filter((r) => owed(r) > 0)
   const active = filter || (rows.length <= SHOW_ALL_STAYING || owing.length === 0 ? 'all' : 'owing')
   const shown = (active === 'owing' ? owing : rows).slice().sort(unpaidFirst)

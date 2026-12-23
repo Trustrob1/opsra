@@ -54,3 +54,12 @@ test('floors come from the rooms and narrow every column', () => {
   assert.equal(arriving(b, [], '1st').count, 0)
   assert.equal(leaving(b, '1st').count, 1)
 })
+
+test('short stays have their own list and are not counted as leaving or staying', async () => {
+  const { shortStays } = await import('./todayLogic.js')
+  const h = (id, end_at) => ({ id, kind: 'hours', end_at, check_out: '2026-12-10' })
+  const b = board({ departures: [h('a', '2026-12-10T22:00:00Z'), r('n')], staying: [h('b', '2026-12-10T20:00:00Z')] })
+  assert.deepEqual(shortStays(b).map((x) => x.id), ['b', 'a'])
+  assert.equal(leaving(b).count, 1)
+  assert.equal(staying(b).count, 0)
+})
