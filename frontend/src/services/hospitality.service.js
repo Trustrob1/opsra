@@ -347,3 +347,15 @@ export const getLiveOrders = (id, place = 'all', pointId = null) => api.get(`${P
 
 // STAYOVER-1: the guest does not want the room cleaned today (backend: routers/hospitality_housekeeping.py)
 export const declineStayover = (uid, note) => api.post(`/api/v1/hospitality/units/${uid}/declined`, { note: note || null }).then(d)
+
+// SHORT-STAY-2: rooms sold by the hour (backend: routers/hospitality_short_stay.py)
+export const getShortStay          = (id) => api.get(`${P(id)}/short-stay`).then(d)
+export const saveShortStaySettings = (id, body) => api.put(`${P(id)}/short-stay/settings`, body).then(d)
+export const copyShortStayPlans    = (id, to_property_id) => api.post(`${P(id)}/short-stay/copy`, { to_property_id }).then(d)
+export const createShortStayPlan   = (id, body) => api.post(`${P(id)}/short-stay/plans`, body).then(d)
+export const updateShortStayPlan   = (planId, body) => api.patch(`/api/v1/hospitality/short-stay/plans/${planId}`, body).then(d)
+export const removeShortStayPlan   = (planId) => api.delete(`/api/v1/hospitality/short-stay/plans/${planId}`).then(d)
+export const setShortStayPrices    = (planId, prices) => api.put(`/api/v1/hospitality/short-stay/plans/${planId}/prices`, { prices }).then(d)
+export const getShortStayRooms     = (id, params) => api.get(`${P(id)}/short-stay/availability`, { params }).then(d)
+export const createShortStay       = (id, body) => api.post(`${P(id)}/short-stay/bookings`, body).then(d)
+export const addShortStayTime      = (rid, hours) => api.post(`/api/v1/hospitality/reservations/${rid}/add-time`, { hours }).then(d)

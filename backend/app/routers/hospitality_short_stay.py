@@ -99,6 +99,10 @@ class SellIn(_Strict):
     override_reason: Optional[str] = Field(None, max_length=300)
 
 
+class CopyIn(_Strict):
+    to_property_id: UUID
+
+
 class AddTimeIn(_Strict):
     hours: int = Field(..., ge=1, le=23)
 
@@ -120,6 +124,11 @@ def overview(property_id: UUID, db=Depends(get_supabase), org=Depends(get_curren
 @router.put("/hospitality/properties/{property_id}/short-stay/settings")
 def save_settings(property_id: UUID, body: SettingsIn, db=Depends(get_supabase), org=Depends(get_current_org)):
     return _run(hosp.can_manage(org), lambda: ss.save_settings(db, org["org_id"], property_id, body.model_dump(exclude_unset=True)))
+
+
+@router.post("/hospitality/properties/{property_id}/short-stay/copy")
+def copy_to(property_id: UUID, body: CopyIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(hosp.can_manage(org), lambda: ss.copy_to(db, org["org_id"], property_id, body.to_property_id))
 
 
 @router.post("/hospitality/properties/{property_id}/short-stay/plans")

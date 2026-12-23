@@ -11,7 +11,7 @@ The booking only stores who booked and how many adults and children, not the oth
 from __future__ import annotations
 
 import logging
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 
 from app.services import folio_service as folio
@@ -52,6 +52,19 @@ def _bill(db, org_id: str, r: dict) -> dict:
         return {"charges_kobo": None, "paid_kobo": None, "balance_kobo": None, "deposit_paid": None}
 
 
+def _overdue(r: dict, cout: Optional[date], day: date) -> bool:
+    """Still checked in past the departure date; a short stay is over time by the clock."""
+    if r.get("status") != "checked_in":
+        return False
+    if r.get("kind") == "hours" and r.get("end_at"):
+        try:
+            end = datetime.fromisoformat(str(r["end_at"]).replace("Z", "+00:00"))
+            return datetime.now(end.tzinfo or timezone.utc) > end
+        except ValueError:
+            return False
+    return bool(cout and cout < day)
+
+
 def _guest(db, org_id: str, r: dict, day: date) -> dict:
     cin, cout = _d(r.get("check_in")), _d(r.get("check_out"))
     night = max(1, min(_int(r.get("nights")), (day - cin).days + 1)) if cin else 1
@@ -60,7 +73,7 @@ def _guest(db, org_id: str, r: dict, day: date) -> dict:
          "nights": _int(r.get("nights")), "night_no": night, "rate_kobo": _rate(r), "source": r.get("source"), "status": r.get("status"),
          "kind": r.get("kind") or "night", "start_at": r.get("start_at"), "end_at": r.get("end_at"),
          "notes": r.get("notes"), "id_checked": bool(r.get("guest_id_number")), "leaving_today": bool(cout and cout == day),
-         "overdue": bool(cout and cout < day and r.get("status") == "checked_in")}
+         "overdue": _overdue(r, cout, day)}
     g.update(_bill(db, org_id, r))
     return g
 
@@ -122,7 +135,7 @@ def board(db, org_id: str, property_id: Any, day: Optional[date] = None) -> dict
             bookings[str(u["id"])] = cur
         rooms.append({"unit_id": u["id"], "number": u.get("number"), "type": types.get(str(u.get("unit_type_id"))), "photo": photos.get(str(u.get("unit_type_id"))) or photos.get(""), "hk_status": hk, "status": status,
                       "guest": None,
-                      "next": ({"name": nxt.get("guest_name"), "check_in": nxt.get("check_in"), "nights": _int(nxt.get("nights"))} if nxt else None)})
+                      "next": ({"name": nxt.get("guest_name"), "check_in": nxt.get("check_in"), "nights": _int(nxt.get("nights")), "kind": nxt.get("kind") or "night", "start_at": nxt.get("start_at"), "end_at": nxt.get("end_at")} if nxt else None)})
     if bookings:                                                                        # one bill per room with a guest, read side by side
         guests = rs._side_by_side({k: (lambda r=r: _guest(db, org_id, r, day)) for k, r in bookings.items()})
         for room in rooms:

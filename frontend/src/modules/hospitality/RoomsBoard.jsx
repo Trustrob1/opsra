@@ -16,6 +16,7 @@ import { useHotelHas } from '../../utils/hotelPlan'
 import ReservationDetail from './ReservationDetail'
 import { sourceLabel } from './sources'
 import { readScreen, writeScreen } from '../../utils/screenCache'   // RES-SPEED-1
+import { isHours, clockText, dayText, hoursText } from './shortStayLogic'
 
 const money = (k) => nairaShort(toNaira(k))
 const STATUS = {
@@ -75,18 +76,18 @@ function Detail({ room, onOpen, inline, canClean, onCleaned }) {
       {g ? (
         <>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
-            {[['Check-in', niceDay(g.check_in)], ['Check-out', niceDay(g.check_out)], ['Nights', g.status === 'checked_in' ? `${g.nights} (night ${g.night_no})` : g.nights], ['Rate per night', money(g.rate_kobo)]].map(([a, b]) => (
+            {(isHours(g) ? [['Starts', clockText(g.start_at)], ['Ends', clockText(g.end_at)], ['Stay', `Short, ${hoursText(g)}`], ['Day', dayText(g.start_at)]] : [['Check-in', niceDay(g.check_in)], ['Check-out', niceDay(g.check_out)], ['Nights', g.status === 'checked_in' ? `${g.nights} (night ${g.night_no})` : g.nights], ['Rate per night', money(g.rate_kobo)]]).map(([a, b]) => (
               <div key={a} style={{ background: '#F6F8FB', borderRadius: 12, padding: 10 }}><div style={{ color: ds.gray, fontSize: 12 }}>{a}</div><div style={{ fontWeight: 700, color: ds.dark }}>{b}</div></div>))}
           </div>
           <div style={{ borderTop: `1px solid ${ds.border}`, paddingTop: 10, display: 'grid', gap: 6 }}>
-            {g.overdue && <div role="status" style={{ color: '#9B2C2C', fontWeight: 700, fontSize: 14 }}>Overdue: was due to leave {niceDay(g.check_out)}</div>}
+            {g.overdue && <div role="status" style={{ color: '#9B2C2C', fontWeight: 700, fontSize: 14 }}>{isHours(g) ? `Over time: ended ${clockText(g.end_at)}` : `Overdue: was due to leave ${niceDay(g.check_out)}`}</div>}
             {row('Phone', g.phone || 'Not added')}{row('Booked via', sourceLabel(g.source))}{row('ID checked', g.id_checked ? 'Yes' : 'No')}
             {g.charges_kobo !== null && <>{row('Charges so far', money(g.charges_kobo))}{row('Paid', money(g.paid_kobo))}{row(balance(g.balance_kobo)[0], <b style={{ color: balance(g.balance_kobo)[2] }}>{balance(g.balance_kobo)[1]}</b>, true)}</>}
           </div>
           {g.notes && <div style={{ background: '#FFF7E6', border: '1px solid #F0D9A4', borderRadius: 12, padding: 10, fontSize: 13.5, color: '#6B4E00' }}>{g.notes}</div>}
         </>
       ) : <div style={{ color: ds.gray, fontSize: 14 }}>{room.status === 'vacant' ? 'Clean and ready.' : 'Nobody is in this room.'}</div>}
-      {room.next && <div style={{ color: ds.gray, fontSize: 13.5 }}>Next: <b style={{ color: ds.dark }}>{room.next.name}</b>, {niceDay(room.next.check_in)} for {room.next.nights} night{room.next.nights === 1 ? '' : 's'}.</div>}
+      {room.next && <div style={{ color: ds.gray, fontSize: 13.5 }}>Next: <b style={{ color: ds.dark }}>{room.next.name}</b>, {isHours(room.next) ? `short stay ${dayText(room.next.start_at)}, ${clockText(room.next.start_at)}` : `${niceDay(room.next.check_in)} for ${room.next.nights} night${room.next.nights === 1 ? '' : 's'}`}.</div>}
     </aside>
   )
 }
@@ -122,7 +123,7 @@ export default function RoomsBoard({ property, canAct, canManage, initialFilter 
                   <span aria-hidden="true" style={{ width: 52, height: 52, flex: 'none', borderRadius: 10, background: r.photo ? `#EEF1F5 url(${r.photo}) center / cover no-repeat` : 'linear-gradient(135deg, #EEF1F5, #DCE3EE)' }} />
                   <span style={{ flex: 1, minWidth: 0 }}>
                     <b style={{ display: 'block', fontSize: 15 }}>{r.number} · {g ? g.name : 'No guest'}</b>
-                    <span style={{ display: 'block', fontSize: 13, color: g?.overdue ? '#9B1C1C' : ds.gray }}>{g?.overdue ? `Was due ${niceDay(g.check_out)}` : word === 'Money left' ? `Money left ${sum}` : r.type}</span>
+                    <span style={{ display: 'block', fontSize: 13, color: g?.overdue ? '#9B1C1C' : ds.gray }}>{g?.overdue ? (isHours(g) ? `Over time since ${clockText(g.end_at)}` : `Was due ${niceDay(g.check_out)}`) : word === 'Money left' ? `Money left ${sum}` : r.type}</span>
                   </span>
                   <span style={{ display: 'grid', justifyItems: 'end', gap: 4 }}><span style={chip(shown(r))}>{STATUS[shown(r)][0]}</span>{word === 'Owes' && <b style={{ fontSize: 13, color: colour }}>{sum}</b>}</span>
                 </button>
@@ -146,7 +147,7 @@ export default function RoomsBoard({ property, canAct, canManage, initialFilter 
                     <span style={{ fontSize: 12, color: ds.gray }}>{r.type}</span>
                     <span style={{ fontWeight: 700, color: ds.dark, fontSize: 15, minHeight: 20 }}>{g ? g.name : 'No guest'}</span>
                     {g && g.status === 'checked_in' && g.nights > 0 && <span aria-hidden="true" style={{ display: 'block', height: 6, borderRadius: 3, background: '#EEF1F5', overflow: 'hidden' }}><span style={{ display: 'block', height: '100%', width: `${Math.min(100, Math.round(100 * g.night_no / g.nights))}%`, background: '#2467E3' }} /></span>}
-                    <span style={{ fontSize: 13, color: g?.overdue ? '#9B2C2C' : ds.gray, fontWeight: g?.overdue ? 700 : 400, minHeight: 18 }}>{g ? (g.overdue ? `Overdue: was due ${niceDay(g.check_out)}` : g.status === 'checked_in' ? `Night ${g.night_no} of ${g.nights}` : `${niceDay(g.check_in)} to ${niceDay(g.check_out)}`) : r.next ? `Next: ${niceDay(r.next.check_in)}` : ''}</span>
+                    <span style={{ fontSize: 13, color: g?.overdue ? '#9B2C2C' : ds.gray, fontWeight: g?.overdue ? 700 : 400, minHeight: 18 }}>{g ? (isHours(g) ? (g.overdue ? `Over time since ${clockText(g.end_at)}` : `Short stay, ${clockText(g.start_at)} to ${clockText(g.end_at)}`) : g.overdue ? `Overdue: was due ${niceDay(g.check_out)}` : g.status === 'checked_in' ? `Night ${g.night_no} of ${g.nights}` : `${niceDay(g.check_in)} to ${niceDay(g.check_out)}`) : r.next ? `Next: ${isHours(r.next) ? clockText(r.next.start_at) + ' ' : ''}${niceDay(r.next.check_in)}` : ''}</span>
                     {g && g.balance_kobo !== null && <span style={{ fontSize: 13, display: 'flex', justifyContent: 'space-between', width: '100%' }}><span style={{ color: ds.gray }}>{balance(g.balance_kobo)[0]}</span><b style={{ color: balance(g.balance_kobo)[2] }}>{balance(g.balance_kobo)[1]}</b></span>}
                   </span>
                 </button>)

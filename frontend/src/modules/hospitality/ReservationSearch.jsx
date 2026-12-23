@@ -10,6 +10,7 @@ import { ds } from '../../utils/ds'
 import { btnP, btnG } from '../inventory/stockUi'
 import { getReservations, hospError, isoToday, addDays, niceDay } from '../../services/hospitality.service'
 import { Chip } from './TodayRow'
+import { isHours, stayRange } from './shortStayLogic'
 
 const STATUS = { confirmed: ['info', 'Booked'], held: ['warn', 'Held'], checked_in: ['info', 'In house'], checked_out: ['ok', 'Checked out'], cancelled: ['bad', 'Cancelled'], no_show: ['warn', 'No-show'] }
 const LIVE = ['confirmed', 'held', 'checked_in']
@@ -84,7 +85,7 @@ export default function ReservationSearch({ property, canAct, refreshKey, onOpen
                           style={{ flex: 1, minWidth: 0, minHeight: 48, textAlign: 'left', background: 'none', border: 0, padding: 0, cursor: 'pointer', fontFamily: 'inherit' }}>
                           <span style={{ display: 'block', fontWeight: 700, fontSize: 15, color: ds.dark }}>{r.guest_name}</span>
                           <span style={{ display: 'block', fontSize: 13, color: ds.gray }}>
-                            {r.unit_number ? `Room ${r.unit_number} · ${r.type_name} · ` : ''}{niceDay(r.check_in)} → {niceDay(r.check_out)}{r.guest_phone ? ` · ${r.guest_phone}` : ''}
+                            {r.unit_number ? `Room ${r.unit_number} · ${r.type_name} · ` : ''}{isHours(r) ? stayRange(r) : `${niceDay(r.check_in)} → ${niceDay(r.check_out)}`}{r.guest_phone ? ` · ${r.guest_phone}` : ''}
                           </span>
                         </button>
                         <Chip tone={tone}>{label}</Chip>

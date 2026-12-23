@@ -11,7 +11,7 @@ export function statement(r, f, today) {
   let nights = ENDED.includes(r.status) ? [] : (r.nightly_rates || []).map((n) => ({ date: day(n.date), kobo: Number(n.rate_kobo) || 0 }))
   const priced = nights.reduce((s, n) => s + n.kobo, 0)
   const whole = !ENDED.includes(r.status) && priced !== f.room_kobo        // prices that do not add up night by night: one line
-  if (whole) nights = [{ date: day(r.check_in), kobo: f.room_kobo, label: `Room, ${r.nights} night${r.nights === 1 ? '' : 's'}` }]
+  if (whole) nights = [{ date: day(r.check_in), kobo: f.room_kobo, label: r.kind === 'hours' ? `Room ${r.unit_number}, short stay` : `Room, ${r.nights} night${r.nights === 1 ? '' : 's'}` }]
   const slept = nights.filter((n) => !live || n.date < today || whole)
   const ahead = nights.filter((n) => !slept.includes(n))
 

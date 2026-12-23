@@ -260,3 +260,28 @@ def test_a_short_stay_today_shows_as_reserved_and_then_late(env, monkeypatch):
     monkeypatch.setattr(bf, "_now_utc", lambda: when(9, 45))
     assert bf.late_arrivals(db, ORG, prop["id"])["rows"][0]["id"] == r["id"]
     assert bf.reserved_rooms(db, ORG, prop["id"])["rows"][0]["state"] == "overdue"
+
+
+def test_rooms_not_offered_say_why_and_plans_copy_to_another_property(env):
+    db, prop, std, units, plan = env
+    sell(env, when(9), unit_id=units["101"]["id"], check_in_now=True)
+    out = ss.availability(db, ORG, prop["id"], plan["id"], now=when(9, 30))
+    assert [(x["number"], x["why"]) for x in out["unavailable"]] == [("101", "Someone is in the room")]
+    assert rules.moment(out["unavailable"][0]["until"]) == when(12)
+    other = hosp.create_property(db, ORG, {"name": "Second"})
+    hosp.create_unit_type(db, ORG, other["id"], {"name": "standard", "base_rate_kobo": 1, "max_guests": 2})
+    got = ss.copy_to(db, ORG, prop["id"], other["id"])
+    assert got == {"copied": 1, "already_there": [], "types_missing": []}
+    there = ss.overview(db, ORG, other["id"])
+    assert there["plans"][0]["prices"][0]["price_kobo"] == 2_000_000 and there["settings"]["short_stay_enabled"] is False
+    assert there["settings"]["ss_extra_hour_kobo"] == 500_000
+    assert ss.copy_to(db, ORG, prop["id"], other["id"])["already_there"] == ["3 hours"]
+
+
+def test_board_marks_a_short_stay_over_time_by_the_clock():
+    from app.services import hospitality_board_service as board
+    today = date.today()
+    r = {"status": "checked_in", "kind": "hours", "end_at": "2000-01-01T10:00:00+00:00"}
+    assert board._overdue(r, today, today) is True
+    assert board._overdue({**r, "end_at": "2999-01-01T10:00:00+00:00"}, today, today) is False
+    assert board._overdue({**r, "status": "confirmed"}, today, today) is False

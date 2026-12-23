@@ -19,6 +19,7 @@ import { useHotelHas } from '../../utils/hotelPlan'   // PLAN-HOTEL-1
 import StatementSend from './StatementSend'
 import { Dialog } from './BookingScreenParts'
 import { arriving, floorsOf, isBlocked, isOverdue, leaving, staying } from './todayLogic'
+import { isHours, clockText, timeRange, stayRange, minutesOver, overText } from './shortStayLogic'
 
 const OWES = '#9B1C1C'
 const BLUE_INK = '#1B43B8'
@@ -41,6 +42,10 @@ const BLOCK_HELP = {
 function statusOf(kind, r, ctx) {
   if (kind === 'leaving') {
     const waits = ctx.waiting.get(String(r.unit_id))
+    if (isHours(r)) {                                             // SHORT-STAY-2
+      if (isOverdue(r, ctx.today)) return [`${overText(minutesOver(r))}${waits ? ` · ${waits} waits` : ''}`, 'bad']
+      return [`Short stay · ends ${clockText(r.end_at)}`, waits ? 'warn' : 'plain']
+    }
     if (isOverdue(r, ctx.today)) return [`${plural(daysBetween(r.check_out, ctx.today), 'day')} late${waits ? ` · ${waits} waits` : ''}`, 'bad']
     if (waits) return [`${waits} is waiting for this room`, 'warn']
     if (r.minibar?.state === 'asked') return ['Mini-bar check asked', 'plain']
@@ -54,11 +59,11 @@ function statusOf(kind, r, ctx) {
       return [left > 0 ? `Paying now · held ${left} min` : 'Paying now', 'warn']
     }
     if (isBlocked(r)) return [BLOCK_WHY[r.room_state], 'warn']
-    const bits = [r.check_in < ctx.today ? `Due ${niceDay(r.check_in)}` : plural(Number(r.nights) || 1, 'night'),
+    const bits = [isHours(r) ? `Short stay ${timeRange(r)}` : r.check_in < ctx.today ? `Due ${niceDay(r.check_in)}` : plural(Number(r.nights) || 1, 'night'),
       r.arrive_by && r.check_in >= ctx.today && `by ${timeOf(r.arrive_by)}`, r.source === 'online' && 'Website', r.group_id && 'Group']
     return [bits.filter(Boolean).join(' · '), r.check_in < ctx.today ? 'warn' : 'plain']
   }
-  return [`Leaves ${niceDay(r.check_out)}`, 'plain']
+  return [isHours(r) ? `Short stay · ends ${clockText(r.end_at)}` : `Leaves ${niceDay(r.check_out)}`, 'plain']
 }
 
 /** The likely next step and every other thing that can be done for one guest. */
@@ -157,7 +162,7 @@ function GuestLine({ kind, r: row, ctx }) {
       {open && (
         <div style={{ padding: '0 14px 12px', display: 'grid', gap: 6 }}>
           {kind === 'arriving' && r.status === 'confirmed' && isBlocked(r) && <div style={{ background: '#FFF1D6', color: '#7A5300', borderRadius: 8, padding: '6px 10px', fontSize: 13 }}>{BLOCK_HELP[r.room_state](ctx.canManage)}</div>}
-          <div style={{ fontSize: 12.5, color: ds.gray }}>{[r.type_name, `${niceDay(r.check_in)} to ${niceDay(r.check_out)}`, r.guest_phone].filter(Boolean).join(' · ')}</div>
+          <div style={{ fontSize: 12.5, color: ds.gray }}>{[r.type_name, isHours(r) ? stayRange(r) : `${niceDay(r.check_in)} to ${niceDay(r.check_out)}`, r.guest_phone].filter(Boolean).join(' · ')}</div>
           {primary && <button type="button" onClick={primary.run} disabled={busy} style={primaryStyle(phone)}><primary.Icon size={16} aria-hidden="true" />{busy ? 'Working…' : primary.label}</button>}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', columnGap: 8, alignItems: 'start' }}>
             {options.map((o) => <button key={o.label} type="button" className="tb-opt" onClick={o.run} disabled={busy} style={optStyle(phone)}><o.Icon size={16} color={ICON} aria-hidden="true" />{o.label}</button>)}

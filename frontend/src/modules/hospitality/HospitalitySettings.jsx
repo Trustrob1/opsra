@@ -11,6 +11,7 @@ import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stock
 import { getHospSettings, saveHospSettings, getHousekeeping, hospError, toKobo, toNaira } from '../../services/hospitality.service'
 import { getLocations } from '../../services/inventory.service'
 import SupplyLines from './SupplyLines'
+import ShortStaySettings from './ShortStaySettings'     // SHORT-STAY-2
 
 const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }
 const h = { margin: '0 0 12px', fontSize: 16, color: ds.dark }
@@ -104,6 +105,8 @@ export default function HospitalitySettings({ property, canManage }) {
             <input id="hs-out" style={inp} type="time" disabled={off} value={f.check_out_time} onChange={(e) => set('check_out_time', e.target.value)} /></div>
         </div>
       </section>
+
+      <ShortStaySettings property={property} canManage={canManage} />
 
       <section style={card} aria-label="Taxes and service charges">
         <h3 style={h}>Tax and service charge</h3>

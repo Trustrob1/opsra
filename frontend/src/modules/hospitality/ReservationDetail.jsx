@@ -20,6 +20,8 @@ import {
   hospError, hospErrorField, errorCode, toNaira, isoToday, addDays, niceDay,
 } from '../../services/hospitality.service'
 import Ic from './BtnIcon'
+import { isHours, stayRange, hoursText } from './shortStayLogic'     // SHORT-STAY-2
+import { addShortStayTime } from '../../services/hospitality.service'
 import { MinibarAsk } from './MinibarCheck'
 import RoomOptions from './RoomOptions'
 import { Dialog, MoreMenu, GuestCard, StayCard, HistoryCard } from './BookingScreenParts'
@@ -46,6 +48,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
   const [taken, setTaken] = useState(null)       // the room is taken for the new dates: {message, dates}
   const [paid, setPaid] = useState(0)
   const [counted, setCounted] = useState(0)   // a mini-bar count came in: the bill is read again
+  const [extra, setExtra] = useState(1)       // SHORT-STAY-2: hours being added
   const onCounted = useCallback(() => setCounted((n) => n + 1), [])
   const [due, setDue] = useState(null)     // TODAY-DESK-1f: what is still owed, shown while checking in
 
@@ -66,7 +69,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
     try { await fn(); setMode(''); setNeedOverride(false); load(); onChanged(); if (after) after() } catch (e) {
       setErr(hospError(e)); setField(hospErrorField(e) || '')
       if (errorCode(e) === 'NEEDS_OVERRIDE') setNeedOverride(true)
-      if (errorCode(e) === 'BALANCE_DUE') { setErr(''); setOwedNote(hospError(e)); setMode('checkout') }
+      if (errorCode(e) === 'BALANCE_DUE') { setErr(''); setOwedNote(hospError(e)); setMode('checkout'); load(); onChanged() }     // time over is put on the bill first
       if (errorCode(e) === 'MONEY_HELD') { setErr(''); setOwedNote(hospError(e)); setMode('holding') }
     } finally { setBusy(false) }
   }
@@ -100,6 +103,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
     if (!r || started.current) return
     started.current = true
     if (initialMode === 'move') openMove()
+    else if (initialMode === 'dates' && isHours(r)) setModeRaw('addtime')     // SHORT-STAY-2: "Extend" adds hours to a short stay
     else if (initialMode === 'pay' || initialMode === 'charge') ask(initialMode)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, when the booking has loaded
   }, [r])
@@ -184,6 +188,17 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
                   </div>)}
               </div>)}
 
+            {mode === 'addtime' && (
+              <div>
+                <label style={lab} htmlFor="at-h">How many more hours?</label>
+                <select id="at-h" style={{ ...inp, maxWidth: 160 }} value={extra} onChange={(e) => setExtra(Number(e.target.value))}>{[1, 2, 3, 4, 5, 6].map((x) => <option key={x} value={x}>{x}</option>)}</select>
+                <p style={{ margin: '10px 0 0', color: ds.gray, fontSize: 14 }}>{Number(r.stay_plan?.extra_hour_kobo) > 0 ? `${nairaShort(toNaira(r.stay_plan.extra_hour_kobo * extra))} will be added to the bill.` : 'Extra hours are charged at the price in the short-stay settings.'}</p>
+                <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
+                  <button type="button" style={disabled(btnP, busy)} disabled={busy} onClick={() => run(() => addShortStayTime(r.id, extra))}><Ic n="save" />Add time</button>
+                  <button type="button" style={btnG} onClick={() => { setMode(''); setErr('') }}><Ic n="back" />Back</button>
+                </div>
+              </div>)}
+
             {mode === 'move' && (
               <div>
                                 {!options && !err && <p style={{ margin: 0, color: ds.gray }}>Loading…</p>}
@@ -217,18 +232,19 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
 
   const live = r && ['confirmed', 'held', 'checked_in'].includes(r.status)
   const inHouse = r?.status === 'checked_in'
-  const title = { checkin: 'Check in', checkout: 'Money still owed', holding: 'The hotel holds money', dates: inHouse ? 'Change departure' : 'Change dates', move: 'Move room', cancel: 'Cancel booking', noshow: 'Mark as no-show' }[mode]
+  const title = { checkin: 'Check in', checkout: 'Money still owed', holding: 'The hotel holds money', dates: inHouse ? 'Change departure' : 'Change dates', addtime: 'Add time', move: 'Move room', cancel: 'Cancel booking', noshow: 'Mark as no-show' }[mode]
   const stay = (style) => live && canAct && (inHouse
     ? <button type="button" style={{ ...btnP, minHeight: 44, ...style }} disabled={busy} onClick={() => run(() => checkOutGuest(r.id))}><Ic n="checkout" />Check out</button>
     : <button type="button" style={{ ...btnP, minHeight: 44, ...style }} onClick={() => setMode('checkin')}><Ic n="checkin" />Check in</button>)
   const bookingItems = r && canAct && live ? [
-    { key: 'dates', group: 'change', icon: 'dates', title: inHouse ? 'Change departure' : 'Change dates', sub: `Now ${niceDay(r.check_in)} to ${niceDay(r.check_out)}`, run: openDates },
+    isHours(r) ? { key: 'addtime', group: 'change', icon: 'dates', title: 'Add time', sub: stayRange(r), run: () => { setExtra(1); setErr(''); setMode('addtime') } }
+      : { key: 'dates', group: 'change', icon: 'dates', title: inHouse ? 'Change departure' : 'Change dates', sub: `Now ${niceDay(r.check_in)} to ${niceDay(r.check_out)}`, run: openDates },
     { key: 'move', group: 'change', icon: 'move', title: 'Move room', sub: `Now in ${r.unit_number} · ${r.type_name}`, run: openMove },
     ...(!inHouse ? [{ key: 'cancel', group: 'end', icon: 'cancel', title: 'Cancel booking', sub: 'The room becomes free', danger: true, run: () => setMode('cancel') }] : []),
     ...(!inHouse && r.check_in <= isoToday() ? [{ key: 'noshow', group: 'end', icon: 'noshow', title: 'No-show', sub: 'The guest did not arrive', danger: true, run: () => setMode('noshow') }] : []),
   ] : []
 
-  const sub = r && (phone ? `Room ${r.unit_number} · ${niceDay(r.check_in)} to ${niceDay(r.check_out)}` : `Room ${r.unit_number} · ${r.type_name} · ${niceDay(r.check_in)} to ${niceDay(r.check_out)} · ${r.nights} night${r.nights === 1 ? '' : 's'}`)
+  const sub = r && (isHours(r) ? `Room ${r.unit_number}${phone ? '' : ` · ${r.type_name}`} · ${stayRange(r)}${phone ? '' : ` · ${hoursText(r)}`}` : phone ? `Room ${r.unit_number} · ${niceDay(r.check_in)} to ${niceDay(r.check_out)}` : `Room ${r.unit_number} · ${r.type_name} · ${niceDay(r.check_in)} to ${niceDay(r.check_out)} · ${r.nights} night${r.nights === 1 ? '' : 's'}`)
   const badge = r && ({ checked_in: ['#DDF3E6', '#136B3A'], cancelled: ['#FCEEEC', '#9B1C1C'], no_show: ['#FCEEEC', '#9B1C1C'], checked_out: ['#EEF0F4', '#5B6270'] }[r.status] || ['#E7EEFD', '#1F4FB0'])
   const pill = (key, label) => <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
     style={{ flex: 1, minHeight: 44, background: 'none', border: 0, borderBottom: `3px solid ${tab === key ? ds.teal : 'transparent'}`, color: tab === key ? ds.dark : ds.gray, fontWeight: 700, fontSize: 14, fontFamily: 'inherit', cursor: 'pointer' }}>{label}</button>
@@ -294,7 +310,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
   }
 
   return createPortal(r ? (
-    <ReservationBill reservation={r} version={`${r.check_in}-${r.check_out}-${r.status}-${r.unit_id}-${r.total_kobo}-${counted}`} request={request} phone={phone}
+    <ReservationBill reservation={r} version={`${r.check_in}-${r.check_out}-${r.end_at || ''}-${r.status}-${r.unit_id}-${r.total_kobo}-${counted}`} request={request} phone={phone}
       canAct={canAct} canManage={canManage} onChanged={() => { load(); onChanged() }} onOpenForm={() => setModeRaw('')}>
       {screen}
     </ReservationBill>) : screen(null), document.body)

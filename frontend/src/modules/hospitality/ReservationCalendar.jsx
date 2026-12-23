@@ -9,6 +9,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { card, btnG, errBox } from '../inventory/stockUi'
 import { getCalendar, hospError, isoToday, addDays } from '../../services/hospitality.service'
+import { timeRange } from './shortStayLogic'
 
 const COLORS = { confirmed: '#DCE8FF', held: '#FFF3CC', checked_in: '#CDEFD8' }
 const dayLabel = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric' })
@@ -35,10 +36,15 @@ export default function ReservationCalendar({ property, refreshKey, onOpen, onBo
     let i = 0
     while (i < data.days.length) {
       const day = data.days[i]
-      const res = data.reservations.find((r) => r.unit_id === unit.id && r.check_in <= day && day < r.check_out)
+      const res = data.reservations.find((r) => r.unit_id === unit.id && r.kind !== 'hours' && r.check_in <= day && day < r.check_out)
       const blk = !res && data.blocks.find((b) => b.unit_id === unit.id && b.start_date <= day && day < b.end_date)
       const item = res || blk
-      if (!item) { out.push(<td key={day} onClick={() => onBookFrom(day, unit)} title="Start a booking" style={{ border: `1px solid ${ds.border}`, height: 38, cursor: 'pointer', background: day === today ? '#F4F8FF' : '#fff' }} />); i += 1; continue }
+      if (!item) {
+        const short = data.reservations.filter((r) => r.unit_id === unit.id && r.kind === 'hours' && r.check_in === day)     // SHORT-STAY-2
+        out.push(<td key={day} onClick={() => onBookFrom(day, unit)} title="Start a booking" style={{ border: `1px solid ${ds.border}`, height: 38, cursor: 'pointer', background: day === today ? '#F4F8FF' : '#fff', textAlign: 'center', padding: 0 }}>
+          {short.length > 0 && <button type="button" title={short.map((r) => `${r.guest_name} · ${timeRange(r)}`).join('\n')} aria-label={`${short.length} short stay${short.length === 1 ? '' : 's'}`}
+            onClick={(e) => { e.stopPropagation(); onOpen(short[0].id) }} style={{ border: 0, borderRadius: 6, background: '#C7D6F8', color: ds.dark, fontSize: 12, fontWeight: 700, padding: '4px 6px', cursor: 'pointer' }}>{short.length} hr</button>}
+        </td>); i += 1; continue }
       const endDay = res ? res.check_out : blk.end_date
       const span = Math.min(data.days.length - i, Math.round((new Date(`${endDay}T00:00:00`) - new Date(`${day}T00:00:00`)) / 86400000))
       out.push(

@@ -2,6 +2,7 @@
  * frontend/src/modules/hospitality/BookingScreenParts.jsx
  * LEDGER-4 — the pieces of the full-screen booking: the box a form opens in, the More menu, and the guest, stay and history cards.
  */
+import { isHours, hoursText, timeRange, dayText } from './shortStayLogic'
 import { useEffect, useRef } from 'react'
 import { X, ChevronRight, ArrowRight, Phone, Mail, MessageCircle, Users, BedDouble } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -115,15 +116,25 @@ function DateBox({ label, iso, tint }) {
     </div>)
 }
 
+function ShortStayTimes({ r }) {
+  const over = Number(r.stay_plan?.over_kobo || 0)
+  return (
+    <div style={{ background: '#E7EEFD', border: '1px solid #C7D6F8', borderRadius: 10, padding: '10px 12px' }}>
+      <div style={{ fontSize: 12, color: '#1F4FB0', fontWeight: 800 }}>SHORT STAY · {hoursText(r).toUpperCase()}</div>
+      <div style={{ fontSize: 20, fontWeight: 800, color: ds.dark }}>{timeRange(r)}</div>
+      <div style={{ fontSize: 12.5, color: ds.gray }}>{dayText(r.start_at)}{r.stay_plan?.name ? ` · ${r.stay_plan.name}` : ''}{over > 0 ? ` · includes ${money(over)} extra time` : ''}</div>
+    </div>)
+}
+
 export function StayCard({ r }) {
   return (
     <section style={card} aria-label="Stay">
       <h2 style={h2}>Stay</h2>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      {isHours(r) ? <ShortStayTimes r={r} /> : <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <DateBox label="CHECK IN" iso={r.check_in} tint={['#E8F6EE', '#C4E6D2', '#136B3A']} />
         <span style={{ fontSize: 12, fontWeight: 700, color: ds.gray, border: `1px solid ${ds.border}`, borderRadius: 999, padding: '3px 8px', whiteSpace: 'nowrap' }}>{r.nights} night{r.nights === 1 ? '' : 's'}</span>
         <DateBox label="CHECK OUT" iso={r.check_out} tint={['#FCEEEC', '#F3D0CB', '#9B2C1F']} />
-      </div>
+      </div>}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 12 }}>
         <span style={{ width: 36, height: 36, borderRadius: 9, background: '#E7EEFD', color: '#1F4FB0', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}><BedDouble size={18} aria-hidden="true" /></span>
         <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 15, fontWeight: 800, color: ds.dark }}>Room {r.unit_number}</div><div style={{ fontSize: 12.5, color: ds.gray }}>{r.type_name}</div></div>

@@ -17,11 +17,13 @@ import useAuthStore from '../../store/authStore'
 import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
 import {
   getOverview, getProperties, getToday, getLateArrivals, getBlocks, createBlock, deleteBlock, getUnits, hospError,
-  isoToday, addDays, niceDay,
+  isoToday, addDays, niceDay, getShortStay,
 } from '../../services/hospitality.service'
 import ReservationCalendar from './ReservationCalendar'
 import ReservationDetail from './ReservationDetail'
 import BookingForm from './BookingForm'
+import ShortStayForm from './ShortStayForm'     // SHORT-STAY-2
+import { isHours, stayRange } from './shortStayLogic'
 import BookingSaved from './BookingSaved'     // BOOKING-FLOW-1
 import BookingGroupPanel from './BookingGroupPanel'
 import DiscountApprovals from './DiscountApprovals'
@@ -47,7 +49,7 @@ function Row({ r, onOpen, onOpenGroup }) {
   return (
     <button type="button" onClick={() => onOpen(r.id)} style={{ display: 'flex', width: '100%', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', textAlign: 'left', background: '#fff', border: `1px solid ${ds.border}`, borderRadius: 10, padding: '10px 14px', minHeight: 48, cursor: 'pointer', marginBottom: 8, fontFamily: ds.fontDm }}>
       <span style={{ color: ds.dark, fontWeight: 600 }}>{r.guest_name} <span style={{ color: ds.gray, fontWeight: 400 }}>· Room {r.unit_number} ({r.type_name})</span>{r.group_id && onOpenGroup && <GroupChip id={r.group_id} onOpenGroup={onOpenGroup} />}</span>
-      <span style={{ color: ds.gray, fontSize: 14 }}>{niceDay(r.check_in)} to {niceDay(r.check_out)} · {STATUS[r.status] || r.status}</span>
+      <span style={{ color: ds.gray, fontSize: 14 }}>{isHours(r) ? stayRange(r) : `${niceDay(r.check_in)} to ${niceDay(r.check_out)}`} · {STATUS[r.status] || r.status}</span>
     </button>
   )
 }
@@ -147,6 +149,15 @@ export default function ReservationsModule() {
   const [roomsMode, setRoomsMode] = useState('now')     // now | calendar | block
   const [view, setView] = useState(() => nav?.show || 'all')
   useEffect(() => { clearNav() }, [])
+  const [shortStay, setShortStay] = useState(null)     // SHORT-STAY-2: { settings, plans } of the chosen property
+  const [stayKind, setStayKind] = useState('night')
+  const [warn, setWarn] = useState('')
+  useEffect(() => {
+    let live = true
+    setShortStay(null); setStayKind('night')
+    if (propertyId && (tab === 'new' || tab === 'today')) getShortStay(propertyId).then((x) => { if (live) setShortStay(x) }).catch(() => {})
+    return () => { live = false }
+  }, [propertyId, tab === 'new'])     // eslint-disable-line react-hooks/exhaustive-deps -- read again each time New booking opens
   const counts = usePending(propertyId, overview?.can_manage ? ['desk_requests', 'reception_calls', 'discount_approvals', 'group_holds_ended'] : ['desk_requests', 'reception_calls', 'group_holds_ended', 'late_arrivals'])
   const [openId, setOpenId] = useState(() => peekNav('hosp-res')?.open || null)
   const [openMode, setOpenMode] = useState('')     // TODAY-DESK-1: 'checkin' opens the booking straight into the check-in form
@@ -250,7 +261,12 @@ export default function ReservationsModule() {
           {tab === 'topups' && canAct && <TopupsTab key={property.id} property={property} canAct={canAct} refreshKey={bump} q={query} onOpen={openBooking} onChanged={changed} />}
           {tab === 'bookings' && <BookingsTab key={property.id} property={property} view={view} setView={setView} initial={nav} groupsView={groupsView} canAct={canAct} refreshKey={bump} q={query} onClearSearch={() => setQuery('')} onOpen={openBooking} onOpenGroup={setGroupId} onChanged={changed} />}
         </div>)}
-      {tab === 'new' && canAct && !saved && <BookingForm key={`${property.id}-${prefill?.check_in || ''}-${prefill?.unit?.id || ''}`} property={property} prefill={prefill}
+      {tab === 'new' && canAct && !saved && shortStay?.settings.short_stay_enabled && shortStay.plans.length > 0 && (
+        <div style={{ marginBottom: 14 }}><Segmented label="Kind of booking" items={[['night', 'Nights'], ['hours', 'Short stay (hours)']]} value={stayKind} onChange={setStayKind} /></div>)}
+      {tab === 'new' && canAct && !saved && stayKind === 'hours' && shortStay && <ShortStayForm key={property.id} property={property} plans={shortStay.plans} settings={shortStay.settings}
+        onBooked={(r, w) => { changed(); setPrefill(null); setWarn(w); setTab('today'); openBooking(r.id); window.scrollTo({ top: 0 }) }} />}
+      {warn && <div style={{ ...errBox, marginTop: 10 }} role="alert">{warn} <button type="button" style={{ ...btnG, minHeight: 32, marginLeft: 8 }} onClick={() => setWarn('')}>Close</button></div>}
+      {tab === 'new' && canAct && !saved && stayKind === 'night' && <BookingForm key={`${property.id}-${prefill?.check_in || ''}-${prefill?.unit?.id || ''}`} property={property} prefill={prefill}
         onBooked={(r) => { changed(); setPrefill(null); setSaved(r); window.scrollTo({ top: 0 }) }} />}
       {tab === 'new' && canAct && saved && <BookingSaved result={saved}
         onOpen={(id) => { setSaved(null); setTab('today'); openBooking(id) }}

@@ -179,6 +179,43 @@ def set_prices(db, org_id: str, plan_id: Any, rows: list) -> list:
     return clean
 
 
+def copy_to(db, org_id: str, from_property_id: Any, to_property_id: Any) -> dict:
+    """Copy plans, prices and the extra-time rules to another property. Prices follow room types with the same name;
+    one-room prices are not copied. Plans whose name is already there are left alone. Selling is not switched on."""
+    source = rs._property(db, org_id, from_property_id)
+    target = rs._property(db, org_id, to_property_id)
+    if str(source["id"]) == str(target["id"]):
+        raise rs._bad("Choose a different property.", "to_property_id")
+    mine = settings_of(db, org_id, source["id"])
+    rules_keys = [k for k in SETTING_DEFAULTS if k != "short_stay_enabled"]
+    settings_of(db, org_id, target["id"])
+    save_settings(db, org_id, target["id"], {k: mine.get(k) for k in rules_keys})
+    name_of = {str(t["id"]): str(t.get("name") or "").strip().lower() for t in hosp.list_unit_types(db, org_id, source["id"])}
+    there = {str(t.get("name") or "").strip().lower(): str(t["id"]) for t in hosp.list_unit_types(db, org_id, target["id"])}
+    plans = _plans(db, org_id, source["id"])
+    prices = _prices(db, org_id, [p["id"] for p in plans])
+    have = {str(p.get("name") or "").strip().lower() for p in _plans(db, org_id, target["id"])}
+    copied, skipped, missing = 0, [], set()
+    for p in plans:
+        if str(p.get("name") or "").strip().lower() in have:
+            skipped.append(p["name"])
+            continue
+        new = create_plan(db, org_id, target["id"], p)
+        rows = []
+        for x in prices:
+            if str(x["plan_id"]) != str(p["id"]) or x.get("unit_id"):
+                continue
+            key = name_of.get(str(x["unit_type_id"]))
+            if key in there:
+                rows.append({"unit_type_id": there[key], "price_kobo": x["price_kobo"]})
+            elif key:
+                missing.add(key)
+        if rows:
+            set_prices(db, org_id, new["id"], rows)
+        copied += 1
+    return {"copied": copied, "already_there": skipped, "types_missing": sorted(missing)}
+
+
 # ---------------------------------------------------------------- vacancy
 def _hours_of(plan: dict, hours: Any) -> int:
     if plan.get("mode") == "fixed":
@@ -283,22 +320,35 @@ def availability(db, org_id: str, property_id: Any, plan_id: Any, hours: Any = N
     rows, blocks = _around(db, org_id, prop, start, busy)
     in_house = rs._in_house(db, org_id, prop["id"])
     soon = start <= now + timedelta(minutes=EARLY_MINUTES)
-    out = []
+    out, no = [], []
     for u in rs._units(db, org_id, prop["id"]):
         price = rules.price_for(prices, u)
+        type_name = (types.get(str(u["unit_type_id"])) or {}).get("name")
         if price is None:
+            no.append({"unit_id": u["id"], "number": u.get("number"), "type_name": type_name, "why": "No price set for this room in this plan", "until": None})
             continue
         state = _room_state(db, org_id, prop, settings, u, start, busy, now, rows=rows, blocks=blocks, in_house=in_house)
         if not state["free"]:
+            guest = in_house.get(str(u["id"]))
+            no.append({"unit_id": u["id"], "number": u.get("number"), "type_name": type_name, "why": state["why"],
+                       "until": _leaves(prop, settings, guest) if guest and state["why"] == "Someone is in the room" else None})
             continue
         total = price * n if plan["mode"] == "per_hour" else price
         out.append({"unit_id": u["id"], "number": u.get("number"), "floor": u.get("floor"), "unit_type_id": u["unit_type_id"],
-                    "type_name": (types.get(str(u["unit_type_id"])) or {}).get("name"), "price_kobo": price, "total_kobo": total,
+                    "type_name": type_name, "price_kobo": price, "total_kobo": total,
                     "state": "ready" if not soon or u.get("hk_status") in rs.READY_STATES else "cleaning",
                     "free_until": state["free_until"]})
     out.sort(key=lambda x: x["state"] != "ready")
     return {"plan_id": plan["id"], "plan_name": plan["name"], "hours": n, "start_at": rules.stamp(start), "end_at": rules.stamp(end),
-            "rooms": out}
+            "rooms": out, "unavailable": no}
+
+
+def _leaves(prop: dict, settings: dict, r: dict) -> str:
+    """When the guest now in a room is due to leave."""
+    if rules.is_hours(r):
+        return rules.stamp(rules.moment(r["end_at"]))
+    out = rules.clock(settings.get("check_out_time"), "12:00")
+    return rules.stamp(rules.at(rs._date(r["check_out"], "x"), out, rules.zone(prop)))
 
 
 # ---------------------------------------------------------------- selling

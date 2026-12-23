@@ -1,11 +1,14 @@
 // TODAY-3: how the Today screen sorts guests into Leaving, Arriving and Staying on (kept apart so it can be tested).
+import { minutesOver } from './shortStayLogic.js'
+
 export const SHOW_ALL_STAYING = 12      // up to this many staying guests are simply all listed
 
 const owed = (r) => Number(r.balance_kobo) || 0
 const BLOCKED = ['cleaning', 'occupied', 'out_of_service']
 export const isBlocked = (r) => r.status === 'confirmed' && BLOCKED.includes(r.room_state)
 export const isReady = (r) => r.status === 'confirmed' && r.room_state === 'ready'
-export const isOverdue = (r, today) => r.check_out < today
+// SHORT-STAY-2: a short stay is overdue by the clock, a night stay by the date
+export const isOverdue = (r, today) => (r.kind === 'hours' ? minutesOver(r) > 0 : r.check_out < today)
 
 const byRoom = (a, b) => String(a.unit_number || '').localeCompare(String(b.unit_number || ''), undefined, { numeric: true })
 const unpaidFirst = (a, b) => owed(b) - owed(a) || byRoom(a, b)
