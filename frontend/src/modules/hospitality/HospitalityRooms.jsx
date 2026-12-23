@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Plus, Pencil, X, ChevronDown, ChevronRight, Camera } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { pill } from './tabPill'
+import { splitRoomTypes, parseRoomList, numberRun, byFloor, checkRooms, groupRooms, MAX_ROOMS } from './roomLogic'                // ROOMS-FIX-1
 import { ScopedMedia } from './MediaManager'
 import { card, lab, inp, btnP, btnG, disabled, errBox, nairaShort } from '../inventory/stockUi'
 import {
@@ -18,7 +19,6 @@ import {
 
 const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10, alignItems: 'end' }
 const chipStyle = { fontSize: 12.5, fontWeight: 700, padding: '4px 10px', borderRadius: 999, background: '#EEF1F6', color: '#3B4254' }
-const splitNames = (text) => [...new Set(String(text || '').split('\n').map((n) => n.trim().replace(/\s+/g, ' ')).filter(Boolean))]
 const SHOW_FIRST = 3          // rooms listed under a type before "Show more rooms"
 const linkBtn = { border: 0, background: 'transparent', color: ds.tealDark, fontWeight: 700, fontSize: 14, cursor: 'pointer', minHeight: 36, fontFamily: ds.fontDm }
 
@@ -219,59 +219,97 @@ function TypeDialog({ type, roomCount, property, canManage, busy, run, onClose, 
   )
 }
 
-function AddRooms({ property, types, floors, created, total, busy, presetType, onDone, onClose, run }) {
-  const [f, setF] = useState({ unit_type_id: presetType || types[0]?.id || '', floor: '', mode: 'names', names: '', prefix: '', start: 1, count: 4 })
-  const names = f.mode === 'names' ? splitNames(f.names) : []
-  const count = f.mode === 'names' ? names.length : Math.max(0, Number(f.count) || 0)
-  const preview = f.mode === 'names' ? names : Array.from({ length: Math.min(count, 12) }, (_, i) => `${f.prefix.trim()}${(Number(f.start) || 0) + i}`)
+function AddRooms({ property, types, floors, existing, created, total, busy, presetType, onDone, onClose, run }) {
+  // ROOMS-ADD-1: one list takes names (JFK), numbers (101) and ranges (101-110), each with its own floor or type if wanted
+  const [f, setF] = useState({ unit_type_id: presetType || types[0]?.id || '', floor: '', mode: 'list', text: '', prefix: '', start: 1, count: 4, nfloors: 3, per: 10, first: 1 })
+  const base = { types, typeId: f.unit_type_id, floor: f.floor }
+  const entries = f.mode === 'list' ? parseRoomList(f.text, base)
+    : f.mode === 'numbers' ? numberRun({ prefix: f.prefix, start: f.start, count: f.count }, base)
+      : byFloor({ floors: f.nfloors, perFloor: f.per, first: f.first, prefix: f.prefix }, floors, base)
+  const checked = checkRooms(entries, existing)
+  const todo = checked.filter((e) => !e.error && !e.skip)
+  const problems = checked.filter((e) => e.error)
+  const left = checked.filter((e) => e.skip)
+  const count = todo.length
   const after = created + count
   const raise = total != null && after > total
+  const tooMany = entries.length > MAX_ROOMS
   const type = types.find((t) => t.id === f.unit_type_id)
   const go = () => run(async () => {
     if (raise) await updateProperty(property.id, { total_rooms: after })
-    const body = f.mode === 'names'
-      ? { unit_type_id: f.unit_type_id, names, floor: f.floor || null }
-      : { unit_type_id: f.unit_type_id, prefix: f.prefix.trim(), start: Number(f.start) || 0, count, floor: f.floor || null }
-    const r = await createUnits(property.id, body)
-    onDone(`Added ${r.created.length} room${r.created.length === 1 ? '' : 's'}${r.skipped.length ? `; ${r.skipped.length} already existed (${r.skipped.slice(0, 3).join(', ')}${r.skipped.length > 3 ? '…' : ''})` : ''}.`)
+    let made = 0
+    let skipped = []
+    for (const g of groupRooms(checked)) {
+      const r = await createUnits(property.id, { unit_type_id: g.typeId, names: g.names, floor: g.floor })
+      made += r.created.length; skipped = skipped.concat(r.skipped)
+    }
+    onDone(`Added ${made} room${made === 1 ? '' : 's'}${skipped.length ? `; ${skipped.length} already existed (${skipped.slice(0, 3).join(', ')}${skipped.length > 3 ? '…' : ''})` : ''}.`)
   })
+  const shown = checked.slice(0, 60)
+  const set = (patch) => setF({ ...f, ...patch })
   return (
-    <Dialog title="Add rooms" onClose={onClose}>
+    <Dialog title="Add rooms" onClose={onClose} wide>
       {total != null && <div style={{ color: ds.gray, fontSize: 14, marginBottom: 12 }}>You have <b style={{ color: ds.dark }}>{Math.max(total - created, 0)} left</b> of your {total}.</div>}
       <div style={grid}>
         <div><label style={lab} htmlFor="ad-t">Room type</label>
-          <select id="ad-t" style={inp} value={f.unit_type_id} onChange={(e) => setF({ ...f, unit_type_id: e.target.value })}>
+          <select id="ad-t" style={inp} value={f.unit_type_id} onChange={(e) => set({ unit_type_id: e.target.value })}>
             {types.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></div>
         <div><label style={lab} htmlFor="ad-f">Floor</label>
-          <select id="ad-f" style={inp} value={f.floor} onChange={(e) => setF({ ...f, floor: e.target.value })}>
+          <select id="ad-f" style={inp} value={f.floor} onChange={(e) => set({ floor: e.target.value })}>
             <option value="">Not set</option>{floors.map((x) => <option key={x} value={x}>{x}</option>)}</select></div>
       </div>
       <div style={{ display: 'flex', gap: 8, margin: '14px 0 10px', flexWrap: 'wrap' }} role="group" aria-label="How to name the rooms">
-        <button type="button" style={pill(f.mode === 'names')} aria-pressed={f.mode === 'names'} onClick={() => setF({ ...f, mode: 'names' })}>Name them myself</button>
-        <button type="button" style={pill(f.mode === 'numbers')} aria-pressed={f.mode === 'numbers'} onClick={() => setF({ ...f, mode: 'numbers' })}>Number them</button>
+        <button type="button" style={pill(f.mode === 'list')} aria-pressed={f.mode === 'list'} onClick={() => set({ mode: 'list' })}>Names, numbers or ranges</button>
+        <button type="button" style={pill(f.mode === 'numbers')} aria-pressed={f.mode === 'numbers'} onClick={() => set({ mode: 'numbers' })}>Number them</button>
+        <button type="button" style={pill(f.mode === 'floors')} aria-pressed={f.mode === 'floors'} onClick={() => set({ mode: 'floors' })}>Number by floor</button>
       </div>
-      {f.mode === 'names' ? (
-        <div><label style={lab} htmlFor="ad-n">One name per line</label>
-          <textarea id="ad-n" style={{ ...inp, minHeight: 120, resize: 'vertical' }} placeholder={'Garden View\nLagoon Suite\nRoom 101'} value={f.names} onChange={(e) => setF({ ...f, names: e.target.value })} /></div>
-      ) : (
+      {f.mode === 'list' && (
+        <div><label style={lab} htmlFor="ad-n">One room per line (or separate with commas)</label>
+          <textarea id="ad-n" style={{ ...inp, minHeight: 130, resize: 'vertical' }} placeholder={'JFK\nEastwood, Clint\n101-110\nSky Suite | 2nd Floor | Standard'} value={f.text} onChange={(e) => set({ text: e.target.value })} />
+          <div style={{ color: ds.gray, fontSize: 13, marginTop: 6, lineHeight: 1.5 }}>
+            Use any words you like: a name, a number, or a range such as <b>101-110</b> or <b>101A-D</b>. To give one room its own floor or type, write <b>Name | Floor | Type</b>. Anything left out uses the type and floor chosen above.</div></div>)}
+      {f.mode === 'numbers' && (
         <div style={grid}>
           <div><label style={lab} htmlFor="ad-p">Letters before the number</label>
-            <input id="ad-p" style={inp} maxLength={10} placeholder="Room " value={f.prefix} onChange={(e) => setF({ ...f, prefix: e.target.value })} /></div>
+            <input id="ad-p" style={inp} maxLength={10} placeholder="Room " value={f.prefix} onChange={(e) => set({ prefix: e.target.value })} /></div>
           <div><label style={lab} htmlFor="ad-s">Start at</label>
-            <input id="ad-s" style={inp} type="number" min="0" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} /></div>
+            <input id="ad-s" style={inp} type="number" min="0" value={f.start} onChange={(e) => set({ start: e.target.value })} /></div>
           <div><label style={lab} htmlFor="ad-c">How many</label>
-            <input id="ad-c" style={inp} type="number" min="1" max="500" value={f.count} onChange={(e) => setF({ ...f, count: e.target.value })} /></div>
+            <input id="ad-c" style={inp} type="number" min="1" max="500" value={f.count} onChange={(e) => set({ count: e.target.value })} /></div>
         </div>)}
-      {preview.length > 0 && (
+      {f.mode === 'floors' && (
+        <div>
+          <div style={grid}>
+            <div><label style={lab} htmlFor="bf-n">How many floors</label>
+              <input id="bf-n" style={inp} type="number" min="1" max="99" value={f.nfloors} onChange={(e) => set({ nfloors: e.target.value })} /></div>
+            <div><label style={lab} htmlFor="bf-r">Rooms on each floor</label>
+              <input id="bf-r" style={inp} type="number" min="1" max="99" value={f.per} onChange={(e) => set({ per: e.target.value })} /></div>
+            <div><label style={lab} htmlFor="bf-f">First floor number</label>
+              <input id="bf-f" style={inp} type="number" min="0" max="99" value={f.first} onChange={(e) => set({ first: e.target.value })} /></div>
+            <div><label style={lab} htmlFor="bf-p">Letters before the number</label>
+              <input id="bf-p" style={inp} maxLength={10} placeholder="Optional" value={f.prefix} onChange={(e) => set({ prefix: e.target.value })} /></div>
+          </div>
+          <div style={{ color: ds.gray, fontSize: 13, marginTop: 6, lineHeight: 1.5 }}>
+            2 floors with 3 rooms from 1 gives 101, 102, 103, 201, 202, 203. Each floor takes the next floor name from your Floors list{floors.length ? ` (${floors.slice(0, 3).join(', ')}${floors.length > 3 ? '…' : ''})` : ', once you add some'}.</div>
+        </div>)}
+      {tooMany && <div style={{ ...errBox, marginTop: 12 }} role="alert">That is more than {MAX_ROOMS} rooms. Add them in two parts.</div>}
+      {checked.length > 0 && (
         <div style={{ marginTop: 12 }}>
           <div style={{ ...lab, marginBottom: 6 }}>What you will get</div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>{preview.map((n) => <span key={n} style={chipStyle}>{n}</span>)}{count > preview.length && <span style={{ color: ds.gray, fontSize: 13 }}>and {count - preview.length} more</span>}</div>
-          {type && <div style={{ color: ds.gray, fontSize: 13.5, marginTop: 8 }}>Each starts at the {type.name} price of {nairaShort(toNaira(type.base_rate_kobo))} a night.</div>}
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {shown.map((e, i) => (
+              <span key={`${e.name}-${i}`} title={e.error || e.skip || ''} style={{ ...chipStyle, ...(e.error ? { background: '#FFF1F0', color: '#B42318', borderColor: '#F5C2C2' } : e.skip ? { opacity: 0.5, textDecoration: 'line-through' } : {}) }}>
+                {e.name}{e.typeName && e.typeId !== f.unit_type_id ? ` · ${e.typeName}` : ''}{e.floor && e.floor !== f.floor ? ` · ${e.floor}` : ''}</span>))}
+            {checked.length > shown.length && <span style={{ color: ds.gray, fontSize: 13 }}>and {checked.length - shown.length} more</span>}
+          </div>
+          {problems.slice(0, 5).map((e, i) => <div key={i} style={{ color: '#B42318', fontSize: 13.5, marginTop: 6 }}>{e.name ? `${e.name}: ` : ''}{e.error}</div>)}
+          {left.length > 0 && <div style={{ color: '#8A5A00', fontSize: 13.5, marginTop: 6 }}>{left.length} left out: {left.slice(0, 4).map((e) => e.name).join(', ')}{left.length > 4 ? '…' : ''} ({left[0].skip.toLowerCase()})</div>}
+          {type && <div style={{ color: ds.gray, fontSize: 13.5, marginTop: 8 }}>Each starts at the price of its type, for example {type.name} at {nairaShort(toNaira(type.base_rate_kobo))} a night. Rooms are named as you wrote them, and you can rename any room later.</div>}
         </div>)}
       {raise && <div style={{ background: '#FFF8E6', border: '1px solid #F3DFA2', borderRadius: 10, padding: '10px 14px', fontSize: 14, marginTop: 12 }}>
         That is more than your total of {total}. Adding them raises your total to {after}.</div>}
       <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
-        <button type="button" style={disabled(btnP, busy || count < 1 || !f.unit_type_id)} disabled={busy || count < 1 || !f.unit_type_id} onClick={go}>
+        <button type="button" style={disabled(btnP, busy || count < 1 || problems.length > 0 || tooMany)} disabled={busy || count < 1 || problems.length > 0 || tooMany} onClick={go}>
           {count > 0 ? `Add ${count} room${count === 1 ? '' : 's'}` : 'Add rooms'}</button>
         <button type="button" style={btnG} onClick={onClose}>Cancel</button>
       </div>
@@ -400,8 +438,7 @@ export default function HospitalityRooms({ property, canManage }) {
   const q = query.trim().toLowerCase()
   const filtering = !!(q || floorFilter)
   const match = (u) => (!q || String(u.number).toLowerCase().includes(q)) && (!floorFilter || (u.floor || '') === floorFilter)
-  const single = types.filter((t) => roomsOf(t.id).length === 1)
-  const shared = types.filter((t) => roomsOf(t.id).length !== 1)
+  const { single, shared } = splitRoomTypes(types, units)      // ROOMS-FIX-1: a type with one room stays a type
   const firstOpenId = shared.find((t) => roomsOf(t.id).length > 0)?.id
   const isOpen = (t) => (filtering ? roomsOf(t.id).some(match) : (openMap[t.id] ?? t.id === firstOpenId))
   const shownShared = shared.filter((t) => !filtering || roomsOf(t.id).some(match))
@@ -485,7 +522,7 @@ export default function HospitalityRooms({ property, canManage }) {
           onCopied={(t) => { load(); setNote(`${t.name} created. Change its name and price, then add its rooms.`); setPanel({ kind: 'type', type: t }) }}
           onArchived={(t) => { load(); setNote(`${t.name} archived.`); setPanel(null) }} />)}
       {panel?.kind === 'addRooms' && canManage && (
-        <AddRooms property={property} types={types} floors={floorNames} created={units.length} total={total} busy={busy} run={run} presetType={panel.typeId}
+        <AddRooms property={property} types={types} floors={floorNames} existing={units.map((u) => u.number)} created={units.length} total={total} busy={busy} run={run} presetType={panel.typeId}
           onClose={() => setPanel(null)} onDone={(msg) => { setPanel(null); setNote(msg); load() }} />)}
       {panel?.kind === 'room' && canManage && (
         <EditRoom key={panel.unit.id} unit={panel.unit} types={types} floors={floorNames} busy={busy} onClose={() => setPanel(null)}
