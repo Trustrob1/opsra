@@ -28,7 +28,10 @@ def fake_stock(monkeypatch):
         if not row:
             row = {"id": f"si-{body['product_id']}", "org_id": ORG, "product_id": body["product_id"], "variant": ""}
             rows.append(row)
-        row["reorder_level"] = body.get("reorder_level")
+        if "reorder_level" in body:
+            row["reorder_level"] = body.get("reorder_level")
+        if "cost_price" in body:
+            row["cost_price"] = body.get("cost_price")
         return row
     monkeypatch.setattr(hs.stock, "update_item", fake_update)
     return calls
@@ -458,3 +461,129 @@ def test_template_has_the_new_columns_and_example_rows():
     assert all(len(r) == len(himp.HEADERS) for r in himp.EXAMPLES)
     rows = himp.read_file(himp.template_csv().replace(b"EXAMPLE ", b""), "t.csv")
     assert {r["type"] for r in rows} == {"Ingredient", "Drink", "Room supply", "Other sellable", "Dish"}
+
+
+# ───────────────────────────── STOCK-IMPORT-4: download what you have, edit, upload again ─────────────────────────────
+
+def _seed(db, prop, fake_stock):
+    places(db, prop)
+    rows = [row(2, type="Ingredient", name="Rice", unit="kg", qty="5", cost="1450", low="1", category="Grains", pack_name="bag", pack_size="25"),
+            row(3, type="Drink", name="Star beer", unit="pcs", qty="24", cost="850", sell="1500", low="6", category="Beer"),
+            row(4, type="Room supply", name="Bath towel", unit="pcs", qty="10", cost="3200"),
+            row(5, type="Ingredient", name="Egg", unit="pcs", qty="30"),
+            row(6, type="Dish", name="Jollof rice", sell="3500", category="Mains", ingredients="Rice 200 g; Egg 1")]
+    out = himp.commit(db, ORG, USER, prop["id"], rows)
+    assert out["created"] == 4 and out["menu"] == 2
+    for body in fake_stock["receive"]:          # the fake receive keeps no cost: store it as the real one does
+        for ln in body.get("lines") or []:
+            if ln.get("unit_cost") is not None:
+                hs.stock.update_item(db, ORG, {"product_id": ln["product_id"], "variant": "", "cost_price": ln["unit_cost"]})
+    return out
+
+
+def _download(db, prop):
+    return himp.read_file(himp.export_csv(db, ORG, prop["id"]), "my-items.csv")
+
+
+def test_download_has_every_item_with_an_id_in_friendly_units(env, fake_stock):
+    db, prop, *_ = env
+    _seed(db, prop, fake_stock)
+    rows = {r["name"]: r for r in _download(db, prop)}
+    assert set(rows) == {"Rice", "Star beer", "Bath towel", "Egg", "Jollof rice"}
+    rice = rows["Rice"]
+    assert (rice["type"], rice["unit"], rice["cost"], rice["pack_name"], rice["pack_size"], rice["low"], rice["category"]) == ("Ingredient", "kg", "1450", "bag", "25", "1", "Grains")
+    assert rows["Star beer"]["sell"] == "1500" and rows["Star beer"]["sell_at"] == "Bar" and rows["Star beer"]["low"] == "6"
+    dish = rows["Jollof rice"]
+    assert dish["type"] == "Dish" and dish["sell"] == "3500" and dish["sell_at"] == "Restaurant" and dish["category"] == "Mains"
+    assert dish["ingredients"] == "Rice 200 g; Egg 1 pcs" or dish["ingredients"] == "Egg 1 pcs; Rice 200 g"
+    assert all(r["id"] for r in rows.values()) and rice["qty"] == ""               # opening quantity is blank: an upload never adds stock
+
+
+def test_uploading_the_download_unchanged_changes_nothing(env, fake_stock):
+    db, prop, *_ = env
+    _seed(db, prop, fake_stock)
+    res = himp.check(db, ORG, prop["id"], _download(db, prop), with_plan=True)
+    assert res["counts"]["fix"] == 0 and res["counts"]["importable"] == 0
+    assert {x["what"] for x in res["rows"]} == {"No changes"} and all(x["status"] == "ok" for x in res["rows"])
+    before = len(fake_stock["receive"])
+    out = himp.commit(db, ORG, USER, prop["id"], _download(db, prop))
+    assert out["created"] == 0 and out["updated"] == 0 and out["menu"] == 0 and len(fake_stock["receive"]) == before
+
+
+def test_edit_rows_update_items_and_menu_without_touching_stock(env, fake_stock):
+    db, prop, *_ = env
+    _seed(db, prop, fake_stock)
+    before = len(fake_stock["receive"])
+    rows = {r["name"]: r for r in _download(db, prop)}
+    rows["Rice"].update(name="Rice, long grain", cost="1600", low="2", category="Dry goods", qty="999")
+    rows["Star beer"].update(sell="1800", sell_at="Restaurant", pack_name="crate", pack_size="12")
+    rows["Jollof rice"].update(sell="4000", ingredients="Rice 250 g; Egg 2")
+    res = himp.check(db, ORG, prop["id"], list(rows.values()), with_plan=True)
+    by = {x["name"]: x for x in res["rows"]}
+    assert by["Rice, long grain"]["what"] == "Update: rename to “Rice, long grain”, cost ₦1,600.00 per kg, low-stock level 2 kg, category Dry goods"
+    assert by["Rice, long grain"]["status"] == "check" and "does not change stock" in by["Rice, long grain"]["messages"][0]["text"]
+    assert "sell price ₦1,800.00 at the Restaurant" in by["Star beer"]["what"] and "pack of 12 (crate)" in by["Star beer"]["what"]
+    assert by["Jollof rice"]["what"] == "Update: price ₦4,000.00, ingredients (2)"
+    assert by["Bath towel"]["what"] == "No changes" and res["counts"]["importable"] == 3
+    out = himp.commit(db, ORG, USER, prop["id"], list(rows.values()))
+    assert out["updated"] == 3 and out["created"] == 0 and out["menu"] == 0 and out["skipped"] == 2
+    assert len(fake_stock["receive"]) == before                                    # stock untouched
+    prods = {p["title"]: p for p in db.t["products"]}
+    rice = prods["Rice, long grain"]
+    assert rice["custom_fields"]["pack_size"] == 25000 and "Rice" not in prods
+    assert next(x for x in db.t["stock_items"] if x["product_id"] == rice["id"])["cost_price"] == "1.60"
+    assert next(x for x in db.t["stock_items"] if x["product_id"] == rice["id"])["reorder_level"] == 2000
+    assert prods["Star beer"]["custom_fields"]["pack_size"] == 12
+    menu = {m["name"]: m for m in db.t["menu_items"]}
+    assert menu["Star beer"]["price_kobo"] == 180000 and menu["Star beer"]["outlet"] == "restaurant"
+    assert menu["Jollof rice"]["price_kobo"] == 400000
+    rec = {l["product_id"]: l["quantity"] for l in db.t["recipe_lines"] if l["menu_item_id"] == menu["Jollof rice"]["id"]}
+    assert rec[rice["id"]] == 250 and rec[prods["Egg"]["id"]] == 2
+
+
+def test_edit_rows_refuse_what_cannot_change(env, fake_stock):
+    db, prop, *_ = env
+    _seed(db, prop, fake_stock)
+    rows = {r["name"]: r for r in _download(db, prop)}
+    rows["Rice"]["type"] = "Drink"
+    rows["Egg"]["unit"] = "kg"
+    rows["Star beer"]["name"] = "Bath towel"                                        # taken by another item
+    rows["Ghost"] = dict(rows["Bath towel"], name="Ghost", id="00000000-0000-4000-8000-000000000000")
+    rows["Jollof rice"]["ingredients"] = "Unicorn 1 g"
+    order = ["Rice", "Egg", "Star beer", "Ghost", "Jollof rice"]
+    r = by_n(himp.check(db, ORG, prop["id"], [dict(rows[k], n=i + 2) for i, k in enumerate(order)]))
+    text = {k: " ".join(m["text"] for m in r[i + 2]["messages"]) for i, k in enumerate(order)}
+    rows["Rice"]["type"] = "Drink"
+    assert "Counted in can't be changed" in text["Egg"]
+    assert "already have an item called" in text["Star beer"]
+    assert "not one of your items" in text["Ghost"] and "not in your stock list" in text["Jollof rice"]
+    assert all(r[i + 2]["status"] == "fix" for i, k in enumerate(order))
+
+
+def test_new_rows_and_edit_rows_work_in_one_file(env, fake_stock):
+    db, prop, *_ = env
+    _seed(db, prop, fake_stock)
+    rows = _download(db, prop)
+    rows.append(row(len(rows) + 2, type="Drink", name="Cola", unit="pcs", qty="12", sell="400"))
+    out = himp.commit(db, ORG, USER, prop["id"], rows)
+    assert out["created"] == 1 and out["menu"] == 1 and out["updated"] == 0
+    assert "Cola" in {m["name"] for m in db.t["menu_items"]}
+
+
+def test_an_item_sold_as_itself_that_has_no_menu_entry_can_be_given_one(env, fake_stock):
+    db, prop, *_ = env
+    _seed(db, prop, fake_stock)
+    rows = {r["name"]: r for r in _download(db, prop)}
+    rows["Egg"]["sell"] = "300"
+    out = himp.commit(db, ORG, USER, prop["id"], [rows["Egg"]])
+    assert out["updated"] == 1 and out["menu"] == 1 and {m["name"] for m in db.t["menu_items"]} >= {"Egg"}
+
+
+def test_download_routes_and_workbook(env, fake_stock):
+    from openpyxl import load_workbook
+    db, prop, *_ = env
+    _seed(db, prop, fake_stock)
+    wb = load_workbook(io.BytesIO(himp.export_xlsx(db, ORG, prop["id"])))
+    ws = wb["Items"]
+    assert [c.value for c in ws[1]][-3:] == ["Ingredients", "Current stock (info only)", "ID"] and ws.max_row == 6
+    assert "How to edit" in wb.sheetnames

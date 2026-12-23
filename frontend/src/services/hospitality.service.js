@@ -118,6 +118,7 @@ export const archiveStockItem  = (pid) => api.post(`/api/v1/hospitality/stock-it
 export const restoreStockItem  = (pid) => api.post(`/api/v1/hospitality/stock-items/${pid}/restore`).then(d)
 // STOCK-IMPORT-1: spreadsheet import and low-stock levels by group
 export const getStockTemplate  = (id, format = 'xlsx') => api.get(`${P(id)}/stock-import/template`, { params: { format }, responseType: 'blob' }).then((r) => r.data)
+export const getStockExport    = (id, format = 'xlsx') => api.get(`${P(id)}/stock-import/export`, { params: { format }, responseType: 'blob' }).then((r) => r.data)   // STOCK-IMPORT-4
 export const readStockFile     = (id, file) => { const form = new FormData(); form.append('file', file); return api.post(`${P(id)}/stock-import/read`, form).then(d) }
 export const checkStockRows    = (id, rows, updateLevels = false) => api.post(`${P(id)}/stock-import/check`, { rows, update_levels: !!updateLevels }).then(d)
 export const commitStockRows   = (id, rows, updateLevels = false, fileName = '') => api.post(`${P(id)}/stock-import/commit`, { rows, update_levels: !!updateLevels, file_name: fileName }).then(d)

@@ -59,12 +59,12 @@ export function doneText({ created = 0, stocked = 0, updated = 0, menu = 0, skip
 const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`
 /** A CSV of the rows that need a look, with the reason, to fix in Excel and bring back. */
 export function problemCsv(rows, checks) {
-  const head = ['Row in file', 'Type', 'Name', 'Counted in', 'Opening quantity', 'Cost each', 'Pack name', 'Pack size', 'Low-stock level', 'Category', 'Sell price', 'Sell at', 'Ingredients', 'Problem']
+  const head = ['Row in file', 'Type', 'Name', 'Counted in', 'Opening quantity', 'Cost each', 'Pack name', 'Pack size', 'Low-stock level', 'Category', 'Sell price', 'Sell at', 'Ingredients', 'ID', 'Problem']
   const lines = [head.map(q).join(',')]
   rows.forEach((r, i) => {
     const c = checks[i]
     if (!c || c.status === 'ok') return
-    lines.push([r.n, r.type, r.name, r.unit, r.qty, r.cost, r.pack_name, r.pack_size, r.low, r.category, r.sell, r.sell_at, r.ingredients, (c.messages || []).map((m) => m.text).join(' ')].map(q).join(','))
+    lines.push([r.n, r.type, r.name, r.unit, r.qty, r.cost, r.pack_name, r.pack_size, r.low, r.category, r.sell, r.sell_at, r.ingredients, r.id, (c.messages || []).map((m) => m.text).join(' ')].map(q).join(','))
   })
   return `\uFEFF${lines.join('\r\n')}\r\n`
 }

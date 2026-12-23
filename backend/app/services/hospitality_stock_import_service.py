@@ -4,6 +4,9 @@ STOCK-IMPORT-1 - add many hotel stock items at once from a spreadsheet (.xlsx or
 
 One sheet, one row per item, a Type column says what it is: Ingredient (kitchen), Drink (bar), Room supply (housekeeping),
 Dish (a menu item made from ingredients) or Other sellable (something bought and resold, like bottled water or a snack).
+STOCK-IMPORT-4: "Download my current items" gives the same columns with an ID on each row. A row with an ID edits that item (name, cost,
+pack, low-stock level, category, sell price, sell at, a dish's ingredients): a blank cell means "leave as it is", and the stock quantity is never
+changed by an edit row. A row without an ID is a new item, as before.
 STOCK-IMPORT-2: a Sell price on an Ingredient or Drink counted in pieces also puts it on the menu (one piece per sale); a Dish row
 lists its ingredients and quantities. Menu items go to Restaurant, Bar or Room service ("Sell at"); there is no separate shop outlet.
 
@@ -57,6 +60,7 @@ FIELD_ALIASES = {
     "sell": {"sellprice", "sellingprice", "price", "saleprice"},
     "sell_at": {"sellat", "soldat", "outlet", "sellin", "menu"},
     "ingredients": {"ingredients", "recipe", "madefrom"},
+    "id": {"id", "itemid", "menuid", "ref"},          # STOCK-IMPORT-4: a row with an ID edits that item; the downloaded file has them
 }
 KIND_LABEL = {"ingredient": "an ingredient", "drink": "a drink", "consumable": "a room supply"}
 KIND_PLACE_NAME = {"ingredient": "kitchen", "drink": "bar", "consumable": "housekeeping"}
@@ -236,6 +240,8 @@ def _menu_name_problem(name: str, ctx: dict, msgs: list) -> Optional[str]:
 
 
 def _check_dish(row: dict, ctx: dict) -> dict:
+    if _cell(row.get("id")):
+        return _check_edit_dish(row, ctx)
     msgs: list = []
     n = row.get("n")
     name = _cell(row.get("name"))
@@ -288,6 +294,8 @@ def _check_row(row: dict, existing: dict, places: dict, seen: dict, update_level
     tp = TYPE_WORDS.get(raw_type)
     if tp == "dish":
         return _check_dish(row, ctx)
+    if _cell(row.get("id")):
+        return _check_edit_stock(row, ctx, seen, tp)
     sellable = tp == "sellable"
     kind = tp if tp in hs.KINDS else None
     outlet = _outlet_of(row.get("sell_at"), msgs)
@@ -427,6 +435,321 @@ def _check_row(row: dict, existing: dict, places: dict, seen: dict, update_level
             "type": tp or _cell(row.get("type")), "name": name}
 
 
+# ───────────────────────────── STOCK-IMPORT-4: edit what you already have ─────────────────────────────
+
+_DISPLAY = {"pcs": ("pcs", 1), "g": ("kg", 1000), "ml": ("L", 1000)}      # how a counting unit is shown in the downloaded file
+_KIND_WORD = {"ingredient": "Ingredient", "drink": "Drink", "consumable": "Room supply"}
+
+
+def _fmt(d: Any) -> str:
+    """A number for a cell: no trailing zeros (1450, 0.5, 12.25)."""
+    d = Decimal(str(d))
+    return format(d.quantize(Decimal(1)) if d == d.to_integral_value() else d.normalize(), "f")
+
+
+def _shown(n: Any, base: str) -> str:
+    return "" if n in (None, "") else _fmt(Decimal(int(n)) / _DISPLAY[base][1])
+
+
+def _naira(kobo: Any) -> str:
+    return "" if kobo in (None, "") else _fmt(Decimal(int(kobo)) / 100)
+
+
+def _menu_data(db, org_id: str, menu_rows: list, view: dict) -> tuple:
+    """({menu id: row}, {menu id: {product id: quantity}}, {product id: menu row for an item sold as itself}). Active menu items only."""
+    rows = {str(r["id"]): r for r in menu_rows if r.get("is_active", True)}
+    recipes: dict = {}
+    if rows:
+        for l in rs._rows(db.table("recipe_lines").select("*").eq("org_id", org_id).in_("menu_item_id", list(rows)).execute()):
+            recipes.setdefault(str(l["menu_item_id"]), {})[str(l["product_id"])] = int(l["quantity"])
+    links: dict = {}
+    for mid, r in rows.items():
+        rec = recipes.get(mid) or {}
+        if len(rec) == 1:
+            pid, q = next(iter(rec.items()))
+            v = view.get(pid)
+            if v and v["unit"] == "pcs" and q == 1 and str(v["label"] or "").lower() == str(r.get("name") or "").lower():
+                links[pid] = r
+    return rows, recipes, links
+
+
+def _no_id(msgs: list, what: str = "item") -> None:
+    _fix(msgs, f"This ID is not one of your {what}s. Delete the ID cell to add it as a new one, or download a fresh file.")
+
+
+def _result(row: dict, msgs: list, plan: dict, what: str, tp: Any) -> dict:
+    fixed = any(m["level"] == "fix" for m in msgs)
+    if fixed:
+        plan, what = {"action": "skip"}, "Not imported until fixed"
+    return {"n": row.get("n"), "status": "fix" if fixed else ("check" if msgs else "ok"), "messages": msgs, "what": what, "plan": plan,
+            "type": tp or _cell(row.get("type")), "name": _cell(row.get("name"))}
+
+
+def _check_edit_stock(row: dict, ctx: dict, seen: dict, tp: Any) -> dict:
+    msgs: list = []
+    rid = _cell(row.get("id"))
+    it = ctx["view"].get(rid)
+    name = _cell(row.get("name"))
+    if not it or it.get("prepared"):
+        _no_id(msgs)
+        return _result(row, msgs, {}, "", tp)
+    base = it["unit"]
+    if tp not in (it["kind"], "sellable") or (tp == "sellable" and it["kind"] == "consumable"):
+        _fix(msgs, f"Type can't be changed here. This is {KIND_LABEL[it['kind']]}.")
+    pair = UNIT_WORDS.get(_cell(row.get("unit")).lower(), "bad")
+    if pair == "bad":
+        _fix(msgs, "Counted in must be pcs, kg, g, L or ml.")
+        entered = _DISPLAY[base][0].lower()
+    elif pair is None:
+        entered = _DISPLAY[base][0].lower()
+    elif pair[0] != base:
+        _fix(msgs, f"Counted in can't be changed here. This item is counted in {'pieces' if base == 'pcs' else 'grams' if base == 'g' else 'millilitres'}.")
+        entered = _DISPLAY[base][0].lower()
+    else:
+        entered = pair[1]
+    patch: dict = {}
+    parts: list = []
+    if not name:
+        _fix(msgs, "Name is blank.")
+    elif len(name) > 80:
+        _fix(msgs, "Name is longer than 80 characters.")
+    else:
+        if name.lower() in seen and seen[name.lower()] != row.get("n"):
+            _fix(msgs, f"Same name as row {seen[name.lower()]}. List each item once.")
+        seen.setdefault(name.lower(), row.get("n"))
+        if name != it["label"]:
+            other = ctx["items"].get(name.lower())
+            if other and str(other.get("id")) != rid:
+                _fix(msgs, f"You already have an item called “{name}”.")
+            else:
+                patch["name"] = name
+                parts.append(f"rename to “{name}”")
+    raw_cost = _num_text(row.get("cost"))
+    if raw_cost:
+        if _DECIMAL_COMMA.match(raw_cost):
+            _fix(msgs, f"Cost each looks like a decimal comma (“{raw_cost}”). Use a dot, for example 65.00, or write 6,500 as 6500.")
+        else:
+            try:
+                cost = hs.cost_per_base(raw_cost, entered, base)
+                cur = it.get("cost_each")
+                if cost is not None and (cur is None or abs(Decimal(str(cur)) - cost) > Decimal("0.001")):
+                    patch["cost"] = str(cost)
+                    parts.append(f"cost ₦{Decimal(raw_cost.replace(',', '')):,.2f} per {entered}")
+            except hosp.HospError as e:
+                _fix(msgs, f"Cost each: {e.message}")
+    raw_ps = _num_text(row.get("pack_size"))
+    if raw_ps:
+        try:
+            ps = hs.to_base(raw_ps, entered, base, "pack_size")
+            if ps < 2:
+                raise hosp._bad("A pack holds at least 2.", "pack_size")
+            pname = _cell(row.get("pack_name"))[:20] or it.get("pack_name") or "pack"
+            if ps != it.get("pack_size") or pname != (it.get("pack_name") or "pack"):
+                patch["pack_size"], patch["pack_name"] = ps, pname
+                parts.append(f"pack of {raw_ps} ({pname})")
+        except hosp.HospError as e:
+            _fix(msgs, f"Pack size: {e.message}")
+    raw_low = _num_text(row.get("low"))
+    if raw_low:
+        try:
+            low = hs.to_base(raw_low, entered, base, "low_at")
+            if low != it.get("low_at"):
+                patch["low"] = low
+                parts.append(f"low-stock level {hs.label_qty(low, base)}")
+        except hosp.HospError as e:
+            _fix(msgs, f"Low-stock level: {e.message}")
+    category = _cell(row.get("category"))
+    if len(category) > 40:
+        _fix(msgs, "Category is longer than 40 characters.")
+    elif category and category.lower() != str(it.get("category") or "").lower():
+        patch["category"] = category
+        parts.append(f"category {category}")
+    if _num_text(row.get("qty")):
+        _chk(msgs, "A row with an ID does not change stock. The opening quantity is ignored. To change stock, receive it or count it.")
+    # the menu side: sell price and sell at
+    price, outlet = None, _outlet_of(row.get("sell_at"), msgs)
+    try:
+        price = _price(row.get("sell"))
+    except ValueError as e:
+        _fix(msgs, f"Sell price: {e}")
+    link = ctx["links"].get(rid)
+    menu_update = menu_new = None
+    if price is not None or outlet:
+        if link:
+            new_price = price if price is not None else int(link.get("price_kobo") or 0)
+            new_outlet = outlet or link["outlet"]
+            if new_price != int(link.get("price_kobo") or 0) or new_outlet != link["outlet"]:
+                menu_update = {"menu_id": str(link["id"]), "price_kobo": new_price, "outlet": new_outlet}
+                parts.append(f"sell price ₦{new_price / 100:,.2f} at the {OUTLET_NAME[new_outlet]}")
+        elif price is not None and base == "pcs" and it["kind"] != "consumable":
+            nm = patch.get("name") or it["label"]
+            why = _menu_name_problem(nm, ctx, msgs)
+            if why == "exists":
+                _chk(msgs, "A menu item with this name already exists. The price there is not changed.")
+            elif not why:
+                menu_new = {"name": nm, "outlet": outlet or ("bar" if it["kind"] == "drink" else "restaurant"), "price_kobo": price}
+                ctx["menu_new"].add(nm.lower())
+                parts.append(f"put on the {OUTLET_NAME[menu_new['outlet']]} menu at ₦{price / 100:,.2f}")
+        elif price is not None:
+            _chk(msgs, "This item can't go on the menu as it is (room supply, or counted by weight or volume). The sell price is ignored.")
+    plan: dict = {"action": "skip"}
+    what = "No changes"
+    if patch or menu_update or menu_new:
+        plan = {"action": "update", "target": "stock", "product_id": rid, "base": base, "patch": patch, "menu_update": menu_update, "menu": menu_new}
+        what = "Update: " + ", ".join(parts)
+    return _result(row, msgs, plan, what, tp)
+
+
+def _check_edit_dish(row: dict, ctx: dict) -> dict:
+    msgs: list = []
+    rid = _cell(row.get("id"))
+    m = ctx["menu_rows"].get(rid)
+    name = _cell(row.get("name"))
+    if not m:
+        _no_id(msgs, "menu item")
+        return _result(row, msgs, {}, "", "dish")
+    patch: dict = {}
+    parts: list = []
+    if not name:
+        _fix(msgs, "Name is blank.")
+    elif len(name) > 80:
+        _fix(msgs, "Name is longer than 80 characters.")
+    elif name != m["name"]:
+        if name.lower() in ctx["menus"] or name.lower() in ctx["menu_new"]:
+            if name.lower() != str(m["name"]).lower():
+                _fix(msgs, f"You already have “{name}” on the menu.")
+            else:
+                patch["name"] = name
+        else:
+            patch["name"] = name
+            ctx["menu_new"].add(name.lower())
+        if "name" in patch:
+            parts.append(f"rename to “{name}”")
+    try:
+        price = _price(row.get("sell"))
+    except ValueError as e:
+        price = None
+        _fix(msgs, f"Sell price: {e}")
+    if price is not None and price != int(m.get("price_kobo") or 0):
+        patch["price_kobo"] = price
+        parts.append(f"price ₦{price / 100:,.2f}")
+    outlet = _outlet_of(row.get("sell_at"), msgs)
+    if outlet and outlet != m["outlet"]:
+        patch["outlet"] = outlet
+        parts.append(f"outlet {OUTLET_NAME[outlet]}")
+    category = _cell(row.get("category"))
+    if len(category) > 40:
+        _fix(msgs, "Category is longer than 40 characters.")
+    elif category and category.lower() != str(m.get("category") or "").lower():
+        patch["category"] = category
+        parts.append(f"menu section {category}")
+    if any(_cell(row.get(k)) for k in ("unit", "qty", "cost", "pack_name", "pack_size", "low")):
+        _chk(msgs, "A dish has no stock of its own. The stock columns on this row are ignored.")
+    lines = None
+    if _cell(row.get("ingredients")):
+        parsed, problems = _parse_ingredients(_cell(row.get("ingredients")), ctx["items"])
+        for text in problems:
+            _fix(msgs, text)
+        if not problems:
+            now = {str(ctx["items"][ln["key"]].get("id")): ln["qty"] for ln in parsed}
+            if now != ctx["recipes"].get(rid, {}):
+                lines = parsed
+                parts.append(f"ingredients ({len(parsed)})")
+    plan: dict = {"action": "skip"}
+    what = "No changes"
+    if patch or lines is not None:
+        plan = {"action": "update", "target": "dish", "menu_id": rid, "patch": patch, "lines": lines}
+        what = "Update: " + ", ".join(parts)
+    return _result(row, msgs, plan, what, "dish")
+
+
+# ───────────────────────────── STOCK-IMPORT-4: download what you have ─────────────────────────────
+
+EXPORT_HEADERS = HEADERS + ["Current stock (info only)", "ID"]
+
+
+def export_rows(db, org_id: str, property_id: Any) -> list:
+    """Every stock item and menu item in the template's columns, with an ID on each row so an upload edits it."""
+    view = [v for v in hs.list_items(db, org_id, property_id, with_cost=True) if not v.get("prepared")]
+    by_id = {str(v["product_id"]): v for v in view}
+    menu_rows = rs._rows(db.table("menu_items").select("*").eq("org_id", org_id).eq("property_id", str(property_id)).execute())
+    rows, recipes, links = _menu_data(db, org_id, menu_rows, by_id)
+    linked = {str(m["id"]) for m in links.values()}
+    out = []
+    for v in view:
+        base = v["unit"]
+        disp, factor = _DISPLAY[base]
+        m = links.get(str(v["product_id"]))
+        cost = v.get("cost_each")
+        out.append([_KIND_WORD[v["kind"]], v["label"] or "", disp, "", "" if cost is None else _fmt((Decimal(str(cost)) * factor).quantize(Decimal("0.01"))),
+                    v.get("pack_name") or "", _shown(v.get("pack_size"), base), _shown(v.get("low_at"), base), v.get("category") or "",
+                    _naira(m.get("price_kobo")) if m else "", OUTLET_NAME[m["outlet"]] if m else "", "", v.get("on_hand_label") or "", str(v["product_id"])])
+    dishes = []
+    for mid, m in rows.items():
+        if mid in linked:
+            continue
+        text = "; ".join(f"{(by_id.get(pid) or {}).get('label') or 'Item'} {hs.label_qty(q, (by_id.get(pid) or {}).get('unit') or 'pcs')}"
+                         f"{' pcs' if ((by_id.get(pid) or {}).get('unit') or 'pcs') == 'pcs' else ''}" for pid, q in (recipes.get(mid) or {}).items())
+        dishes.append(["Dish", m.get("name") or "", "", "", "", "", "", "", m.get("category") or "", _naira(m.get("price_kobo")), OUTLET_NAME.get(m.get("outlet"), ""), text, "", mid])
+    dishes.sort(key=lambda r: (r[8].lower(), r[1].lower()))
+    return out + dishes
+
+
+def export_csv(db, org_id: str, property_id: Any) -> bytes:
+    import csv
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(EXPORT_HEADERS)
+    for r in export_rows(db, org_id, property_id):
+        w.writerow(r)
+    return ("\ufeff" + buf.getvalue()).encode("utf-8")
+
+
+def export_xlsx(db, org_id: str, property_id: Any) -> bytes:
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.worksheet.datavalidation import DataValidation
+    rows = export_rows(db, org_id, property_id)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Items"
+    ws.append(EXPORT_HEADERS)
+    for r in rows:
+        ws.append(r)
+    for c in ws[1]:
+        c.font = Font(bold=True, color="FFFFFF")
+        c.fill = PatternFill("solid", fgColor="0F172A")
+        c.alignment = Alignment(vertical="center")
+    for c in (ws["M1"], ws["N1"]):
+        c.fill = PatternFill("solid", fgColor="64748B")
+    for i, w in enumerate([16, 34, 12, 16, 12, 12, 11, 15, 18, 12, 16, 48, 22, 38], start=1):
+        ws.column_dimensions[chr(64 + i)].width = w
+    ws.freeze_panes = "C2"
+    last = max(len(rows) + 1, 2) + 300
+    o = DataValidation(type="list", formula1='"Restaurant,Bar,Room service"', allow_blank=True)
+    ws.add_data_validation(o)
+    o.add(f"K2:K{last}")
+    ws2 = wb.create_sheet("How to edit")
+    for line in [
+        "How to change what you already have",
+        "",
+        "Change a cell and upload the file. Nothing is saved until you have looked at every row and pressed Import.",
+        "Leave the ID column (the last one) alone: it is how Opsra knows which item a row is. A row with an ID changes that item.",
+        "A blank cell means leave it as it is. To remove a value, change it in Opsra itself.",
+        "You can change: Name, Cost each, Pack name, Pack size, Low-stock level, Category, Sell price, Sell at and (for a Dish) Ingredients.",
+        "You cannot change Type or Counted in here, and an upload never changes how much stock you have: the Current stock column is only for your information.",
+        "To add a new item, add a row at the bottom and leave its ID empty. A new item can have an Opening quantity.",
+        "Cost, pack size and low-stock levels are in the unit shown in Counted in (kg for things counted by weight, L for liquids).",
+        "To take an item off, archive it in Opsra. Deleting a row here does nothing.",
+    ]:
+        ws2.append([line])
+    ws2["A1"].font = Font(bold=True, size=14)
+    ws2.column_dimensions["A"].width = 130
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
 def _existing(db, org_id: str) -> dict:
     return {str(r.get("title") or "").lower(): r for r in hs._rows_all(db, org_id)}
 
@@ -445,10 +768,15 @@ def check(db, org_id: str, property_id: Any, rows: list, options: Optional[dict]
     existing = _existing(db, org_id)
     places = {k: hs.place_for(db, org_id, property_id, k) for k in hs.KINDS}
     seen: dict = {}
-    menus = {str(r.get("name") or "").lower() for r in rs._rows(db.table("menu_items").select("name").eq("org_id", org_id).eq("property_id", str(property_id)).execute())}
+    menu_rows = rs._rows(db.table("menu_items").select("*").eq("org_id", org_id).eq("property_id", str(property_id)).execute())
+    menus = {str(r.get("name") or "").lower() for r in menu_rows}
     items = {k: {"id": r["id"], "kind": hs.meta(r)["kind"], "base": hs.meta(r)["unit"], "label": r.get("title") or k} for k, r in existing.items()}
-    ctx = {"items": items, "menus": menus, "menu_new": set()}
+    ctx = {"items": items, "menus": menus, "menu_new": set(), "view": {}, "menu_rows": {}, "recipes": {}, "links": {}}
     safe = [r if isinstance(r, dict) else {} for r in rows]
+    if any(_cell(r.get("id")) for r in safe):          # STOCK-IMPORT-4: edit rows need what each item and menu item looks like now
+        view = {str(v["product_id"]): v for v in hs.list_items(db, org_id, property_id, with_cost=True)}
+        ctx["view"] = view
+        ctx["menu_rows"], ctx["recipes"], ctx["links"] = _menu_data(db, org_id, menu_rows, view)
     out: list = [None] * len(safe)
     for i, r in enumerate(safe):
         if not _is_dish_row(r):
@@ -458,7 +786,7 @@ def check(db, org_id: str, property_id: Any, rows: list, options: Optional[dict]
             out[i] = _check_dish(r, ctx)
     counts = {"rows": len(out), "ok": sum(x["status"] == "ok" for x in out), "check": sum(x["status"] == "check" for x in out),
               "fix": sum(x["status"] == "fix" for x in out)}
-    counts["importable"] = sum(1 for x in out if x["plan"]["action"] in ("create", "stock", "levels", "menu", "dish"))
+    counts["importable"] = sum(1 for x in out if x["plan"]["action"] in ("create", "stock", "levels", "menu", "dish", "update"))
     if not with_plan:
         for x in out:
             x.pop("plan", None)
@@ -479,7 +807,9 @@ def commit(db, org_id: str, user_id: Optional[str], property_id: Any, rows: list
     receive_more: dict = {}                  # place -> lines for stock added to items that already exist
     created = stocked = updated = menu_made = done_rows = 0
     known = {k: r["id"] for k, r in _existing(db, org_id).items()}      # name -> product id (items from earlier chunks are here)
-    ordered = [x for x in res["rows"] if x["plan"]["action"] != "dish"] + [x for x in res["rows"] if x["plan"]["action"] == "dish"]
+    def _dishlike(p: dict) -> bool:
+        return p["action"] == "dish" or (p["action"] == "update" and p.get("target") == "dish")
+    ordered = [x for x in res["rows"] if not _dishlike(x["plan"])] + [x for x in res["rows"] if _dishlike(x["plan"])]
     for x in ordered:
         plan = x["plan"]
         act = plan["action"]
@@ -509,6 +839,13 @@ def commit(db, org_id: str, user_id: Optional[str], property_id: Any, rows: list
                 menu_made += 1
                 done_rows += 1
             continue
+        elif act == "update":
+            if _apply_update(db, org_id, user_id, property_id, plan, known):
+                updated += 1
+                done_rows += 1
+                if plan.get("menu") and _make_menu_for_item(db, org_id, property_id, plan["product_id"], plan["menu"]):
+                    menu_made += 1
+            continue
         else:
             continue
         done_rows += 1
@@ -527,6 +864,45 @@ def commit(db, org_id: str, user_id: Optional[str], property_id: Any, rows: list
     except Exception:
         logger.warning("import log not saved (run migration 2027_01_27_stock_levels_import_1.sql)", exc_info=True)
     return {"created": created, "stocked": stocked, "updated": updated, "menu": menu_made, "skipped": skipped}
+
+
+def _apply_update(db, org_id: str, user_id: Optional[str], property_id: Any, plan: dict, known: dict) -> bool:
+    """STOCK-IMPORT-4: change an item (or a dish) that already exists. Never touches how much stock there is."""
+    from app.services import restaurant_service as rest
+    p = plan.get("patch") or {}
+    try:
+        if plan["target"] == "dish":
+            body = {k: p[k] for k in ("name", "price_kobo", "outlet", "category") if k in p}
+            if plan.get("lines") is not None:
+                recipe = []
+                for ln in plan["lines"]:
+                    pid = known.get(ln["key"])
+                    if not pid:
+                        return False
+                    recipe.append({"product_id": pid, "quantity": str(ln["qty"]), "unit": ln["base"]})
+                body["recipe"] = recipe
+            rest.update_item(db, org_id, plan["menu_id"], body)
+            return True
+        body: dict = {}
+        if "name" in p:
+            body["name"] = p["name"]
+        if "pack_size" in p:
+            body["pack_size"], body["pack_name"] = p["pack_size"], p.get("pack_name")
+        if "category" in p:
+            body["category"] = p["category"]
+        if "low" in p:
+            body["low_at"], body["low_unit"] = str(p["low"]), plan["base"]
+        if body:
+            hs.update_item(db, org_id, user_id, plan["product_id"], body)
+        if "cost" in p:
+            hs._stock_call(stock.update_item, db, org_id, {"product_id": plan["product_id"], "variant": "", "cost_price": p["cost"]}, user_id=user_id)
+        mu = plan.get("menu_update")
+        if mu:
+            rest.update_item(db, org_id, mu["menu_id"], {"price_kobo": mu["price_kobo"], "outlet": mu["outlet"]})
+        return True
+    except hosp.HospError:
+        logger.warning("update not saved for %s", plan.get("product_id") or plan.get("menu_id"), exc_info=True)
+        return False
 
 
 def _make_menu_for_item(db, org_id: str, property_id: Any, pid: Any, menu: dict) -> bool:

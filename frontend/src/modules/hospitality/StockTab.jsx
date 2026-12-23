@@ -6,7 +6,7 @@
 import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { readScreen, writeScreen } from '../../utils/screenCache'   // SCREEN-SPEED-1
-import { Plus, Search, Pencil, Archive, RotateCcw, History, ArrowRightLeft, ArrowDownUp, MapPin, Upload, Gauge, CheckSquare } from 'lucide-react'
+import { Plus, Search, Pencil, Archive, RotateCcw, History, ArrowRightLeft, ArrowDownUp, MapPin, Upload, Gauge, CheckSquare, Download } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { lab, inp, btnP, btnG, disabled, errBox, naira } from '../inventory/stockUi'
@@ -26,7 +26,7 @@ import StockImport from './StockImport'                       // STOCK-IMPORT-1
 import { LevelsDialog, SetLowDialog } from './StockLevels'
 import { lowSource } from './stockImportLogic'
 import {
-  getStockItems, createStockItem, receiveStockItem, updateStockItem, archiveStockItem, restoreStockItem, getSalesPoints, moveStock, getStoreStock, hospError,
+  getStockItems, createStockItem, receiveStockItem, updateStockItem, archiveStockItem, restoreStockItem, getStockTemplate, getSalesPoints, moveStock, getStoreStock, hospError,
 } from '../../services/hospitality.service'
 
 const tap = { minHeight: 44 }
@@ -272,6 +272,13 @@ export default function StockTab({ property, canStock, canAsk = false, setErr })
   useEffect(() => { load() }, [load])
   const refresh = () => { setBump((n) => n + 1); load() }
   const refresh_ = refresh
+  const getTemplate = () => getStockTemplate(property.id, 'xlsx').then((b) => {        // STOCK-IMPORT-4: the blank spreadsheet, without opening the upload window
+    const url = URL.createObjectURL(b)
+    const a = document.createElement('a')
+    a.href = url; a.download = 'opsra-stock-template.xlsx'
+    document.body.appendChild(a); a.click(); a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }).catch((e) => setErr(hospError(e)))
   const done = (text) => { setWin(null); setErr(''); setMsg(text); refresh() }
   const change = (fn) => (v) => { fn(v); setPage(1); setMsg('') }
   const goTo = change((id) => { setItems(null); setAt(id); setView('active') })
@@ -326,6 +333,7 @@ export default function StockTab({ property, canStock, canAsk = false, setErr })
         {canAsk && !at && <button type="button" style={{ ...btnP, minHeight: 36, display: 'inline-flex', alignItems: 'center', gap: 6 }} onClick={() => setWin({ type: 'ask' })}>Ask the store</button>}
         {canStock && !at && view === 'active' && <button type="button" style={{ ...small, minHeight: 36 }} aria-pressed={selecting} onClick={() => (selecting ? stopSelecting() : setSelecting(true))}><CheckSquare size={15} aria-hidden="true" />{selecting ? 'Done choosing' : 'Choose items'}</button>}
         {canStock && !at && <button type="button" style={{ ...small, minHeight: 36 }} onClick={() => setWin({ type: 'levels' })}><Gauge size={15} aria-hidden="true" />Low-stock levels</button>}
+        {canStock && !at && <button type="button" style={{ ...small, minHeight: 36 }} onClick={getTemplate}><Download size={15} aria-hidden="true" />Download template</button>}
         {canStock && !at && <button type="button" style={{ ...small, minHeight: 36 }} onClick={() => setWin({ type: 'import' })}><Upload size={15} aria-hidden="true" />Upload a spreadsheet</button>}
         {canStock && !at && <button type="button" style={{ ...btnP, minHeight: 36, display: 'inline-flex', alignItems: 'center', gap: 6 }} onClick={() => setWin({ type: 'new' })}><Plus size={16} aria-hidden="true" />New item</button>}
       </div>

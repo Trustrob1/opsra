@@ -11,7 +11,7 @@ import { Dialog } from './BookingScreenParts'
 import { Pager } from './listUi'
 import StarterList from './StarterList'      // STOCK-IMPORT-3
 import {
-  getStockTemplate, readStockFile, checkStockRows, commitStockRows, hospError,
+  getStockTemplate, getStockExport, readStockFile, checkStockRows, commitStockRows, hospError,
 } from '../../services/hospitality.service'
 import {
   TYPES, COUNTED, OUTLETS, STATUS_WORD, typeValue, dishesLast, editRow, shownRows, saveable, chunk, doneText, problemCsv, tidyNumber, PAGE,
@@ -39,6 +39,8 @@ function Start({ property, busy, onFile, setFail, onStarter }) {
   const [over, setOver] = useState(false)
   const get = (format) => getStockTemplate(property.id, format)
     .then((b) => save(b, `opsra-stock-template.${format}`)).catch((e) => setFail(hospError(e)))
+  const mine = (format) => getStockExport(property.id, format)
+    .then((b) => save(b, `opsra-my-items.${format}`)).catch((e) => setFail(hospError(e)))
   const take = (f) => { if (f) onFile(f) }
   return (
     <div style={{ display: 'grid', gap: 14 }}>
@@ -57,6 +59,16 @@ function Start({ property, busy, onFile, setFail, onStarter }) {
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button type="button" style={{ ...btnG, ...tap }} onClick={() => get('xlsx')}><Download size={15} aria-hidden="true" />Download Excel template</button>
           <button type="button" style={{ ...btnG, ...tap }} onClick={() => get('csv')}><Download size={15} aria-hidden="true" />Download CSV</button>
+        </div>
+        <div style={{ borderTop: `1px solid ${ds.border}`, marginTop: 12, paddingTop: 12 }}>
+          <div style={{ fontWeight: 700, color: ds.dark, fontSize: 14 }}>Already have items? Change them here.</div>
+          <div style={{ color: '#475569', fontSize: 13.5, margin: '4px 0 10px', lineHeight: 1.5 }}>
+            Download what you have now, change names, costs, levels, prices or ingredients, and upload it again. Rows keep their ID, so they are updated, not added twice. Stock quantities are never changed.
+          </div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button type="button" style={{ ...btnG, ...tap }} onClick={() => mine('xlsx')}><Download size={15} aria-hidden="true" />Download my current items (Excel)</button>
+            <button type="button" style={{ ...btnG, ...tap }} onClick={() => mine('csv')}><Download size={15} aria-hidden="true" />CSV</button>
+          </div>
         </div>
       </div>
       <div style={{ border: `1px solid ${ds.border}`, borderRadius: 12, padding: 14 }}>

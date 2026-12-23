@@ -269,6 +269,22 @@ def stock_import_template(property_id: UUID, format: Literal["xlsx", "csv"] = Qu
         return _fail(e)
 
 
+@router.get("/hospitality/properties/{property_id}/stock-import/export")
+def stock_import_export(property_id: UUID, format: Literal["xlsx", "csv"] = Query("xlsx"), db=Depends(get_supabase), org=Depends(get_current_org)):
+    """STOCK-IMPORT-4: every item and menu item in the upload's columns, with IDs, to edit and upload back."""
+    if not can_stock(org):
+        return _deny()
+    try:
+        hosp._property(db, _org_id(org), property_id)
+        if format == "csv":
+            return Response(content=himp.export_csv(db, _org_id(org), property_id), media_type="text/csv; charset=utf-8",
+                            headers={"Content-Disposition": 'attachment; filename="opsra-my-items.csv"', "Cache-Control": "no-store"})
+        return Response(content=himp.export_xlsx(db, _org_id(org), property_id), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": 'attachment; filename="opsra-my-items.xlsx"', "Cache-Control": "no-store"})
+    except hosp.HospError as e:
+        return _fail(e)
+
+
 @router.post("/hospitality/properties/{property_id}/stock-import/read")
 async def stock_import_read(property_id: UUID, file: UploadFile = File(...), org=Depends(get_current_org)):
     if not can_stock(org):
