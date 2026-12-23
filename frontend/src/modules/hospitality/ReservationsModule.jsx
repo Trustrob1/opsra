@@ -191,8 +191,8 @@ export default function ReservationsModule() {
       <NavSections value={tab} onChange={openTab} groups={[{ items: requestOnly ? [
         { key: 'requests', label: 'Requests', icon: ConciergeBell, n: counts.desk_requests || 0 },
       ] : [
-        { key: 'today', label: 'Today', icon: Sun, n: (counts.reception_calls || 0) + (counts.late_arrivals || 0) },
-        { key: 'bookings', label: 'Bookings', icon: CalendarCheck, n: counts.group_holds_ended || 0 },        // NAV-ORDER-1: Today, Bookings, Rooms, Requests, Top-ups
+        { key: 'today', label: 'Front desk', icon: Sun, n: (counts.reception_calls || 0) + (counts.late_arrivals || 0) },
+        { key: 'bookings', label: 'All bookings', icon: CalendarCheck, n: counts.group_holds_ended || 0 },        // NAV-ORDER-1: Front desk, All bookings, Rooms, Requests, Top-ups
         { key: 'rooms', label: 'Rooms', icon: BedDouble },
         ...(showRequests ? [{ key: 'requests', label: 'Requests', icon: ConciergeBell, n: counts.desk_requests || 0 }] : []),
         ...(canAct ? [{ key: 'topups', label: 'Top-ups', icon: Wallet, n: counts.topups_waiting || 0 }] : []),
@@ -206,14 +206,14 @@ export default function ReservationsModule() {
       </div>
       {tab === 'new' && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 16, flexWrap: 'wrap' }}>
-          <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setTab('today'); setPrefill(null); setSaved(null) }}><ArrowLeft size={16} aria-hidden="true" />Today</button>
+          <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setTab('today'); setPrefill(null); setSaved(null) }}><ArrowLeft size={16} aria-hidden="true" />Front desk</button>
           <h2 style={{ margin: 0, fontSize: 20, color: ds.dark }}>New booking</h2>
         </div>)}
       {tab !== 'today' && tab !== 'requests' && tab !== 'new' && !requestOnly && waiting.length > 0 && (
         <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', background: '#FFF1D6', border: '1px solid #F0D9A0', borderRadius: 12, padding: '10px 16px', marginBottom: 12, fontFamily: ds.fontDm }}>
           <Chip tone="warn">Needs you now</Chip>
           <span style={{ fontWeight: 600, fontSize: 15, color: '#5E3C00' }}>{waiting.join(' · ')}</span>
-          <button type="button" style={{ ...btnG, minHeight: 40, marginLeft: 'auto' }} onClick={() => { setTab(counts.desk_requests > 0 && showRequests ? 'requests' : 'today'); setPrefill(null) }}>{counts.desk_requests > 0 && showRequests ? 'Open requests' : 'Go to Today'}</button>
+          <button type="button" style={{ ...btnG, minHeight: 40, marginLeft: 'auto' }} onClick={() => { setTab(counts.desk_requests > 0 && showRequests ? 'requests' : 'today'); setPrefill(null) }}>{counts.desk_requests > 0 && showRequests ? 'Open requests' : 'Go to Front desk'}</button>
         </div>)}
 
       {tab !== 'new' && requestOnly && (
@@ -225,7 +225,7 @@ export default function ReservationsModule() {
           {/* TOOLBAR-1: the tabs, the search and New booking sit on the list itself and stay put from tab to tab */}
           <div style={bar(isMobile)}>
             {isMobile && <Segmented tabs label="Reservations" grow={isMobile} value={tab} onChange={openTab}
-              items={[['today', 'Today', <Badge key="n" n={(counts.reception_calls || 0) + (counts.late_arrivals || 0)} />], ['bookings', 'Bookings', <Badge key="n" n={counts.group_holds_ended || 0} />], ['rooms', 'Rooms'], ...(showRequests ? [['requests', 'Requests', <Badge key="r" n={counts.desk_requests || 0} />]] : []), ...(canAct ? [['topups', 'Top-ups', <Badge key="n" n={counts.topups_waiting || 0} />]] : [])]} />}
+              items={[['today', 'Front desk', <Badge key="n" n={(counts.reception_calls || 0) + (counts.late_arrivals || 0)} />], ['bookings', 'All bookings', <Badge key="n" n={counts.group_holds_ended || 0} />], ['rooms', 'Rooms'], ...(showRequests ? [['requests', 'Requests', <Badge key="r" n={counts.desk_requests || 0} />]] : []), ...(canAct ? [['topups', 'Top-ups', <Badge key="n" n={counts.topups_waiting || 0} />]] : [])]} />}
             <ReservationSearch key={property.id} property={property} canAct={canAct} refreshKey={bump} onOpen={openBooking}
               filtering={filtering} value={filtering ? query : undefined} onType={filtering ? setQuery : undefined} placeholder={isMobile ? 'Search guest or room' : undefined} />
             {tab === 'today' && <span ref={setFloorSlot} style={{ display: 'contents' }} />}
