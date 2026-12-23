@@ -2,8 +2,9 @@
  * frontend/src/modules/hospitality/ReservationDetail.jsx
  * HOSP-2a — one booking: who, which room, dates, money due, history, and the actions that fit its status
  * (check in, check out, change dates, move room, cancel, no-show). The server decides who may do what.
- * LEDGER-4: it fills the whole screen. A fixed header carries the main actions and a More menu; the money is across the top, the
- * statement beside the guest, stay and history cards. Phones: the main buttons sit at the bottom. Forms open in a box on top.
+ * LEDGER-4: it fills the whole screen. The money is across the top, the statement beside the guest, stay and history cards.
+ * ACTIONS-A: on wide screens every main action is a button in a bar under the money (More holds only cancel and no-show).
+ * Phones: the main buttons sit at the bottom. Forms open in a box on top.
  */
 import IdTypeSelect from './IdTypeSelect'
 import Loading from '../../components/Loading'
@@ -15,7 +16,7 @@ import { ArrowLeft, ChevronDown, MoreHorizontal } from 'lucide-react'
 import ReservationBill from './ReservationBill'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
-import { lab, inp, btnP, btnG, btnDanger, disabled, errBox, nairaShort } from '../inventory/stockUi'
+import { card, lab, inp, btnP, btnG, btnDanger, disabled, errBox, nairaShort } from '../inventory/stockUi'
 import {
   getReservation, getFolio, checkInGuest, checkOutGuest, changeDates, moveReservation, cancelReservation, markNoShow, getRoomOptions,
   hospError, hospErrorField, errorCode, toNaira, isoToday, addDays, niceDay,
@@ -238,7 +239,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
     ? <button type="button" style={{ ...btnP, minHeight: 44, ...style }} disabled={busy} onClick={() => run(() => checkOutGuest(r.id))}><Ic n="checkout" />Check out</button>
     : <button type="button" style={{ ...btnP, minHeight: 44, ...style }} onClick={() => setMode('checkin')}><Ic n="checkin" />Check in</button>)
   const bookingItems = r && canAct && live ? [
-    isHours(r) ? { key: 'addtime', group: 'change', icon: 'dates', title: 'Add time', sub: stayRange(r), run: () => { setExtra(1); setErr(''); setMode('addtime') } }
+    isHours(r) ? { key: 'addtime', group: 'change', icon: 'hold', title: 'Add time', sub: stayRange(r), run: () => { setExtra(1); setErr(''); setMode('addtime') } }
       : { key: 'dates', group: 'change', icon: 'dates', title: inHouse ? 'Change departure' : 'Change dates', sub: `Now ${niceDay(r.check_in)} to ${niceDay(r.check_out)}`, run: openDates },
     { key: 'move', group: 'change', icon: 'move', title: 'Move room', sub: `Now in ${r.unit_number} · ${r.type_name}`, run: openMove },
     ...(!inHouse ? [{ key: 'cancel', group: 'end', icon: 'cancel', title: 'Cancel booking', sub: 'The room becomes free', danger: true, run: () => setMode('cancel') }] : []),
@@ -252,12 +253,25 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
 
   // The header, the scrolling middle and (on phones) the buttons at the bottom. parts: what the bill hands over.
   const screen = (parts) => {
-    const items = r ? [...bookingItems.filter((x) => x.group === 'change'), ...(parts?.menu || []), ...bookingItems.filter((x) => x.group === 'end')] : []
+    const changes = r ? [...bookingItems.filter((x) => x.group === 'change'), ...(parts?.menu || [])] : []
+    const ends = bookingItems.filter((x) => x.group === 'end')
+    const items = phone ? [...changes, ...ends] : ends      // wide screens show the changes as buttons of their own
     const moreBtn = items.length > 0 && (
       <button type="button" aria-haspopup="dialog" aria-expanded={more} aria-label={phone ? 'More actions' : undefined} style={{ ...btnG, minHeight: 44, minWidth: phone ? 52 : 0 }} onClick={() => setMore((v) => !v)}>
         {phone ? <MoreHorizontal size={20} aria-hidden="true" /> : <>More<ChevronDown size={16} aria-hidden="true" /></>}</button>)
     const menu = more && <MoreMenu items={items} phone={phone} name={r.guest_name} onClose={() => setMore(false)} />
     const bar = r && phone && (parts?.pay || parts?.ret || (live && canAct) || moreBtn)
+    const big = { minHeight: 54, padding: '0 24px', fontSize: 17, fontWeight: 800, whiteSpace: 'nowrap' }
+    // Check in or out is the solid button unless there is money to take first
+    const stayBtn = stay({ ...big, ...(parts?.pay ? { background: '#fff', color: ds.tealDark, border: `2px solid ${ds.teal}` } : {}) })
+    const actionBar = r && !phone && (parts?.pay || parts?.ret || stayBtn || changes.length > 0 || moreBtn) && (
+      <div role="group" aria-label="Booking actions" style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', padding: '14px 16px', borderTop: `1px solid ${ds.border}` }}>
+        {parts?.pay}{parts?.ret}{stayBtn}
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginLeft: 'auto' }}>
+          {changes.map((x) => <button key={x.key} type="button" style={{ ...btnG, minHeight: 48, whiteSpace: 'nowrap', color: ds.dark }} onClick={x.run}><Ic n={x.icon} size={18} />{x.title}</button>)}
+          {moreBtn && <div style={{ position: 'relative' }}>{moreBtn}{menu}</div>}
+        </div>
+      </div>)
     return (
       <div role="dialog" aria-modal="true" aria-label="Booking" tabIndex={-1} ref={shell} onKeyDown={(e) => { if (e.key === 'Escape') onClose() }}
         style={{ position: 'fixed', inset: 0, zIndex: ds.z.modal, background: '#F6F7FA', display: 'flex', flexDirection: 'column', fontFamily: ds.fontDm, color: ds.dark, outline: 'none' }}>
@@ -270,11 +284,6 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
             </div>
             {sub && <div style={{ color: ds.gray, fontSize: phone ? 13 : 14, marginTop: 2 }}>{sub}</div>}
           </div>
-          {r && !phone && (
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-              {parts?.pay}{parts?.ret}{stay({ minWidth: 140 })}
-              <div style={{ position: 'relative' }}>{moreBtn}{menu}</div>
-            </div>)}
         </header>
         <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
           <div style={{ maxWidth: 1240, margin: '0 auto', boxSizing: 'border-box', padding: phone ? 12 : 24, display: 'grid', gap: phone ? 12 : 16 }}>
@@ -282,7 +291,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
             {linkNote && !err && <div role="status" style={{ background: '#FFF6E0', color: '#8A5A00', border: '1px solid #F0D58A', borderRadius: 10, padding: '10px 12px', fontSize: 14, fontWeight: 600 }}>{linkNote}</div>}
             {!r && !err && <div style={{ color: ds.gray }}><Loading icon="hotel" text="Getting this reservation…" /></div>}
             {r && parts && (<>
-              {parts.summary}
+              {phone ? parts.summary : <section style={{ ...card, padding: 0 }}>{parts.summary}{actionBar}</section>}
               {parts.notices}
               {r && canAct && inHouse && <MinibarAsk key={r.unit_id} reservationId={r.id} onAnswered={onCounted} />}
               {r && canAct && (inHouse || r.status === 'confirmed') && <RoomPinCard r={r} phone={phone} onChanged={() => { load(); onChanged() }} />}

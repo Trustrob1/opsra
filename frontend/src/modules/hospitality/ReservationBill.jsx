@@ -16,6 +16,7 @@ import {
   hospError, hospErrorField, toKobo, toNaira,
 } from '../../services/hospitality.service'
 import Ic from './BtnIcon'
+import { isHours, countdown, durationText } from './shortStayLogic'
 import StatementSend from './StatementSend'
 import { Dialog } from './BookingScreenParts'
 import { RoomComp } from './Complimentary'
@@ -35,8 +36,21 @@ const TONE = { held: ['#FFF7E0', '#7A5300'], owing: ['#FBE4E4', '#9B1C1C'], left
 const shortDay = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 const signed = (k) => `${k < 0 ? '−' : ''}${money(Math.abs(k))}`
 
-/** Bill, paid, and where the money stands, across the top. */
-function MoneyStrip({ f, status, phone }) {
+/** A short stay in house: the time left, or how far over, kept current. */
+function TimeLeft({ stay }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30000); return () => clearInterval(t) }, [])
+  const c = countdown(stay, now)
+  const [bg, fg] = c.over ? TONE.owing : ['#E4EDFD', ds.tealDark]
+  return (
+    <div style={{ flex: 1, minWidth: 0, background: bg, padding: '16px 20px' }}>
+      <div style={{ fontSize: 13, color: fg, fontWeight: 700 }}>{c.over ? 'Over time' : 'Time left'}</div>
+      <div style={{ fontSize: 28, fontWeight: 800, color: fg, whiteSpace: 'nowrap' }}>{durationText(Math.abs(new Date(stay.end_at).getTime() - now) / 60000)}</div>
+    </div>)
+}
+
+/** Bill, paid, and where the money stands, across the top. On wide screens it is the top of the card that holds the action bar. */
+function MoneyStrip({ f, status, phone, stay }) {
   const h = headline(f, status)
   const ended = ['cancelled', 'no_show'].includes(status)
   const overdue = h.tone === 'owing' && status === 'checked_out'
@@ -52,7 +66,7 @@ function MoneyStrip({ f, status, phone }) {
       {extra && <div style={{ fontSize: 12.5, color: ds.gray }}>{extra}</div>}
     </div>)
   return (
-    <div style={{ ...card, padding: 0, overflow: 'hidden', display: 'flex', flexDirection: phone ? 'column' : 'row' }} aria-label="Money">
+    <div style={{ ...(phone ? { ...card, padding: 0 } : { borderRadius: `${ds.radius.xl}px ${ds.radius.xl}px 0 0` }), overflow: 'hidden', display: 'flex', flexDirection: phone ? 'column' : 'row' }} aria-label="Money">
       <div style={{ display: 'flex', flex: 2, order: phone ? 2 : 0 }}>
         {fig(ended ? 'Bought' : 'Bill', money(ended ? f.used_kobo : f.charges_kobo))}
         <div style={{ width: 1, background: ds.border }} />
@@ -64,6 +78,7 @@ function MoneyStrip({ f, status, phone }) {
         {note && <div style={{ fontSize: 12.5, color: fg }}>{note}</div>}
         {deposit && <div style={{ fontSize: 12.5, color: fg }}>{deposit}</div>}
       </div>
+      {!phone && status === 'checked_in' && isHours(stay) && stay.end_at && <TimeLeft stay={stay} />}
     </div>
   )
 }
@@ -167,10 +182,10 @@ export default function ReservationBill({ reservation, version, request, phone, 
     run(async () => { const out = await takePayment(reservationId, { amount_kobo: amountKobo, method: form.method, reference: form.reference.trim() || null, payment_account_id: acctId || null, advance: mode === 'advance' }); setJustPaid(out.receipt); setOpenRcpt(''); return out })
   }
 
-  // ---- the money buttons: the header (or the bottom bar on a phone), the statement and the More menu share them out
-  const big = { minHeight: 44, whiteSpace: 'nowrap', ...(phone ? { flex: 1, padding: '0 6px' } : {}) }
+  // ---- the money buttons: the action bar (or the bottom bar on a phone), the statement and the More menu share them out
+  const big = { whiteSpace: 'nowrap', ...(phone ? { minHeight: 44, flex: 1, padding: '0 6px' } : { minHeight: 54, padding: '0 24px', fontSize: 17, fontWeight: 800 }) }
   const owing = canAct && open && f.balance_kobo > 0
-  const pay = owing && <button type="button" style={{ ...btnG, ...big }} onClick={openPay}><Ic n="pay" />Take payment</button>
+  const pay = owing && <button type="button" style={{ ...(phone ? btnG : btnP), ...big }} onClick={openPay}><Ic n="pay" size={phone ? 16 : 20} />Take payment{phone ? '' : ` · ${money(f.balance_kobo)}`}</button>
   const advance = canAct && ahead && <button type="button" style={{ ...btnG, ...big }} onClick={() => open_('advance')}><Ic n="pay" />Take advance</button>
   const ret = canManage && f.held_kobo > 0 && (<>
     {['cancelled', 'no_show'].includes(status) && <button type="button" style={{ ...btnG, ...big }} onClick={() => open_('keep')}><Ic n="ok" />Keep it</button>}
@@ -352,5 +367,5 @@ export default function ReservationBill({ reservation, version, request, phone, 
 
   const freeDialog = freeing && <RoomComp reservation={reservation} phone={phone} onClose={() => setFreeing(false)}
     onDone={() => { setFreeing(false); load(); loadFree(); onChanged() }} />
-  return children({ summary: <MoneyStrip f={f} status={status} phone={phone} />, notices, pay, advance, ret, menu, dialog: <>{dialog}{freeDialog}</>, table })
+  return children({ summary: <MoneyStrip f={f} status={status} phone={phone} stay={reservation} />, notices, pay, advance, ret, menu, dialog: <>{dialog}{freeDialog}</>, table })
 }

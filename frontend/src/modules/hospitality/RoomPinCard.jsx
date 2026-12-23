@@ -1,7 +1,7 @@
 /**
  * frontend/src/modules/hospitality/RoomPinCard.jsx
  * ROOMPIN-1 - reception's side of the room PIN. The PIN is never readable: "Send a new PIN" emails it to the booking's email, and for a guest
- * with no email "Make a PIN to show once" puts it on the screen one time with a printed slip. Also here: unlock a room after too many wrong tries,
+ * with no email "Generate PIN to show once" puts it on the screen one time with a printed slip. Also here: unlock a room after too many wrong tries,
  * and PinOnce, the one-time screen (used by the request queue as well).
  */
 import { useState } from 'react'
@@ -75,7 +75,7 @@ export default function RoomPinCard({ r, phone, onChanged }) {
       {note && <div role="status" style={{ background: '#DDF3E6', color: '#136B3A', borderRadius: 10, padding: '8px 12px', fontSize: 14, fontWeight: 600 }}>{note}</div>}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         {pin.has_email && <button type="button" style={{ ...btnG, minHeight: 44 }} disabled={!!busy} onClick={email}>{busy === 'email' ? 'Sending…' : 'Send a new PIN to the email'}</button>}
-        <button type="button" style={{ ...btnG, minHeight: 44 }} disabled={!!busy} onClick={show}>{busy === 'show' ? 'One moment…' : pin.has_email ? 'Make a PIN to show once' : 'Make a PIN (no email on file)'}</button>
+        <button type="button" style={{ ...btnG, minHeight: 44 }} disabled={!!busy} onClick={show}>{busy === 'show' ? 'One moment…' : pin.has_email ? 'Generate PIN to show once' : 'Generate PIN (no email on file)'}</button>
         {pin.locked && <button type="button" style={{ ...btnP, minHeight: 44 }} disabled={!!busy} onClick={unlock}>{busy === 'unlock' ? 'Unlocking…' : 'Unlock the room'}</button>}
       </div>
       {once && <PinOnce data={once} phone={phone} onDone={() => setOnce(null)} />}
