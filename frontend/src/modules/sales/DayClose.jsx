@@ -25,7 +25,8 @@ export default function DayClose() {
   const regions = useRegions()
   const isMobile = useIsMobile()
   const [day, setDay] = useState(todayYmd())
-  const [region, setRegion] = useState('')
+  const [region, setRegion] = useState('')     // a sales region, or 'branch:<id>' (BRANCHES-4c)
+  const [ticked, setTicked] = useState({})     // till payments from this branch's till
   const [data, setData] = useState(null)
   const [counts, setCounts] = useState({})
   const [reasons, setReasons] = useState({})
@@ -34,7 +35,7 @@ export default function DayClose() {
   const [busy, setBusy] = useState(false)
 
   const load = useCallback(() => {
-    getDayClose(day, region).then((r) => { setData(r); setErr(''); setCounts({}); setReasons({}) }).catch((e) => { setData(null); setErr(apiError(e)) })
+    getDayClose(day, region).then((r) => { setData(r); setErr(''); setCounts({}); setReasons({}); setTicked({}) }).catch((e) => { setData(null); setErr(apiError(e)) })
     getDayHistory().then((r) => setHistory(r?.items || [])).catch(() => setHistory([]))
   }, [day, region])
   useEffect(() => { load() }, [load])
@@ -42,7 +43,15 @@ export default function DayClose() {
   if (!data) return <div style={{ display: 'grid', gap: 12 }}>{err ? <div role="alert" style={{ ...card, color: '#9B2C2C' }}>{err}</div> : <div style={{ color: ds.gray }}><Loading icon="sales" text="Getting today’s sales…" /></div>}</div>
 
   const closed = data.closing
-  const lines = closed ? closed.lines : data.lines
+  const branches = data.branches || []
+  const chosen = data.region                 // the server moves a limited manager to their own branch
+  const isBranch = String(chosen || '').startsWith('branch:')
+  const choices = !closed && data.till_choices ? data.till_choices : null
+  const sumOf = (rows) => (rows || []).filter((x) => ticked[x.id]).reduce((t, x) => t + x.amount, 0)
+  const spent = choices ? sumOf(choices.paid_out) : 0
+  const taken = choices ? sumOf(choices.moved) : 0
+  const lines = closed ? closed.lines : data.lines.map((l) => (choices && l.method === 'cash'
+    ? { ...l, paid_out: spent, moved: taken, expected: Math.round((l.expected - spent - taken) * 100) / 100 } : l))
   const view = lines.map((l) => {
     const counted = closed ? l.counted : n(counts[l.method])
     return { ...l, counted, diff: counted == null ? null : counted - l.expected }
@@ -52,8 +61,8 @@ export default function DayClose() {
   const s = closed ? closed.summary : data.summary
   const byRep = closed ? (closed.summary.by_rep || []) : data.by_rep
   const waiting = closed ? (closed.summary.waiting || data.waiting) : data.waiting
-  const paidOut = (closed ? closed.summary.paid_out : data.paid_out) || []   // ACCOUNTS-1
-  const moved = (closed ? closed.summary.moved : data.moved) || []            // ACCOUNTS-2: to the bank or petty cash, not spent
+  const paidOut = choices ? [] : (closed ? closed.summary.paid_out : data.paid_out) || []   // ACCOUNTS-1
+  const moved = choices ? [] : (closed ? closed.summary.moved : data.moved) || []            // ACCOUNTS-2: to the bank or petty cash, not spent
   const hasMoved = view.some((l) => l.moved !== 0 && l.moved != null)
   const movedText = (v) => (v < 0 ? `${money(-v)} back in` : money(v))   // HR-4: an advance paid back into the till
   const moneyList = (title, rows) => (
@@ -68,7 +77,8 @@ export default function DayClose() {
   )
 
   const run = (fn) => { setBusy(true); setErr(''); fn().then(() => load()).catch((e) => setErr(apiError(e))).finally(() => setBusy(false)) }
-  const close = () => run(() => closeDay({ day, region, counts: Object.fromEntries(view.map((l) => [l.method, { counted: l.counted, reason: reasons[l.method] || undefined }])) }))
+  const tillRows = choices ? [...choices.paid_out, ...choices.moved] : []
+  const close = () => run(() => closeDay({ day, region: chosen, till_ids: tillRows.filter((x) => ticked[x.id]).map((x) => x.id), counts: Object.fromEntries(view.map((l) => [l.method, { counted: l.counted, reason: reasons[l.method] || undefined }])) }))
   const label = (m) => METHOD_LABEL[m] || m
 
   const countedBox = (l, width) => (
@@ -86,16 +96,19 @@ export default function DayClose() {
     <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'minmax(0,1fr)' }}>
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'end' }}>
         <label><span style={lab}>Day</span><input type="date" style={{ ...inp, width: 'auto' }} max={todayYmd()} value={day} onChange={(e) => e.target.value && setDay(e.target.value)} /></label>
-        <label><span style={lab}>Region</span>
+        {branches.length > 0 && <label><span style={lab}>Branch</span>
+          <select style={{ ...inp, width: 'auto', minWidth: 180 }} value={isBranch ? chosen : ''} onChange={(e) => setRegion(e.target.value)}>
+            {data.whole_business && <option value="">Whole business</option>}{branches.map((b) => <option key={b.id} value={`branch:${b.id}`}>{b.name}</option>)}</select></label>}
+        {!isBranch && (branches.length === 0 || regions.length > 0) && <label><span style={lab}>Region</span>
           <select style={{ ...inp, width: 'auto', minWidth: 180 }} value={region} onChange={(e) => setRegion(e.target.value)}>
-            <option value="">All regions</option>{regions.map((r) => <option key={r} value={r}>{r}</option>)}</select></label>
+            <option value="">All regions</option>{regions.map((r) => <option key={r} value={r}>{r}</option>)}</select></label>}
       </div>
       {err && <div role="alert" style={{ background: '#FFF5F5', border: '1px solid #F5C2C2', color: '#9B2C2C', borderRadius: 10, padding: '10px 14px', fontSize: 14 }}>{err}</div>}
       {closed && (
         <div role="status" style={{ background: ds.mint, border: `1px solid ${ds.teal}`, borderRadius: 10, padding: '10px 14px', fontSize: 14, color: ds.dark }}>
           Closed {niceDate(closed.closed_at)}{closed.closed_by_name ? ` by ${closed.closed_by_name}` : ''}.
           {closed.changed_since && <b style={{ color: '#C05A00' }}> Money was recorded for this day after it was closed.</b>}
-          {data.can_reopen && <button type="button" style={{ ...btnG, minHeight: 34, marginLeft: 12 }} disabled={busy} onClick={() => run(() => reopenDay({ day, region }))}>Reopen day</button>}
+          {data.can_reopen && <button type="button" style={{ ...btnG, minHeight: 34, marginLeft: 12 }} disabled={busy} onClick={() => run(() => reopenDay({ day, region: chosen }))}>Reopen day</button>}
         </div>
       )}
 
@@ -137,6 +150,18 @@ export default function DayClose() {
               ))}
             </div>
           )}
+          {tillRows.length > 0 && (
+            <fieldset style={{ border: `1.5px solid ${ds.border}`, borderRadius: 12, padding: '10px 16px', margin: 0, minWidth: 0 }}>
+              <legend style={lab}>Cash paid from a till today</legend>
+              <div style={{ color: ds.gray, fontSize: 13.5, marginBottom: 4 }}>Tick what came out of this branch’s till.</div>
+              {tillRows.map((p) => (
+                <label key={p.id} style={{ display: 'flex', gap: 10, alignItems: 'center', minHeight: 44, borderTop: '1px solid #EEF0F4', fontSize: 14, cursor: 'pointer' }}>
+                  <input type="checkbox" style={{ width: 20, height: 20 }} checked={!!ticked[p.id]} onChange={(e) => setTicked({ ...ticked, [p.id]: e.target.checked })} />
+                  <span style={{ flex: 1, minWidth: 0, color: ds.gray }}>{p.what}{p.who ? ` · ${p.who}` : ''}{p.waiting ? ' · waiting for approval' : ''}</span>
+                  <b style={{ whiteSpace: 'nowrap' }}>{p.amount < 0 ? movedText(p.amount) : money(p.amount)}</b>
+                </label>))}
+            </fieldset>)}
+          {isBranch && !closed && data.untied > 0 && <div style={{ color: ds.gray, fontSize: 13.5 }}>{naira(data.untied)} taken today isn’t tied to a branch. It is counted in the whole-business close.</div>}
           {(paidOut.length > 0 || moved.length > 0) && (
             <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'flex-start' }}>
               {paidOut.length > 0 && moneyList('Paid out of the till (spent)', paidOut)}
@@ -168,7 +193,7 @@ export default function DayClose() {
           {history.map((h) => (
             <button key={`${h.day}|${h.region}`} type="button" onClick={() => { setDay(h.day); setRegion(h.region) }}
               style={{ display: 'flex', gap: 10, background: 'none', border: 'none', padding: '6px 0', cursor: 'pointer', fontFamily: ds.fontDm, fontSize: 14, textAlign: 'left', flexWrap: 'wrap' }}>
-              <b style={{ color: ds.dark }}>{niceDate(h.day)}</b><span style={{ color: ds.gray }}>{h.region || 'All regions'}{h.closed_by_name ? ` · ${h.closed_by_name}` : ''}</span>
+              <b style={{ color: ds.dark }}>{niceDate(h.day)}</b><span style={{ color: ds.gray }}>{h.branch_name || (h.region ? h.region : 'Whole business')}{h.closed_by_name ? ` · ${h.closed_by_name}` : ''}</span>
               <span style={{ marginLeft: 'auto' }}>{diffText(h.difference)}</span>
             </button>
           ))}

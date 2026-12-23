@@ -791,6 +791,7 @@ class DayCloseIn(BaseModel):
     day: date
     region: str = Field("", max_length=255)
     counts: Dict[str, DayCountIn]
+    till_ids: List[str] = Field(default_factory=list, max_length=200)   # BRANCHES-4c: till payments from this branch's till
 
 
 class DayReopenIn(BaseModel):
@@ -822,7 +823,8 @@ async def get_day_close_history(org: dict = Depends(get_current_org), db=Depends
 async def post_day_close(body: DayCloseIn, org: dict = Depends(get_current_org), db=Depends(get_supabase)):
     from app.services import day_close_service as dc
     try:
-        return ok(dc.close_day(db, org, body.day, body.region, {k: v.model_dump(mode="json") for k, v in body.counts.items()}))
+        return ok(dc.close_day(db, org, body.day, body.region, {k: v.model_dump(mode="json") for k, v in body.counts.items()},
+                               body.till_ids))
     except inv.InvoiceError as e:
         return _fail(e)
 

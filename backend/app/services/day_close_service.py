@@ -8,6 +8,9 @@ For one Lagos day (and optionally one region) the money that should be there, pe
              - for cash only, cash moved out of the till: to the bank or into the petty cash box (ACCOUNTS-2).
 The person counts what is really there; any difference needs a reason; then the day is closed. Only an owner reopens it.
 Money waiting for an admin's OK is shown, not counted: it counts on the day it is confirmed.
+BRANCHES-4c: a business with two or more branches can close one branch. It is stored under region 'branch:<property id>' and
+counts the money of that branch's stays and restaurant/bar orders. Till payments are not recorded by branch, so the person
+closing ticks the ones that came out of this branch's till; one ticked at another branch's close is not offered again.
 Store-credit refunds are shown but move no cash, so they stay out of "expected".
 """
 from __future__ import annotations
@@ -17,6 +20,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Optional
 
+from app.services import branch_access
 from app.services import cash_service as cash
 from app.services import expense_service as expenses
 from app.services import supplier_bill_service as supplier_bills
@@ -27,6 +31,7 @@ logger = logging.getLogger(__name__)
 
 METHODS = ("bank_transfer", "cash", "pos", "ussd", "paystack", "other")
 CASH_OUT = ("bank_transfer", "cash", "pos")   # refund methods that take money out of the same bucket
+BRANCH = "branch:"
 
 
 def _rows(res) -> list:
@@ -58,6 +63,45 @@ def day_ends_hour(db, org_id: str) -> int:
         return 0
 
 
+def _properties(db, org_id: str) -> list:
+    try:
+        rows = _rows(db.table("properties").select("id, name, is_active").eq("org_id", org_id).execute())
+    except Exception:
+        logger.warning("day close: branches not read org=%s", org_id, exc_info=True)
+        return []
+    return sorted((p for p in rows if p.get("is_active", True)), key=lambda p: str(p.get("name") or "").lower())
+
+
+def _scope(db, org_ctx: dict, region: str) -> tuple:
+    """(branches this person can close, may they close the whole business, the region asked for). A person limited to some
+    branches only ever gets those."""
+    org_id = org_ctx["org_id"]
+    props = _properties(db, org_id)
+    limit = branch_access.allowed(db, org_ctx)
+    mine = [p for p in props if limit is None or str(p["id"]) in limit] if len(props) > 1 else []
+    region = (region or "").strip()
+    if region.startswith(BRANCH) and region[len(BRANCH):] not in {str(p["id"]) for p in mine}:
+        raise _bad("Branch not found.", "region", "NOT_FOUND", 404)
+    if limit is not None and mine and not region.startswith(BRANCH):
+        region = BRANCH + str(mine[0]["id"])
+    return [{"id": str(p["id"]), "name": p.get("name")} for p in mine], limit is None, region
+
+
+def _property_map(db, org_id: str, table: str, ids: set) -> dict:
+    if not ids:
+        return {}
+    return {str(r["id"]): str(r.get("property_id")) for r in
+            _rows(db.table(table).select("id, property_id").eq("org_id", org_id).in_("id", sorted(ids)).execute())}
+
+
+def _claimed(db, org_id: str, d: date, region: str) -> set:
+    """Till payments already counted in another branch's closed day."""
+    rows = _rows(db.table("day_closings").select("region, status, summary").eq("org_id", org_id).eq("day", d.isoformat()).execute())
+    return {str(x["id"]) for r in rows if r.get("status") == "closed" and r.get("region") != region
+            and str(r.get("region") or "").startswith(BRANCH)
+            for k in ("paid_out", "moved") for x in ((r.get("summary") or {}).get(k) or [])}
+
+
 def _bounds(d: date, hour: int = 0) -> tuple[str, str]:
     start = datetime(d.year, d.month, d.day, tzinfo=inv.LAGOS) + timedelta(hours=hour)
     return start.isoformat(), (start + timedelta(days=1)).isoformat()
@@ -71,11 +115,14 @@ def can_reopen(org_ctx: dict) -> bool:
     return (org_ctx.get("roles") or {}).get("template") == "owner"
 
 
-def _hotel_refunds(db, org_id: str, start: str, end: str, region: str = "") -> list:
+def _hotel_refunds(db, org_id: str, start: str, end: str, region: str = "", pid: str = "") -> list:
     """Refunds recorded on hotel bills that day (folio entries, kobo). A refund belongs to the region its booking paid in."""
     rows = [e for e in _rows(db.table("folio_entries").select("reservation_id, amount_kobo, method, voided_at").eq("org_id", org_id)
                              .eq("kind", "refund").gte("created_at", start).lt("created_at", end).execute()) if not e.get("voided_at")]
-    if region and rows:
+    if pid and rows:
+        at = _property_map(db, org_id, "reservations", {str(e["reservation_id"]) for e in rows})
+        rows = [e for e in rows if at.get(str(e["reservation_id"])) == pid]
+    elif region and rows:
         ids = sorted({str(e["reservation_id"]) for e in rows})
         in_region = {str(x["reservation_id"]) for x in _rows(db.table("receipts").select("reservation_id, region").eq("org_id", org_id)
                                                              .in_("reservation_id", ids).execute()) if x.get("region") == region}
@@ -83,25 +130,35 @@ def _hotel_refunds(db, org_id: str, start: str, end: str, region: str = "") -> l
     return [{"method": e.get("method"), "amount": Decimal(int(e.get("amount_kobo") or 0)) / 100} for e in rows]
 
 
-def compute(db, org_id: str, d: date, region: str = "") -> dict:
+def compute(db, org_id: str, d: date, region: str = "", till_ids: Optional[list] = None) -> dict:
     """The live numbers for a day: lines per method, summary, by rep, money still waiting."""
     start, end = _bounds(d, day_ends_hour(db, org_id))
-    q = db.table("receipts").select("id, invoice_id, amount, method, recorded_by, region, voided_at") \
-        .eq("org_id", org_id).gte("paid_at", start).lt("paid_at", end)
+    pid = region[len(BRANCH):] if region.startswith(BRANCH) else ""
+    if pid:
+        region = ""                                    # a branch is not a sales region
+    cols = "id, invoice_id, amount, method, recorded_by, region, voided_at" + (", reservation_id, pos_order_id" if pid else "")
+    q = db.table("receipts").select(cols).eq("org_id", org_id).gte("paid_at", start).lt("paid_at", end)
     if region:
         q = q.eq("region", region)
     receipts = [r for r in _rows(q.execute()) if not r.get("voided_at")]
+    untied = Decimal("0")                              # taken today but not tied to any branch
+    if pid:
+        stays = _property_map(db, org_id, "reservations", {str(r["reservation_id"]) for r in receipts if r.get("reservation_id")})
+        orders = _property_map(db, org_id, "pos_orders", {str(r["pos_order_id"]) for r in receipts if r.get("pos_order_id")})
+        at = {r["id"]: stays.get(str(r.get("reservation_id"))) or orders.get(str(r.get("pos_order_id"))) for r in receipts}
+        untied = sum((inv._money(r.get("amount")) for r in receipts if not at[r["id"]]), Decimal("0"))
+        receipts = [r for r in receipts if at[r["id"]] == pid]
 
     rq = db.table("sale_returns").select("id, invoice_id, amount, refund_method, status, decided_at") \
         .eq("org_id", org_id).eq("status", "approved").gte("decided_at", start).lt("decided_at", end)
-    refunds = _rows(rq.execute())
+    refunds = [] if pid else _rows(rq.execute())      # sale returns belong to invoices, not to a branch
     if region and refunds:   # a refund belongs to the region of its invoice
         ids = sorted({r["invoice_id"] for r in refunds})
         inv_region = {i["id"]: i.get("region") for i in _rows(db.table("invoices").select("id, region").eq("org_id", org_id)
                                                               .in_("id", ids).execute())}
         refunds = [r for r in refunds if inv_region.get(r["invoice_id"]) == region]
 
-    hotel = _hotel_refunds(db, org_id, start, end, region)   # LEDGER-1: money handed back to hotel guests
+    hotel = _hotel_refunds(db, org_id, start, end, region, pid)   # LEDGER-1: money handed back to hotel guests
 
     by_m: dict = {m: {"method": m, "sales": 0, "received": Decimal("0"), "refunded": Decimal("0"), "_inv": set()} for m in METHODS}
     for r in receipts:
@@ -118,8 +175,18 @@ def compute(db, org_id: str, d: date, region: str = "") -> dict:
         by_m[h.get("method") if h.get("method") in by_m else "other"]["refunded"] += h["amount"]
     paid_out = expenses.till_paid_out(db, org_id, d.isoformat(), region)   # ACCOUNTS-1: cash taken from the till
     paid_out += supplier_bills.till_payments(db, org_id, d.isoformat(), region)   # ACCOUNTS-2
-    out_total = sum((inv._money(e["amount"]) for e in paid_out), Decimal("0"))
     moved = cash.till_moves(db, org_id, d.isoformat(), region)                    # ACCOUNTS-2: not spent, only moved
+    choices = None
+    if pid:                                                                       # BRANCHES-4c: only what is ticked
+        taken = _claimed(db, org_id, d, BRANCH + pid)
+        offered = {"paid_out": [e for e in paid_out if str(e["id"]) not in taken], "moved": [e for e in moved if str(e["id"]) not in taken]}
+        wanted = {str(i) for i in (till_ids or [])}
+        if wanted - {str(e["id"]) for rows in offered.values() for e in rows}:
+            raise _bad("One of the till payments you ticked was counted at another branch. Reload and try again.", "till_ids", "CONFLICT", 409)
+        paid_out = [e for e in offered["paid_out"] if str(e["id"]) in wanted]
+        moved = [e for e in offered["moved"] if str(e["id"]) in wanted]
+        choices = offered
+    out_total = sum((inv._money(e["amount"]) for e in paid_out), Decimal("0"))
     moved_total = sum((inv._money(e["amount"]) for e in moved), Decimal("0"))
 
     lines = []
@@ -127,7 +194,7 @@ def compute(db, org_id: str, d: date, region: str = "") -> dict:
         b = by_m[m]
         out = out_total if m == "cash" else Decimal("0")
         gone = moved_total if m == "cash" else Decimal("0")
-        if not (b["received"] or b["refunded"] or out or gone):
+        if not (b["received"] or b["refunded"] or out or gone or (pid and m == "cash" and choices and (choices["paid_out"] or choices["moved"]))):
             continue
         lines.append({"method": m, "sales": len(b["_inv"]), "received": inv._f(b["received"]), "refunded": inv._f(b["refunded"]),
                       "paid_out": inv._f(out), "moved": inv._f(gone), "expected": inv._f(b["received"] - b["refunded"] - out - gone)})
@@ -141,6 +208,15 @@ def compute(db, org_id: str, d: date, region: str = "") -> dict:
         e["_inv"].add(r.get("invoice_id") or r["id"])
     by_rep = sorted(({"name": e["name"], "sales": len(e["_inv"]), "amount": inv._f(e["amount"])} for e in reps.values()),
                     key=lambda x: -x["amount"])
+
+    if pid:   # money waiting and unpaid invoices are not recorded by branch: they stay with the whole-business close
+        received = sum((inv._money(r.get("amount")) for r in receipts), Decimal("0"))
+        refunded = sum((h["amount"] for h in hotel), Decimal("0"))
+        return {"day": d.isoformat(), "region": BRANCH + pid, "lines": lines, "by_rep": by_rep, "paid_out": paid_out, "moved": moved,
+                "till_choices": choices, "untied": inv._f(untied),
+                "summary": {"sales": len({r.get("invoice_id") or r["id"] for r in receipts}), "total_sold": inv._f(received),
+                            "refunds": inv._f(refunded), "store_credit": 0, "unpaid": 0},
+                "waiting": {"count": 0, "amount": 0}}
 
     pq = db.table("payment_approvals").select("amount, requested_at").eq("org_id", org_id).eq("status", "pending") \
         .lt("requested_at", end)
@@ -168,27 +244,34 @@ def _record(db, org_id: str, d: date, region: str) -> Optional[dict]:
 def get_day(db, org_ctx: dict, day, region: str = "") -> dict:
     if not can_close(org_ctx):
         raise _bad("Only an owner or manager can see end of day.", None, "FORBIDDEN", 403)
-    org_id, d, region = org_ctx["org_id"], _day(day), (region or "").strip()
+    org_id, d = org_ctx["org_id"], _day(day)
+    branches, whole, region = _scope(db, org_ctx, region)
     live = compute(db, org_id, d, region)
     rec = _record(db, org_id, d, region)
     closing = None
     if rec and rec.get("status") == "closed":
         names = inv.staff_names(db, org_id, [rec.get("closed_by")])
+        now = live
+        if region.startswith(BRANCH):       # compare like with like: the same till payments as were ticked
+            ticked = {str(x["id"]) for k in ("paid_out", "moved") for x in ((rec.get("summary") or {}).get(k) or [])}
+            there = {str(x["id"]) for rows in (live.get("till_choices") or {}).values() for x in rows}
+            now = compute(db, org_id, d, region, sorted(ticked & there))
         old = {l["method"]: l["expected"] for l in rec.get("lines") or []}
-        new = {l["method"]: l["expected"] for l in live["lines"]}
+        new = {l["method"]: l["expected"] for l in now["lines"]}
         closing = {"closed_at": rec.get("closed_at"), "closed_by_name": names.get(rec.get("closed_by")), "lines": rec.get("lines") or [],
                    "summary": rec.get("summary") or {}, "changed_since": any(abs(old.get(m, 0) - new.get(m, 0)) > 0.004 for m in set(old) | set(new))}
-    return {**live, "closing": closing, "can_reopen": can_reopen(org_ctx)}
+    return {**live, "closing": closing, "can_reopen": can_reopen(org_ctx), "branches": branches, "whole_business": whole}
 
 
-def close_day(db, org_ctx: dict, day, region: str, counts: dict) -> dict:
+def close_day(db, org_ctx: dict, day, region: str, counts: dict, till_ids: Optional[list] = None) -> dict:
     if not can_close(org_ctx):
         raise _bad("Only an owner or manager can close the day.", None, "FORBIDDEN", 403)
-    org_id, d, region = org_ctx["org_id"], _day(day), (region or "").strip()
+    org_id, d = org_ctx["org_id"], _day(day)
+    region = _scope(db, org_ctx, region)[2]
     rec = _record(db, org_id, d, region)
     if rec and rec.get("status") == "closed":
         raise _bad("This day is already closed.", None, "INVALID_TRANSITION", 409)
-    live = compute(db, org_id, d, region)
+    live = compute(db, org_id, d, region, till_ids)
     lines = []
     for l in live["lines"]:
         c = (counts or {}).get(l["method"]) or {}
@@ -217,7 +300,8 @@ def close_day(db, org_ctx: dict, day, region: str, counts: dict) -> dict:
 def reopen_day(db, org_ctx: dict, day, region: str = "") -> dict:
     if not can_reopen(org_ctx):
         raise _bad("Only the owner can reopen a closed day.", None, "FORBIDDEN", 403)
-    org_id, d, region = org_ctx["org_id"], _day(day), (region or "").strip()
+    org_id, d = org_ctx["org_id"], _day(day)
+    region = _scope(db, org_ctx, region)[2]
     rec = _record(db, org_id, d, region)
     if not rec or rec.get("status") != "closed":
         raise _bad("This day isn't closed.", None, "INVALID_TRANSITION", 409)
@@ -232,8 +316,12 @@ def list_closed(db, org_ctx: dict, limit: int = 30) -> dict:
         raise _bad("Only an owner or manager can see end of day.", None, "FORBIDDEN", 403)
     rows = _rows(db.table("day_closings").select("day, region, status, lines, closed_at, closed_by").eq("org_id", org_ctx["org_id"])
                  .eq("status", "closed").order("day", desc=True).limit(max(1, min(limit, 90))).execute())
+    limit_to = branch_access.allowed(db, org_ctx)
+    if limit_to is not None and len(_properties(db, org_ctx["org_id"])) > 1:
+        rows = [r for r in rows if str(r.get("region") or "").startswith(BRANCH) and r["region"][len(BRANCH):] in limit_to]
+    named = {BRANCH + str(p["id"]): p.get("name") for p in _properties(db, org_ctx["org_id"])}
     names = inv.staff_names(db, org_ctx["org_id"], [r.get("closed_by") for r in rows])
-    return {"items": [{"day": r["day"], "region": r.get("region") or "", "closed_at": r.get("closed_at"),
+    return {"items": [{"branch_name": named.get(r.get("region")), "day": r["day"], "region": r.get("region") or "", "closed_at": r.get("closed_at"),
                        "closed_by_name": names.get(r.get("closed_by")),
                        "difference": inv._f(sum((inv._money(l.get("difference")) for l in r.get("lines") or []), Decimal("0")))}
                       for r in rows]}
