@@ -246,6 +246,31 @@ def test_onboarding_after_finishing_starts_a_new_set_up(db):
     assert out["answers"] == {"property": {"name": "Second Branch"}}
 
 
+def test_setup_numbers_carry_on_between_types_and_take_floor_names():
+    plan = svc.plan_setup_rooms([{"floors": 1, "per_floor": 2}, {"floors": 2, "per_floor": 2},
+                                 {"floors": 1, "per_floor": 1, "first_floor": 1}, {"count": 2, "floor": "1st Floor"}, {"count": 1}],
+                                ["Ground Floor", "1st Floor"])
+    assert plan == [[("Ground Floor", ["101", "102"])],
+                    [("Ground Floor", ["103", "104"]), ("1st Floor", ["201", "202"])],
+                    [("1st Floor", ["203"])], [("1st Floor", ["1", "2"])], [(None, ["3"])]]
+
+
+def test_setup_over_the_plan_room_limit_creates_nothing(db, monkeypatch):
+    from app.services import hotel_plan_service as hotel_plan
+    asked = []
+
+    def refuse(_db, _org, adding=1):
+        asked.append(adding)
+        raise svc.HospError("PLAN_ROOM_LIMIT", "Your plan includes 5 rooms.", 403)
+
+    monkeypatch.setattr(hotel_plan, "check_room_limit", refuse)
+    svc.save_onboarding(db, ORG, 7, ANSWERS)
+    with pytest.raises(svc.HospError):
+        svc.apply_onboarding(db, ORG)
+    assert asked == [8]                                   # every room at once, not type by type
+    assert svc.list_properties(db, ORG) == []
+
+
 def test_onboarding_apply_needs_a_property_name(db):
     svc.save_onboarding(db, ORG, 1, {})
     with pytest.raises(svc.HospError):

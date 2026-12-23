@@ -8,23 +8,25 @@ import { useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
 import StockImport from './StockImport'   // STOCK-IMPORT-3
+import { planSetupRooms } from './roomLogic'
 import { getOnboarding, saveOnboarding, applyOnboarding, hospError, toKobo, toNaira } from '../../services/hospitality.service'
 
 const STEP_NAMES = ['Your property', 'Room types', 'Room numbers', 'Kitchen and bar', 'Your team', 'Payments', 'Review']
 const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }
 const hint = { margin: '0 0 14px', color: ds.gray, fontSize: 14 }
 
-const blankType = () => ({ name: '', max_guests: 2, rate_naira: '', numbering: 'floor', floors: 1, per_floor: 4, prefix: '', start: 1, count: 4 })
+const blankType = () => ({ name: '', max_guests: 2, rate_naira: '', numbering: 'floor', floors: 1, per_floor: 4, prefix: '', start: 1, count: 4, first_floor: 0, floor: '' })
 
 function toAnswers(s) {
   return {
     property: { name: s.property.name.trim(), kind: s.property.kind, city: s.property.city.trim() || null,
-      address: s.property.address.trim() || null, phone: s.property.phone.trim() || null },
+      address: s.property.address.trim() || null, phone: s.property.phone.trim() || null, floors: s.floors },
     room_types: s.types.filter((t) => t.name.trim()).map((t) => ({
       name: t.name.trim(), max_guests: Number(t.max_guests) || 2, base_rate_kobo: toKobo(t.rate_naira),
       ...(t.numbering === 'floor'
-        ? { floors: Number(t.floors) || 0, per_floor: Number(t.per_floor) || 0, prefix: t.prefix.trim() }
-        : { prefix: t.prefix.trim(), start: Number(t.start) || 1, count: Number(t.count) || 0 }) })),
+        ? { floors: Number(t.floors) || 0, per_floor: Number(t.per_floor) || 0, prefix: t.prefix.trim(),
+          first_floor: Math.min(Number(t.first_floor) || 0, Math.max(0, s.floors.length - 1)) }
+        : { prefix: t.prefix.trim(), start: Number(t.start) || 1, count: Number(t.count) || 0, floor: s.floors.includes(t.floor) ? t.floor : null }) })),
     has_kitchen: s.kitchen, has_bar: s.bar, has_minibars: s.minibars,
     team_note: s.teamNote.trim() || null,
   }
@@ -35,10 +37,11 @@ function fromAnswers(a) {
   const types = (a?.room_types || []).map((t) => ({
     name: t.name || '', max_guests: t.max_guests || 2, rate_naira: t.base_rate_kobo ? String(toNaira(t.base_rate_kobo)) : '',
     numbering: t.floors ? 'floor' : 'run', floors: t.floors || 1, per_floor: t.per_floor || 4,
-    prefix: t.prefix || '', start: t.start || 1, count: t.count || 4 }))
+    prefix: t.prefix || '', start: t.start || 1, count: t.count || 4, first_floor: t.first_floor || 0, floor: t.floor || '' }))
   return {
     property: { name: p.name || '', kind: p.kind || 'hotel', city: p.city || '', address: p.address || '', phone: p.phone || '' },
     types: types.length ? types : [blankType()],
+    floors: p.floors || [],
     kitchen: !!a?.has_kitchen, bar: !!a?.has_bar, minibars: !!a?.has_minibars, teamNote: a?.team_note || '',
   }
 }
@@ -52,6 +55,7 @@ export default function HospitalityOnboarding({ onDone, onCancel, taken = [] }) 
   const [ready, setReady] = useState(null)        // STOCK-IMPORT-3: the set-up result, shown with the 'Stock and menu' step
   const [upload, setUpload] = useState(false)
   const [added, setAdded] = useState('')
+  const [floorName, setFloorName] = useState('')
 
   useEffect(() => {
     let live = true
@@ -63,6 +67,13 @@ export default function HospitalityOnboarding({ onDone, onCancel, taken = [] }) 
 
   const setProp = (k, v) => setS((x) => ({ ...x, property: { ...x.property, [k]: v } }))
   const setType = (i, k, v) => setS((x) => ({ ...x, types: x.types.map((t, j) => (j === i ? { ...t, [k]: v } : t)) }))
+
+  const addFloor = () => {
+    const n = floorName.trim()
+    if (!n) return
+    setS((x) => (x.floors.some((f) => f.toLowerCase() === n.toLowerCase()) ? x : { ...x, floors: [...x.floors, n] }))
+    setFloorName('')
+  }
 
   const save = async (nextStep) => {
     setBusy(true); setErr('')
@@ -100,7 +111,9 @@ export default function HospitalityOnboarding({ onDone, onCancel, taken = [] }) 
   // Finishing with the name of a property you already have would add rooms to that one
   const nameUsed = taken.some((n) => String(n).trim().toLowerCase() === s.property.name.trim().toLowerCase())
   const needName = step === 1 && (!s.property.name.trim() || nameUsed)
-  const totalRooms = s.types.reduce((n, t) => n + (t.name.trim() ? (t.numbering === 'floor' ? (Number(t.floors) || 0) * (Number(t.per_floor) || 0) : Number(t.count) || 0) : 0), 0)
+  const planned = planSetupRooms(s.types.map((t) => (t.name.trim() ? t : {})), s.floors)   // the same numbers the server will make
+  const totalRooms = planned.reduce((n, groups) => n + groups.reduce((m, g) => m + g.names.length, 0), 0)
+  const roomsText = (g) => `${g.names.length > 1 ? `${g.names[0]} to ${g.names[g.names.length - 1]}` : g.names[0]}${g.floor ? ` on ${g.floor}` : ''}`
 
   return (
     <div style={{ maxWidth: 760, margin: '0 auto', padding: '8px 0 40px' }}>
@@ -150,7 +163,20 @@ export default function HospitalityOnboarding({ onDone, onCancel, taken = [] }) 
 
         {step === 3 && (
           <>
-            <p style={hint}>How many rooms of each type, and how are they numbered? Numbers already in use are never duplicated.</p>
+            <p style={hint}>How many rooms of each type, and how are they numbered? Numbers carry on from one type to the next.</p>
+            <div style={{ paddingBottom: 14, marginBottom: 4, borderBottom: `1px solid ${ds.border}` }}>
+              <label style={lab} htmlFor="hp-floor">Floor names (optional), lowest first</label>
+              {s.floors.length > 0 && (
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 8 }}>
+                  {s.floors.map((f) => (
+                    <button key={f} type="button" style={btnG} aria-label={`Remove ${f}`} onClick={() => setS((x) => ({ ...x, floors: x.floors.filter((y) => y !== f) }))}>{f} ✕</button>))}
+                </div>)}
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <input id="hp-floor" style={{ ...inp, flex: '1 1 200px', maxWidth: 300 }} maxLength={20} placeholder="Ground Floor, 1st Floor…" value={floorName}
+                  onChange={(e) => setFloorName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') addFloor() }} />
+                <button type="button" style={disabled(btnG, !floorName.trim())} disabled={!floorName.trim()} onClick={addFloor}>Add floor</button>
+              </div>
+            </div>
             {s.types.filter((t) => t.name.trim()).length === 0 && <p style={hint}>Add a room type in the last step first, or skip this step.</p>}
             {s.types.map((t, i) => t.name.trim() && (
               <div key={i} style={{ padding: '10px 0', borderTop: i ? `1px solid ${ds.border}` : 'none' }}>
@@ -159,6 +185,16 @@ export default function HospitalityOnboarding({ onDone, onCancel, taken = [] }) 
                   <div><label style={lab} htmlFor={`rn-m-${i}`}>Numbering</label>
                     <select id={`rn-m-${i}`} style={inp} value={t.numbering} onChange={(e) => setType(i, 'numbering', e.target.value)}>
                       <option value="floor">By floor (101, 102… 201, 202…)</option><option value="run">Running numbers (A1, A2…)</option></select></div>
+                  {s.floors.length > 0 && (
+                    <div><label style={lab} htmlFor={`rn-on-${i}`}>{t.numbering === 'floor' ? 'Starts on' : 'Floor'}</label>
+                      {t.numbering === 'floor' ? (
+                        <select id={`rn-on-${i}`} style={inp} value={Math.min(t.first_floor, s.floors.length - 1)} onChange={(e) => setType(i, 'first_floor', Number(e.target.value))}>
+                          {s.floors.map((f, n) => <option key={f} value={n}>{f}</option>)}</select>
+                      ) : (
+                        <select id={`rn-on-${i}`} style={inp} value={s.floors.includes(t.floor) ? t.floor : ''} onChange={(e) => setType(i, 'floor', e.target.value)}>
+                          <option value="">Not set</option>{s.floors.map((f) => <option key={f} value={f}>{f}</option>)}</select>
+                      )}
+                    </div>)}
                   {t.numbering === 'floor' ? (
                     <>
                       <div><label style={lab} htmlFor={`rn-f-${i}`}>Floors</label>
@@ -177,6 +213,7 @@ export default function HospitalityOnboarding({ onDone, onCancel, taken = [] }) 
                     </>
                   )}
                 </div>
+                {planned[i]?.length > 0 && <p style={{ ...hint, margin: '8px 0 0' }}>Rooms {planned[i].map(roomsText).join(', ')}.</p>}
               </div>
             ))}
             <p style={{ ...hint, margin: '12px 0 0' }}>That makes {totalRooms} room{totalRooms === 1 ? '' : 's'} in total.</p>
@@ -212,6 +249,7 @@ export default function HospitalityOnboarding({ onDone, onCancel, taken = [] }) 
             <ul style={{ margin: 0, paddingLeft: 20, color: ds.dark, fontSize: 15, lineHeight: 1.7 }}>
               <li>{s.property.name.trim() || 'Your property'} ({s.property.kind === 'hotel' ? 'hotel' : 'shortlet'})</li>
               <li>{s.types.filter((t) => t.name.trim()).length} room type{s.types.filter((t) => t.name.trim()).length === 1 ? '' : 's'}, {totalRooms} room{totalRooms === 1 ? '' : 's'}</li>
+              {s.floors.length > 0 && <li>Floors: {s.floors.join(', ')}</li>}
               <li>Stock places: Main store, Linen room{s.kitchen ? ', Kitchen' : ''}{s.bar ? ', Bar' : ''}{s.minibars ? ', Mini-bars' : ''}</li>
             </ul>
           </>

@@ -40,3 +40,10 @@ assert.deepEqual(ck.map((e) => (e.error ? 'E' : e.skip ? 'S' : 'ok')), ['ok', 'o
 const grp = groupRooms(checkRooms(parseRoomList('A\nB\nC | 2nd Floor | Standard', ctx), []))
 assert.deepEqual(grp.map((g) => [g.typeId, g.floor, g.names.join('+')]), [['d', 'Ground Floor', 'A+B'], ['s', '2nd Floor', 'C']])
 console.log('roomLogic add-rooms: all passed')
+
+const { planSetupRooms } = await import('./roomLogic.js')
+const made = planSetupRooms([{ numbering: 'floor', floors: 1, per_floor: 2 }, { numbering: 'floor', floors: 2, per_floor: 2 },
+  { numbering: 'floor', floors: 1, per_floor: 1, first_floor: 1 }, { numbering: 'run', count: 2, start: 1, floor: '1st Floor' }, { numbering: 'run', count: 1, start: 1 }], ['Ground Floor', '1st Floor'])
+assert.deepEqual(made.map((g) => g.map((x) => `${x.floor}:${x.names.join('+')}`).join(' ')),
+  ['Ground Floor:101+102', 'Ground Floor:103+104 1st Floor:201+202', '1st Floor:203', '1st Floor:1+2', ':3'])
+console.log('roomLogic set-up rooms: all passed')

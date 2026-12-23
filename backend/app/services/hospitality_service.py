@@ -643,10 +643,45 @@ def _stock_places(answers: dict) -> list:
 _PLACE_ROLE = {"Main store": "store", "Linen room": "housekeeping", "Kitchen": "kitchen", "Bar": "bar", "Mini-bars": "frontdesk"}
 
 
+def plan_setup_rooms(types: list, floors: list) -> list:
+    """The room numbers the set-up will make, per room type: [[(floor name or None, [numbers]), ...], ...].
+    Numbers carry on from one type to the next, so two types on the same floor never both start at 101.
+    Worked out from the answers alone, so running the set-up twice makes nothing new.
+    Mirrored on screen by planSetupRooms in roomLogic.js."""
+    on_level: dict = {}     # (prefix, floor number) -> rooms already numbered there
+    running: dict = {}      # prefix -> highest running number used
+    out = []
+    for t in types:
+        prefix = str(t.get("prefix") or "")[:10]
+        key = prefix.lower()
+        groups: list = []
+        nf = _int(t.get("floors") or 0, "floors", 0, 99)
+        if nf:
+            per = _int(t.get("per_floor") or 0, "per_floor", 0, 99)
+            first = _int(t.get("first_floor") or 0, "floors", 0, MAX_FLOORS - 1)
+            if per < 1:
+                raise _bad("Use 1 to 99 rooms per floor and up to 99 floors.", "per_floor")
+            for i in range(first, first + nf):
+                done = on_level.get((key, i), 0)
+                if done + per > 99:
+                    raise _bad("One floor can have up to 99 numbered rooms.", "per_floor")
+                on_level[(key, i)] = done + per
+                groups.append((floors[i] if i < len(floors) else None,
+                               [f"{prefix}{(i + 1) * 100 + done + n}" for n in range(1, per + 1)]))
+        else:
+            count = _int(t.get("count") or 0, "count", 0, MAX_UNITS_PER_CALL)
+            if count:
+                start = max(_int(t.get("start", 1), "start", 0, 99999), running.get(key, -1) + 1)
+                running[key] = start + count - 1
+                groups.append((t.get("floor") or None, [f"{prefix}{n}" for n in range(start, start + count)]))
+        out.append(groups)
+    return out
+
+
 def apply_onboarding(db, org_id: str) -> dict:
     """Creates what the saved answers describe. Idempotent: an existing property, type, room number or stock place is
-    reused, never duplicated. Answers: property{name,kind,address,city,phone}, room_types[{name,max_guests,base_rate_kobo,
-    count,prefix,start}], has_kitchen/has_bar/has_minibars, settings{...}."""
+    reused, never duplicated. Answers: property{name,kind,address,city,phone,floors[names]}, room_types[{name,max_guests,
+    base_rate_kobo, floors,per_floor,first_floor | count,start,floor, prefix}], has_kitchen/has_bar/has_minibars, settings{...}."""
     state = get_onboarding(db, org_id)
     a = state["answers"]
     prop_in = a.get("property") or {}
@@ -654,20 +689,27 @@ def apply_onboarding(db, org_id: str) -> dict:
         raise _bad("Add your property's name first.", "property")
     existing = next((p for p in list_properties(db, org_id, include_inactive=True)
                      if str(p["name"]).lower() == str(prop_in["name"]).strip().lower()), None)
+    # Work out every room first, and ask the plan about all of them, so a refusal leaves nothing half set up
+    types = (a.get("room_types") or [])[:MAX_TYPES]
+    planned = plan_setup_rooms(types, _clean_floors(prop_in.get("floors") or []))
+    wanted = {n.lower() for groups in planned for _, numbers in groups for n in numbers}
+    if existing:
+        wanted -= {str(u["number"]).lower() for u in _rows(db.table("units").select("number").eq("org_id", org_id)
+                                                          .eq("property_id", existing["id"]).execute())}
+    from app.services import hotel_plan_service as hotel_plan
+    hotel_plan.check_room_limit(db, org_id, len(wanted))
     prop = existing or create_property(db, org_id, prop_in)
     if a.get("settings"):
         update_settings(db, org_id, prop["id"], a["settings"])
     created_units = 0
-    for t in (a.get("room_types") or [])[:MAX_TYPES]:
+    for t, groups in zip(types, planned):
         name = _text(t.get("name"), "room_types", 80, required=True)
         ut = next((x for x in list_unit_types(db, org_id, prop["id"]) if str(x["name"]).lower() == name.lower()), None)
         if not ut:
             ut = create_unit_type(db, org_id, prop["id"], {
                 "name": name, "max_guests": t.get("max_guests", 2), "base_rate_kobo": t.get("base_rate_kobo", 0)})
-        if t.get("floors") or t.get("count"):
-            created_units += len(create_units(db, org_id, prop["id"], ut["id"], {
-                "prefix": t.get("prefix") or "", "start": t.get("start", 1), "count": t.get("count", 0),
-                "floors": t.get("floors") or 0, "per_floor": t.get("per_floor") or 0})["created"])
+        for floor, numbers in groups:
+            created_units += len(create_units(db, org_id, prop["id"], ut["id"], {"names": numbers, "floor": floor})["created"])
     places = []
     have = {str(l.get("name") or "").lower(): l for l in stock.list_locations(db, org_id)}
     for name in _stock_places(a):

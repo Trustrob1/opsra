@@ -125,3 +125,35 @@ export function groupRooms(checked) {
   })
   return [...map.values()]
 }
+
+/**
+ * The rooms the first set-up will make, per room type: [[{ floor, names }]]. Numbers carry on from one type to the next,
+ * so two types on the same floor never both start at 101. The server (plan_setup_rooms) does the same and decides.
+ */
+export function planSetupRooms(types, floors = []) {
+  const onLevel = {}
+  const running = {}
+  return types.map((t) => {
+    const prefix = String(t.prefix || '').trim()
+    const key = prefix.toLowerCase()
+    const groups = []
+    if (t.numbering === 'floor') {
+      const nf = Math.max(0, Math.min(Number(t.floors) || 0, 99))
+      const per = Math.max(0, Math.min(Number(t.per_floor) || 0, 99))
+      const first = Math.max(0, Math.min(Number(t.first_floor) || 0, Math.max(0, floors.length - 1)))
+      for (let i = first; per && i < first + nf; i += 1) {
+        const done = onLevel[`${key}|${i}`] || 0
+        onLevel[`${key}|${i}`] = done + per
+        groups.push({ floor: floors[i] || '', names: Array.from({ length: per }, (_, n) => `${prefix}${(i + 1) * 100 + done + n + 1}`) })
+      }
+    } else {
+      const count = Math.max(0, Math.min(Number(t.count) || 0, 500))
+      if (count) {
+        const start = Math.max(Number(t.start ?? 1) || 0, (running[key] ?? -1) + 1)
+        running[key] = start + count - 1
+        groups.push({ floor: floors.includes(t.floor) ? t.floor : '', names: Array.from({ length: count }, (_, n) => `${prefix}${start + n}`) })
+      }
+    }
+    return groups
+  })
+}
