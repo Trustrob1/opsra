@@ -29,7 +29,6 @@ const fmtAmt = (v) => { const [w, f] = String(v ?? '').split('.'); const n = w.r
 const hintStyle = { gridColumn: '1 / -1', margin: 0, fontSize: 13.5, color: ds.gray }
 
 const AHEAD = ['confirmed', 'held', 'checked_in']
-const BIG_KOBO = 100_000_000          // ₦1,000,000: ask "is that right?" before saving
 const small = { ...btnG, minHeight: 28, padding: '0 8px', fontSize: 12 }
 const OWES = '#9B1C1C'          // money owed is always red
 const TONE = { held: ['#FFF7E0', '#7A5300'], owing: ['#FBE4E4', '#9B1C1C'], left: ['#fff', ds.dark], paid: ['#DDF3E6', '#136B3A'] }
@@ -112,8 +111,7 @@ export default function ReservationBill({ reservation, version, request, phone, 
       <select id="bill-acct" style={{ ...inp, ...(field === 'payment_account_id' ? { borderColor: '#C53030' } : {}) }} value={acctId} onChange={(e) => setAcct(e.target.value)}>
         <option value="">Choose…</option>{options.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</select></div>)
 
-  const [sure, setSure] = useState(false)        // a very large amount, confirmed once
-  const close = () => { setMode(''); setTarget(null); setErr(''); setField(''); setNeedApproval(false); setSure(false) }
+  const close = () => { setMode(''); setTarget(null); setErr(''); setField(''); setNeedApproval(false) }
 
   const run = async (fn) => {
     setBusy(true); setErr(''); setField(''); setNeedApproval(false)
@@ -133,7 +131,7 @@ export default function ReservationBill({ reservation, version, request, phone, 
     } catch (e) { setErr(hospError(e)) } finally { setBusy(false) }
   }
 
-  const open_ = (m, amount = '') => { onOpenForm(); setMode(m); setErr(''); setField(''); setSure(false); setForm((x) => ({ ...x, amount, reason: '' })) }
+  const open_ = (m, amount = '') => { onOpenForm(); setMode(m); setErr(''); setField(''); setForm((x) => ({ ...x, amount, reason: '' })) }
   const openPay = () => open_('pay', f && f.balance_kobo > 0 ? String(toNaira(f.deposit_outstanding_kobo || f.balance_kobo)) : '')
   const openRefund = (kobo) => { const k = typeof kobo === 'number' ? kobo : f?.held_kobo; open_('refund', k > 0 ? String(toNaira(k)) : '') }
   // the booking panel can ask for a form: "Take payment" or "Return the money" on a stopped check-out
@@ -166,8 +164,7 @@ export default function ReservationBill({ reservation, version, request, phone, 
   const voidWhy = form.reason.trim().length < 3 ? 'Say why, at least 3 letters.' : ''
 
   const savePay = () => {
-    if (amountKobo >= BIG_KOBO && !sure) { setSure(true); return }
-    run(async () => { const out = await takePayment(reservationId, { amount_kobo: amountKobo, method: form.method, reference: form.reference.trim() || null, payment_account_id: acctId || null, advance: mode === 'advance' }); setJustPaid(out.receipt); setOpenRcpt(''); setSure(false); return out })
+    run(async () => { const out = await takePayment(reservationId, { amount_kobo: amountKobo, method: form.method, reference: form.reference.trim() || null, payment_account_id: acctId || null, advance: mode === 'advance' }); setJustPaid(out.receipt); setOpenRcpt(''); return out })
   }
 
   // ---- the money buttons: the header (or the bottom bar on a phone), the statement and the More menu share them out
@@ -214,16 +211,15 @@ export default function ReservationBill({ reservation, version, request, phone, 
       {err && <div style={{ ...errBox, marginBottom: 0 }} role="alert">{err}</div>}
       {(mode === 'pay' || mode === 'advance') && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, alignItems: 'end' }}>
-          <div><label style={lab} htmlFor="pay-a">Amount (₦)</label><input id="pay-a" style={{ ...inp, ...(field === 'amount' ? { borderColor: '#C53030' } : {}) }} inputMode="decimal" value={fmtAmt(form.amount)} onChange={(e) => { setSure(false); set('amount', cleanAmt(e.target.value)) }} /></div>
+          <div><label style={lab} htmlFor="pay-a">Amount (₦)</label><input id="pay-a" style={{ ...inp, ...(field === 'amount' ? { borderColor: '#C53030' } : {}) }} inputMode="decimal" value={fmtAmt(form.amount)} onChange={(e) => { set('amount', cleanAmt(e.target.value)) }} /></div>
           <div><label style={lab} htmlFor="pay-m">How they paid</label><select id="pay-m" style={inp} value={form.method} onChange={(e) => set('method', e.target.value)}>{METHODS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
           {acctPicker}
           <div><label style={lab} htmlFor="pay-r">Reference (optional)</label><input id="pay-r" style={inp} maxLength={200} value={form.reference} onChange={(e) => set('reference', e.target.value)} /></div>
           <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" style={disabled(btnP, busy || !!payWhy)} disabled={busy || !!payWhy} onClick={savePay}><Ic n="save" />{sure ? `Yes, save ${money(amountKobo)}` : mode === 'advance' ? 'Save advance' : 'Save payment'}</button>
+            <button type="button" style={disabled(btnP, busy || !!payWhy)} disabled={busy || !!payWhy} onClick={savePay}><Ic n="save" />{mode === 'advance' ? 'Save advance' : 'Save payment'}</button>
             <button type="button" style={btnG} onClick={close}><Ic n="back" />Back</button>
           </div>
           {payWhy && <p role="status" style={hintStyle}>{payWhy}</p>}
-          {sure && !payWhy && <p role="alert" style={{ ...hintStyle, color: '#9B1C1C', fontWeight: 600 }}>{money(amountKobo)} is a large amount. Check the zeros, then press the button again.</p>}
           {mode === 'advance' && <p style={hintStyle}>Money paid ahead. What the guest spends comes off it, and what is not used goes back to them.</p>}
         </div>)}
 
