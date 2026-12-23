@@ -27,6 +27,7 @@ from app.services import hospitality_service as hosp
 from app.services import hospitality_stock_report_service as hsr
 from app.services import hospitality_topup_panel_service as topanel
 from app.services import reservation_service as rs
+from app.services import short_stay_service as short_stays
 
 logger = logging.getLogger(__name__)
 MAX_DAYS = 92
@@ -72,10 +73,7 @@ def _rooms(db, org_id: str, pid: str, start: date, end: date) -> dict:
     available = max(0, len(units) * days - blocked)
     res = rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", pid).in_("status", ["checked_in", "checked_out"])
                    .lt("check_in", (end + timedelta(days=1)).isoformat()).gt("check_out", start.isoformat()).execute())
-    short = [r for r in rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", pid)
-                                 .in_("status", ["checked_in", "checked_out"]).gte("check_in", start.isoformat())
-                                 .lt("check_in", (end + timedelta(days=1)).isoformat()).execute())
-             if r.get("kind") == "hours"]        # SHORT-STAY-1: counted apart, on the day they started
+    short = short_stays.earned(db, org_id, pid, start, end)        # SHORT-STAY-1: not room nights, counted on the day they started
     by_day = {(start + timedelta(days=i)).isoformat(): [0, 0] for i in range(days)}
     by_source: dict = {}
     for r in res:
@@ -88,9 +86,14 @@ def _rooms(db, org_id: str, pid: str, start: date, end: date) -> dict:
                 s[0] += 1
                 s[1] += _int(n.get("rate_kobo"))
     sold = sum(v[0] for v in by_day.values())
-    revenue = sum(v[1] for v in by_day.values())
+    revenue = sum(v[1] for v in by_day.values())         # nights only: the daily rate and RevPAR are about room nights
+    for r, kobo in short:                                 # SHORT-STAY-REV-1: their money shows by day and by channel
+        d = str(r.get("check_in"))[:10]
+        if d in by_day:
+            by_day[d][1] += kobo
+            by_source.setdefault(r.get("source") or "staff", [0, 0])[1] += kobo
     return {"units": len(units), "available_nights": available, "sold_nights": sold, "revenue_kobo": revenue,
-            "short_stays": len(short), "short_stay_revenue_kobo": sum(_int(r.get("total_kobo")) for r in short),
+            "short_stays": len(short), "short_stay_revenue_kobo": sum(kobo for _r, kobo in short),
             "occupancy_pct": round(100 * sold / available, 1) if available else 0,
             "adr_kobo": round(revenue / sold) if sold else 0, "revpar_kobo": round(revenue / available) if available else 0,
             "by_day": [{"date": d, "sold": v[0], "revenue_kobo": v[1]} for d, v in by_day.items()],
@@ -167,6 +170,8 @@ def report(db, org_id: str, property_id: Any, start: Optional[date] = None, end:
     rooms = _rooms(db, org_id, pid, start, end)
     sales = _sales(db, org_id, pid, start, end)
     rows = [("rooms", "Rooms and shortlets", rooms["revenue_kobo"])] + [(k, v, sales["by_outlet"][k]) for k, v in OUTLET.items()] + [("minibar", "Mini-bar", sales["minibar_kobo"])]
+    if rooms["short_stay_revenue_kobo"]:                  # SHORT-STAY-REV-1
+        rows.insert(1, ("short_stays", "Short stays", rooms["short_stay_revenue_kobo"]))
     total = sum(r[2] for r in rows)
     stock = _safe("stock value", lambda: hsr.stock_value(db, org_id, pid, True), {"total": 0, "missing_cost": 0, "places": []})
     return {"property": {"id": pid, "name": prop.get("name")}, "start": start.isoformat(), "end": end.isoformat(), "days": (end - start).days + 1,
@@ -188,7 +193,7 @@ def hotel_html(data: dict, settings: dict) -> str:
     r, rev = data["rooms"], data["revenue"]
     e, nd = biz._e, biz.pdf._nice_date
     body = biz._tiles([("Occupancy", f'{r["occupancy_pct"]}%'), ("Average daily rate", _k(r["adr_kobo"])), ("RevPAR", _k(r["revpar_kobo"])), ("Total revenue", _k(rev["total_kobo"]))])
-    body += f'<p class="none">{r["sold_nights"]} of {r["available_nights"]} room nights sold ({r["units"]} rooms, {data["days"]} days). Room revenue counts guests who checked in.</p>'
+    body += f'<p class="none">{r["sold_nights"]} of {r["available_nights"]} room nights sold ({r["units"]} rooms, {data["days"]} days). Room revenue counts guests who checked in. {r["short_stays"]} short stay{"" if r["short_stays"] == 1 else "s"} earned {_k(r["short_stay_revenue_kobo"])}; they are in revenue but not in room nights or the daily rate.</p>'
     body += "<h2>Revenue by department</h2>" + biz._table(["Department", "Amount", "Share"], [[e(d["label"]), _k(d["amount_kobo"]), f'{d["pct"]}%'] for d in rev["departments"]], (1, 2))
     body += "<h2>Sales by menu section</h2>" + biz._table(["Place", "Section", "Sold", "Amount"], [[e(s["outlet"]), e(s["section"]), s["quantity"], _k(s["amount_kobo"])] for s in rev["sections"]], (2, 3))
     body += "<h2>Top dishes and drinks</h2>" + biz._table(["Item", "Place", "Sold", "Amount"], [[e(d["name"]), e(d["outlet"]), d["quantity"], _k(d["amount_kobo"])] for d in data["top_dishes"]], (2, 3))
@@ -217,7 +222,7 @@ def hotel_pdf(data: dict, settings: dict) -> tuple:
 def summary_lines(data: dict) -> list:
     r, rev = data["rooms"], data["revenue"]
     out = [f'{data["property"]["name"]}: occupancy {r["occupancy_pct"]}%, average daily rate {_k(r["adr_kobo"])}, RevPAR {_k(r["revpar_kobo"])}',
-            f'Total revenue {_k(rev["total_kobo"])} (rooms {_k(rev["departments"][0]["amount_kobo"])})',
+            f'Total revenue {_k(rev["total_kobo"])} (room nights {_k(rev["departments"][0]["amount_kobo"])}, short stays {_k(r.get("short_stay_revenue_kobo"))})',
             f'Stock worth {biz._m(data["stock"]["value"])} at cost; wasted in the period {biz._m(data["wastage"]["total"])}']
     sp = data.get("spending")
     if sp and sp["in_kobo"]:

@@ -119,7 +119,7 @@ export default function HotelReport({ property }) {
   const open = (source) => goHosp('hosp-res', { tab: 'bookings', show: 'stayed', source, from: start, to: end })
   const days = d ? Math.max(1, d.days || d.rooms.by_day.length) : 1
   const vs = `against the ${days} day${days === 1 ? '' : 's'} before`
-  const sold = d ? d.revenue.departments.filter((x) => x.amount_kobo > 0) : []
+  const sold = d ? d.revenue.departments.filter((x) => x.amount_kobo > 0) : []   // short stays come as their own line
   const sp = d ? d.spending : null   // GUEST-BAL-1: only tells the reader where the figures are now
   const unsold = d ? d.revenue.departments.filter((x) => !x.amount_kobo).map((x) => x.label.toLowerCase()) : []
   const cols = (n) => ({ display: 'grid', gap: 12, gridTemplateColumns: isMobile ? '1fr' : n })
@@ -188,7 +188,7 @@ export default function HotelReport({ property }) {
             </div>
           </div>
           {sp && <div style={{ color: ds.gray, fontSize: 13.5 }}>Guest balances are in <button type="button" style={{ ...linkBtn, marginTop: 0, minHeight: 0, display: 'inline' }} onClick={() => goHosp('accounts', { tab: 'reports', kind: 'guest-balances' })}>Accounts › Reports</button>.</div>}
-          <div style={{ color: ds.gray, fontSize: 12.5 }}>Room revenue counts guests who checked in. Restaurant and bar figures are before VAT and service charge.</div>
+          <div style={{ color: ds.gray, fontSize: 12.5 }}>Room revenue counts guests who checked in. Short stays are in revenue on the day they start, but not in room nights or the daily rate. Restaurant and bar figures are before VAT and service charge.</div>
         </>)}
     </div>
   )

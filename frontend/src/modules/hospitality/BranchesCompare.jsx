@@ -12,13 +12,13 @@ import { totalOf } from './compareLogic'
 const money = (k) => nairaShort(toNaira(k))
 const ROWS = [
   ['Total revenue', (r) => money(r.revenue)],
-  ['Rooms revenue', (r) => money(r.roomRevenue)],
-  ['Food, drinks and mini-bar', (r) => money(r.revenue - r.roomRevenue)],
+  ['Room nights revenue', (r) => money(r.roomRevenue)],
+  ['Short stay revenue', (r) => money(r.shortRevenue)],
+  ['Food, drinks and mini-bar', (r) => money(r.revenue - r.roomRevenue - r.shortRevenue)],
   ['Occupancy', (r) => `${r.available ? Math.round(1000 * r.sold / r.available) / 10 : 0}%`],
   ['Room nights sold', (r) => `${r.sold} of ${r.available}`],
   ['Average daily rate', (r) => money(r.sold ? Math.round(r.roomRevenue / r.sold) : 0)],
   ['Short stays', (r) => r.shortStays],
-  ['Short stay charges (not in revenue)', (r) => money(r.shortRevenue)],
 ]
 
 export default function BranchesCompare({ branches }) {

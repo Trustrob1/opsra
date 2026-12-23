@@ -425,6 +425,21 @@ def create(db, org_id: str, user_id: Optional[str], property_id: Any, body: dict
     return created
 
 
+def earned(db, org_id: str, property_id: Any, start: Any, end: Any) -> list:
+    """SHORT-STAY-REV-1: (stay, kobo earned) for each short stay that started from `start` to `end` and was checked in.
+    The charge (with added hours and time over) less any discount, the same figure Accounts reports."""
+    stays = [r for r in rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", str(property_id)).eq("kind", "hours")
+                                 .in_("status", ["checked_in", "checked_out"]).gte("check_in", start.isoformat())
+                                 .lt("check_in", (end + timedelta(days=1)).isoformat()).execute()) if r.get("kind") == "hours"]
+    off: dict = {}
+    if stays:
+        for e in rs._rows(db.table("folio_entries").select("*").eq("org_id", org_id).eq("kind", "discount")
+                          .in_("reservation_id", [str(r["id"]) for r in stays]).execute()):
+            if not e.get("voided_at"):
+                off[str(e.get("reservation_id"))] = off.get(str(e.get("reservation_id")), 0) + int(e.get("amount_kobo") or 0)
+    return [(r, max(0, int(r.get("total_kobo") or 0) - off.get(str(r["id"]), 0))) for r in stays]
+
+
 # ---------------------------------------------------------------- changes
 def _charged_to(r: dict) -> datetime:
     end = rules.moment(r["end_at"])

@@ -3,7 +3,7 @@ backend/app/services/hospitality_dashboard_service.py
 HOSP-7b - the hotel dashboard: today's arrivals and departures, occupancy, rooms right now, revenue by department, stock alerts and the
 "Needs a decision" list. Read-only. Money fields are left out unless with_money is true (managers only).
 
-Revenue today = room nights charged for tonight + settled restaurant/bar/room-service lines (before VAT and service charge, grouped by the
+Revenue today = room nights charged for tonight + short stays started today + settled restaurant/bar/room-service lines (before VAT and service charge, grouped by the
 outlet of each line) + mini-bar items billed today. Days are Lagos days.
 """
 from __future__ import annotations
@@ -18,6 +18,7 @@ from app.services import hospitality_recon_service as recon
 from app.services import hospitality_service as hosp
 from app.services import hospitality_stock_service as hs
 from app.services import reservation_service as rs
+from app.services import short_stay_service as short_stays
 
 logger = logging.getLogger(__name__)
 OUTLET = {"restaurant": "Restaurant", "bar": "Bar", "room_service": "Room service"}
@@ -118,6 +119,9 @@ def _revenue(db, org_id: str, pid: str, day: date, tonight: list) -> dict:
                                                           .gt("checked_at", (start - timedelta(seconds=1)).isoformat()).lt("checked_at", end.isoformat()).execute())
                if recon._lagos_day(c.get("checked_at")) == day)
     rows = [{"key": "rooms", "label": "Rooms and shortlets", "amount_kobo": rooms}] + [{"key": k, "label": v, "amount_kobo": by[k]} for k, v in OUTLET.items()] + [{"key": "minibar", "label": "Mini-bar", "amount_kobo": mini}]
+    hourly = sum(kobo for _r, kobo in short_stays.earned(db, org_id, pid, day, day))      # SHORT-STAY-REV-1
+    if hourly:
+        rows.insert(1, {"key": "short_stays", "label": "Short stays", "amount_kobo": hourly})
     total = sum(r["amount_kobo"] for r in rows)
     for r in rows:
         r["pct"] = round(100 * r["amount_kobo"] / total) if total else 0
