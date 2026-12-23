@@ -27,8 +27,8 @@ export function pageList(page, last) {
 /** Stock list: filter by chip and search, then sort. */
 export function stockShown(items, chip, q, sort) {
   const needle = q.trim().toLowerCase()
-  const rows = items.filter((i) => i.kind !== 'consumable'
-    && (chip === 'all' || (chip === 'low' ? i.low : i.kind === chip))
+  const rows = items.filter((i) => (chip === 'consumable' ? i.kind === 'consumable'          // STOCK-IMPORT-1: the room supplies filter
+    : i.kind !== 'consumable' && (chip === 'all' || (chip === 'low' ? i.low : i.kind === chip)))
     && (!needle || String(i.label || '').toLowerCase().includes(needle)))
   const name = (a, b) => String(a.label || '').localeCompare(String(b.label || ''), undefined, { sensitivity: 'base' })
   const by = {

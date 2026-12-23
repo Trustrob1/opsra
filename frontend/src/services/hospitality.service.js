@@ -116,6 +116,14 @@ export const receiveStockItem  = (id, body) => api.post(`${P(id)}/stock-items/re
 export const updateStockItem   = (pid, body) => api.patch(`/api/v1/hospitality/stock-items/${pid}`, body).then(d)
 export const archiveStockItem  = (pid) => api.post(`/api/v1/hospitality/stock-items/${pid}/archive`).then(d)
 export const restoreStockItem  = (pid) => api.post(`/api/v1/hospitality/stock-items/${pid}/restore`).then(d)
+// STOCK-IMPORT-1: spreadsheet import and low-stock levels by group
+export const getStockTemplate  = (id, format = 'xlsx') => api.get(`${P(id)}/stock-import/template`, { params: { format }, responseType: 'blob' }).then((r) => r.data)
+export const readStockFile     = (id, file) => { const form = new FormData(); form.append('file', file); return api.post(`${P(id)}/stock-import/read`, form).then(d) }
+export const checkStockRows    = (id, rows, updateLevels = false) => api.post(`${P(id)}/stock-import/check`, { rows, update_levels: !!updateLevels }).then(d)
+export const commitStockRows   = (id, rows, updateLevels = false, fileName = '') => api.post(`${P(id)}/stock-import/commit`, { rows, update_levels: !!updateLevels, file_name: fileName }).then(d)
+export const getStockLevels    = (id) => api.get(`${P(id)}/stock-levels`).then(d)
+export const setStockLevel     = (id, body) => api.put(`${P(id)}/stock-levels`, body).then(d)
+export const setItemsLowLevel  = (body) => api.post('/api/v1/hospitality/stock-items/low-level', body).then(d)
 // KITCHEN-1: prepared bases and cooked batches
 export const getPrepared       = (id) => api.get(`${P(id)}/kitchen/prep`).then(d)
 export const createPrepared    = (id, body) => api.post(`${P(id)}/kitchen/prep`, body).then(d)

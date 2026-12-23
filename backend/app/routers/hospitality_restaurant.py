@@ -22,7 +22,7 @@ from datetime import date
 from typing import List, Literal, Optional, Union
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.database import get_supabase
@@ -34,6 +34,8 @@ from app.services import hospitality_media_service as media
 from app.services import hospitality_service as hosp
 from app.services import hospitality_batch_service as hb
 from app.services import hospitality_stock_service as hs
+from app.services import hospitality_stock_import_service as himp           # STOCK-IMPORT-1
+from app.services import hospitality_stock_levels_service as hlv           # STOCK-IMPORT-1
 from app.services import hospitality_recon_service as recon
 from app.services import hospitality_stock_report_service as hsr
 from app.services import inventory_service as stock
@@ -62,6 +64,7 @@ class ItemNewIn(_Strict):
     pack_name: Optional[str] = Field(None, max_length=20)
     pack_size: Optional[int] = Field(None, ge=0, le=1_000_000)
     track_expiry: Optional[bool] = None
+    category: Optional[str] = Field(None, max_length=40)       # STOCK-IMPORT-1
 
 
 class ItemEditIn(_Strict):
@@ -73,6 +76,7 @@ class ItemEditIn(_Strict):
     unit: Optional[Literal["pcs", "g", "ml"]] = None
     low_at: Optional[Num] = None                # warn at or below this; "" turns it off
     low_unit: Optional[Literal["pcs", "g", "kg", "ml", "l"]] = None
+    category: Optional[str] = Field(None, max_length=40)       # STOCK-IMPORT-1: blank = the built-in category for its type
 
 
 class ItemReceiveIn(_Strict):
@@ -224,6 +228,105 @@ def stock_item_restore(product_id: UUID, db=Depends(get_supabase), org=Depends(g
         return _deny()
     try:
         return ok(data=hs.restore_item(db, _org_id(org), _user_id(org), product_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+# ── STOCK-IMPORT-1: spreadsheet import and low-stock levels by group ─────────────────────────
+
+class ImportRowsIn(_Strict):
+    rows: List[dict] = Field(..., min_length=1, max_length=500)
+    update_levels: Optional[bool] = None                 # existing items: also take the low-stock level and category from the file
+    file_name: Optional[str] = Field(None, max_length=200)
+
+
+class LevelIn(_Strict):
+    scope: Literal["kind", "category"]
+    key: str = Field(..., max_length=60)
+    unit: Literal["pcs", "g", "ml"]
+    level: Optional[Num] = None                          # blank or 0 = no level
+    level_unit: Optional[Literal["pcs", "g", "kg", "ml", "l"]] = None
+
+
+class BulkLowIn(_Strict):
+    product_ids: List[UUID] = Field(..., min_length=1, max_length=300)
+    level: Optional[Num] = None                          # blank = back to the group's number
+    level_unit: Optional[Literal["pcs", "g", "kg", "ml", "l"]] = None
+
+
+@router.get("/hospitality/properties/{property_id}/stock-import/template")
+def stock_import_template(property_id: UUID, format: Literal["xlsx", "csv"] = Query("xlsx"), db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_stock(org):
+        return _deny()
+    try:
+        if format == "csv":
+            return Response(content=himp.template_csv(), media_type="text/csv; charset=utf-8",
+                            headers={"Content-Disposition": 'attachment; filename="opsra-stock-template.csv"', "Cache-Control": "no-store"})
+        data = himp.template_xlsx(himp.place_names(db, _org_id(org), property_id))
+        return Response(content=data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": 'attachment; filename="opsra-stock-template.xlsx"', "Cache-Control": "no-store"})
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/properties/{property_id}/stock-import/read")
+async def stock_import_read(property_id: UUID, file: UploadFile = File(...), org=Depends(get_current_org)):
+    if not can_stock(org):
+        return _deny()
+    try:
+        data = await file.read()
+        rows = himp.read_file(data, file.filename or "")
+        return ok(data={"rows": rows, "file_name": (file.filename or "")[:200]})
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/properties/{property_id}/stock-import/check")
+def stock_import_check(property_id: UUID, body: ImportRowsIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_stock(org):
+        return _deny()
+    try:
+        return ok(data=himp.check(db, _org_id(org), property_id, body.rows, {"update_levels": bool(body.update_levels)}))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/properties/{property_id}/stock-import/commit")
+def stock_import_commit(property_id: UUID, body: ImportRowsIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_stock(org):
+        return _deny()
+    try:
+        return ok(data=himp.commit(db, _org_id(org), _user_id(org), property_id, body.rows, {"update_levels": bool(body.update_levels)}, body.file_name or ""))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.get("/hospitality/properties/{property_id}/stock-levels")
+def stock_levels(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_stock(org):
+        return _deny()
+    try:
+        return ok(data=hlv.panel(db, _org_id(org), property_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.put("/hospitality/properties/{property_id}/stock-levels")
+def stock_levels_set(property_id: UUID, body: LevelIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_stock(org):
+        return _deny()
+    try:
+        return ok(data=hlv.set_level(db, _org_id(org), _dump(body)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/stock-items/low-level")
+def stock_items_low_level(body: BulkLowIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_stock(org):
+        return _deny()
+    try:
+        return ok(data=hlv.set_items_low(db, _org_id(org), _user_id(org), _dump(body)))
     except hosp.HospError as e:
         return _fail(e)
 

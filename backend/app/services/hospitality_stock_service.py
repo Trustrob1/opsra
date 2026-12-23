@@ -213,6 +213,16 @@ def list_items(db, org_id: str, property_id: Any, kind: Optional[str] = None, ar
     out, maps = [], {}
     info = {str(i["product_id"]): i for i in _stock_rows(db, org_id, "product_id, variant, cost_price, reorder_level", [r["id"] for r in rows]) if not i.get("variant")}
     held = _held_all(db, org_id, [r["id"] for r in rows]) if with_cost else {}
+    from app.services import hospitality_stock_levels_service as gl          # STOCK-IMPORT-1: low-stock levels by group
+    levels = gl.load(db, org_id)
+    links, cat_names, sys_cats = {}, {}, set()
+    if levels or with_cost:
+        from app.services import product_category_service as pcats
+        links, cat_names = pcats.product_links(db, org_id), pcats.lookup(db, org_id)
+        try:
+            sys_cats = {r["id"] for r in pcats._all(db, org_id) if r.get("system_key")}
+        except Exception:
+            sys_cats = set()
     soon: dict = {}
     try:
         from app.services import hospitality_batch_service as hb
@@ -238,8 +248,20 @@ def list_items(db, org_id: str, property_id: Any, kind: Optional[str] = None, ar
                     "place_set": loc is not None, "archived": archived})
         extra = info.get(str(r["id"])) or {}
         low_at = extra.get("reorder_level")
-        out[-1]["low_at"] = low_at
-        out[-1]["low"] = avail is not None and (avail <= 0 or (low_at is not None and avail <= int(low_at)))
+        out[-1]["low_at"] = low_at                       # the item's own number (blank = it follows its group)
+        g_lv, g_src, g_key = gl.pick(levels, m["kind"], m["unit"], *(links.get(r["id"]) or (None, None)))        # the group's number, if any
+        eff, src = (int(low_at), "item") if low_at is not None else (g_lv, g_src)
+        out[-1]["low_eff"] = eff                         # the number that decides "Low": the item's own, else its group's
+        out[-1]["low_from"] = src
+        out[-1]["group_level"] = g_lv
+        out[-1]["low_group"] = None if g_src is None else (gl.KIND_NAME[g_key] if g_src == "kind" else (cat_names.get(g_key) or {}).get("name"))
+        out[-1]["low_eff_label"] = None if eff is None else label_qty(eff, m["unit"])
+        c_id, s_id = links.get(r["id"]) or (None, None)
+        mine_cat = s_id or c_id
+        shown_cat = None if (not mine_cat or mine_cat in sys_cats) else mine_cat          # the built-in category is just the type
+        out[-1]["category_id"] = shown_cat
+        out[-1]["category"] = (cat_names.get(shown_cat) or {}).get("name") if shown_cat else None
+        out[-1]["low"] = avail is not None and (avail <= 0 or (eff is not None and avail <= int(eff)))
         if with_cost:
             out[-1]["held_all"] = held.get(str(r["id"]), 0)         # every place: what the average cost is worked over
             cost = None if extra.get("cost_price") in (None, "") else float(extra["cost_price"])
@@ -247,6 +269,50 @@ def list_items(db, org_id: str, property_id: Any, kind: Optional[str] = None, ar
             out[-1]["value"] = None if cost is None or avail is None else round(cost * avail, 2)
     out.sort(key=lambda r: (r["kind"], str(r["label"] or "").lower()))
     return out
+
+
+def category_id_for(db, org_id: str, kind: str, name: Any = None, made: Optional[dict] = None) -> Optional[str]:
+    """The category an item goes in: the hotel's own category by that name (made if new, never offered for sale), else the built-in one for its type.
+    `made` is an optional {lowercased name: id} cache so an import makes each new category once."""
+    from app.services import product_category_service as pcats
+    label = " ".join(str(name or "").split())
+    if not label:
+        return pcats.ensure_system(db, org_id, kind)
+    if len(label) > pcats.MAX_NAME:
+        raise hosp._bad(f"Keep the category name to {pcats.MAX_NAME} characters or fewer.", "category")
+    key = label.lower()
+    if made is not None and key in made:
+        return made[key]
+    try:
+        hit = next((r for r in pcats._all(db, org_id) if not r.get("parent_id") and str(r["name"]).lower() == key), None)
+        if not hit:
+            hit = rs._rows(db.table("product_categories").insert({"org_id": org_id, "name": label, "parent_id": None, "position": 99,
+                                                                  "not_for_sale": True}).execute())[0]
+    except Exception:
+        logger.warning("category could not be made", exc_info=True)
+        return pcats.ensure_system(db, org_id, kind)
+    if made is not None:
+        made[key] = hit["id"]
+    return hit["id"]
+
+
+def make_product(db, org_id: str, name: str, kind: str, base: str, packf: dict, category_id: Optional[str] = None) -> dict:
+    """The products row of a new hotel stock item (no stock yet)."""
+    from app.services import catalog_service as cat
+    now = rs._now()
+    row = {"org_id": org_id, "title": name, "slug": cat._generate_unique_slug(db, org_id, name), "catalog_visible": False,
+           "available": False, "price": None, "tags": {}, "custom_fields": {"internal_supply": True, "item_kind": kind, "unit": base, **{k: v for k, v in packf.items() if v is not None}},
+           "catalog_images": [], "extra_catalog_images": [], "variants": [], "catalog_views": 0, "is_active": True,
+           "status": "active", "created_at": now, "updated_at": now}
+    if category_id:
+        row["category_id"] = category_id
+    try:
+        return rs._rows(db.table("products").insert(row).execute())[0]
+    except Exception:
+        if "category_id" not in row:
+            raise
+        row.pop("category_id")          # the categories columns are not there yet: the item still works
+        return rs._rows(db.table("products").insert(row).execute())[0]
 
 
 def create_item(db, org_id: str, user_id: Optional[str], property_id: Any, body: dict) -> dict:
@@ -264,23 +330,7 @@ def create_item(db, org_id: str, user_id: Optional[str], property_id: Any, body:
     start = to_base(start_raw, body.get("quantity_unit") or base, base) if start_raw not in (None, "", 0, "0") else 0
     cost = cost_per_base(body.get("unit_cost"), body.get("cost_unit") or body.get("quantity_unit") or base, base)
     _stock_call(stock._require_on, db, org_id)
-    from app.services import catalog_service as cat
-    now = rs._now()
-    row = {"org_id": org_id, "title": name, "slug": cat._generate_unique_slug(db, org_id, name), "catalog_visible": False,
-           "available": False, "price": None, "tags": {}, "custom_fields": {"internal_supply": True, "item_kind": kind, "unit": base, **{k: v for k, v in pack_fields(body).items() if v is not None}},
-           "catalog_images": [], "extra_catalog_images": [], "variants": [], "catalog_views": 0, "is_active": True,
-           "status": "active", "created_at": now, "updated_at": now}
-    from app.services import product_category_service as pcats
-    cat_id = pcats.ensure_system(db, org_id, kind)
-    if cat_id:
-        row["category_id"] = cat_id
-    try:
-        made = rs._rows(db.table("products").insert(row).execute())[0]
-    except Exception:
-        if "category_id" not in row:
-            raise
-        row.pop("category_id")          # the categories columns are not there yet: the item still works
-        made = rs._rows(db.table("products").insert(row).execute())[0]
+    made = make_product(db, org_id, name, kind, base, pack_fields(body), category_id=category_id_for(db, org_id, kind, body.get("category")))
     if start:
         _stock_call(stock.receive, db, org_id, user_id, {"location_id": loc, "note": f"Starting stock: {name}",
                     "lines": [{"product_id": made["id"], "variant": "", "quantity": start, **({"unit_cost": str(cost)} if cost is not None else {})}]})
@@ -430,6 +480,10 @@ def update_item(db, org_id: str, user_id: Optional[str], product_id: Any, body: 
             else:
                 patch_cf[k] = v
         patch["custom_fields"] = patch_cf
+    if "category" in body:                # STOCK-IMPORT-1: the item's category (blank = the built-in one for its type)
+        cid = category_id_for(db, org_id, new_kind, body.get("category"))
+        if cid:
+            patch["category_id"], patch["subcategory_id"] = cid, None
     low_changed = False
     if "low_at" in body:                  # POS-2: warn when the stock is at or below this; blank turns the warning off
         raw = body.get("low_at")
