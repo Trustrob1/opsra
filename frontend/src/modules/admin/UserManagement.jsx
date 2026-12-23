@@ -10,6 +10,8 @@
  *   - Force Logout per active user (inline confirm step)
  *   - Deactivate / Reactivate toggle per row
  */
+import { getStaffBranches } from '../../services/hospitality.service'   // BRANCHES-3a
+import StaffBranchesModal, { BranchChips } from './StaffBranches'
 import Loading from '../../components/Loading'
 import { useState, useEffect, useCallback } from 'react'
 import { ds } from '../../utils/ds'
@@ -81,6 +83,14 @@ export default function UserManagement() {
   const [confirmLogout, setConfirmLogout]     = useState(null)  // user id
   const [resetPasswordUser, setResetPasswordUser] = useState(null)  // user object
   const [updateEmailUser, setUpdateEmailUser]     = useState(null)  // user object
+  const [branches, setBranches]       = useState(null)   // BRANCHES-3a: { properties, users, me }; hotels with two or more branches only
+  const [branchUser, setBranchUser]   = useState(null)
+  const loadBranches = useCallback(() => {
+    let hotel = false
+    try { hotel = localStorage.getItem('opsra_vertical') === 'hospitality' } catch { /* private window */ }
+    if (hotel) getStaffBranches().then((b) => setBranches(b?.properties?.length > 1 ? b : null)).catch(() => setBranches(null))     // refused to limited managers
+  }, [])
+  useEffect(() => { loadBranches() }, [loadBranches])
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -154,7 +164,7 @@ export default function UserManagement() {
         <table style={{ width: '100%', borderCollapse: 'collapse' }}>
           <thead>
             <tr style={{ background: '#F5F9FA' }}>
-              {['Name', 'Role', 'Last Login', 'Status', 'Actions'].map(h => (
+              {['Name', 'Role', ...(branches ? ['Works at'] : []), 'Last Login', 'Status', 'Actions'].map(h => (
                 <th key={h} style={{ padding: '11px 16px', textAlign: 'left', fontSize: 11, fontWeight: 600, color: '#5B6270', textTransform: 'uppercase', letterSpacing: '0.8px' }}>
                   {h}
                 </th>
@@ -164,7 +174,7 @@ export default function UserManagement() {
           <tbody>
             {users.length === 0 ? (
               <tr>
-                <td colSpan={5} style={{ padding: 32, textAlign: 'center', color: '#5B6270', fontSize: 14 }}>
+                <td colSpan={6} style={{ padding: 32, textAlign: 'center', color: '#5B6270', fontSize: 14 }}>
                   No users found.
                 </td>
               </tr>
@@ -204,6 +214,13 @@ export default function UserManagement() {
                     <div style={{ fontSize: 11, color: '#5B6270', marginTop: 3 }}>{u.roles.template}</div>
                   )}
                 </td>
+
+                {branches && (
+                  <td style={{ padding: '13px 16px' }}>
+                    <BranchChips properties={branches.properties} ids={u.roles?.template === 'owner' ? [] : branches.users[u.id]} />
+                    {u.roles?.template !== 'owner' && u.id !== branches.me && (
+                      <div><button type="button" onClick={() => setBranchUser(u)} style={{ ...GHOST_BTN, marginTop: 6 }}>Change branches</button></div>)}
+                  </td>)}
 
                 {/* Last login */}
                 <td style={{ padding: '13px 16px', fontSize: 12, color: '#5B6270' }}>
@@ -300,6 +317,10 @@ export default function UserManagement() {
           onClose={() => setEditingUser(null)}
         />
       )}
+
+      {branchUser && branches && (
+        <StaffBranchesModal user={branchUser} properties={branches.properties} ids={branches.users[branchUser.id]}
+          onClose={() => setBranchUser(null)} onSaved={() => { setBranchUser(null); loadBranches() }} />)}
 
       {resetPasswordUser && (
         <ResetPasswordModal

@@ -286,7 +286,10 @@ def room_pin_requests(property_id: Optional[UUID] = None, db=Depends(get_supabas
     if not can_front_desk(org):
         return _deny()
     try:
-        return ok(data=roompin.list_requests(db, _org_id(org), property_id))
+        branches = org.get("branch_ids")                                 # BRANCHES-3a
+        if branches is None or property_id:
+            return ok(data=roompin.list_requests(db, _org_id(org), property_id))
+        return ok(data=[r for p in sorted(branches) for r in roompin.list_requests(db, _org_id(org), p)])
     except hosp.HospError as e:
         return _fail(e)
 

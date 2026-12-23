@@ -177,6 +177,16 @@ async def get_current_org(
             detail={"success": False, "data": None,
                     "error": {"code": "FORBIDDEN", "message": "This is not part of your job here.", "field": None}},
         )
+    # BRANCHES-3a: staff limited to some branches are refused anything belonging to another
+    if request is not None:
+        from app.services import branch_access
+        db_user = await branch_access.check(supabase, db_user, request)
+        if db_user is None:
+            raise HTTPException(
+                status_code=403,
+                detail={"success": False, "data": None,
+                        "error": {"code": "FORBIDDEN", "message": "This belongs to a branch you do not work at.", "field": None}},
+            )
     return db_user
 
 

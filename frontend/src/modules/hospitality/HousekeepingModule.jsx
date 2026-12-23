@@ -5,6 +5,7 @@
  * Cleaners start, tick and finish a room (on a phone: CleanerPhone.jsx); front desk marks rooms dirty; supervisors and managers approve, send back,
  * mark clean, take a room out of sale and resolve reports. The server decides; the buttons just follow it.
  */
+import { pickBranch, useBranch } from './branchStore'
 import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { readScreen, writeScreen } from '../../utils/screenCache'   // SCREEN-SPEED-1
@@ -310,14 +311,14 @@ export default function HousekeepingModule() {
   const [home] = useState(() => readScreen('hotel-home'))   // SCREEN-SPEED-1
   const [overview, setOverview] = useState(home?.overview ?? null)
   const [properties, setProperties] = useState(home?.properties ?? [])
-  const [propertyId, setPropertyId] = useState(home?.properties?.[0]?.id || '')
+  const propertyId = useBranch(properties)     // BRANCHES-3a: chosen in the header
   const [tab, setTab] = useState('rooms')
   const [setup, setSetup] = useState(false)       // UI-REDESIGN-3: the supply list is set up once, so it lives behind Setup
   const [setupTab, setSetupTab] = useState('')      // STAYOVER-2: Setup has Stay-over cleaning (managers) and Cleaning supplies
   const hkOpen = useHotelHas('hotel_housekeeping')   // PLAN-HOTEL-1
   const counts = usePending(propertyId, ['hk_requests', 'minibar_asks'])
   const [filter, setFilter] = useState('all')
-  const [board, setBoard] = useState(() => (home?.properties?.[0] ? readScreen(`hk-board:${home.properties[0].id}:${isoToday()}`) : null))
+  const [board, setBoard] = useState(() => (home?.properties?.length ? readScreen(`hk-board:${pickBranch(home.properties)}:${isoToday()}`) : null))
   const [staff, setStaff] = useState([])
   const [err, setErr] = useState('')
   const [slot, setSlot] = useState(null)         // HK-VIEW-2 / MB-UI-1: each tab puts its search and main button in the toolbar
@@ -326,7 +327,7 @@ export default function HousekeepingModule() {
   const [flash, setFlash] = useState('')
 
   useEffect(() => {
-    Promise.all([getOverview(), getProperties()]).then(([o, p]) => { setOverview(o); setProperties(p); setPropertyId((cur) => (p.some((x) => x.id === cur) ? cur : p[0]?.id || '')); if (p.length) writeScreen('hotel-home', { overview: o, properties: p }) }).catch((e) => setErr(hospError(e)))
+    Promise.all([getOverview(), getProperties()]).then(([o, p]) => { setOverview(o); setProperties(p); if (p.length) writeScreen('hotel-home', { overview: o, properties: p }) }).catch((e) => setErr(hospError(e)))
   }, [])
   const reload = useCallback(() => {
     if (!propertyId) return
@@ -389,9 +390,6 @@ export default function HousekeepingModule() {
         <h1 style={{ margin: 0, fontSize: 22, color: ds.dark }}>Housekeeping</h1>
         <span style={{ color: ds.gray, fontSize: 14 }}>{niceDay(isoToday())} · {property.name}</span>
         <span style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-          {properties.length > 1 && (
-            <select aria-label="Property" value={propertyId} onChange={(e) => { setPropertyId(e.target.value); setBoard(null) }} style={{ minHeight: 40, borderRadius: 10, border: `1.5px solid ${ds.border}`, padding: '0 12px', fontSize: 14 }}>
-              {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
           {perms.canSign && !setup && (
             <button type="button" aria-label="Setup" title="Setup" style={{ ...btnG, width: 40, height: 40, padding: 0, justifyContent: 'center' }} onClick={() => { setSetup(true); setErr('') }}><Settings size={18} aria-hidden="true" /></button>)}
         </span>

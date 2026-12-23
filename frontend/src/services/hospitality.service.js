@@ -21,6 +21,8 @@ export const toNaira = (kobo) => Number(kobo || 0) / 100
 
 export const getOverview       = () => api.get('/api/v1/hospitality/overview').then(d)
 export const getProperties     = () => api.get('/api/v1/hospitality/properties').then(d)
+export const getStaffBranches  = () => api.get('/api/v1/hospitality/staff-branches').then(d)                                   // BRANCHES-3a
+export const setStaffBranches  = (userId, property_ids) => api.put(`/api/v1/hospitality/staff-branches/${userId}`, { property_ids }).then(d)
 export const createProperty    = (body) => api.post('/api/v1/hospitality/properties', body).then(d)
 export const updateProperty    = (id, body) => api.patch(`/api/v1/hospitality/properties/${id}`, body).then(d)
 export const getHospSettings   = (id) => api.get(`/api/v1/hospitality/properties/${id}/settings`).then(d)

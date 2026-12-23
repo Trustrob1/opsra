@@ -3,6 +3,7 @@
  * HOSP-2a / DASH-2 — Reservations has three tabs: Today (the desk's work), Rooms (now or calendar, with room blocks) and
  * Bookings (every list of bookings). New booking is the button at the top.
  */
+import { useBranch } from './branchStore'
 import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import GuestCalls from './GuestCalls'
@@ -141,7 +142,7 @@ export default function ReservationsModule() {
   const [home] = useState(() => readScreen('hotel-home'))   // RES-SPEED-1: shared with the dashboard
   const [overview, setOverview] = useState(home?.overview ?? null)
   const [properties, setProperties] = useState(home?.properties ?? [])
-  const [propertyId, setPropertyId] = useState(home?.properties?.[0]?.id || '')
+  const propertyId = useBranch(properties)     // BRANCHES-3a: chosen in the header
   const [nav, setNav] = useState(() => peekNav('hosp-res'))     // opened from Home with a filter or a booking
   const requestOnly = requestTabsOnly(useAuthStore.getState().user?.roles?.permissions || {})     // ROOM-REQ-1: guest-services staff see only the request tabs
   const hasQr = useHotelHas('hotel_guest_qr')
@@ -176,7 +177,7 @@ export default function ReservationsModule() {
   const onUsage = useCallback((a, n) => setUsage((u) => (u && u[0] === a && u[1] === n ? u : [a, n])), [])
 
   useEffect(() => {
-    Promise.all([getOverview(), getProperties()]).then(([o, p]) => { setOverview(o); setProperties(p); setPropertyId((cur) => (p.some((x) => x.id === cur) ? cur : p[0]?.id || '')); if (p.length) writeScreen('hotel-home', { overview: o, properties: p }) }).catch((e) => setErr(hospError(e)))
+    Promise.all([getOverview(), getProperties()]).then(([o, p]) => { setOverview(o); setProperties(p); if (p.length) writeScreen('hotel-home', { overview: o, properties: p }) }).catch((e) => setErr(hospError(e)))
   }, [])
 
   if (err && !overview) return <div style={pad}><div style={errBox} role="alert">{err}</div></div>
@@ -211,9 +212,6 @@ export default function ReservationsModule() {
       <div style={{ display: 'flex', alignItems: 'baseline', gap: '4px 12px', flexWrap: 'wrap', marginBottom: isMobile ? 12 : 16 }}>
         <h1 style={{ margin: 0, fontSize: 22, color: ds.dark }}>Reservations</h1>
         <span style={{ color: ds.gray, fontSize: 14 }}>{niceDay(isoToday())} · {property.name}{usage && !isMobile ? ` · ${usage[0]} of ${usage[1]} rooms in use` : ''}</span>
-        {properties.length > 1 && (
-          <select aria-label="Property" value={propertyId} onChange={(e) => { setPropertyId(e.target.value); setUsage(null) }} style={{ marginLeft: 'auto', minHeight: 40, borderRadius: 10, border: `1.5px solid ${ds.border}`, padding: '0 12px', fontSize: 14 }}>
-            {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
       </div>
       {tab === 'new' && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 16, flexWrap: 'wrap' }}>

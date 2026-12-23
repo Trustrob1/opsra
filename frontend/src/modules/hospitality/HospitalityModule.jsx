@@ -3,6 +3,7 @@
  * HOSP-1 / DASH-2 — Home of a hotel / shortlet business (owners and managers): the dashboard, with Setup behind one button.
  * A business with no property yet (and no finished set-up) is taken to the set-up wizard.
  */
+import { useBranch, useBranchStore } from './branchStore'
 import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { Settings, Hotel, Globe, CreditCard, SlidersHorizontal, ChevronLeft, Plus } from 'lucide-react'
@@ -31,7 +32,7 @@ export default function HospitalityModule() {
   const [saved] = useState(() => readScreen('hotel-home'))   // DASH-SPEED-1
   const [overview, setOverview] = useState(saved?.overview ?? null)
   const [properties, setProperties] = useState(saved?.properties ?? [])
-  const [propertyId, setPropertyId] = useState(saved?.properties?.[0]?.id || '')
+  const propertyId = useBranch(properties)     // BRANCHES-3a: chosen in the header
   const [setup, setSetup] = useState(false)       // true = the Setup page is showing
   const [setupTab, setSetupTab] = useState('rooms')
   const [wizard, setWizard] = useState(false)
@@ -44,7 +45,8 @@ export default function HospitalityModule() {
   const load = useCallback(() => {
     Promise.all([getOverview(), getProperties()])
       .then(([o, p]) => {
-        setOverview(o); setProperties(p); setPropertyId((cur) => (p.some((x) => x.id === cur) ? cur : p[0]?.id || '')); setWizard(false)
+        setOverview(o); setProperties(p); setWizard(false)
+        useBranchStore.getState().setProperties(p)     // BRANCHES-3a: a property just added shows in the header at once
         if (p.length) writeScreen('hotel-home', { overview: o, properties: p })
       })
       .catch((e) => setErr(hospError(e)))
@@ -75,12 +77,8 @@ export default function HospitalityModule() {
           {property && <div style={{ color: ds.gray, fontSize: 14, marginTop: 2 }}>{niceDay(isoToday())}{property.city ? ` · ${property.city}` : ''}</div>}
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-          {properties.length > 1 && (
-            <select aria-label="Property" value={propertyId} onChange={(e) => setPropertyId(e.target.value)}
-              style={{ minHeight: 42, borderRadius: 10, border: `1.5px solid ${ds.border}`, padding: '0 12px', fontSize: 14 }}>
-              {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
           {canManage && !setup && <button type="button" style={btnG} onClick={() => setSetup(true)}><Settings size={16} aria-hidden="true" />Setup</button>}
-          {canManage && <button type="button" style={btnG} onClick={() => setWizard(true)}><Plus size={16} aria-hidden="true" />Add a property</button>}
+          {canManage && !overview.limited && <button type="button" style={btnG} onClick={() => setWizard(true)}><Plus size={16} aria-hidden="true" />Add a property</button>}
         </div>
       </div>
 

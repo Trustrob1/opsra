@@ -31,6 +31,8 @@
  *     frontend/src/services/api.js (9E-H).  If refresh fails, clearAuth() is
  *     called and this component re-renders to LoginScreen.
  */
+import BranchSwitcher from './modules/hospitality/BranchSwitcher'   // BRANCHES-3a
+import { useBranchStore } from './modules/hospitality/branchStore'
 import { useState, useEffect, useRef } from 'react'
 import axios from 'axios'
 import useAuthStore from './store/authStore'
@@ -829,6 +831,7 @@ function AppShell() {
     try { return localStorage.getItem('opsra_vertical') === 'hospitality' ? 'hospitality' : 'general' } catch { return 'general' }
   })
   const isHospitality = vertical === 'hospitality'
+  const branchId = useBranchStore((s) => s.branchId)     // BRANCHES-3a: hotel screens start afresh for the chosen branch
   const [pointOnly, setPointOnly] = useState(false)   // SALES-LOGIN-1: a cashier limited to their sales point's screens
   const hotelManager = ['owner', 'ops_manager'].includes(user?.roles?.template)
     || ['is_admin', 'manage_property_settings'].some((k) => user?.roles?.permissions?.[k] === true)     // same people the server calls managers
@@ -1153,6 +1156,7 @@ function AppShell() {
         </div>}
 
         <div style={{ marginLeft: isMobile ? 0 : 'auto', display: 'flex', alignItems: 'center', gap: isMobile ? 4 : 14 }}>
+          {isHospitality && ['hospitality', 'hosp-res', 'hosp-hk', 'hosp-rb'].includes(view) && <BranchSwitcher userId={user?.id} compact={isMobile} />}
           {!isMobile && (
             <>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -1341,19 +1345,19 @@ function AppShell() {
           <div style={{ animation: 'fadeIn 0.25s ease' }}><InvoicesModule /></div>
         )}
         {view === 'hospitality' && isHospitality && _userTemplate !== 'affiliate_partner' && (
-          <div style={{ animation: 'fadeIn 0.25s ease' }}><HospitalityModule /></div>
+          <div style={{ animation: 'fadeIn 0.25s ease' }}><HospitalityModule key={branchId} /></div>
         )}
         {view === 'hosp-res' && isHospitality && _userTemplate !== 'affiliate_partner' && (
-          <div style={{ animation: 'fadeIn 0.25s ease' }}><ReservationsModule /></div>
+          <div style={{ animation: 'fadeIn 0.25s ease' }}><ReservationsModule key={branchId} /></div>
         )}
         {view === 'hosp-hk' && isHospitality && _userTemplate !== 'affiliate_partner' && !planOpens(hotelPlan, 'hotel_housekeeping') && (
           <LockedFeature feature="hotel_housekeeping" staff={hotelStaff} onOpenBilling={canBilling ? () => goTo('billing') : null} />
         )}
         {view === 'hosp-hk' && isHospitality && _userTemplate !== 'affiliate_partner' && planOpens(hotelPlan, 'hotel_housekeeping') && (
-          <div style={{ animation: 'fadeIn 0.25s ease' }}><HousekeepingModule /></div>
+          <div style={{ animation: 'fadeIn 0.25s ease' }}><HousekeepingModule key={branchId} /></div>
         )}
         {view === 'hosp-rb' && isHospitality && _userTemplate !== 'affiliate_partner' && (
-          <div style={{ animation: 'fadeIn 0.25s ease' }}><RestaurantModule /></div>
+          <div style={{ animation: 'fadeIn 0.25s ease' }}><RestaurantModule key={branchId} /></div>
         )}
         {view === 'inventory' && _userTemplate !== 'affiliate_partner' && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><InventoryModule /></div>

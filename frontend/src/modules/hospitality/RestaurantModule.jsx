@@ -5,6 +5,7 @@
  * HOSP-6b adds Orders (take an order, send it, pay or charge to a room) and Kitchen (tickets). Managers, front desk and cashiers take
  * orders; kitchen staff see tickets. Managers change the menu and tables; managers and the storekeeper add stock.
  */
+import { useBranch } from './branchStore'
 import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import { readScreen, writeScreen } from '../../utils/screenCache'   // SCREEN-SPEED-1
@@ -92,7 +93,7 @@ export default function RestaurantModule() {
   const [home] = useState(() => readScreen('hotel-home'))   // SCREEN-SPEED-1
   const [overview, setOverview] = useState(home?.overview ?? null)
   const [properties, setProperties] = useState(home?.properties ?? [])
-  const [propertyId, setPropertyId] = useState(home?.properties?.[0]?.id || '')
+  const propertyId = useBranch(properties)     // BRANCHES-3a: chosen in the header
   const [tab, setTab] = useState('')
   const [lastTab, setLastTab] = useState({})          // PREP-2: the tab last used in each group
   const pick = (id) => { setTab(id); setLastTab((l) => ({ ...l, [groupOf(id)]: id })); setErr('') }
@@ -102,7 +103,7 @@ export default function RestaurantModule() {
   const kitchenOpen = useHotelHas('hotel_kitchen_screen')   // PLAN-HOTEL-1
   const counts = usePending(propertyId, ['guest_orders', 'table_calls', 'kitchen', 'bar'])
   const [waitingStore, setWaitingStore] = useStoreWaiting(propertyId, !!overview && (!!overview.can_manage || useAuthStore.getState().hasPermission('storekeeper')))   // STOREREQ-1: requests waiting for the store
-  useEffect(() => { Promise.all([getOverview(), getProperties()]).then(([o, p]) => { setOverview(o); setProperties(p); setPropertyId((cur) => (p.some((x) => x.id === cur) ? cur : p[0]?.id || '')); if (p.length) writeScreen('hotel-home', { overview: o, properties: p }) }).catch((e) => setErr(hospError(e))) }, [])
+  useEffect(() => { Promise.all([getOverview(), getProperties()]).then(([o, p]) => { setOverview(o); setProperties(p); if (p.length) writeScreen('hotel-home', { overview: o, properties: p }) }).catch((e) => setErr(hospError(e))) }, [])
   if (!overview) return <div style={{ ...pad, color: ds.gray }}>{err ? <div style={errBox} role="alert">{err}</div> : 'Loading…'}</div>
   const property = properties.find((p) => p.id === propertyId)
   if (!property) return <div style={pad}><div style={card}>Set up your property first under Home.</div></div>
@@ -140,9 +141,6 @@ export default function RestaurantModule() {
     <SideMenu title="Restaurant & Bar" icon={UtensilsCrossed} value={active} groups={menuGroups}
       onChange={(id) => { setSetup(false); pick(id) }}
       actions={<>
-        {properties.length > 1 && (
-          <select aria-label="Property" value={propertyId} onChange={(e) => setPropertyId(e.target.value)} style={{ minHeight: 36, borderRadius: 9, border: `1px solid ${ds.border}`, padding: '0 10px', fontSize: 13.5, background: '#fff' }}>
-            {properties.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>)}
         {setupButton}
       </>}>
       {setup && canManage ? (
