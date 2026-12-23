@@ -31,6 +31,7 @@ from app.database import get_supabase
 from app.dependencies import get_current_org
 from app.models.common import ok
 from app.routers.hospitality import _deny, _fail
+from app.services import guest_list_service as guest_list   # BRANCHES-3c
 from app.services import hosp_statement_service as statements
 from app.services import hospitality_roompin_service as roompin
 from app.services import hospitality_service as hosp
@@ -149,6 +150,19 @@ def today(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_o
         return _deny()
     try:
         return ok(data=rs.today_board(db, _org_id(org), property_id, can_view_id=can_view_id(org)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.get("/hospitality/guests")
+def list_guests(property_id: Optional[UUID] = None, q: Optional[str] = Query(None, max_length=60),
+                page: int = Query(1, ge=1, le=10_000), db=Depends(get_supabase), org=Depends(get_current_org)):
+    """BRANCHES-3c: one line per guest across branches; limited staff see only their own branches' stays."""
+    if not can_front_desk(org):
+        return _deny()
+    try:
+        return ok(data=guest_list.guests(db, _org_id(org), org.get("branch_ids"),
+                                         str(property_id) if property_id else None, q, page))
     except hosp.HospError as e:
         return _fail(e)
 

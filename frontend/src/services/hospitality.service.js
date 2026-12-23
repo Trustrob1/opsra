@@ -44,6 +44,7 @@ export const applyOnboarding   = () => api.post('/api/v1/hospitality/onboarding/
 const P = (id) => `/api/v1/hospitality/properties/${id}`
 export const getAvailability   = (id, check_in, check_out) => api.get(`${P(id)}/availability`, { params: { check_in, check_out } }).then(d)
 export const getCalendar       = (id, start, days) => api.get(`${P(id)}/calendar`, { params: { start, days } }).then(d)
+export const getGuests         = (params) => api.get('/api/v1/hospitality/guests', { params }).then(d)   // BRANCHES-3c
 export const getToday          = (id) => api.get(`${P(id)}/today`).then(d)
 export const getReservations   = (id, params = {}) => api.get(`${P(id)}/reservations`, { params }).then(d)
 export const createReservation = (id, body) => api.post(`${P(id)}/reservations`, body).then(d)

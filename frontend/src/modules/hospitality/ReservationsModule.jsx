@@ -3,7 +3,7 @@
  * HOSP-2a / DASH-2 — Reservations has three tabs: Today (the desk's work), Rooms (now or calendar, with room blocks) and
  * Bookings (every list of bookings). New booking is the button at the top.
  */
-import { useBranch } from './branchStore'
+import { useBranch, useBranchStore } from './branchStore'
 import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
 import GuestCalls from './GuestCalls'
@@ -34,10 +34,11 @@ import { Chip, GroupChip } from './TodayRow'
 import TodayBoard from './TodayBoard'     // TODAY-3
 import { Dialog } from './BookingScreenParts'
 import ReservationSearch from './ReservationSearch'     // TODAY-DESK-1d
-import { ArrowLeft, Plus, Sun, BedDouble, CalendarCheck, Wallet, ConciergeBell } from 'lucide-react'
+import { ArrowLeft, Plus, Sun, BedDouble, CalendarCheck, Wallet, ConciergeBell, Users } from 'lucide-react'
 import RoomsBoard from './RoomsBoard'   // HOSP-8a
 import BookingsTab from './BookingsTab'   // DASH-2
 import TopupsTab from './TopupsTab'   // TOPUP-PANEL-1
+import GuestsTab from './GuestsTab'   // BRANCHES-3c
 import RequestsScreen from './RequestsScreen'   // REQ-ONE-1
 import { requestTabsOnly } from './requestsLogic'
 import { useHotelHas } from '../../utils/hotelPlan'
@@ -206,6 +207,7 @@ export default function ReservationsModule() {
         { key: 'today', label: 'Front desk', icon: Sun, n: (counts.reception_calls || 0) + (counts.late_arrivals || 0) },
         { key: 'bookings', label: 'All bookings', icon: CalendarCheck, n: counts.group_holds_ended || 0 },        // NAV-ORDER-1: Front desk, All bookings, Rooms, Requests, Top-ups
         { key: 'rooms', label: 'Rooms', icon: BedDouble },
+        ...(canAct ? [{ key: 'guests', label: 'Guests', icon: Users }] : []),
         ...(showRequests ? [{ key: 'requests', label: 'Requests', icon: ConciergeBell, n: counts.desk_requests || 0 }] : []),
         ...(canAct ? [{ key: 'topups', label: 'Top-ups', icon: Wallet, n: counts.topups_waiting || 0 }] : []),
       ] }]} />
@@ -234,7 +236,7 @@ export default function ReservationsModule() {
           {/* TOOLBAR-1: the tabs, the search and New booking sit on the list itself and stay put from tab to tab */}
           <div style={bar(isMobile)}>
             {isMobile && <Segmented tabs label="Reservations" grow={isMobile} value={tab} onChange={openTab}
-              items={[['today', 'Front desk', <Badge key="n" n={(counts.reception_calls || 0) + (counts.late_arrivals || 0)} />], ['bookings', 'All bookings', <Badge key="n" n={counts.group_holds_ended || 0} />], ['rooms', 'Rooms'], ...(showRequests ? [['requests', 'Requests', <Badge key="r" n={counts.desk_requests || 0} />]] : []), ...(canAct ? [['topups', 'Top-ups', <Badge key="n" n={counts.topups_waiting || 0} />]] : [])]} />}
+              items={[['today', 'Front desk', <Badge key="n" n={(counts.reception_calls || 0) + (counts.late_arrivals || 0)} />], ['bookings', 'All bookings', <Badge key="n" n={counts.group_holds_ended || 0} />], ['rooms', 'Rooms'], ...(canAct ? [['guests', 'Guests']] : []), ...(showRequests ? [['requests', 'Requests', <Badge key="r" n={counts.desk_requests || 0} />]] : []), ...(canAct ? [['topups', 'Top-ups', <Badge key="n" n={counts.topups_waiting || 0} />]] : [])]} />}
             <ReservationSearch key={property.id} property={property} canAct={canAct} refreshKey={bump} onOpen={openBooking}
               filtering={filtering} value={filtering ? query : undefined} onType={filtering ? setQuery : undefined} placeholder={isMobile ? 'Search guest or room' : undefined} />
             {tab === 'today' && <span ref={setFloorSlot} style={{ display: 'contents' }} />}
@@ -242,6 +244,7 @@ export default function ReservationsModule() {
           </div>
 
           {tab === 'today' && <TodayTab key={property.id} property={property} refreshKey={bump} onOpen={openBooking} counts={counts} canAct={canAct} canManage={canManage} onChanged={changed} toolSlot={floorSlot} onUsage={onUsage} onOpenGroup={setGroupId} onReviewHolds={() => { setGroupsView('ended'); setView('groups'); setTab('bookings') }} />}
+          {tab === 'guests' && <GuestsTab onOpen={(id, pid) => { if (pid !== property.id) useBranchStore.getState().setBranch(pid); openBooking(id) }} />}
           {tab === 'rooms' && roomsMode !== 'block' && (
             <div style={bar(isMobile)}>
               <Segmented label="Show rooms" items={[['now', 'Now'], ['calendar', 'Calendar']]} value={roomsMode} onChange={setRoomsMode} />
