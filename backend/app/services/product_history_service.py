@@ -29,6 +29,7 @@ import io
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 
+from app.services import stock_branches   # BRANCHES-3b
 from app.services import inventory_service as stock
 from app.services import product_audit_service as audit
 
@@ -155,12 +156,12 @@ def product_history(db, org_id: str, product_id: str, variant: Optional[str] = N
     if variant is not None:
         iq = iq.eq("variant", variant)
     items = stock._rows(iq.execute())
-    locations = stock.list_locations(db, org_id)
+    locations = stock_branches.keep(stock.list_locations(db, org_id), "id")   # BRANCHES-3b
     loc_names = {l["id"]: l["name"] for l in locations}
     if location_id and location_id not in loc_names:
         raise StockError("NOT_FOUND", "Location not found.", 404, "location_id")
 
-    moves = _all_moves(db, org_id, [i["id"] for i in items]) if items else []
+    moves = stock_branches.keep(_all_moves(db, org_id, [i["id"] for i in items])) if items else []
     ev = _events(moves, location_id)
     t = today()
     first_day = ev[0]["day"] if ev else t

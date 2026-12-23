@@ -41,7 +41,7 @@ export default function HospitalitySettings({ property, canManage }) {
 
   useEffect(() => {
     let live = true
-    getLocations().then((r) => { if (live) setLocs((r?.locations || []).filter((l) => l.is_active !== false)) }).catch(() => {})
+    getLocations().then((r) => { if (live) setLocs((r?.locations || []).filter((l) => l.is_active !== false && (!l.property_id || l.property_id === property.id))) }).catch(() => {})
     // DB-INDEX-3: show the form as soon as the settings arrive; the (slow) housekeeping board is only needed for
     // supply item names, so it fills those in afterwards without touching anything the person has already typed.
     getHospSettings(property.id).then((s) => { if (live) setF(toForm(s, {})) }).catch((e) => { if (live) setErr(hospError(e)) })

@@ -144,8 +144,13 @@ async def check(db, db_user: Optional[dict], request) -> Optional[dict]:
     For hotel addresses only. Returns db_user (with branch_ids added when limited), or None when the request must be refused.
     """
     path = getattr(getattr(request, "url", None), "path", None)
-    if not isinstance(path, str) or not (path == _API or path.startswith(_API + "/")):
+    if not isinstance(path, str) or db is None:
         return db_user
+    hotel = path == _API or path.startswith(_API + "/")
+    from app.services import stock_branches   # BRANCHES-3b
+    if not hotel and not path.startswith(stock_branches.PATHS):
+        return db_user
+    stock_branches.start(db, db_user, path)
     branches = allowed(db, db_user)
     if branches is None:
         return db_user
@@ -157,8 +162,10 @@ async def check(db, db_user: Optional[dict], request) -> Optional[dict]:
         except ValueError:
             body = None
     route = request.scope.get("route")
-    if refused(db, db_user, branches, path, getattr(route, "path", path), method,
-               dict(request.path_params or {}), dict(request.query_params or {}), body):
+    params, query = dict(request.path_params or {}), dict(request.query_params or {})
+    if stock_branches.refused(db, str(db_user.get("org_id")), path, params, query, body):
+        return None
+    if hotel and refused(db, db_user, branches, path, getattr(route, "path", path), method, params, query, body):
         return None
     return {**db_user, "branch_ids": branches}
 

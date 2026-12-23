@@ -26,6 +26,7 @@ import io
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 
+from app.services import stock_branches   # BRANCHES-3b
 from app.services import inventory_service as stock
 from app.services import product_history_service as phist
 
@@ -70,7 +71,7 @@ def _window(date_from: Any, date_to: Any, as_of: Any) -> tuple:
 
 
 def _check_location(db, org_id: str, location_id: Optional[str]) -> dict:
-    locs = stock.list_locations(db, org_id)
+    locs = stock_branches.keep(stock.list_locations(db, org_id), "id")   # BRANCHES-3b
     names = {l["id"]: l["name"] for l in locs}
     if location_id and location_id not in names:
         raise StockError("NOT_FOUND", "Location not found.", 404, "location_id")
@@ -99,7 +100,7 @@ def by_product(db, org_id: str, location_id: Optional[str] = None, date_from: An
         q_ = db.table("stock_levels").select("item_id, location_id, on_hand, held, sold_pending").eq("org_id", org_id) \
             .order("item_id", desc=False).order("location_id", desc=False)
         return q_.eq("location_id", location_id) if location_id else q_
-    levels = _paged(levels_q)
+    levels = stock_branches.keep(_paged(levels_q))
     # every move from the first day of the window to now (older ones are not needed)
     start = lo or hi
 
@@ -107,7 +108,7 @@ def by_product(db, org_id: str, location_id: Optional[str] = None, date_from: An
         q_ = db.table("stock_moves").select("id, item_id, location_id, kind, d_on_hand, d_held, d_sold, on_hand_after, held_after, sold_after, created_at") \
             .eq("org_id", org_id).gte("created_at", _start_utc(start)).order("created_at", desc=False).order("id", desc=False)
         return q_.eq("location_id", location_id) if location_id else q_
-    moves = _paged(moves_q)
+    moves = stock_branches.keep(_paged(moves_q))
 
     now = {(lv["item_id"], lv["location_id"]): (phist._num(lv.get("on_hand")), phist._num(lv.get("held")), phist._num(lv.get("sold_pending")))
            for lv in levels}
@@ -222,6 +223,7 @@ def activity(db, org_id: str, location_id: Optional[str] = None, date_from: Any 
     lo, hi, _ = _window(date_from, date_to, None)
     qy = db.table("stock_moves").select("*", count="exact").eq("org_id", org_id) \
         .gte("created_at", _start_utc(lo)).lt("created_at", _start_utc(hi + timedelta(days=1)))
+    qy = stock_branches.without(qy)
     if location_id:
         qy = qy.eq("location_id", location_id)
     if kind:

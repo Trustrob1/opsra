@@ -15,6 +15,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Optional
 
+from app.services import stock_branches   # BRANCHES-3b
 from app.services import inventory_service as stock
 
 logger = logging.getLogger(__name__)
@@ -129,7 +130,7 @@ def list_orders(db, org_id: str, status: Optional[str] = None, limit: int = 100)
     q = db.table("purchase_orders").select("*").eq("org_id", org_id)
     if status:
         q = q.eq("status", status)
-    pos = _rows(q.order("created_at", desc=True).limit(max(1, min(int(limit), 200))).execute())
+    pos = stock_branches.keep(_rows(q.order("created_at", desc=True).limit(max(1, min(int(limit), 200))).execute()))
     if not pos:
         return []
     items: dict = {}

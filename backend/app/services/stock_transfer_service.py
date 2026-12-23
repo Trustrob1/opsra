@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 from typing import Optional
 
+from app.services import stock_branches   # BRANCHES-3b
 from app.services import inventory_service as stock
 
 logger = logging.getLogger(__name__)
@@ -69,17 +70,20 @@ def view(db, org_id: str, transfer_id) -> dict:
     if uids:
         users = {u["id"]: u.get("full_name") for u in _rows(db.table("users").select("id, full_name").eq("org_id", org_id)
                                                            .in_("id", uids).execute())}
-    return {**t, "from_name": names.get(t["from_location_id"]), "to_name": names.get(t["to_location_id"]),
+    return {**t, "can_receive": stock_branches.shown(t["to_location_id"]),     # BRANCHES-3b
+            "can_cancel": stock_branches.shown(t["from_location_id"]), "from_name": names.get(t["from_location_id"]), "to_name": names.get(t["to_location_id"]),
             "sent_by_name": users.get(t.get("sent_by")), "closed_by_name": users.get(t.get("closed_by")),
             "lines": [{**l, "title": prods.get(l["product_id"]), "left": _left(l)} for l in lines],
             "units": sum(int(l["quantity"]) for l in lines), "units_left": sum(_left(l) for l in lines)}
 
 
 def list_transfers(db, org_id: str, status: Optional[str] = None, limit: int = 100) -> list:
-    q = db.table("stock_transfers").select("id").eq("org_id", org_id)
+    q = db.table("stock_transfers").select("id, from_location_id, to_location_id").eq("org_id", org_id)
     if status:
         q = q.eq("status", status)
-    ids = [r["id"] for r in _rows(q.order("sent_at", desc=True).limit(limit).execute())]
+    rows = _rows(q.order("sent_at", desc=True).limit(limit).execute())
+    # BRANCHES-3b: a move is shown to the branch that sends it and the branch that receives it
+    ids = [r["id"] for r in rows if (stock_branches.shown(r.get("from_location_id")) or stock_branches.shown(r.get("to_location_id")))]
     return [view(db, org_id, i) for i in ids]
 
 

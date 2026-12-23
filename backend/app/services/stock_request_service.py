@@ -19,6 +19,7 @@ import logging
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Optional
 
+from app.services import stock_branches   # BRANCHES-3b
 from app.services import inventory_service as stock
 from app.services import invoice_service as inv
 from app.services import stock_transfer_service as transfers
@@ -164,8 +165,10 @@ def request_transfer(db, org_ctx: dict, body: dict) -> dict:
         raise StockError("VALIDATION_ERROR", "Both locations must be turned on.", 422, "to_location_id")
     if not is_warehouse(src):
         return {"transfer": transfers.send(db, org_id, user_id, body)}
+    between = (stock.is_manager(org_ctx) and src.get("property_id") and dst.get("property_id")
+               and src["property_id"] != dst["property_id"])   # BRANCHES-3b: a manager sends to another branch directly
     plan = _plan(db, org_id, body.get("lines") or [])
-    if stock.is_owner(org_ctx):   # the owner's own move: sent now, recorded as approved
+    if stock.is_owner(org_ctx) or between:   # sent now, recorded as approved
         t = transfers.send(db, org_id, user_id, body)
         now = stock._now()
         _insert(db, org_id, user_id, "transfer", "done", src, dst, None, plan, body.get("note"),
@@ -458,7 +461,8 @@ def list_requests(db, org_id: str, status_: Optional[str] = None, limit: int = 1
         q = q.in_("status", list(OPEN))
     elif status_ in STATUSES:
         q = q.eq("status", status_)
-    return _decorate(db, org_id, _rows(q.order("requested_at", desc=True).limit(limit).execute()))
+    rows = _rows(q.order("requested_at", desc=True).limit(limit).execute())
+    return _decorate(db, org_id, stock_branches.keep(rows, "from_location_id"))   # BRANCHES-3b
 
 
 def counts(db, org_id: str) -> dict:

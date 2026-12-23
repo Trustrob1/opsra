@@ -29,6 +29,7 @@ function toAnswers(s) {
         : { prefix: t.prefix.trim(), start: Number(t.start) || 1, count: Number(t.count) || 0, floor: s.floors.includes(t.floor) ? t.floor : null }) })),
     has_kitchen: s.kitchen, has_bar: s.bar, has_minibars: s.minibars,
     team_note: s.teamNote.trim() || null,
+    stock_source: s.stockSource,
   }
 }
 
@@ -43,6 +44,7 @@ function fromAnswers(a) {
     types: types.length ? types : [blankType()],
     floors: p.floors || [],
     kitchen: !!a?.has_kitchen, bar: !!a?.has_bar, minibars: !!a?.has_minibars, teamNote: a?.team_note || '',
+    stockSource: a?.stock_source === 'shared' ? 'shared' : 'own',   // BRANCHES-3b
   }
 }
 
@@ -109,6 +111,7 @@ export default function HospitalityOnboarding({ onDone, onCancel, taken = [] }) 
   }
 
   // Finishing with the name of a property you already have would add rooms to that one
+  const extra = taken.length > 0   // BRANCHES-3b: a second or later property is another branch
   const nameUsed = taken.some((n) => String(n).trim().toLowerCase() === s.property.name.trim().toLowerCase())
   const needName = step === 1 && (!s.property.name.trim() || nameUsed)
   const planned = planSetupRooms(s.types.map((t) => (t.name.trim() ? t : {})), s.floors)   // the same numbers the server will make
@@ -222,7 +225,21 @@ export default function HospitalityOnboarding({ onDone, onCancel, taken = [] }) 
 
         {step === 4 && (
           <>
-            <p style={hint}>We create a stock place for each one you tick, plus a Main store and a Linen room. You can add more in Inventory later.</p>
+            {extra && (
+              <fieldset style={{ border: 0, padding: 0, margin: '0 0 16px' }}>
+                <legend style={{ ...lab, marginBottom: 6 }}>How does this branch get its stock?</legend>
+                {[['own', 'It keeps its own stock', 'It gets its own store. Use this for a branch that buys and stores for itself, for example in another city.'],
+                  ['shared', 'It is supplied from a shared store', 'No store of its own. You send stock to it from your main store, which all branches can see.']].map(([v, title, more]) => (
+                  <label key={v} style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '6px 0', cursor: 'pointer', color: ds.dark }}>
+                    <input type="radio" name="stock-source" checked={s.stockSource === v} onChange={() => setS((x) => ({ ...x, stockSource: v }))} style={{ marginTop: 3 }} />
+                    <span><span style={{ fontSize: 15 }}>{title}</span><span style={{ ...hint, display: 'block', margin: 0 }}>{more}</span></span>
+                  </label>
+                ))}
+              </fieldset>
+            )}
+            <p style={hint}>{extra
+              ? 'This branch gets its own stock place for each one you tick, plus a Linen room. Its staff do not see other branches\u2019 stock.'
+              : 'We create a stock place for each one you tick, plus a Main store and a Linen room. You can add more in Inventory later.'}</p>
             {[['kitchen', 'Kitchen / restaurant'], ['bar', 'Bar'], ['minibars', 'Mini-bars in the rooms']].map(([k, label]) => (
               <label key={k} style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 42, fontSize: 15, color: ds.dark }}>
                 <input type="checkbox" checked={s[k]} onChange={(e) => setS((x) => ({ ...x, [k]: e.target.checked }))} />{label}
@@ -250,7 +267,8 @@ export default function HospitalityOnboarding({ onDone, onCancel, taken = [] }) 
               <li>{s.property.name.trim() || 'Your property'} ({s.property.kind === 'hotel' ? 'hotel' : 'shortlet'})</li>
               <li>{s.types.filter((t) => t.name.trim()).length} room type{s.types.filter((t) => t.name.trim()).length === 1 ? '' : 's'}, {totalRooms} room{totalRooms === 1 ? '' : 's'}</li>
               {s.floors.length > 0 && <li>Floors: {s.floors.join(', ')}</li>}
-              <li>Stock places: Main store, Linen room{s.kitchen ? ', Kitchen' : ''}{s.bar ? ', Bar' : ''}{s.minibars ? ', Mini-bars' : ''}</li>
+              <li>Stock places{extra ? ' for this branch' : ''}: {[!(extra && s.stockSource === 'shared') && 'Main store', 'Linen room', s.kitchen && 'Kitchen', s.bar && 'Bar', s.minibars && 'Mini-bars'].filter(Boolean).join(', ')}</li>
+              {extra && s.stockSource === 'shared' && <li>Restocked from your shared main store</li>}
             </ul>
           </>
         )}

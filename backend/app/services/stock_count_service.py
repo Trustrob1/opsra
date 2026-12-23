@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 from typing import Optional
 
+from app.services import stock_branches   # BRANCHES-3b
 from app.services import inventory_service as stock
 from app.services import invoice_service as inv
 
@@ -95,6 +96,7 @@ def get_count(db, org_id: str, count_id: str) -> dict:
 
 def list_counts(db, org_id: str, limit: int = 20) -> dict:
     rows = _rows(db.table("stock_counts").select("*").eq("org_id", org_id).order("started_at", desc=True).limit(max(1, min(limit, 50))).execute())
+    rows = stock_branches.keep(rows)   # BRANCHES-3b
     locs = {l["id"]: l.get("name") for l in _rows(db.table("stock_locations").select("id, name").eq("org_id", org_id).execute())}
     names = inv.staff_names(db, org_id, [r.get("started_by") for r in rows])
     ids = [r["id"] for r in rows]

@@ -355,6 +355,8 @@ def autopick_places(db, org_id: str, location: dict) -> int:
         return 0
     filled = 0
     for prop in list_properties(db, org_id):
+        if location.get("property_id") and str(location["property_id"]) != str(prop["id"]):
+            continue   # BRANCHES-3b: a branch's own place only fills that branch's settings
         current = ensure_settings(db, org_id, prop["id"])
         if current.get(key):
             continue
@@ -643,6 +645,20 @@ def _stock_places(answers: dict) -> list:
 _PLACE_ROLE = {"Main store": "store", "Linen room": "housekeeping", "Kitchen": "kitchen", "Bar": "bar", "Mini-bars": "frontdesk"}
 
 
+def _place_branches(db, org_id: str, places: list, others: list, shared: bool) -> None:
+    """BRANCHES-3b, when a property is added: places nobody has given a branch become the first property's (only when
+    there was just one, so it is certain whose they are). With a shared store, that property's stores are shared by all."""
+    for loc in places:
+        is_store = loc.get("role") == "store" or loc.get("kind") == "warehouse"
+        if shared and is_store:
+            if loc.get("property_id"):
+                stock.update_location(db, org_id, loc["id"], {"property_id": None})
+                loc["property_id"] = None
+        elif not loc.get("property_id") and len(others) == 1:
+            stock.update_location(db, org_id, loc["id"], {"property_id": others[0]["id"]})
+            loc["property_id"] = others[0]["id"]
+
+
 def plan_setup_rooms(types: list, floors: list) -> list:
     """The room numbers the set-up will make, per room type: [[(floor name or None, [numbers]), ...], ...].
     Numbers carry on from one type to the next, so two types on the same floor never both start at 101.
@@ -711,16 +727,31 @@ def apply_onboarding(db, org_id: str) -> dict:
         for floor, numbers in groups:
             created_units += len(create_units(db, org_id, prop["id"], ut["id"], {"names": numbers, "floor": floor})["created"])
     places = []
-    have = {str(l.get("name") or "").lower(): l for l in stock.list_locations(db, org_id)}
-    for name in _stock_places(a):
+    rows = stock.list_locations(db, org_id)
+    # BRANCHES-3b: another property is another branch - it gets its own places, or restocks from a shared store
+    others = [p for p in list_properties(db, org_id) if str(p["id"]) != str(prop["id"])]
+    shared = bool(others) and a.get("stock_source") == "shared"
+    if others:
+        _place_branches(db, org_id, rows, others, shared)
+    have = {str(l.get("name") or "").lower(): l for l in rows}
+    for kind in _stock_places(a):
+        if shared and kind == "Main store":
+            continue
+        name = f"{kind} - {prop['name']}"[:100] if others else kind
         loc = have.get(name.lower())
         if not loc:
             # STOCK-IMPORT-3: each place says what it is for (so the kitchen, bar and housekeeping settings fill in by themselves)
             # and keeps the old behaviour: no owner-approval tick.
-            loc = stock.create_location(db, org_id, {"name": name, "role": _PLACE_ROLE.get(name), "needs_approval": False})
+            loc = stock.create_location(db, org_id, {"name": name, "role": _PLACE_ROLE.get(kind), "needs_approval": False,
+                                                     "property_id": prop["id"]})
         if loc.get("role") in PLACE_SETTING:
             autopick_places(db, org_id, loc)
         places.append(name)
+    if shared:   # the new branch's store setting points at a shared store, when there is one
+        for loc in stock.list_locations(db, org_id):
+            if loc.get("role") == "store" and not loc.get("property_id"):
+                autopick_places(db, org_id, loc)
+                break
     stock_on = False
     try:   # the hotel's stock places exist now: switch stock on (a new hotel has nothing to copy in)
         if not stock.stock_on(db, org_id):

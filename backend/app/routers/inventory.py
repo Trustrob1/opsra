@@ -69,6 +69,7 @@ from app.services import product_history_service as phist   # PRODUCT-HISTORY-1
 from app.services import history_list_service as hlist      # HISTORY-LIST-1
 from app.services import plan_gate_service as plan_gate
 from app.services import inventory_import_service as iimp   # INV-IMPORT-1
+from app.services import stock_branches   # BRANCHES-3b
 
 logger = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(plan_gate.require("inventory"))])
@@ -118,6 +119,7 @@ class LocationIn(_Strict):
     kind: Optional[Literal["warehouse", "showroom"]] = None   # STOCK-4
     role: Optional[Literal["store", "kitchen", "bar", "housekeeping", "laundry", "frontdesk", "maintenance", "other"]] = None   # LOC-ROLE-1
     needs_approval: Optional[bool] = None   # LOC-ROLE-1: owner must approve before stock leaves here
+    property_id: Optional[UUID] = None   # BRANCHES-3b: the branch a place belongs to; empty = all branches
 
 
 class LocationPatch(_Strict):
@@ -128,6 +130,7 @@ class LocationPatch(_Strict):
     kind: Optional[Literal["warehouse", "showroom"]] = None   # STOCK-4
     role: Optional[Literal["store", "kitchen", "bar", "housekeeping", "laundry", "frontdesk", "maintenance", "other"]] = None   # LOC-ROLE-1
     needs_approval: Optional[bool] = None
+    property_id: Optional[UUID] = None   # BRANCHES-3b: the branch a place belongs to; empty = all branches
 
 
 class ReceiveLine(_Strict):
@@ -473,7 +476,11 @@ async def get_attention(org: dict = Depends(get_current_org), db=Depends(get_sup
 
 @router.get("/inventory/locations")
 async def get_locations(org: dict = Depends(get_current_org), db=Depends(get_supabase)):
-    return ok(data={"locations": stock.list_locations(db, _org_id(org)), "regions": sales.regions(db, _org_id(org)),
+    places = stock.list_locations(db, _org_id(org))
+    return ok(data={"locations": stock_branches.keep(places, "id"), "regions": sales.regions(db, _org_id(org)),
+                    # BRANCHES-3b: stock can be sent to any branch; only limited people have places hidden
+                    "send_to": stock.destinations(places),
+                    "branches": _branches(db, _org_id(org)), "my_branches": _my_branches(db, org),
                     "enabled": stock.stock_on(db, _org_id(org)),
                     "hospitality": _has_hospitality(db, _org_id(org))})   # LOC-ROLE-1: hotels get the department types   # STOCK-2: the invoice editor reads enabled
 
@@ -555,6 +562,37 @@ def _has_hospitality(db, org_id: str) -> bool:
         return False
 
 
+def _branches(db, org_id: str) -> list:
+    try:
+        from app.services import hospitality_service as hosp
+        return [{"id": p["id"], "name": p["name"]} for p in hosp.list_properties(db, org_id)]
+    except Exception:
+        return []
+
+
+def _my_branches(db, org: dict) -> Optional[list]:
+    """The branches this person is limited to; None when they work at all of them."""
+    from app.services import branch_access
+    mine = branch_access.allowed(db, org)
+    return None if mine is None else sorted(mine)
+
+
+def _branch_choice(db, org: dict, body: dict, creating: bool) -> dict:
+    """BRANCHES-3b: someone limited to branches adds places only in their own and cannot move a place to another."""
+    mine = _my_branches(db, org)
+    if mine is None:
+        return body
+    if creating:
+        if not body.get("property_id") and len(mine) == 1:
+            body["property_id"] = mine[0]
+        if str(body.get("property_id")) not in mine:
+            raise stock.StockError("FORBIDDEN", "Choose one of your own branches for this place.", 403, "property_id")
+    elif "property_id" in body:
+        raise stock.StockError("FORBIDDEN", "Only someone who works at all branches can move a place to another branch.",
+                               403, "property_id")
+    return body
+
+
 def _autopick(db, org_id: str, loc: dict) -> None:
     """LOC-ROLE-1: a kitchen, bar, housekeeping or store place fills the matching hospitality setting when it is empty."""
     try:
@@ -568,7 +606,7 @@ def _autopick(db, org_id: str, loc: dict) -> None:
 @router.post("/inventory/locations")
 async def post_location(body: LocationIn, org: dict = Depends(_manager), db=Depends(get_supabase)):
     try:
-        made = stock.create_location(db, _org_id(org), body.model_dump())
+        made = stock.create_location(db, _org_id(org), _branch_choice(db, org, body.model_dump(mode="json"), True))
         _autopick(db, _org_id(org), made)
         return ok(data=made)
     except stock.StockError as e:
@@ -578,7 +616,8 @@ async def post_location(body: LocationIn, org: dict = Depends(_manager), db=Depe
 @router.patch("/inventory/locations/{location_id}")
 async def patch_location(location_id: UUID, body: LocationPatch, org: dict = Depends(_manager), db=Depends(get_supabase)):
     try:
-        saved = stock.update_location(db, _org_id(org), str(location_id), body.model_dump(exclude_unset=True))
+        saved = stock.update_location(db, _org_id(org), str(location_id),
+                                      _branch_choice(db, org, body.model_dump(mode="json", exclude_unset=True), False))
         _autopick(db, _org_id(org), saved)
         return ok(data=saved)
     except stock.StockError as e:

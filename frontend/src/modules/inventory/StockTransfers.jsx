@@ -22,10 +22,11 @@ const emptyLine = () => ({ key: newKey(), product_id: '', title: '', sizes: [], 
 const STATUS = { in_transit: 'On the way', done: 'Arrived', cancelled: 'Cancelled' }
 const TONE = { in_transit: ['#FFF3E0', '#C05A00'], done: ['#EEF9F1', '#1A7A40'], cancelled: [ds.light, ds.gray] }
 
-export function MoveStock({ locations, isOwner = false, onClose, onDone }) {
+export function MoveStock({ locations, sendTo, isOwner = false, isManager = false, onClose, onDone }) {
   const act = (locations || []).filter((l) => l.is_active)
+  const dest = (sendTo || locations || []).filter((l) => l.is_active)   // BRANCHES-3b: any branch can receive
   const [from, setFrom] = useState(() => act.find((l) => l.is_default)?.id || act[0]?.id || '')
-  const [to, setTo] = useState(() => act.find((l) => !l.is_default)?.id || '')
+  const [to, setTo] = useState(() => dest.find((l) => !l.is_default && l.id !== from)?.id || '')
   const [products, setProducts] = useState(null)      // MOVE-FORM-1: every product, for the dropdown
   const [lines, setLines] = useState(() => [emptyLine()])
   const [avail, setAvail] = useState({})               // {product_id: {variant: available}} at the From location
@@ -64,7 +65,9 @@ export function MoveStock({ locations, isOwner = false, onClose, onDone }) {
     return Number(row[l.variant || ''] ?? 0)
   }
   const fromLoc = act.find((l) => l.id === from)
-  const needsOk = !isOwner && fromLoc?.kind === 'warehouse'   // STOCK-4
+  const toLoc = dest.find((l) => l.id === to)
+  const betweenBranches = isManager && !!fromLoc?.property_id && !!toLoc?.property_id && fromLoc.property_id !== toLoc.property_id
+  const needsOk = !isOwner && !betweenBranches && fromLoc?.kind === 'warehouse'   // STOCK-4; BRANCHES-3b
   const filled = lines.filter((l) => l.product_id)
   const total = filled.reduce((s, l) => s + (parseInt(l.quantity, 10) || 0), 0)
   const dupe = (() => {
@@ -104,11 +107,11 @@ export function MoveStock({ locations, isOwner = false, onClose, onDone }) {
       setBusy(false)
     }
   }
-  const pick = (id, value, onChange, label) => (
+  const pick = (id, value, onChange, label, options) => (
     <div><label style={lab} htmlFor={id}>{label}</label>
       <select id={id} style={inp} value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">Choose a location</option>
-        {act.map((l) => <option key={l.id} value={l.id}>{l.name}{l.is_default ? ' (main)' : ''}</option>)}
+        {options.map((l) => <option key={l.id} value={l.id}>{l.name}{l.is_default ? ' (main)' : ''}</option>)}
       </select></div>
   )
 
@@ -120,10 +123,10 @@ export function MoveStock({ locations, isOwner = false, onClose, onDone }) {
         <button type="button" style={disabled(btnP, !ready || busy)} disabled={!ready || busy} onClick={save}>{busy ? 'Sending…' : needsOk ? 'Ask for approval' : 'Send stock'}</button>
       </>}>
       {err && <div role="alert" style={errBox}>{err}</div>}
-      {act.length < 2 ? <p style={{ color: ds.gray, margin: 0 }}>Add a second location in Settings to move stock between them.</p> : <>
+      {dest.length < 2 || !act.length ? <p style={{ color: ds.gray, margin: 0 }}>Add a second location in Settings to move stock between them.</p> : <>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12, marginBottom: 6 }}>
-          {pick('mv-from', from, setFrom, 'From')}
-          {pick('mv-to', to, setTo, 'To')}
+          {pick('mv-from', from, setFrom, 'From', act)}
+          {pick('mv-to', to, setTo, 'To', dest)}
         </div>
         {from && from === to && <p role="alert" style={{ color: ds.red, fontSize: 13, margin: '0 0 8px' }}>Choose two different locations.</p>}
         <p style={{ color: needsOk ? '#C05A00' : ds.gray, fontSize: 12.5, margin: '0 0 14px' }}>{needsOk
@@ -234,8 +237,8 @@ function TransferCard({ t, canManage, onChanged, onError }) {
           </div>
         ) : (
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" style={btnP} onClick={startReceive}>Receive</button>
-            <button type="button" style={btnG} onClick={() => setConfirmCancel(true)}>Cancel move</button>
+            {t.can_receive !== false && <button type="button" style={btnP} onClick={startReceive}>Receive</button>}
+            {t.can_cancel !== false && <button type="button" style={btnG} onClick={() => setConfirmCancel(true)}>Cancel move</button>}
           </div>
         )
       )}

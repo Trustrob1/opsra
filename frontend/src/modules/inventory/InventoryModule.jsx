@@ -101,6 +101,8 @@ export default function InventoryModule() {
   const toSend = data?.requests?.approved || 0
   const enabled = !!data?.settings?.enabled
   const locations = data?.locations || []
+  const sendTo = data?.send_to || locations   // BRANCHES-3b: stock can be sent to any branch
+  const canMove = locations.some((l) => l.is_active) && sendTo.filter((l) => l.is_active).length > 1
   const s = data?.summary || {}
   const chip = (active, text, onClick, n = 0) => (
     <button key={text} type="button" onClick={onClick} aria-pressed={active} aria-label={n ? `${text}, ${n} waiting` : undefined}
@@ -132,7 +134,7 @@ export default function InventoryModule() {
       { key: 'compare', label: 'Compare', icon: Columns3, show: enabled && locations.filter((l) => l.is_active).length > 1 },   // COMPARE-LOC-1
       { key: 'held', label: 'Held', icon: Hand, show: enabled },
       { key: 'hold', label: 'On hold', icon: PauseCircle, show: enabled },
-      { key: 'moves', label: 'Moves', icon: ArrowLeftRight, n: att.moves || 0, show: enabled && locations.length > 1 },
+      { key: 'moves', label: 'Moves', icon: ArrowLeftRight, n: att.moves || 0, show: enabled && sendTo.length > 1 },
     ] },
     { label: 'Work to do', items: [
       { key: 'deliver', label: 'To deliver', icon: PackageCheck, n: att.to_deliver || 0, show: enabled },
@@ -163,7 +165,7 @@ export default function InventoryModule() {
         {canSettings && <button type="button" style={btnG} onClick={() => setForm({ kind: 'upload' })}><Upload size={16} />Upload a spreadsheet</button>}
         {canManage && enabled && <>
           <button type="button" style={btnG} onClick={() => setForm({ kind: 'adjust' })}><SlidersHorizontal size={16} />Adjust</button>
-          {locations.filter((l) => l.is_active).length > 1 && <button type="button" style={btnG} onClick={() => setForm({ kind: 'move' })}><Truck size={16} />Move stock</button>}
+          {canMove && <button type="button" style={btnG} onClick={() => setForm({ kind: 'move' })}><Truck size={16} />Move stock</button>}
           <button type="button" style={btnP} onClick={() => setForm({ kind: 'receive' })}><PackagePlus size={16} />Receive stock</button>
         </>}
       </>}>
@@ -293,7 +295,7 @@ export default function InventoryModule() {
       {form?.kind === 'product' && <AddProduct onClose={() => setForm(null)} onDone={done} />}
       {form?.kind === 'upload' && <InventoryImport onClose={() => setForm(null)} onDone={done} />}
       {form?.kind === 'receive' && <ReceiveStock locations={locations} preset={form.preset} onClose={() => setForm(null)} onDone={done} />}
-      {form?.kind === 'move' && <MoveStock locations={locations} isOwner={isOwner} onClose={() => setForm(null)} onDone={(text, asked) => { done(text); setTab(asked ? 'requests' : 'moves') }} />}
+      {form?.kind === 'move' && <MoveStock locations={locations} sendTo={sendTo} isOwner={isOwner} isManager={canSettings} onClose={() => setForm(null)} onDone={(text, asked) => { done(text); setTab(asked ? 'requests' : 'moves') }} />}
       {form?.kind === 'adjust' && <AdjustStock locations={locations} preset={form.preset} onClose={() => setForm(null)} onDone={done} />}
     </>
   )

@@ -24,6 +24,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Optional
 
+from app.services import stock_branches   # BRANCHES-3b
 from app.services import invoice_pdf_service as pdf
 from app.services import invoice_report_service as rep
 from app.services import invoice_service as inv
@@ -56,7 +57,7 @@ def _names(db, org_id: str, ids) -> dict:
 def _locations(db, org_id: str) -> dict:
     try:
         from app.services import inventory_service as stock
-        return {l["id"]: l for l in stock.list_locations(db, org_id)}
+        return {l["id"]: l for l in stock_branches.keep(stock.list_locations(db, org_id), "id")}   # BRANCHES-3b
     except Exception as exc:   # inventory tables missing -> the sales report still works
         logger.warning("business_report: locations failed org=%s: %s", org_id, exc)
         return {}
@@ -197,7 +198,7 @@ def inventory_data(db, org_id: str, start: Optional[date] = None, end: Optional[
         .gte("created_at", rep._iso_start(start)).lt("created_at", rep._iso_start(end + timedelta(days=1)))
     if location_id:
         q = q.eq("location_id", str(location_id))
-    moves = _rows(q.limit(MAX_ROWS).execute())
+    moves = stock_branches.keep(_rows(q.limit(MAX_ROWS).execute()))
     kinds: dict = {}
     for m in moves:
         k = kinds.setdefault(m.get("kind") or "other", {"kind": m.get("kind") or "other",

@@ -36,14 +36,26 @@ function RoleFields({ idp, role, onRole, approval, onApproval }) {
     </>)
 }
 
-function LocationRow({ loc, regions, hospitality, onSaved, onError }) {
+// BRANCHES-3b: which branch a stock place belongs to (only shown to businesses with more than one property)
+function BranchField({ idp, branches, value, onChange, disabled: off }) {
+  return (
+    <div><label style={lab} htmlFor={`${idp}-branch`}>Branch</label>
+      <select id={`${idp}-branch`} style={inp} value={value} disabled={off} onChange={(e) => onChange(e.target.value)}>
+        <option value="">Shared by all branches</option>
+        {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+      </select></div>)
+}
+
+function LocationRow({ loc, regions, hospitality, branches, limited, onSaved, onError }) {
+  const [branch, setBranch] = useState(loc.property_id || '')
   const [name, setName] = useState(loc.name)
   const [region, setRegion] = useState(loc.region || '')
   const [kind, setKind] = useState(loc.kind || 'showroom')   // STOCK-4
   const [role, setRole] = useState(loc.role || '')   // LOC-ROLE-1
   const [approval, setApproval] = useState(!!loc.needs_approval)
   const [busy, setBusy] = useState(false)
-  const changed = name.trim() !== loc.name || (region || null) !== (loc.region || null)
+  const moved = branch !== (loc.property_id || '')
+  const changed = moved || name.trim() !== loc.name || (region || null) !== (loc.region || null)
     || (hospitality ? (role || null) !== (loc.role || null) || approval !== !!loc.needs_approval : kind !== (loc.kind || 'showroom'))
   const run = async (body) => {
     setBusy(true); onError('')
@@ -68,8 +80,9 @@ function LocationRow({ loc, regions, hospitality, onSaved, onError }) {
               <option value="warehouse">Warehouse</option>
               <option value="showroom">Showroom / store</option>
             </select></div>)}
+      {branches.length > 1 && <BranchField idp={`loc-${loc.id}`} branches={branches} value={branch} onChange={setBranch} disabled={limited} />}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        {changed && <button type="button" style={disabled(btnP, busy || !name.trim())} disabled={busy || !name.trim()} onClick={() => run(hospitality ? { name: name.trim(), region: region || null, role: role || null, needs_approval: approval } : { name: name.trim(), region: region || null, kind })}>Save</button>}
+        {changed && <button type="button" style={disabled(btnP, busy || !name.trim())} disabled={busy || !name.trim()} onClick={() => run({ ...(hospitality ? { name: name.trim(), region: region || null, role: role || null, needs_approval: approval } : { name: name.trim(), region: region || null, kind }), ...(moved ? { property_id: branch || null } : {}) })}>Save</button>}
         {loc.is_default
           ? <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: ds.tealDark, fontWeight: 600, fontSize: 13.5, minHeight: 42 }}><Star size={15} />Main location</span>
           : loc.is_active && <button type="button" style={btnG} disabled={busy} onClick={() => run({ is_default: true })}>Make main</button>}
@@ -83,7 +96,8 @@ function LocationRow({ loc, regions, hospitality, onSaved, onError }) {
 
 export default function InventorySettings({ onChanged }) {
   const [settings, setSettings] = useState(null)
-  const [locs, setLocs] = useState({ locations: [], regions: [], hospitality: false })
+  const [locs, setLocs] = useState({ locations: [], regions: [], hospitality: false, branches: [], mine: null })
+  const [newBranch, setNewBranch] = useState('')   // BRANCHES-3b
   const [reorder, setReorder] = useState('')
   const [confirm, setConfirm] = useState(false)
   const [newName, setNewName] = useState('')
@@ -95,7 +109,7 @@ export default function InventorySettings({ onChanged }) {
   const [err, setErr] = useState('')
   const [msg, setMsg] = useState('')
 
-  const loadLocs = useCallback(() => getLocations().then((r) => setLocs({ locations: r?.locations || [], regions: r?.regions || [], hospitality: !!r?.hospitality })).catch(() => {}), [])
+  const loadLocs = useCallback(() => getLocations().then((r) => setLocs({ locations: r?.locations || [], regions: r?.regions || [], hospitality: !!r?.hospitality, branches: r?.branches || [], mine: r?.my_branches || null })).catch(() => {}), [])
   useEffect(() => {
     getStockSettings().then((s) => { setSettings(s); setReorder(String(s.default_reorder_level ?? 5)) })
       .catch((e) => setErr(stockError(e, 'Could not load the settings. Please refresh.')))
@@ -114,9 +128,13 @@ export default function InventorySettings({ onChanged }) {
   const addLocation = async () => {
     setBusy('loc'); setErr(''); setMsg('')
     try {
-      await createLocation(locs.hospitality
-        ? { name: newName.trim(), region: newRegion || null, role: newRole || null, needs_approval: newApproval ?? newRole === 'store' }
-        : { name: newName.trim(), region: newRegion || null, kind: newKind })
+      await createLocation({
+        ...(locs.hospitality
+          ? { name: newName.trim(), region: newRegion || null, role: newRole || null, needs_approval: newApproval ?? newRole === 'store' }
+          : { name: newName.trim(), region: newRegion || null, kind: newKind }),
+        ...(newBranch ? { property_id: newBranch } : {}),
+      })
+      setNewBranch('')
       setNewName(''); setNewRegion(''); setNewKind('showroom'); setNewRole(''); setNewApproval(null); loadLocs(); onChanged?.()
     } catch (e) { setErr(stockError(e, 'Could not add the location.')) } finally { setBusy('') }
   }
@@ -217,7 +235,7 @@ export default function InventorySettings({ onChanged }) {
             ? "Places where you keep stock, like your store room, kitchen, bar and linen room. Say what each place is for and the kitchen, bar and housekeeping settings fill in by themselves. The main location is used for the starting numbers. A place can be turned off once it has no stock. Where the owner-approval tick is on, stock leaving that place needs the business owner's approval first."
             : "Stores or warehouses where you keep stock. The main location is used for the starting numbers. A location can be turned off once it has no stock. Stock leaving a warehouse, moved to another location or delivered to a customer, needs the business owner's approval first."}</p>
         {locs.locations.map((l) => (
-          <LocationRow key={`${l.id}-${l.name}-${l.region}-${l.kind}-${l.role}-${l.is_default}-${l.is_active}`} loc={l} regions={locs.regions} hospitality={locs.hospitality}
+          <LocationRow key={`${l.id}-${l.name}-${l.region}-${l.kind}-${l.role}-${l.property_id}-${l.is_default}-${l.is_active}`} loc={l} regions={locs.regions} hospitality={locs.hospitality} branches={locs.branches} limited={!!locs.mine}
             onSaved={() => { loadLocs(); onChanged?.() }} onError={setErr} />
         ))}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10, alignItems: 'end', paddingTop: 12, borderTop: `1px solid ${ds.border}` }}>
@@ -238,6 +256,8 @@ export default function InventorySettings({ onChanged }) {
                   <option value="warehouse">Warehouse</option>
                   <option value="showroom">Showroom / store</option>
                 </select></div>)}
+          {locs.branches.length > 1 && <BranchField idp="loc-new" value={newBranch} onChange={setNewBranch}
+            branches={locs.mine ? locs.branches.filter((b) => locs.mine.includes(b.id)) : locs.branches} />}
           <div><button type="button" style={disabled(btnP, !!busy || !newName.trim())} disabled={!!busy || !newName.trim()} onClick={addLocation}>Add location</button></div>
         </div>
       </section>

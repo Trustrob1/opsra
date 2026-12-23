@@ -39,6 +39,7 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from typing import Any, Optional
 
+from app.services import stock_branches   # BRANCHES-3b
 from app.services import invoice_sales_service as sales
 from app.services import invoice_service as inv
 
@@ -325,7 +326,7 @@ def refresh_all(db, org_id: str) -> int:
 # ───────────────────────────── locations ─────────────────────────────
 
 def list_locations(db, org_id: str, include_inactive: bool = True) -> list:
-    q = db.table("stock_locations").select("id, name, region, kind, is_default, is_active, created_at").eq("org_id", org_id)
+    q = db.table("stock_locations").select("id, name, region, kind, role, is_default, is_active, created_at, property_id").eq("org_id", org_id)
     if not include_inactive:
         q = q.eq("is_active", True)
     rows = _rows(q.execute())
@@ -333,6 +334,11 @@ def list_locations(db, org_id: str, include_inactive: bool = True) -> list:
     for r in rows:
         r["needs_approval"] = (r.get("kind") or "showroom") == "warehouse"   # LOC-ROLE-1
     return rows
+
+
+def destinations(places: list) -> list:
+    """BRANCHES-3b: where stock can be sent - every branch's places, names only (no stock numbers)."""
+    return [{k: p.get(k) for k in ("id", "name", "is_active", "is_default", "kind", "property_id")} for p in places]
 
 
 def _default_location(db, org_id: str) -> Optional[dict]:
@@ -393,6 +399,15 @@ def _unset_default(db, org_id: str) -> None:
         .eq("is_default", True).execute()
 
 
+def _clean_branch(db, org_id: str, value: Any) -> Optional[str]:
+    """BRANCHES-3b: the property a place belongs to; None = shared by all branches."""
+    if not value:
+        return None
+    if not _rows(db.table("properties").select("id").eq("org_id", org_id).eq("id", str(value)).limit(1).execute()):
+        raise StockError("NOT_FOUND", "That branch was not found.", 404, "property_id")
+    return str(value)
+
+
 def create_location(db, org_id: str, body: dict) -> dict:
     name = _clean_name(db, org_id, body.get("name"))
     region = sales.clean_region(db, org_id, body.get("region"))
@@ -405,6 +420,9 @@ def create_location(db, org_id: str, body: dict) -> dict:
            "kind": _kind_from(body, role),   # STOCK-4
            "role": role,
            "created_at": _now(), "updated_at": _now()}
+    branch = _clean_branch(db, org_id, body.get("property_id"))
+    if branch:
+        row["property_id"] = branch
     return _rows(db.table("stock_locations").insert(row).execute())[0]
 
 
@@ -427,6 +445,8 @@ def update_location(db, org_id: str, location_id: Any, body: dict) -> dict:
         patch["kind"] = _kind_from(body, None)
     if "role" in body:   # LOC-ROLE-1
         patch["role"] = clean_role(body.get("role"))
+    if "property_id" in body:   # BRANCHES-3b
+        patch["property_id"] = _clean_branch(db, org_id, body.get("property_id"))
     if body.get("is_active") is False and loc.get("is_active"):
         if loc.get("is_default"):
             raise StockError("VALIDATION_ERROR", "Make another location the main one before turning this one off.",
@@ -851,7 +871,7 @@ def overview(db, org_id: str, manager: bool, q: Optional[str] = None, location_i
              low_only: bool = False) -> dict:
     """One row per product + size (active products, plus any old size that still has stock)."""
     settings = get_settings(db, org_id)
-    locations = list_locations(db, org_id)
+    locations = stock_branches.keep(list_locations(db, org_id), "id")   # BRANCHES-3b
     loc_ids = {l["id"] for l in locations}
     if location_id and str(location_id) not in loc_ids:
         raise StockError("NOT_FOUND", "Location not found.", 404, "location_id")
@@ -859,7 +879,7 @@ def overview(db, org_id: str, manager: bool, q: Optional[str] = None, location_i
                   .eq("org_id", org_id).execute())
     by_key = {(i["product_id"], i["variant"] or ""): i for i in items}
     levels: dict = {}
-    for lv in _level_rows(db, org_id):
+    for lv in stock_branches.keep(_level_rows(db, org_id)):
         levels.setdefault(lv["item_id"], []).append(lv)
 
     rows = []
@@ -910,7 +930,8 @@ def overview(db, org_id: str, manager: bool, q: Optional[str] = None, location_i
     if manager:
         summary["stock_value"] = round(sum((r.get("cost_price") or 0) * r["on_hand"] for r in rows), 2)
         summary["missing_cost"] = sum(1 for r in rows if r["on_hand"] and r.get("cost_price") is None)
-    return {"settings": settings, "locations": locations, "items": rows, "summary": summary}
+    return {"settings": settings, "locations": locations, "items": rows, "summary": summary,
+            "send_to": destinations(list_locations(db, org_id))}   # BRANCHES-3b: stock can be sent to any branch
 
 
 def history(db, org_id: str, product_id: Optional[str] = None, variant: Optional[str] = None,
@@ -927,6 +948,7 @@ def history(db, org_id: str, product_id: Optional[str] = None, variant: Optional
         q = q.in_("item_id", item_ids)
     if location_id:
         q = q.eq("location_id", str(location_id))
+    q = stock_branches.without(q)
     moves = _rows(q.order("created_at", desc=True).range(offset, offset + limit).execute())
     more = len(moves) > limit
     moves = moves[:limit]

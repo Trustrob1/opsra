@@ -17,6 +17,7 @@ import logging
 from datetime import date, datetime
 from typing import Optional
 
+from app.services import stock_branches   # BRANCHES-3b
 from app.services import inventory_service as stock
 
 logger = logging.getLogger(__name__)
@@ -159,6 +160,7 @@ def holds(db, org_id: str, location_id: Optional[str] = None, product_id: Option
     check = None if own else _check(db, org_id, rows, location_id)
     if own:
         rows = [r for r in rows if r.get("rep_id") == own]
+    rows = stock_branches.keep(rows)   # BRANCHES-3b
     out = []
     for r in rows:
         if location_id and r["location_id"] != str(location_id):
