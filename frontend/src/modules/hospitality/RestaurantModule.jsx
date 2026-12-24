@@ -96,7 +96,7 @@ export default function RestaurantModule() {
   const [properties, setProperties] = useState(home?.properties ?? [])
   const propertyId = useBranch(properties)     // BRANCHES-3a: chosen in the header
   const [nav, setNav] = useState(() => peekNav('hosp-rb'))     // QUICK-1: opened from Quick actions to start a sale or see an order
-  const [tab, setTab] = useState(() => (nav?.sell ? (nav.taker ? 'take' : 'orders') : nav?.order ? 'orders' : ''))
+  const [tab, setTab] = useState(() => (nav?.sell ? (nav.taker ? 'take' : 'orders') : nav?.order ? 'orders' : nav?.tab || ''))
   useEffect(() => { clearNav() }, [])
   const [lastTab, setLastTab] = useState({})          // PREP-2: the tab last used in each group
   const pick = (id) => { setNav(null); setTab(id); setLastTab((l) => ({ ...l, [groupOf(id)]: id })); setErr('') }
@@ -116,7 +116,7 @@ export default function RestaurantModule() {
   const canMoney = canManage || has('front_desk') || has('pos_cashier')
   const taker = !canMoney && has('order_taker')                       // waiters and housekeepers: take and carry, no money
   const canKitchen = canMoney || has('kitchen')
-  const canAsk = !canStock && (has('kitchen') || has('pos_cashier'))     // STOREREQ-1: the kitchen and bar ask the store; managers and the storekeeper answer
+  const canAsk = !canStock && (has('kitchen') || has('pos_cashier') || has('front_desk'))     // STOREREQ-1/2: the kitchen, cashiers and front desk ask the store; managers and the storekeeper answer
   // UI-REDESIGN-3: for owners and managers the menu, sections and tables are one-off setup, so they sit behind a Setup button.
   // Everyone else keeps seeing them as tabs, exactly as before.
   const setupGroups = [['Seating', [['points', 'Sales points', MapPin], ['tables', 'Tables', Table2]]]]      // PREP-3: Menu moved out to the Kitchen setup group
@@ -129,7 +129,7 @@ export default function RestaurantModule() {
     ...(canStock ? [['requests', 'Requests']] : []), ...(canAsk ? [['asked', 'My requests']] : []), ...(canStock ? [['reports', 'Stock reports']] : []), ...(canManage ? [] : [['tables', 'Tables']])]
   // PLAN-HOTEL-1: no kitchen screen on Starter. PLAN-HOTEL-3: no Prep either - managers see it with a padlock, staff don't see it.
   const pointOnly = !!overview.point_only && !canManage        // SALES-LOGIN-1: a cashier limited to their sales point: orders, the kitchen board and history only
-  const tabs = allTabs.filter(([id]) => (id !== 'kitchen' || kitchenOpen) && (id !== 'prep' || kitchenOpen || canManage) && (!pointOnly || ['orders', 'take', 'kitchen', 'history'].includes(id)))
+  const tabs = allTabs.filter(([id]) => (id !== 'kitchen' || kitchenOpen) && (id !== 'prep' || kitchenOpen || canManage) && (!pointOnly || ['orders', 'take', 'kitchen', 'history', 'asked'].includes(id)))
   const active = (tabs.some(([id]) => id === tab) && tab) || tabs[0]?.[0]
   const badge = { orders: (counts.guest_orders || 0) + (counts.table_calls || 0), kitchen: (counts.kitchen || 0) + (counts.bar || 0), requests: waitingStore }
   const quiet = { border: 0, background: 'none', cursor: 'pointer', fontFamily: ds.fontDm, display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44, whiteSpace: 'nowrap', padding: 0 }
@@ -166,7 +166,7 @@ export default function RestaurantModule() {
       {active === 'prep' && kitchenOpen && <PrepTab key={property.id} property={property} canManage={canManage} setErr={setErr} onGoStock={() => pick('stock')} onOpenMenu={canManage ? () => pick('menu') : null} />}
       {active === 'menu' && <MenuTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
       {active === 'requests' && canStock && <StoreRequestsTab key={property.id} property={property} setErr={setErr} onCount={setWaitingStore} />}
-      {active === 'asked' && canAsk && <AskedTab key={property.id} property={property} setErr={setErr} place={has('kitchen') ? 'kitchen' : 'bar'} canBoth={has('kitchen') && has('pos_cashier')} />}
+      {active === 'asked' && canAsk && <AskedTab key={property.id} property={property} setErr={setErr} place={has('kitchen') ? 'kitchen' : 'bar'} canBoth={has('kitchen') && (has('pos_cashier') || has('front_desk'))} />}
       {active === 'stock' && <StockTab key={property.id} property={property} canStock={canStock} canAsk={canAsk} setErr={setErr} />}
       {active === 'reports' && canStock && <StockReports key={property.id} property={property} setErr={setErr} />}
       {active === 'tables' && <TablesTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}

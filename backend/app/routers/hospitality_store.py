@@ -2,7 +2,7 @@
 backend/app/routers/hospitality_store.py
 STOREREQ-1 - the kitchen and the bar ask the storekeeper for stock.
 
-  POST /hospitality/properties/{id}/store-requests                     ask (kitchen or bar job)
+  POST /hospitality/properties/{id}/store-requests                     ask (kitchen, cashier or front desk job)
   GET  /hospitality/properties/{id}/store-requests?scope=open|mine|all  open and all: storekeeper and managers; mine: the asker
   POST /hospitality/properties/{id}/store-requests/lines/{line}/give    all or part of one item
   POST /hospitality/properties/{id}/store-requests/lines/{line}/decline with a reason
@@ -60,7 +60,7 @@ class DeclineIn(_Strict):
 
 
 def can_ask(org: dict) -> bool:
-    return can_kitchen(org) or _perms(org).get("pos_cashier") is True
+    return can_kitchen(org) or any(_perms(org).get(k) is True for k in ("pos_cashier", "front_desk"))     # STOREREQ-2: the front desk asks too
 
 
 def _call(allowed: bool, fn, *a, **kw):

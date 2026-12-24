@@ -222,3 +222,15 @@ def test_who_may_use_the_routes(client, shop):
     assert client.post(f"{base}/store-requests/lines/{line}/give", json={"quantity": 1, "unit": "kg"}).status_code == 200
     assert client.get(f"{base}/store-report.xlsx?days=7").headers["content-type"].startswith("application/vnd.openxmlformats")
     assert client.post(f"{base}/store-requests", json={"place": "kitchen", "lines": []}).status_code == 422
+
+
+def test_the_front_desk_and_cashiers_may_ask_but_not_answer(client, shop):   # STOREREQ-2
+    db, prop, *_ = shop
+    base = f"/api/v1/hospitality/properties/{prop['id']}"
+    body = {"place": "bar", "lines": [{"product_id": BEER, "quantity": 6, "unit": "pcs"}]}
+    for job in ("front_desk", "pos_cashier"):
+        client.state["org"] = _payload("customer_success", {job: True})
+        assert client.post(f"{base}/store-requests", json=body).status_code == 200
+        assert client.get(f"{base}/store-requests?scope=mine").status_code == 200
+        assert client.get(f"{base}/store-stock").status_code == 200
+        assert client.get(f"{base}/store-requests?scope=open").status_code == 403

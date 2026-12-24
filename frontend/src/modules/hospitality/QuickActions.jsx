@@ -4,18 +4,19 @@
  * new order), and each person sees only the buttons their job already allows. No new way of selling.
  */
 import { useEffect, useState } from 'react'
-import { BedDouble, CircleDot, ShoppingBag, UtensilsCrossed } from 'lucide-react'
+import { BedDouble, CircleDot, PackagePlus, ShoppingBag, UtensilsCrossed } from 'lucide-react'
 import Loading from '../../components/Loading'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import useAuthStore from '../../store/authStore'
 import { useBranch } from './branchStore'
 import { card, btnP, btnG, errBox, naira } from '../inventory/stockUi'
-import { getOverview, getProperties, getToday, getMenu, getOpenOrders, hospError, toNaira, niceDay, isoToday } from '../../services/hospitality.service'
+import { getOverview, getProperties, getToday, getMenu, getOpenOrders, getStoreRequests, hospError, toNaira, niceDay, isoToday } from '../../services/hospitality.service'
 import { goHosp } from './hospNav'
 import { shortStays, leaving, arriving } from './todayLogic'
 import { clockText, minutesOver, overText, isHours } from './shortStayLogic'
 import { tableOrRoom } from './takeLogic'
+import { AskDialog, Chip } from './StoreRequests'     // STOREREQ-2
 
 const SHOWN = 6
 const line = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, borderTop: `1px solid ${ds.border}`, padding: '12px 0' }
@@ -72,12 +73,16 @@ export default function QuickActions() {
   const [board, setBoard] = useState(null)
   const [orders, setOrders] = useState(null)
   const [err, setErr] = useState('')
+  const [asked, setAsked] = useState(null)
+  const [asking, setAsking] = useState(false)
+  const [sent, setSent] = useState('')
   const has = (k) => useAuthStore.getState().hasPermission(k)
   const canManage = !!overview?.can_manage
   const canBook = canManage || has('front_desk')
   const canMoney = canManage || has('front_desk') || has('pos_cashier')
   const taker = !canMoney && has('order_taker')
   const canSell = canMoney || taker
+  const canAsk = !!overview && !canManage && !has('storekeeper') && (has('front_desk') || has('pos_cashier'))     // same people as Stock › My requests
   const property = properties.find((p) => p.id === propertyId)
   const ready = !!overview && !!property
 
@@ -88,11 +93,12 @@ export default function QuickActions() {
       if (canSell) getMenu(property.id).then(setMenu).catch(() => {})
       if (canBook) getToday(property.id).then(setBoard).catch((e) => setErr(hospError(e)))
       if (canMoney) getOpenOrders(property.id, { page: 1, page_size: SHOWN, state: 'all' }).then(setOrders).catch((e) => setErr(hospError(e)))
+      if (canAsk) getStoreRequests(property.id, 'mine').then(setAsked).catch((e) => setErr(hospError(e)))
     }
     load()
     const t = setInterval(() => { if (document.visibilityState === 'visible') load() }, 30000)
     return () => clearInterval(t)
-  }, [ready, property?.id, canSell, canBook, canMoney])
+  }, [ready, property?.id, canSell, canBook, canMoney, canAsk, sent])
 
   if (!overview) return <div style={{ ...pad, color: ds.gray }}>{err ? <div style={errBox} role="alert">{err}</div> : <Loading icon="hotel" text="Opening Quick Sale…" />}</div>
   if (!property) return <div style={pad}><div style={card}>Set up your property first under Home.</div></div>
@@ -115,7 +121,9 @@ export default function QuickActions() {
         {canSell && <Action phone={phone} icon={<UtensilsCrossed size={28} />} title="Food and drinks" hint="Table, room or counter" onClick={() => sell('')} />}
         {canSell && hasShop && <Action phone={phone} icon={<ShoppingBag size={28} />} title="Shop items" hint="Toiletries and other goods" onClick={() => sell('Shop items')} />}
         {canSell && coins.length > 0 && <Action phone={phone} icon={<CircleDot size={28} />} title="Game coins" hint={coins.length === 1 ? `${coins[0].name} · ${naira(toNaira(coins[0].price_kobo))}` : `${coins.length} games`} onClick={() => sell('Games')} />}
+        {canAsk && <Action phone={phone} icon={<PackagePlus size={28} />} title="Ask the store" hint="Request more stock" onClick={() => { setSent(''); setAsking(true) }} />}
       </div>
+      {sent && <div role="status" style={{ color: ds.tealDark, fontSize: 14, marginBottom: 12 }}>{sent}</div>}
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start' }}>
         {canBook && (
           <Panel title="Rooms now" note={board ? `${Math.max(0, board.units - board.in_house)} vacant of ${board.units}` : ''}>
@@ -135,6 +143,16 @@ export default function QuickActions() {
               </div>))}
             {orders && orders.total > orders.items.length && <button type="button" style={{ ...btnG, minHeight: 40, marginTop: 8 }} onClick={() => goHosp('hosp-rb')}>See all {orders.total}</button>}
           </Panel>)}
+        {canAsk && (
+          <Panel title="My stock requests" note={asked?.waiting ? `${asked.waiting} waiting` : ''}>
+            {!asked ? <div style={{ color: ds.gray }}><Loading list /></div> : asked.items.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>You have not asked for anything yet.</p> : asked.items.slice(0, SHOWN).map((l) => (
+              <div key={l.line_id} style={line}>
+                <span style={{ minWidth: 0 }}><span style={name}>{l.label}</span><span style={sub}>{`Asked ${l.asked_label}${l.status === 'part' ? ` · got ${l.given_label}` : ''}${l.status === 'declined' && l.reason ? ` · ${l.reason}` : ''}`}</span></span>
+                <Chip status={l.status} />
+              </div>))}
+            {asked && asked.items.length > SHOWN && <button type="button" style={{ ...btnG, minHeight: 40, marginTop: 8 }} onClick={() => goHosp('hosp-rb', { tab: 'asked' })}>See all</button>}
+          </Panel>)}
       </div>
+      {asking && <AskDialog property={property} place={has('kitchen') ? 'kitchen' : 'bar'} canBoth={has('kitchen')} onClose={() => setAsking(false)} onDone={(t) => { setAsking(false); setErr(''); setSent(t) }} />}
     </div>)
 }

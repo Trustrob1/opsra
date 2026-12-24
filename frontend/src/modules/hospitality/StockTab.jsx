@@ -9,6 +9,7 @@ import { readScreen, writeScreen } from '../../utils/screenCache'   // SCREEN-SP
 import { Plus, Search, Pencil, Archive, RotateCcw, History, ArrowRightLeft, ArrowDownUp, MapPin, Upload, Gauge, CheckSquare, Download } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
+import useAuthStore from '../../store/authStore'
 import { lab, inp, btnP, btnG, disabled, errBox, naira } from '../inventory/stockUi'
 import { QuietTabs, Drop, Radios } from './toolbarUi'
 import { pill } from './tabPill'
@@ -398,7 +399,7 @@ export default function StockTab({ property, canStock, canAsk = false, setErr })
             {costs && <span style={{ marginRight: 12 }}>{chip === 'all' && !inCat && !q.trim() ? 'Stock worth' : 'Worth of these'} <strong style={{ color: ds.dark }}>{naira(worth)}</strong></span>}
           </Pager>
         </ListFrame>)}
-      {win?.type === 'ask' && <AskDialog property={property} place={win.item && placeOf(win.item.kind) === 'bar' ? 'bar' : 'kitchen'} canBoth preset={win.item?.product_id} onClose={() => setWin(null)} onDone={done} />}
+      {win?.type === 'ask' && <AskDialog property={property} place={(win.item ? placeOf(win.item.kind) === 'bar' : !useAuthStore.getState().hasPermission('kitchen')) ? 'bar' : 'kitchen'} canBoth preset={win.item?.product_id} onClose={() => setWin(null)} onDone={done} />}
       {win?.type === 'new' && <NewItem property={property} phone={phone} cats={catNames} onClose={() => setWin(null)} onDone={done} />}
       {win?.type === 'import' && <StockImport property={property} phone={phone} onClose={(refresh) => { setWin(null); if (refresh) refresh_() }} onDone={(text) => { setErr(''); setMsg(text) }} />}
       {win?.type === 'levels' && <LevelsDialog property={property} phone={phone} onClose={() => { setWin(null); refresh() }} onSaved={(text) => { setErr(''); setMsg(text) }} />}

@@ -33,7 +33,7 @@ function usePlaces(propertyId) {
 }
 const REASONS = ['Out of stock', 'Not today', 'Ask the manager']
 
-function Chip({ status }) {
+export function Chip({ status }) {
   const [text, bg, fg] = STATUS[status] || STATUS.waiting
   return <span style={{ background: bg, color: fg, fontSize: 12.5, fontWeight: 700, borderRadius: 999, padding: '2px 10px', whiteSpace: 'nowrap' }}>{text}</span>
 }
