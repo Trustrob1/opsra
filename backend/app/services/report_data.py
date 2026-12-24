@@ -29,7 +29,7 @@ from app.services import orders_service as orders
 logger = logging.getLogger(__name__)
 MAX_DAYS = 92
 STAYED = ("checked_in", "checked_out")
-DEPT = {"room": "Rooms", "restaurant": "Restaurant", "bar": "Bar", "shop": "Shop", "games": "Games", "extras": "Extras", "other": "Other sales"}
+DEPT = {"room": "Rooms", "restaurant": "Restaurant", "bar": "Bar", "shop": "Shop", "games": "Games", "services": "Laundry and services", "extras": "Extras", "other": "Other sales"}
 METHOD = {"cash": "Cash", "bank_transfer": "Bank transfer", "pos": "Card / POS", "ussd": "USSD", "paystack": "Paystack", "other": "Other"}
 PAID_FROM = {"till_cash": "Till cash", "petty_cash": "Petty cash", "bank_transfer": "Bank transfer", "card": "Card"}
 CHUNK = 80
@@ -254,7 +254,9 @@ class Period:
             from_orders = {o.get("folio_entry_id") for o in self.by_ids("pos_orders", "folio_entry_id", [e["id"] for e in rows], "id, folio_entry_id")}
             rows = [e for e in rows if e["id"] not in from_orders]
             res = self.reservations({e.get("reservation_id") for e in rows})
-            return [{"day": self.day_of(e.get("created_at")), "kobo": _int(e.get("amount_kobo")), "what": e.get("description"),
+            # SERVICES-1: laundry and other hotel services get their own line, apart from other things added to a bill
+            served = {q.get("folio_entry_id") for q in self.by_ids("hotel_guest_requests", "folio_entry_id", [e["id"] for e in rows], "id, folio_entry_id")}
+            return [{"dept": "services" if e["id"] in served else "extras", "day": self.day_of(e.get("created_at")), "kobo": _int(e.get("amount_kobo")), "what": e.get("description"),
                      "res": res.get(e.get("reservation_id")) or {}, "by": e.get("created_by")} for e in rows
                     if (res.get(e.get("reservation_id")) or {}).get("status") != "cancelled"]
         return self.once("extras", read)
@@ -279,7 +281,7 @@ class Period:
                             "who": f"{r.get('guest_name') or 'Guest'} · {self.room_of(r)}", "what": "Short stay"})
             for e in self.extras():
                 r = e["res"]
-                out.append({"day": e["day"], "dept": "extras", "kobo": e["kobo"], "key": f"res:{r.get('id')}", "point": None, "staff": e.get("by"), "property": r.get("property_id"),
+                out.append({"day": e["day"], "dept": e["dept"], "kobo": e["kobo"], "key": f"res:{r.get('id')}", "point": None, "staff": e.get("by"), "property": r.get("property_id"),
                             "who": f"{r.get('guest_name') or 'Guest'} · {self.room_of(r)}", "what": e["what"]})
             for o in self.orders():
                 for dept, amount in split_order(o).items():

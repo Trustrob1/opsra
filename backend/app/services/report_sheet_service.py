@@ -441,7 +441,7 @@ def money(db, org_ctx: dict, first: Any = None, last: Any = None, department: st
     ]
     return {"report": "money", "title": f"Money, {_range_text(p.first, p.last)}", "business": _business(db, org_id), "small": "",
             "from": p.first.isoformat(), "to": p.last.isoformat(), "today": p.today().isoformat(), "cards": cards, "sections": sections,
-            "options": {"departments": [{"id": k, "name": v} for k, v in DEPT.items() if k != "extras"],
+            "options": {"departments": [{"id": k, "name": v} for k, v in DEPT.items() if k not in ("extras", "services")],
                         "methods": [{"id": k, "name": v} for k, v in METHOD.items()]}}
 
 

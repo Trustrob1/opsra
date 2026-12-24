@@ -247,7 +247,7 @@ def _plate(v: Any) -> Optional[str]:
     return t or None
 
 
-def _service_request(db, org_id: str, prop: dict, body: dict) -> dict:
+def _service_request(db, org_id: str, prop: dict, body: dict, desk: bool = False) -> dict:
     svc = rs._rows(db.table("hotel_services").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"])).eq("id", str(body.get("service_id") or "")).limit(1).execute())
     if not svc or svc[0].get("is_active") is False:
         raise hosp._bad("That service is not available right now.", "service_id")
@@ -279,10 +279,48 @@ def _service_request(db, org_id: str, prop: dict, body: dict) -> dict:
     if pickup not in PICKUPS:
         raise hosp._bad("Choose when.", "pickup")
     out = {"service_id": s["id"], "title": s["name"], "lines": lines, "option": option, "plate": plate, "pickup": pickup, "total_kobo": total, "kind": "service",
-           "handled_job": s.get("handled_by") or "front_desk", **_pay_choice(s, body, total)}
+           "handled_job": s.get("handled_by") or "front_desk", **(_desk_pay(s) if desk else _pay_choice(s, body, total))}
     if s.get("provider") == "outside":
         out.update({"provider_name": s.get("provider_name"), "provider_phone": s.get("provider_phone")})
     return out
+
+
+def _desk_pay(s: dict) -> dict:
+    """SERVICES-1: taken at the desk, so nothing is paid first. How the guest pays is chosen when it is done."""
+    if s.get("provider") == "outside" or s.get("pay_to") == "provider":
+        return {"pay_to": "provider", "pay_when": "after", "pay_method": "cash", "deposit_kobo": 0}
+    return {"pay_to": "hotel", "pay_when": "after", "pay_method": "room_bill", "deposit_kobo": 0}
+
+
+def desk_form(db, org_id: str, property_id: Any) -> dict:
+    """SERVICES-1: what the desk needs to take a request: who is checked in here and which services are switched on."""
+    prop = hosp._property(db, org_id, property_id)
+    stays = rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"])).eq("status", "checked_in").execute())
+    units = {str(u["id"]): u.get("number") for u in rs._rows(db.table("units").select("id, number").eq("org_id", org_id).execute())} if stays else {}
+    guests = [{"reservation_id": r["id"], "guest_name": r.get("guest_name"), "room": units.get(str(r.get("unit_id"))), "check_out": r.get("check_out")} for r in stays]
+    guests.sort(key=lambda g: str(g["room"] or ""))
+    return {"guests": guests, "services": [s for s in list_services(db, org_id, prop["id"]) if s.get("is_active") is not False]}
+
+
+def place_at_desk(db, org_id: str, user_id: Optional[str], property_id: Any, body: dict) -> dict:
+    """SERVICES-1: the front desk enters a request for a checked-in guest. It starts as accepted; money is dealt with when it is done."""
+    prop = hosp._property(db, org_id, property_id)
+    found = rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"])).eq("id", str(body.get("reservation_id") or "")).limit(1).execute())
+    if not found or found[0].get("status") != "checked_in":
+        raise hosp._bad("Choose a guest who is checked in.", "reservation_id")
+    res = found[0]
+    req = _service_request(db, org_id, prop, body, desk=True)
+    unit = rs._rows(db.table("units").select("number").eq("org_id", org_id).eq("id", str(res.get("unit_id"))).limit(1).execute())
+    number = unit[0].get("number") if unit else None
+    row = {"org_id": org_id, "property_id": str(prop["id"]), "reservation_id": str(res["id"]), "unit_id": str(res.get("unit_id")) if res.get("unit_id") else None,
+           "room_number": number, "guest_name": res.get("guest_name"), "note": hosp._text(body.get("note"), "note", 300, required=False), "status": "confirmed",
+           "handled_by": user_id, "token_hash": _hash(secrets.token_urlsafe(18)), "created_at": _now(), "updated_at": _now(), **req}
+    made = rs._rows(db.table("hotel_guest_requests").insert(row).execute())
+    if not made:
+        raise hosp.HospError("INTEGRATION_ERROR", "We couldn't save that. Please try again.", 503)
+    if req["handled_job"] != "front_desk":
+        _tell(db, org_id, f"Room {number}: {req['title']} to do.", made[0]["id"], "service", req["handled_job"])
+    return {"id": made[0]["id"], "total_kobo": req["total_kobo"], "title": req["title"]}
 
 
 def _pay_choice(s: dict, body: dict, total: int) -> dict:

@@ -80,9 +80,10 @@ _RULES = [(re.compile(p), k) for p, k in (
     # kitchen screen
     (rf"^/hospitality{_P}/(kitchen|live-orders)$", "hotel_kitchen_screen"),
     (rf"^/hospitality{_P}/kitchen/prep(-log)?(/|$)", "hotel_kitchen_screen"),
-    # guest QR ordering and requests
-    (rf"^/hospitality{_P}/(guest-orders|room-codes|table-codes|guest-requests|services|guest-calls|hotel-info)(/|$)", "hotel_guest_qr"),
-    (r"^/hospitality/(guest-orders|guest-requests|guest-calls|services)/", "hotel_guest_qr"),
+    # guest QR ordering. SERVICES-1: services (laundry) and their requests are NOT here - every plan can enter them at the desk;
+    # the guest's own QR page is still checked with allowed("hotel_guest_qr").
+    (rf"^/hospitality{_P}/(guest-orders|room-codes|table-codes|guest-calls|hotel-info)(/|$)", "hotel_guest_qr"),
+    (r"^/hospitality/(guest-orders|guest-calls)/", "hotel_guest_qr"),
     (r"^/hospitality/(rooms/[^/]+/room-code|tables/[^/]+/table-code)/", "hotel_guest_qr"),
     # online booking page
     (rf"^/hospitality{_P}/(online|waitlist|media|branding|share)(/|$)", "hotel_online_booking"),

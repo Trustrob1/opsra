@@ -5,6 +5,8 @@ HOSP-9b - the hotel's own services (laundry, car wash, other) and the requests g
   POST  /hospitality/properties/{id}/services                 manager: add one
   PATCH /hospitality/services/{id}                            manager: change it, or switch it off
   GET   /hospitality/properties/{id}/guest-requests?scope=desk|housekeeping    requests waiting for staff (desk: services; housekeeping: towels, clean room)
+  GET   /hospitality/properties/{id}/guest-requests/form          SERVICES-1: checked-in guests and services, for the desk
+  POST  /hospitality/properties/{id}/guest-requests               SERVICES-1: the desk enters a request for a checked-in guest
   POST  /hospitality/guest-requests/{id}/confirm | decline {reason?} | done {amount_kobo?}
 
 Who: managers and front desk handle service requests; managers, front desk and housekeeping handle housekeeping requests. Plan feature: hospitality.
@@ -81,6 +83,20 @@ class ServicePatch(_Strict):
     provider_accepts: Optional[list[Literal["cash", "bank_transfer", "pos"]]] = Field(None, max_length=3)
 
 
+class LineIn(_Strict):
+    name: str = Field(..., max_length=40)
+    quantity: int = Field(..., ge=1, le=30)
+
+
+class DeskRequestIn(_Strict):
+    reservation_id: UUID
+    service_id: UUID
+    lines: list[LineIn] = Field(default_factory=list, max_length=30)
+    option: Optional[str] = Field(None, max_length=30)
+    plate: Optional[str] = Field(None, max_length=20)
+    note: Optional[str] = Field(None, max_length=300)
+
+
 class DeclineIn(_Strict):
     reason: Optional[str] = Field(None, max_length=200)
 
@@ -149,6 +165,26 @@ def guest_requests(property_id: UUID, scope: Literal["desk", "housekeeping", "al
         return _deny()
     try:
         return ok(data=gs.list_requests(db, _org_id(org), property_id, scope, None if scope == "housekeeping" else _job_of(org)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.get("/hospitality/properties/{property_id}/guest-requests/form")
+def desk_request_form(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not _can_services(org):
+        return _deny()
+    try:
+        return ok(data=gs.desk_form(db, _org_id(org), property_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/properties/{property_id}/guest-requests")
+def add_desk_request(property_id: UUID, body: DeskRequestIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not _can_services(org):
+        return _deny()
+    try:
+        return ok(data=gs.place_at_desk(db, _org_id(org), _user_id(org), property_id, body.model_dump(mode="json")))
     except hosp.HospError as e:
         return _fail(e)
 

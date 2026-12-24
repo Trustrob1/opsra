@@ -283,6 +283,9 @@ export const getTableCodeQr    = (id, tableId) => api.get(`${P(id)}/table-codes/
 export const getHotelServices     = (id) => api.get(`${P(id)}/services`).then(d)
 export const createHotelService   = (id, body) => api.post(`${P(id)}/services`, body).then(d)
 export const updateHotelService   = (sid, body) => api.patch(`/api/v1/hospitality/services/${sid}`, body).then(d)
+// SERVICES-1 - laundry and services taken at the desk
+export const getDeskForm          = (id) => api.get(`${P(id)}/guest-requests/form`).then(d)
+export const addDeskRequest       = (id, body) => api.post(`${P(id)}/guest-requests`, body).then(d)
 export const getGuestRequests     = (id, scope) => api.get(`${P(id)}/guest-requests`, { params: { scope } }).then(d)
 export const confirmGuestRequest  = (rid) => api.post(`/api/v1/hospitality/guest-requests/${rid}/confirm`).then(d)
 export const declineGuestRequest  = (rid, reason) => api.post(`/api/v1/hospitality/guest-requests/${rid}/decline`, { reason: reason || null }).then(d)

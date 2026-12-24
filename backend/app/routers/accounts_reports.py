@@ -32,7 +32,7 @@ from app.services import report_sheet_service as sheets
 
 from app.services import plan_gate_service as _plan_gate_hotel   # PLAN-HOTEL-1
 router = APIRouter(dependencies=[Depends(_plan_gate_hotel.require_hotel())])
-Dept = Literal["", "room", "restaurant", "bar", "shop", "games", "extras", "other"]
+Dept = Literal["", "room", "restaurant", "bar", "shop", "games", "services", "extras", "other"]
 Method = Literal["", "cash", "bank_transfer", "pos", "ussd", "paystack", "other"]
 Sort = Literal["spent", "visits", "recent", "name"]
 PaidFrom = Literal["", "till_cash", "petty_cash", "bank_transfer", "card"]

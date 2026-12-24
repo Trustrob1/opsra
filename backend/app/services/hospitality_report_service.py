@@ -131,6 +131,12 @@ def _sales(db, org_id: str, pid: str, start: date, end: date) -> dict:
             "dishes": sorted(({"name": n, "outlet": OUTLET[o], "quantity": v[0], "amount_kobo": v[1]} for (n, o), v in dishes.items()), key=lambda x: (-x["quantity"], -x["amount_kobo"]))[:10]}
 
 
+def _services(db, org_id: str, pid: str, start: date, end: date) -> int:
+    """SERVICES-1: laundry and other services put on a bill in the period."""
+    rows = rs._rows(db.table("hotel_guest_requests").select("total_kobo, folio_entry_id, updated_at").eq("org_id", org_id).eq("property_id", pid).eq("status", "done").execute())
+    return sum(_int(r.get("total_kobo")) for r in rows if r.get("folio_entry_id") and start <= (recon._lagos_day(r.get("updated_at")) or date.min) <= end)
+
+
 def _wastage(db, org_id: str, pid: str, start: date, end: date) -> dict:
     sc = hsr._scope(db, org_id, pid)
     moves = [m for m in hsr._moves(db, org_id, list(sc["items"]), None)
@@ -172,6 +178,9 @@ def report(db, org_id: str, property_id: Any, start: Optional[date] = None, end:
     rows = [("rooms", "Rooms and shortlets", rooms["revenue_kobo"])] + [(k, v, sales["by_outlet"][k]) for k, v in OUTLET.items() if k != "games" or sales["by_outlet"][k]] + [("minibar", "Mini-bar", sales["minibar_kobo"])]
     if rooms["short_stay_revenue_kobo"]:                  # SHORT-STAY-REV-1
         rows.insert(1, ("short_stays", "Short stays", rooms["short_stay_revenue_kobo"]))
+    services = _safe("services", lambda: _services(db, org_id, pid, start, end), 0)     # SERVICES-1
+    if services:
+        rows.append(("services", "Laundry and services", services))
     total = sum(r[2] for r in rows)
     stock = _safe("stock value", lambda: hsr.stock_value(db, org_id, pid, True), {"total": 0, "missing_cost": 0, "places": []})
     return {"property": {"id": pid, "name": prop.get("name")}, "start": start.isoformat(), "end": end.isoformat(), "days": (end - start).days + 1,

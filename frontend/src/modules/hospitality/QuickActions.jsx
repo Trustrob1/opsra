@@ -4,7 +4,7 @@
  * new order), and each person sees only the buttons their job already allows. No new way of selling.
  */
 import { useEffect, useState } from 'react'
-import { BedDouble, CircleDot, PackagePlus, ShoppingBag, UtensilsCrossed } from 'lucide-react'
+import { BedDouble, CircleDot, PackagePlus, Shirt, ShoppingBag, UtensilsCrossed } from 'lucide-react'
 import Loading from '../../components/Loading'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -17,6 +17,7 @@ import { shortStays, leaving, arriving } from './todayLogic'
 import { clockText, minutesOver, overText, isHours } from './shortStayLogic'
 import { tableOrRoom } from './takeLogic'
 import { AskDialog, Chip } from './StoreRequests'     // STOREREQ-2
+import { NewServiceDialog, SetupServices } from './ServiceDesk'     // SERVICES-1
 
 const SHOWN = 6
 const line = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, borderTop: `1px solid ${ds.border}`, padding: '12px 0' }
@@ -76,6 +77,7 @@ export default function QuickActions() {
   const [asked, setAsked] = useState(null)
   const [asking, setAsking] = useState(false)
   const [sent, setSent] = useState('')
+  const [serving, setServing] = useState('')     // SERVICES-1: '', 'new' or 'setup'
   const has = (k) => useAuthStore.getState().hasPermission(k)
   const canManage = !!overview?.can_manage
   const canBook = canManage || has('front_desk')
@@ -118,6 +120,7 @@ export default function QuickActions() {
       {err && <div style={{ ...errBox, marginBottom: 12 }} role="alert">{err}</div>}
       <div style={{ display: 'grid', gridTemplateColumns: phone ? 'repeat(2, minmax(0, 1fr))' : 'repeat(auto-fit, minmax(190px, 1fr))', gap: phone ? 10 : 14, marginBottom: 16 }}>
         {canBook && <Action phone={phone} main icon={<BedDouble size={28} />} title="Book a room" hint="Night or short stay" onClick={() => goHosp('hosp-res', { tab: 'new' })} />}
+        {canBook && <Action phone={phone} icon={<Shirt size={28} />} title="Laundry and services" hint="For a checked-in guest" onClick={() => { setSent(''); setServing('new') }} />}
         {canSell && <Action phone={phone} icon={<UtensilsCrossed size={28} />} title="Food and drinks" hint="Table, room or counter" onClick={() => sell('')} />}
         {canSell && hasShop && <Action phone={phone} icon={<ShoppingBag size={28} />} title="Shop items" hint="Toiletries and other goods" onClick={() => sell('Shop items')} />}
         {canSell && coins.length > 0 && <Action phone={phone} icon={<CircleDot size={28} />} title="Game coins" hint={coins.length === 1 ? `${coins[0].name} · ${naira(toNaira(coins[0].price_kobo))}` : `${coins.length} games`} onClick={() => sell('Games')} />}
@@ -153,6 +156,8 @@ export default function QuickActions() {
             {asked && asked.items.length > SHOWN && <button type="button" style={{ ...btnG, minHeight: 40, marginTop: 8 }} onClick={() => goHosp('hosp-rb', { tab: 'asked' })}>See all</button>}
           </Panel>)}
       </div>
+      {serving === 'new' && <NewServiceDialog property={property} canManage={canManage} onClose={() => setServing('')} onSetup={() => setServing('setup')} onDone={(t) => { setServing(''); setSent(t) }} />}
+      {serving === 'setup' && <SetupServices property={property} properties={properties} onClose={() => setServing('')} onDone={() => setServing('new')} />}
       {asking && <AskDialog property={property} place={has('kitchen') ? 'kitchen' : 'bar'} canBoth={has('kitchen')} onClose={() => setAsking(false)} onDone={(t) => { setAsking(false); setErr(''); setSent(t) }} />}
     </div>)
 }

@@ -41,7 +41,6 @@ import TopupsTab from './TopupsTab'   // TOPUP-PANEL-1
 import GuestsTab from './GuestsTab'   // BRANCHES-3c
 import RequestsScreen from './RequestsScreen'   // REQ-ONE-1
 import { requestTabsOnly } from './requestsLogic'
-import { useHotelHas } from '../../utils/hotelPlan'
 import { peekNav, clearNav } from './hospNav'
 import { readScreen, writeScreen } from '../../utils/screenCache'   // RES-SPEED-1
 
@@ -146,7 +145,6 @@ export default function ReservationsModule() {
   const propertyId = useBranch(properties)     // BRANCHES-3a: chosen in the header
   const [nav, setNav] = useState(() => peekNav('hosp-res'))     // opened from Home with a filter or a booking
   const requestOnly = requestTabsOnly(useAuthStore.getState().user?.roles?.permissions || {})     // ROOM-REQ-1: guest-services staff see only the request tabs
-  const hasQr = useHotelHas('hotel_guest_qr')
   const [tab, setTab] = useState(() => (nav?.tab === 'allrequests' ? 'requests' : nav?.tab) || (requestOnly ? 'requests' : 'today'))
   const [roomsMode, setRoomsMode] = useState('now')     // now | calendar | block
   const [view, setView] = useState(() => nav?.show || 'all')
@@ -195,7 +193,7 @@ export default function ReservationsModule() {
     counts.reception_calls > 0 && plural(counts.reception_calls, 'guest asking for reception', 'guests asking for reception'),
     canManage && counts.discount_approvals > 0 && plural(counts.discount_approvals, 'discount to approve', 'discounts to approve')].filter(Boolean)
   const filtering = tab === 'bookings' || tab === 'topups'
-  const showRequests = hasQr && (canAct || requestOnly)
+  const showRequests = canAct || requestOnly     // SERVICES-1: every plan records laundry and services at the desk
   const openTab = (id) => { setNav(null); setTab(id); setPrefill(null); setQuery(''); if (id === 'rooms') setRoomsMode('now'); if (id === 'bookings') { setView('all'); setGroupsView('open') } }
   const openBooking = (id, mode = '') => { setOpenMode(typeof mode === 'string' ? mode : ''); setOpenId(id) }
 
@@ -229,7 +227,7 @@ export default function ReservationsModule() {
 
       {tab !== 'new' && requestOnly && (
         <div style={{ background: '#fff', border: `1px solid ${ds.border}`, borderRadius: 14 }}>
-          {tab === 'requests' && <RequestsScreen key={property.id} property={property} refreshKey={bump} onChanged={changed} openCount={counts.desk_requests || 0} />}
+          {tab === 'requests' && <RequestsScreen key={property.id} property={property} properties={properties} canManage={canManage} refreshKey={bump} onChanged={changed} openCount={counts.desk_requests || 0} />}
         </div>)}
       {tab !== 'new' && !requestOnly && (
         <div style={{ background: '#fff', border: `1px solid ${ds.border}`, borderRadius: 14 }}>
@@ -258,7 +256,7 @@ export default function ReservationsModule() {
             <div><button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => setRoomsMode('now')}><ArrowLeft size={16} aria-hidden="true" />Rooms</button></div>
             <BlocksTab key={property.id} property={property} canManage={canManage} />
           </div>}
-          {tab === 'requests' && showRequests && <RequestsScreen key={property.id} property={property} refreshKey={bump} onChanged={changed} openCount={counts.desk_requests || 0} />}
+          {tab === 'requests' && showRequests && <RequestsScreen key={property.id} property={property} properties={properties} canAct={canAct} canManage={canManage} refreshKey={bump} onChanged={changed} openCount={counts.desk_requests || 0} />}
           {tab === 'topups' && canAct && <TopupsTab key={property.id} property={property} canAct={canAct} refreshKey={bump} q={query} onOpen={openBooking} onChanged={changed} />}
           {tab === 'bookings' && <BookingsTab key={property.id} property={property} view={view} setView={setView} initial={nav} groupsView={groupsView} canAct={canAct} refreshKey={bump} q={query} onClearSearch={() => setQuery('')} onOpen={openBooking} onOpenGroup={setGroupId} onChanged={changed} />}
         </div>)}

@@ -9,13 +9,19 @@ import { ds } from '../../utils/ds'
 import RequestsTab from './RequestsTab'
 import AllRequests from './AllRequests'
 import { TYPE_FILTERS } from './requestsFilters'
+import { btnP, btnG } from '../inventory/stockUi'
+import { NewServiceDialog, SetupServices } from './ServiceDesk'     // SERVICES-1
 
 const SCOPES = [['open', 'Open'], ['done', 'Done'], ['declined', 'Declined'], ['all', 'All']]
 const DAYS = [[1, 'Today'], [7, 'Last 7 days'], [30, 'Last 30 days'], [90, 'Last 90 days']]
 const field = { minHeight: 40, border: `1px solid ${ds.border}`, borderRadius: 10, padding: '0 12px', fontSize: 14, fontFamily: ds.fontDm, background: '#fff' }
 const on = (active) => (active ? { borderColor: ds.teal, color: ds.teal, fontWeight: 700 } : {})
 
-export default function RequestsScreen({ property, canAct = true, refreshKey, onChanged, openCount = 0 }) {
+export default function RequestsScreen({ property, properties = [], canAct = true, canManage = false, refreshKey, onChanged, openCount = 0 }) {
+  const [serving, setServing] = useState('')     // SERVICES-1: '', 'new' or 'setup'
+  const [own, setOwn] = useState(0)
+  const [said, setSaid] = useState('')
+  const fresh = `${refreshKey ?? 0}-${own}`
   const [scope, setScope] = useState('open')
   const [type, setType] = useState('all')
   const [days, setDays] = useState(30)
@@ -27,6 +33,15 @@ export default function RequestsScreen({ property, canAct = true, refreshKey, on
   const live = scope === 'open' && mode === 'board'
   return (
     <div style={{ padding: 14, display: 'grid', gap: 12 }}>
+      {canAct && (
+        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+          {canManage && <button type="button" style={{ ...btnG, minHeight: 44 }} onClick={() => { setSaid(''); setServing('setup') }}>Set up services</button>}
+          <button type="button" style={{ ...btnP, minHeight: 44 }} onClick={() => { setSaid(''); setServing('new') }}>+ New laundry</button>
+        </div>)}
+      {said && <div role="status" style={{ color: ds.tealDark, fontSize: 14 }}>{said}</div>}
+      {serving === 'new' && <NewServiceDialog property={property} canManage={canManage} onClose={() => setServing('')} onSetup={() => setServing('setup')}
+        onDone={(t) => { setServing(''); setSaid(t); setOwn((n) => n + 1); if (onChanged) onChanged() }} />}
+      {serving === 'setup' && <SetupServices property={property} properties={properties} onClose={() => setServing('')} onDone={(t) => { setServing(''); setSaid(t) }} />}
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
         <div role="tablist" aria-label="Show requests" style={{ display: 'inline-flex', gap: 2, padding: 3, background: '#EEF0F4', borderRadius: 12, overflowX: 'auto', maxWidth: '100%' }}>
           {SCOPES.map(([k, t]) => (
@@ -51,8 +66,8 @@ export default function RequestsScreen({ property, canAct = true, refreshKey, on
         </div>
       </div>
       {live
-        ? <RequestsTab property={property} canAct={canAct} refreshKey={refreshKey} onChanged={onChanged} type={type} q={q} />
-        : <AllRequests key={`${scope}|${type}|${days}|${q}|${mode}`} property={property} canAct={canAct} refreshKey={refreshKey} onChanged={onChanged}
+        ? <RequestsTab property={property} canAct={canAct} refreshKey={fresh} onChanged={onChanged} type={type} q={q} />
+        : <AllRequests key={`${scope}|${type}|${days}|${q}|${mode}`} property={property} canAct={canAct} refreshKey={fresh} onChanged={onChanged}
           status={scope} type={type} days={scope === 'open' ? 90 : days} q={q} mode={mode} />}
     </div>
   )
