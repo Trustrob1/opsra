@@ -96,7 +96,7 @@ def ask(db, org_id: str, user_id: Optional[str], property_id: Any, body: dict) -
         if not prod:
             raise hosp._missing("Item")
         m = hs.meta(prod)
-        if m["kind"] != PLACE_KIND[place]:
+        if m["kind"] != PLACE_KIND[place] and not (place == "bar" and m["kind"] == "shop"):      # SHOP-1
             raise hosp._bad(f"{prod.get('title')} is not an item the {place} asks for.", "product_id")
         qty = _qty(prod, m, ln.get("quantity"), ln.get("unit"))
         if pid in merged:
@@ -268,7 +268,7 @@ def decline(db, org_id: str, user_id: Optional[str], property_id: Any, line_id: 
 
 def store_stock(db, org_id: str, property_id: Any) -> list:
     """Every kitchen and bar item with what the main store holds and what the kitchen or bar holds."""
-    items = [i for i in hs.list_items(db, org_id, property_id) if i["kind"] in ("ingredient", "drink")]
+    items = [i for i in hs.list_items(db, org_id, property_id) if i["kind"] in ("ingredient", "drink", "shop")]
     try:
         store = hs.main_store(db, org_id, property_id)
         has = hs.available_map(db, org_id, store, [i["product_id"] for i in items])

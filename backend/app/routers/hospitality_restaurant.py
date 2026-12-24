@@ -55,7 +55,7 @@ class _Strict(BaseModel):
 
 class ItemNewIn(_Strict):
     name: str = Field(..., max_length=80)
-    kind: Literal["ingredient", "drink", "consumable"]
+    kind: Literal["ingredient", "drink", "shop", "consumable"]
     unit: Literal["pcs", "g", "ml"] = "pcs"
     quantity: Optional[Num] = None
     quantity_unit: Optional[Literal["pcs", "g", "kg", "ml", "l"]] = None
@@ -72,7 +72,7 @@ class ItemEditIn(_Strict):
     pack_size: Optional[int] = Field(None, ge=0, le=1_000_000)
     track_expiry: Optional[bool] = None
     name: Optional[str] = Field(None, max_length=80)
-    kind: Optional[Literal["ingredient", "drink", "consumable"]] = None
+    kind: Optional[Literal["ingredient", "drink", "shop", "consumable"]] = None
     unit: Optional[Literal["pcs", "g", "ml"]] = None
     low_at: Optional[Num] = None                # warn at or below this; "" turns it off
     low_unit: Optional[Literal["pcs", "g", "kg", "ml", "l"]] = None
@@ -172,7 +172,7 @@ def _dump(model: BaseModel) -> dict:
 
 
 @router.get("/hospitality/properties/{property_id}/stock-items")
-def stock_items(property_id: UUID, kind: Optional[Literal["ingredient", "drink", "consumable"]] = Query(None),
+def stock_items(property_id: UUID, kind: Optional[Literal["ingredient", "drink", "shop", "consumable"]] = Query(None),
                 archived: bool = Query(False), point_id: Optional[UUID] = Query(None), db=Depends(get_supabase), org=Depends(get_current_org)):
     if not (can_stock(org) or _perms(org).get("kitchen") is True or _perms(org).get("pos_cashier") is True):
         return _deny()
@@ -568,7 +568,7 @@ def stock_batch_write_off(batch_id: UUID, db=Depends(get_supabase), org=Depends(
 # ── HOSP-5b: stock value, wastage, where it went, stocktakes ─────────────────────────────────────
 class StocktakeNewIn(_Strict):
     point_id: Optional[UUID] = None
-    kind: Literal["ingredient", "drink", "consumable"]
+    kind: Literal["ingredient", "drink", "shop", "consumable"]
 
 
 class CountEntryIn(_Strict):

@@ -24,9 +24,9 @@ from app.services import reservation_service as rs
 
 logger = logging.getLogger(__name__)
 
-KINDS = ("ingredient", "drink", "consumable")
-KIND_SETTING = {"ingredient": "kitchen_stock_location_id", "drink": "bar_stock_location_id", "consumable": "hk_stock_location_id"}
-KIND_PLACE = {"ingredient": "kitchen", "drink": "bar", "consumable": "housekeeping"}
+KINDS = ("ingredient", "drink", "shop", "consumable")   # SHOP-1: shop goods are kept where drinks are, but are not drinks
+KIND_SETTING = {"ingredient": "kitchen_stock_location_id", "drink": "bar_stock_location_id", "shop": "bar_stock_location_id", "consumable": "hk_stock_location_id"}
+KIND_PLACE = {"ingredient": "kitchen", "drink": "bar", "shop": "bar", "consumable": "housekeeping"}
 BASE_UNITS = ("pcs", "g", "ml")
 _FACTOR = {"pcs": 1, "g": 1, "kg": 1000, "ml": 1, "l": 1000}
 _BASE_OF = {"pcs": "pcs", "g": "g", "kg": "g", "ml": "ml", "l": "ml"}
@@ -318,7 +318,7 @@ def make_product(db, org_id: str, name: str, kind: str, base: str, packf: dict, 
 def create_item(db, org_id: str, user_id: Optional[str], property_id: Any, body: dict) -> dict:
     kind = str(body.get("kind") or "consumable")
     if kind not in KINDS:
-        raise hosp._bad("Choose ingredient, drink or housekeeping supply.", "kind")
+        raise hosp._bad("Choose ingredient, drink, shop item or housekeeping supply.", "kind")
     base = str(body.get("unit") or "pcs").lower()
     if base not in BASE_UNITS:
         raise hosp._bad("Choose pieces, grams or millilitres.", "unit")
@@ -446,7 +446,7 @@ def update_item(db, org_id: str, user_id: Optional[str], product_id: Any, body: 
     new_kind = body.get("kind") or m["kind"]
     new_unit = body.get("unit") or m["unit"]
     if new_kind not in KINDS:
-        raise hosp._bad("Choose ingredient, drink or housekeeping supply.", "kind")
+        raise hosp._bad("Choose ingredient, drink, shop item or housekeeping supply.", "kind")
     if new_unit not in BASE_UNITS:
         raise hosp._bad("Choose pieces, grams or millilitres.", "unit")
     if (new_kind, new_unit) != (m["kind"], m["unit"]):

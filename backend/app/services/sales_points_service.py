@@ -191,6 +191,8 @@ def station_places(row: Optional[dict]) -> dict:
         for source, column, kind in _OWN.values():
             if row.get(source) == "own" and row.get(column):
                 out[kind] = str(row[column])
+                if kind == "drink":          # SHOP-1
+                    out["shop"] = str(row[column])
     return out
 
 
@@ -201,6 +203,8 @@ def own_places(db, org_id: str, property_id: Any) -> list:
         for place, (source, column, kind) in _OWN.items():
             if r.get(source) == "own" and r.get(column):
                 out.append((kind, str(r[column]), station_name(r, place), str(r["id"])))
+                if kind == "drink":          # SHOP-1: a point's own drinks place keeps its shop goods too
+                    out.append(("shop", str(r[column]), station_name(r, place), str(r["id"])))
     return out
 
 

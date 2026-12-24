@@ -2,7 +2,7 @@
 
 export const PAGE = 25
 export const SAVE_CHUNK = 25
-export const TYPES = [['Ingredient', 'Ingredient'], ['Drink', 'Drink'], ['Room supply', 'Room supply'], ['Other sellable', 'Other sellable'], ['Dish', 'Dish']]
+export const TYPES = [['Ingredient', 'Ingredient'], ['Drink', 'Drink'], ['Shop item', 'Shop item'], ['Room supply', 'Room supply'], ['Dish', 'Dish']]
 export const OUTLETS = [['', 'default'], ['Restaurant', 'Restaurant'], ['Bar', 'Bar'], ['Room service', 'Room service']]   // STOCK-IMPORT-2
 export const COUNTED = [['', 'blank'], ['pcs', 'pcs'], ['kg', 'kg'], ['g', 'g'], ['L', 'L'], ['ml', 'ml']]
 export const STATUS_WORD = { ok: 'OK', check: 'Check', fix: 'Fix' }
@@ -14,7 +14,7 @@ export function typeValue(raw) {
   if (['drink', 'drinks', 'bar'].includes(t)) return 'Drink'
   if (['room supply', 'room supplies', 'supply', 'supplies', 'housekeeping', 'consumable'].includes(t)) return 'Room supply'
   if (['dish', 'dishes', 'menu item', 'meal', 'food'].includes(t)) return 'Dish'
-  if (['other sellable', 'other sellable item', 'sellable', 'something else to sell', 'shop', 'shop item', 'retail', 'for sale', 'item for sale', 'snack'].includes(t)) return 'Other sellable'
+  if (['other sellable', 'other sellable item', 'sellable', 'something else to sell', 'shop', 'shop item', 'shop items', 'retail', 'for sale', 'item for sale', 'snack'].includes(t)) return 'Shop item'
   return String(raw || '')
 }
 

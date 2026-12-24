@@ -54,7 +54,7 @@ def _all(db, org_id: str) -> list:
 
 
 # Built-in categories for hotel stock items: key -> name. Found by key, so they can be renamed; they can't be deleted. Not for sale.
-SYSTEM_CATS = {"ingredient": ("ingredients", "Ingredients"), "drink": ("drinks", "Bar stock"), "consumable": ("housekeeping", "Housekeeping supplies")}
+SYSTEM_CATS = {"ingredient": ("ingredients", "Ingredients"), "drink": ("drinks", "Bar stock"), "shop": ("shop_items", "Shop items"), "consumable": ("housekeeping", "Housekeeping supplies")}
 
 
 def ensure_system(db, org_id: str, kind: str) -> Optional[str]:

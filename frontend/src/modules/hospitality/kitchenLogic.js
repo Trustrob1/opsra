@@ -50,7 +50,7 @@ export function dishSums(dish) {
 export const MENU_CHIPS = [['all', 'All dishes'], ['norecipe', 'No recipe yet'], ['ready', 'Ready at once'], ['high', 'High food cost'], ['missing', 'Cost missing']]
 
 /** PREP-3: the starting value of Needs preparing. A drink counted in pieces (every recipe line) needs nothing made; everything else does. Mirrors the server. */
-export const suggestNeedsPrep = (lines) => !(lines.length > 0 && lines.every((l) => l.kind === 'drink' && l.base === 'pcs'))
+export const suggestNeedsPrep = (lines) => !(lines.length > 0 && lines.every((l) => (l.kind === 'drink' || l.kind === 'shop') && l.base === 'pcs'))
 export function menuShown(menu, chip, q, category) {
   const word = q.trim().toLowerCase()
   return menu.filter((m) => (chip === 'all' || (chip === 'norecipe' ? m.recipe.length === 0 : chip === 'ready' ? m.needs_prep === false : chip === 'high' ? !!dishSums(m)?.high : (m.cost_missing || []).length > 0 || m.recipe.length === 0))

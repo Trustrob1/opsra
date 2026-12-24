@@ -25,7 +25,7 @@ from app.services import invoice_service as inv
 from app.services import reservation_service as rs
 
 logger = logging.getLogger(__name__)
-PLACE = {"ingredient": "Kitchen", "drink": "Bar", "consumable": "Housekeeping store"}
+PLACE = {"ingredient": "Kitchen", "drink": "Bar", "shop": "Shop items", "consumable": "Housekeeping store"}
 EXPLAINED = ("used_orders", "used_housekeeping", "minibar", "wasted", "lost", "moved", "used_prep")
 SOLD_STATUS = ("sent", "preparing", "ready", "served")
 
@@ -100,7 +100,7 @@ def reconcile(db, org_id: str, property_id: Any, day: Optional[date] = None, wit
         flags += 1 if gone else 0
         places.setdefault(kind, []).append(row)
     out_places = []
-    for kind in ("drink", "ingredient", "consumable"):
+    for kind in ("drink", "shop", "ingredient", "consumable"):
         rows = sorted(places.get(kind, []), key=lambda r: (r["status"] != "check", -r["unexplained"], str(r["label"]).lower()))
         if rows:
             out_places.append({"kind": kind, "place": PLACE[kind], "items": rows, "to_check": sum(1 for r in rows if r["status"] == "check")})

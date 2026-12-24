@@ -403,13 +403,13 @@ def test_selling_price_rules_on_stock_rows(env):
             row(10, type="Drink", name="Fanta", unit="pcs", sell="400", sell_at="Lounge")]
     r = by_n(himp.check(db, ORG, prop["id"], rows, with_plan=True))
     assert r[2]["status"] == "ok" and r[2]["plan"]["menu"] == {"name": "Star", "outlet": "bar", "price_kobo": 150000}
-    assert r[3]["plan"]["kind"] == "ingredient" and r[3]["plan"]["menu"]["outlet"] == "restaurant" and r[3]["plan"]["base"] == "pcs"
+    assert r[3]["plan"]["kind"] == "shop" and r[3]["plan"]["menu"]["outlet"] == "restaurant" and r[3]["plan"]["base"] == "pcs"
     assert r[4]["status"] == "fix" and "Sell price is needed" in r[4]["messages"][0]["text"]
     assert r[5]["status"] == "fix" and "counted in pieces" in r[5]["messages"][0]["text"]
     assert r[6]["status"] == "check" and "Make it a Dish" in r[6]["messages"][0]["text"] and r[6]["plan"]["menu"] is None
     assert r[7]["status"] == "check" and "not sold from the menu" in r[7]["messages"][0]["text"]
     assert r[8]["status"] == "check" and any("lower than what one piece cost" in m["text"] for m in r[8]["messages"]) and r[8]["plan"]["menu"]
-    assert r[9]["plan"]["kind"] == "drink" and r[9]["plan"]["menu"]["outlet"] == "bar"
+    assert r[9]["plan"]["kind"] == "shop" and r[9]["plan"]["menu"]["outlet"] == "bar"
     assert r[10]["status"] == "fix" and "Sell at must be" in r[10]["messages"][0]["text"]
 
 
@@ -460,7 +460,7 @@ def test_template_has_the_new_columns_and_example_rows():
     assert head[-3:] == ["Sell price", "Sell at", "Ingredients"] and ws.max_row == 1 + len(himp.EXAMPLES)
     assert all(len(r) == len(himp.HEADERS) for r in himp.EXAMPLES)
     rows = himp.read_file(himp.template_csv().replace(b"EXAMPLE ", b""), "t.csv")
-    assert {r["type"] for r in rows} == {"Ingredient", "Drink", "Room supply", "Other sellable", "Dish"}
+    assert {r["type"] for r in rows} == {"Ingredient", "Drink", "Room supply", "Shop item", "Dish"}
 
 
 # ───────────────────────────── STOCK-IMPORT-4: download what you have, edit, upload again ─────────────────────────────

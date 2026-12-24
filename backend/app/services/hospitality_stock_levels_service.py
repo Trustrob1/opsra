@@ -21,8 +21,8 @@ from app.services import reservation_service as rs
 
 logger = logging.getLogger(__name__)
 
-KIND_NAME = {"ingredient": "All kitchen ingredients", "drink": "All bar drinks", "consumable": "All room supplies"}
-SYSTEM_KIND = {"ingredients": "ingredient", "drinks": "drink", "housekeeping": "consumable"}
+KIND_NAME = {"ingredient": "All kitchen ingredients", "drink": "All bar drinks", "shop": "All shop items", "consumable": "All room supplies"}
+SYSTEM_KIND = {"ingredients": "ingredient", "drinks": "drink", "shop_items": "shop", "housekeeping": "consumable"}
 MAX_BULK = 300
 
 
@@ -61,7 +61,7 @@ def set_level(db, org_id: str, body: dict) -> dict:
         raise hosp._bad("Choose pieces, grams or millilitres.", "unit")
     if scope == "kind":
         if key not in hs.KINDS:
-            raise hosp._bad("Choose ingredients, bar drinks or room supplies.", "key")
+            raise hosp._bad("Choose ingredients, bar drinks, shop items or room supplies.", "key")
     elif scope == "category":
         cats = pcats.lookup(db, org_id)
         if key not in cats:

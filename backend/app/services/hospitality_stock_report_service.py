@@ -101,7 +101,7 @@ def _scope(db, org_id: str, property_id: Any) -> dict:
     # every place stock is kept: the three main ones, then each sales point's own bar or kitchen
     all_places = [(k, str(loc), None) for k, loc in places.items() if loc]
     for kind, loc, name, _point in sp.own_places(db, org_id, property_id):
-        if loc not in {x[1] for x in all_places}:
+        if (kind, loc) not in {(x[0], x[1]) for x in all_places}:      # SHOP-1: drinks and shop goods share a place
             all_places.append((kind, loc, name))
     return {"settings": s, "products": products, "items": by_item, "places": places, "all_places": all_places}
 
@@ -341,7 +341,7 @@ def stocktake_start(db, org_id: str, user_id: Optional[str], property_id: Any, k
 
 def stocktake_list(db, org_id: str, property_id: Any) -> dict:
     sc = _scope(db, org_id, property_id)
-    place_kind = {loc: k for k, loc, _n in sc["all_places"]}
+    place_kind = {loc: k for k, loc, _n in reversed(sc["all_places"])}      # SHOP-1: a shared place is named after its first kind
     place_name = {loc: n for _k, loc, n in sc["all_places"]}
     rows = [r for r in counts.list_counts(db, org_id, 50)["items"] if str(r.get("location_id")) in place_kind]
     return {"items": [{"id": r["id"], "kind": place_kind[str(r["location_id"])], "place": place_name[str(r["location_id"])], "status": r.get("status"), "started_at": r.get("started_at"),

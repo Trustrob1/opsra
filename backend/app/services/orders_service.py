@@ -209,7 +209,7 @@ def _take(db, org_id: str, user_id: Optional[str], property_id: Any, lines: list
                     if not row:
                         raise _bad("A dish uses a stock item that is no longer in use. Fix its recipe on the Menu tab.", "stock")
                     kind = hs.meta(row)["kind"]
-                    loc = own.get(kind) if kind == own_kind else None
+                    loc = own.get(kind) if kind in (own_kind, "shop") else None      # SHOP-1
                     loc = loc or hs.require_place(db, org_id, property_id, kind)
                     totals_at[(loc, pid)] = totals_at.get((loc, pid), 0) + qty
         by_place: dict = {}

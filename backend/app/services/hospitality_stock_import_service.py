@@ -3,7 +3,7 @@ backend/app/services/hospitality_stock_import_service.py
 STOCK-IMPORT-1 - add many hotel stock items at once from a spreadsheet (.xlsx or .csv).
 
 One sheet, one row per item, a Type column says what it is: Ingredient (kitchen), Drink (bar), Room supply (housekeeping),
-Dish (a menu item made from ingredients) or Other sellable (something bought and resold, like bottled water or a snack).
+Dish (a menu item made from ingredients) or Shop item (goods you resell that are not drinks, like cigarettes or toothpaste).
 STOCK-IMPORT-4: "Download my current items" gives the same columns with an ID on each row. A row with an ID edits that item (name, cost,
 pack, low-stock level, category, sell price, sell at, a dish's ingredients): a blank cell means "leave as it is", and the stock quantity is never
 changed by an edit row. A row without an ID is a new item, as before.
@@ -44,7 +44,7 @@ EXAMPLES = [
     ["Ingredient", "EXAMPLE Rice, long grain", "kg", "120", "1450", "", "", "20", "Grains", "", "", ""],
     ["Drink", "EXAMPLE Star beer 60cl", "pcs", "240", "850", "crate", "12", "48", "Beer", "1500", "Bar", ""],
     ["Room supply", "EXAMPLE Bath towel", "pcs", "90", "3200", "", "", "20", "Linen", "", "", ""],
-    ["Other sellable", "EXAMPLE Bottled water", "pcs", "48", "150", "", "", "12", "Drinks", "500", "Restaurant", ""],
+    ["Shop item", "EXAMPLE Toothpaste", "pcs", "48", "400", "", "", "12", "Shop", "700", "Bar", ""],
     ["Dish", "EXAMPLE Jollof rice", "", "", "", "", "", "", "Mains", "3500", "Restaurant", "EXAMPLE Rice, long grain 200 g; Vegetable oil 50 ml"],
 ]
 FIELD_ALIASES = {
@@ -62,8 +62,8 @@ FIELD_ALIASES = {
     "ingredients": {"ingredients", "recipe", "madefrom"},
     "id": {"id", "itemid", "menuid", "ref"},          # STOCK-IMPORT-4: a row with an ID edits that item; the downloaded file has them
 }
-KIND_LABEL = {"ingredient": "an ingredient", "drink": "a drink", "consumable": "a room supply"}
-KIND_PLACE_NAME = {"ingredient": "kitchen", "drink": "bar", "consumable": "housekeeping"}
+KIND_LABEL = {"ingredient": "an ingredient", "drink": "a drink", "shop": "a shop item", "consumable": "a room supply"}
+KIND_PLACE_NAME = {"ingredient": "kitchen", "drink": "bar", "shop": "bar", "consumable": "housekeeping"}
 TYPE_WORDS = {
     "ingredient": "ingredient", "ingredients": "ingredient", "kitchen": "ingredient", "food item": "ingredient",
     "drink": "drink", "drinks": "drink", "bar": "drink", "bar drink": "drink",
@@ -71,7 +71,7 @@ TYPE_WORDS = {
     "housekeeping": "consumable", "consumable": "consumable", "room": "consumable", "room item": "consumable",
     "dish": "dish", "dishes": "dish", "menu item": "dish", "meal": "dish", "food": "dish",
     "other sellable": "sellable", "other sellable item": "sellable", "sellable": "sellable", "something else to sell": "sellable",
-    "shop": "sellable", "shop item": "sellable", "retail": "sellable", "for sale": "sellable", "item for sale": "sellable", "snack": "sellable",
+    "shop": "shop", "shop item": "shop", "shop items": "shop", "retail": "shop", "for sale": "sellable", "item for sale": "sellable", "snack": "sellable",
 }
 OUTLET_WORDS = {"restaurant": "restaurant", "kitchen": "restaurant", "food": "restaurant", "dining": "restaurant",
                 "bar": "bar", "drinks": "bar", "drink": "bar", "room service": "room_service", "roomservice": "room_service", "room": "room_service"}
@@ -300,9 +300,9 @@ def _check_row(row: dict, existing: dict, places: dict, seen: dict, update_level
     kind = tp if tp in hs.KINDS else None
     outlet = _outlet_of(row.get("sell_at"), msgs)
     if sellable:
-        kind = "drink" if outlet == "bar" else "ingredient"
+        kind = "shop"          # SHOP-1: bought and resold, but not a drink or an ingredient
     if not tp:
-        _fix(msgs, "Type must be Ingredient, Drink, Room supply, Dish or Other sellable." if raw_type else "Type is blank. Use Ingredient, Drink, Room supply, Dish or Other sellable.")
+        _fix(msgs, "Type must be Ingredient, Drink, Shop item, Room supply or Dish." if raw_type else "Type is blank. Use Ingredient, Drink, Shop item, Room supply or Dish.")
     if not name:
         _fix(msgs, "Name is blank.")
     elif len(name) > 80:
@@ -327,7 +327,7 @@ def _check_row(row: dict, existing: dict, places: dict, seen: dict, update_level
     else:
         base, entered = pair
     if sellable and base and base != "pcs":
-        _fix(msgs, "Other sellable items are counted in pieces. For something sold by weight or volume, use a Dish.")
+        _fix(msgs, "Shop items are counted in pieces. For something sold by weight or volume, use a Dish.")
 
     # opening quantity, cost, pack, low-stock level
     qty = 0
@@ -386,7 +386,7 @@ def _check_row(row: dict, existing: dict, places: dict, seen: dict, update_level
     elif price is not None and base and base != "pcs" and not sellable:
         _chk(msgs, "This is counted by weight or volume, so it can't go on the menu as it is. Make it a Dish. The sell price is ignored.")
     elif price is not None and kind and base == "pcs" and name:
-        menu = {"name": name, "outlet": outlet or ("bar" if kind == "drink" else "restaurant"), "price_kobo": price}
+        menu = {"name": name, "outlet": outlet or ("bar" if kind in ("drink", "shop") else "restaurant"), "price_kobo": price}
         if cost is not None and price / 100 < float(cost):
             _chk(msgs, "The sell price is lower than what one piece cost you.")
     elif price is None and outlet and not sellable:
@@ -438,7 +438,7 @@ def _check_row(row: dict, existing: dict, places: dict, seen: dict, update_level
 # ───────────────────────────── STOCK-IMPORT-4: edit what you already have ─────────────────────────────
 
 _DISPLAY = {"pcs": ("pcs", 1), "g": ("kg", 1000), "ml": ("L", 1000)}      # how a counting unit is shown in the downloaded file
-_KIND_WORD = {"ingredient": "Ingredient", "drink": "Drink", "consumable": "Room supply"}
+_KIND_WORD = {"ingredient": "Ingredient", "drink": "Drink", "shop": "Shop item", "consumable": "Room supply"}
 
 
 def _fmt(d: Any) -> str:
@@ -587,7 +587,7 @@ def _check_edit_stock(row: dict, ctx: dict, seen: dict, tp: Any) -> dict:
             if why == "exists":
                 _chk(msgs, "A menu item with this name already exists. The price there is not changed.")
             elif not why:
-                menu_new = {"name": nm, "outlet": outlet or ("bar" if it["kind"] == "drink" else "restaurant"), "price_kobo": price}
+                menu_new = {"name": nm, "outlet": outlet or ("bar" if it["kind"] in ("drink", "shop") else "restaurant"), "price_kobo": price}
                 ctx["menu_new"].add(nm.lower())
                 parts.append(f"put on the {OUTLET_NAME[menu_new['outlet']]} menu at ₦{price / 100:,.2f}")
         elif price is not None:
@@ -977,7 +977,7 @@ def template_xlsx(places: Optional[dict] = None) -> bytes:
     for i, w in enumerate([20, 34, 14, 18, 14, 14, 12, 18, 18, 12, 16, 48], start=1):
         ws.column_dimensions[chr(64 + i)].width = w
     ws.freeze_panes = "A2"
-    t = DataValidation(type="list", formula1='"Ingredient,Drink,Room supply,Other sellable,Dish"', allow_blank=True)
+    t = DataValidation(type="list", formula1='"Ingredient,Drink,Shop item,Room supply,Dish"', allow_blank=True)
     u = DataValidation(type="list", formula1='"pcs,kg,g,L,ml"', allow_blank=True)
     o = DataValidation(type="list", formula1='"Restaurant,Bar,Room service"', allow_blank=True)
     ws.add_data_validation(t)
@@ -994,7 +994,7 @@ def template_xlsx(places: Optional[dict] = None) -> bytes:
         "How to fill in the Items sheet",
         "",
         "One row per item. Delete the three EXAMPLE rows or leave them: rows starting with EXAMPLE are never imported.",
-        "Type: Ingredient (kitchen), Drink (bar), Room supply (tissue, towels, soap), Other sellable (bought and resold, like bottled water or snacks) or Dish (a menu item you make).",
+        "Type: Ingredient (kitchen), Drink (bar), Shop item (cigarettes, toothpaste and other goods you resell that are not drinks), Room supply (tissue, towels, soap) or Dish (a menu item you make).",
         "Name: how you want it to appear. Each name once. If it already exists, the quantity is added to its stock.",
         "Counted in: pcs for things counted one by one, kg or g for weight, L or ml for liquid. Leave blank for pcs.",
         "Opening quantity: how many you have right now, in the unit you chose (120 kg, 240 pcs). Blank means none yet.",
@@ -1002,8 +1002,8 @@ def template_xlsx(places: Optional[dict] = None) -> bytes:
         "Pack name and Pack size: for items bought in packs, for example crate and 12. Optional.",
         "Low-stock level: warn me when stock is at or below this number, in the unit you chose. Optional. Leave blank to use the group level.",
         "Category: Beer, Linen, Grains and so on. Optional. A new name makes a new category. For a Dish, it is the menu section, like Mains.",
-        "Sell price: in naira. On an Ingredient or Drink counted in pieces it also puts the item on the menu (one piece per sale). Required for Other sellable and Dish.",
-        "Sell at: Restaurant, Bar or Room service. Blank means Bar for drinks and Restaurant for everything else.",
+        "Sell price: in naira. On an Ingredient, Drink or Shop item counted in pieces it also puts the item on the menu (one piece per sale). Required for a Dish.",
+        "Sell at: Restaurant, Bar or Room service. Blank means Bar for drinks and shop items, and Restaurant for everything else.",
         "Ingredients (Dish rows only): what goes into one portion, like Rice, long grain 200 g; Vegetable oil 50 ml. Each ingredient must be in your stock list or on its own row in this file.",
         "A Dish row has no stock of its own: leave Counted in, Opening quantity and Cost each blank.",
         "",

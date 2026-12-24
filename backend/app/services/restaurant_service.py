@@ -253,7 +253,7 @@ def _auto_needs_prep(db, org_id: str, lines: list) -> bool:
     if not lines:
         return True
     items = {str(r["id"]): hs.meta(r) for r in hs._rows_all(db, org_id)}
-    return not all((items.get(str(l["product_id"])) or {}).get("kind") == "drink" and (items.get(str(l["product_id"])) or {}).get("unit") == "pcs" for l in lines)
+    return not all((items.get(str(l["product_id"])) or {}).get("kind") in ("drink", "shop") and (items.get(str(l["product_id"])) or {}).get("unit") == "pcs" for l in lines)
 
 
 def _save_lines(db, org_id: str, menu_item_id: str, lines: list) -> None:
@@ -392,8 +392,9 @@ def _context(db, org_id: str, property_id: str, menu_ids: list, point: Optional[
     by_outlet = {outlet: dict(avail) for outlet in OUTLETS}
     for outlet in OUTLETS:
         kind = "drink" if outlet == "bar" else "ingredient"
-        if kind in own:
-            by_outlet[outlet].update(levels(kind, own[kind]))
+        for k in (kind, "shop"):          # SHOP-1: shop goods can be on any outlet's menu
+            if k in own:
+                by_outlet[outlet].update(levels(k, own[k]))
     return lines, names, units, by_outlet
 
 

@@ -53,7 +53,7 @@ export function AskDialog({ property, place: first, canBoth, preset, onClose, on
     }).catch((e) => setFail(hospError(e)))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [property.id])
-  const choices = (items || []).filter((i) => i.kind === kind)
+  const choices = (items || []).filter((i) => i.kind === kind || (kind === 'drink' && i.kind === 'shop'))   // SHOP-1
   const find = (id) => items?.find((i) => i.product_id === id)
   const change = (key, patch) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)))
   const pick = (key, id) => { const it = find(id); change(key, { product_id: id, unit: it ? unitsFor(it)[0][0] : '' }) }

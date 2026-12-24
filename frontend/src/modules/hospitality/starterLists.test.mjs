@@ -7,7 +7,7 @@ const names = new Set()
 STARTER_GROUPS.forEach((g) => g.items.forEach(([name, unit]) => {
   assert.ok(!names.has(name.toLowerCase()), `duplicate ${name}`); names.add(name.toLowerCase())
   assert.ok(['pcs', 'kg', 'g', 'L', 'ml'].includes(unit)); assert.ok(name.length <= 80)
-  if (g.type === 'Other sellable') assert.equal(unit, 'pcs')                                 // things you resell are counted in pieces
+  if (g.type === 'Shop item') assert.equal(unit, 'pcs')                                 // things you resell are counted in pieces
 }))
 const kitchen = STARTER_GROUPS[0]; const bar = STARTER_GROUPS[1]
 assert.deepEqual(starterRows({}), [])

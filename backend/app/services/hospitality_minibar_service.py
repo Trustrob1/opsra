@@ -65,10 +65,10 @@ def list_setup(db, org_id: str, property_id: Any) -> dict:
     items.sort(key=lambda x: str(x["label"] or "").lower())
     used = {i["product_id"] for i in items}
     options = [{"product_id": str(r["id"]), "label": r.get("title")} for r in hs._rows_all(db, org_id)
-               if hs.meta(r)["kind"] == "drink" and hs.meta(r)["unit"] == "pcs" and str(r["id"]) not in used]
+               if hs.meta(r)["kind"] in ("drink", "shop") and hs.meta(r)["unit"] == "pcs" and str(r["id"]) not in used]
     options.sort(key=lambda x: str(x["label"] or "").lower())
     # Drinks and snacks that cannot go in a mini-bar because they are counted by volume or weight (e.g. wine in ml), so the screen can say why.
-    not_in_pieces = sorted({str(r.get("title") or "") for r in hs._rows_all(db, org_id) if hs.meta(r)["kind"] == "drink" and hs.meta(r)["unit"] != "pcs" and str(r["id"]) not in used and r.get("title")}, key=str.lower)
+    not_in_pieces = sorted({str(r.get("title") or "") for r in hs._rows_all(db, org_id) if hs.meta(r)["kind"] in ("drink", "shop") and hs.meta(r)["unit"] != "pcs" and str(r["id"]) not in used and r.get("title")}, key=str.lower)
     return {"items": items, "options": options, "bar_set": bar is not None, "not_in_pieces": not_in_pieces[:20]}
 
 
@@ -76,7 +76,7 @@ def save_item(db, org_id: str, property_id: Any, body: dict) -> dict:
     prop = hosp._property(db, org_id, property_id)
     pid = str(body.get("product_id") or "")
     rows = [r for r in hs._rows_all(db, org_id) if str(r["id"]) == pid]
-    if not rows or hs.meta(rows[0])["kind"] != "drink" or hs.meta(rows[0])["unit"] != "pcs":
+    if not rows or hs.meta(rows[0])["kind"] not in ("drink", "shop") or hs.meta(rows[0])["unit"] != "pcs":
         raise hosp._bad("Choose a drink or snack from your bar stock that is counted in pieces.", "product_id")
     par = hosp._int(body.get("par"), "par", 1, 100)
     price = hosp._int(body.get("price_kobo"), "price", 1, 100_000_000)

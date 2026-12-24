@@ -23,7 +23,7 @@ export const STARTER_GROUPS = [
     ['Slippers (pair)', 'pcs', 'Toiletries'], ['Tissue box', 'pcs', 'Toiletries'], ['Laundry detergent', 'kg', 'Cleaning'],
     ['Air freshener', 'pcs', 'Cleaning'], ['Bin liners', 'pcs', 'Cleaning'], ['Guest water bottle', 'pcs', 'Room extras'],
   ] },
-  { id: 'extras', title: 'Snacks and extras to sell', type: 'Other sellable', note: 'Bought and resold. You enter the selling price next.', items: [
+  { id: 'extras', title: 'Snacks and extras to sell', type: 'Shop item', note: 'Bought and resold. You enter the selling price next.', items: [
     ['Biscuits', 'pcs', 'Snacks'], ['Chocolate bar', 'pcs', 'Snacks'], ['Potato chips', 'pcs', 'Snacks'], ['Groundnuts', 'pcs', 'Snacks'],
     ['Chewing gum', 'pcs', 'Snacks'], ['Toothpaste', 'pcs', 'Toiletries'],
   ] },

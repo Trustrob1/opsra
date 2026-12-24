@@ -30,8 +30,8 @@ import {
 } from '../../services/hospitality.service'
 
 const tap = { minHeight: 44 }
-const KIND_LABEL = { ingredient: 'Ingredient', drink: 'Drink', consumable: 'Room supply' }
-const placeOf = (kind) => (kind === 'drink' ? 'bar' : kind === 'consumable' ? 'housekeeping' : 'kitchen')
+const KIND_LABEL = { ingredient: 'Ingredient', drink: 'Drink', shop: 'Shop item', consumable: 'Room supply' }
+const placeOf = (kind) => (kind === 'drink' || kind === 'shop' ? 'bar' : kind === 'consumable' ? 'housekeeping' : 'kitchen')
 const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1)
 const SORTS = [['name', 'A to Z'], ['low', 'Low stock first'], ['worth', 'Worth most']]
 const PAGE = 25
@@ -94,7 +94,7 @@ function NewItem({ property, phone, cats, onClose, onDone }) {
           <input id="si-name" style={{ ...inp, ...tap, width: '100%', boxSizing: 'border-box' }} maxLength={80} placeholder="e.g. Rice, Star beer" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
         <div style={{ minWidth: 150 }}><label style={lab} htmlFor="si-kind">Type</label>
           <select id="si-kind" style={{ ...inp, ...tap }} value={f.kind} onChange={(e) => setKind(e.target.value)}>
-            <option value="ingredient">Ingredient (kitchen)</option><option value="drink">Drink (bar)</option><option value="consumable">Room supply (housekeeping)</option></select></div>
+            <option value="ingredient">Ingredient (kitchen)</option><option value="drink">Drink (bar)</option><option value="shop">Shop item (not a drink)</option><option value="consumable">Room supply (housekeeping)</option></select></div>
         <div style={{ minWidth: 150 }}><label style={lab} htmlFor="si-unit">Counted in</label>
           <select id="si-unit" style={{ ...inp, ...tap }} value={f.unit} onChange={(e) => setUnit(e.target.value)}>
             <option value="pcs">Pieces</option><option value="g">Weight (kg / g)</option><option value="ml">Volume (L / ml)</option></select></div>
@@ -137,7 +137,7 @@ function EditItem({ item, phone, cats, onClose, onDone }) {
           <input id="en" style={{ ...inp, ...tap, width: '100%', boxSizing: 'border-box' }} maxLength={80} value={ed.name} onChange={(e) => setEd({ ...ed, name: e.target.value })} /></div>
         <div style={{ minWidth: 150 }}><label style={lab} htmlFor="ek">Type</label>
           <select id="ek" style={{ ...inp, ...tap }} value={ed.kind} onChange={(e) => setEd({ ...ed, kind: e.target.value })}>
-            <option value="ingredient">Ingredient (kitchen)</option><option value="drink">Drink (bar)</option><option value="consumable">Room supply (housekeeping)</option></select></div>
+            <option value="ingredient">Ingredient (kitchen)</option><option value="drink">Drink (bar)</option><option value="shop">Shop item (not a drink)</option><option value="consumable">Room supply (housekeeping)</option></select></div>
         <div style={{ minWidth: 150 }}><label style={lab} htmlFor="eu">Counted in</label>
           <select id="eu" style={{ ...inp, ...tap }} value={ed.unit} onChange={(e) => setEd({ ...ed, unit: e.target.value })}>
             <option value="pcs">Pieces</option><option value="g">Weight (kg / g)</option><option value="ml">Volume (L / ml)</option></select></div>
@@ -207,7 +207,7 @@ function Move({ property, item, point, back, phone, onClose, onDone }) {
   const [mv, setMv] = useState({ qty: '', unit: unitsFor(item)[0][0] })
   const [busy, setBusy] = useState(false)
   const [fail, setFail] = useState('')
-  const main = `main ${item.kind === 'drink' ? 'bar' : 'kitchen'}`
+  const main = `main ${placeOf(item.kind)}`
   const save = async () => {
     setBusy(true); setFail('')
     try {
@@ -263,6 +263,7 @@ export default function StockTab({ property, canStock, canAsk = false, setErr })
   const [bump, setBump] = useState(0)
   const [selecting, setSelecting] = useState(false)  // STOCK-IMPORT-1: tick several items, then set one low-stock level for them
   const [picked, setPicked] = useState({})              // product id -> true
+  const [cat, setCat] = useState('')                    // SHOP-1: show one category only ('' = all)
   const [atStore, setAtStore] = useState({})            // product id -> { label, none }: what the main store holds (storekeeper and managers)
   useEffect(() => { getSalesPoints(property.id).then((d) => setOwnPoints((d?.points || []).filter((p) => p.drinks_source === 'own' || p.food_source === 'own'))).catch(() => setOwnPoints([])) }, [property.id])
   const load = useCallback(() => {
@@ -286,7 +287,8 @@ export default function StockTab({ property, canStock, canAsk = false, setErr })
   const all = (items || []).filter((i) => i.kind !== 'consumable')
   const supplies = (items || []).filter((i) => i.kind === 'consumable')
   const catNames = [...new Set((items || []).map((i) => i.category).filter(Boolean))].sort()
-  const shown = stockShown(items || [], chip, q, sort)
+  const inCat = catNames.includes(cat) ? cat : ''
+  const shown = stockShown((items || []).filter((i) => !inCat || i.category === inCat), chip, q, sort)
   const chosen = (items || []).filter((i) => picked[i.product_id])
   const last = Math.max(1, Math.ceil(shown.length / PAGE))
   const now = Math.min(page, last)
@@ -294,12 +296,12 @@ export default function StockTab({ property, canStock, canAsk = false, setErr })
   const costs = all.some((i) => 'value' in i)
   const worth = shown.reduce((n, i) => n + (i.value || 0), 0)
   const missing = [...new Set(all.filter((i) => !i.place_set).map((i) => i.place))]
-  const grid = `${selecting ? '34px ' : ''}minmax(160px,1fr) 100px minmax(170px,220px) ${costs ? '110px 110px ' : ''}170px`
+  const grid = `${selecting ? '34px ' : ''}minmax(160px,1fr) 90px minmax(100px,150px) minmax(150px,200px) ${costs ? '110px 110px ' : ''}170px`
   const sub = (i) => [packLine(i), atStore[i.product_id] ? (atStore[i.product_id].none ? 'None in the main store' : `Main store has ${atStore[i.product_id].label}`) : ''].filter(Boolean).join(' · ')   // COMPARE-LOC-1
   const menuFor = (i) => {
     if (!canStock) return []
     if (view === 'archived') return [{ key: 'restore', label: 'Restore', icon: <RotateCcw size={15} />, run: () => restoreStockItem(i.product_id).then(() => done(`${i.label} is back in use.`)).catch((e) => setErr(hospError(e))) }]
-    if (at) return [{ key: 'to', label: `Move from main ${i.kind === 'drink' ? 'bar' : 'kitchen'}`, icon: <ArrowRightLeft size={15} />, run: () => setWin({ type: 'move', item: i, back: false }) },
+    if (at) return [{ key: 'to', label: `Move from main ${placeOf(i.kind)}`, icon: <ArrowRightLeft size={15} />, run: () => setWin({ type: 'move', item: i, back: false }) },
       { key: 'back', label: 'Send back', icon: <ArrowRightLeft size={15} />, run: () => setWin({ type: 'move', item: i, back: true }) }]
     return [...(i.place_set ? [{ key: 'trail', label: 'Where it went', icon: <History size={15} />, run: () => setWin({ type: 'trail', item: i }) }] : []),
       { key: 'edit', label: 'Edit', icon: <Pencil size={15} />, run: () => setWin({ type: 'edit', item: i }) },
@@ -308,7 +310,7 @@ export default function StockTab({ property, canStock, canAsk = false, setErr })
   const canAdd = (i) => canStock && view === 'active' && i.place_set && !i.prepared   // prepared food is added on the Prep tab
   const askButton = (i) => <button type="button" style={small} onClick={(e) => { e.stopPropagation(); setWin({ type: 'ask', item: i }) }}>Ask</button>
   const addButton = (i) => <button type="button" style={small} onClick={(e) => { e.stopPropagation(); setWin({ type: 'add', item: i }) }}><Plus size={14} aria-hidden="true" />Add stock</button>
-  const chips = [['all', 'All', all.length], ['drink', 'Drinks'], ['ingredient', 'Ingredients'], ['low', 'Low or out', all.filter((i) => i.low).length], ['consumable', 'Room supplies', supplies.length]]
+  const chips = [['all', 'All', all.length], ['drink', 'Drinks'], ['shop', 'Shop items'], ['ingredient', 'Ingredients'], ['low', 'Low or out', all.filter((i) => i.low).length], ['consumable', 'Room supplies', supplies.length]]
   const tick = (id) => setPicked((x) => { const n = { ...x }; if (n[id]) delete n[id]; else n[id] = true; return n })
   const stopSelecting = () => { setSelecting(false); setPicked({}) }
   return (
@@ -322,6 +324,10 @@ export default function StockTab({ property, canStock, canAsk = false, setErr })
         {ownPoints.length > 0 && (
           <Drop label={point?.name || 'Main kitchen and bar'} icon={<MapPin size={14} aria-hidden="true" />} active={!!at}>
             {(close) => <Radios name="Where the stock is kept" value={at} items={[['', 'Main kitchen and bar'], ...ownPoints.map((p) => [p.id, p.name])]} onChange={(v) => { goTo(v); close() }} />}
+          </Drop>)}
+        {catNames.length > 0 && (
+          <Drop label={inCat || 'All categories'} active={!!inCat} width={220}>
+            {(close) => <Radios name="Category" value={inCat} items={[['', 'All categories'], ...catNames.map((c) => [c, c])]} onChange={(v) => { change(setCat)(v); close() }} />}
           </Drop>)}
         <Drop label={SORTS.find(([k]) => k === sort)[1]} icon={<ArrowDownUp size={14} aria-hidden="true" />} width={220}>
           {(close) => <Radios name="Sort" value={sort} items={costs ? SORTS : SORTS.slice(0, 2)} onChange={(v) => { change(setSort)(v); close() }} />}
@@ -349,7 +355,7 @@ export default function StockTab({ property, canStock, canAsk = false, setErr })
       {view === 'active' && !at && <ExpiryPanel property={property} canStock={canStock} setErr={setErr} refreshKey={bump} onChanged={load} />}
       {!items ? <div style={{ color: ds.gray }}><Loading list /></div> : (
         <ListFrame height={phone ? null : 'max(420px, calc(100dvh - 230px))'}>
-          {!phone && <div style={headRow(grid)}>{selecting && <span />}<span>Item</span><span>Type</span><span>In stock</span>{costs && <><span style={{ textAlign: 'right' }}>Average cost</span><span style={{ textAlign: 'right' }}>Worth</span></>}<span /></div>}
+          {!phone && <div style={headRow(grid)}>{selecting && <span />}<span>Item</span><span>Type</span><span>Category</span><span>In stock</span>{costs && <><span style={{ textAlign: 'right' }}>Average cost</span><span style={{ textAlign: 'right' }}>Worth</span></>}<span /></div>}
           <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
             {shown.length === 0 && <p style={{ color: ds.gray, margin: 0, padding: 16 }}>{(chip === 'consumable' ? supplies.length : all.length) === 0 ? (view === 'archived' ? 'No archived items.' : chip === 'consumable' ? 'No room supplies yet. Add them one by one, or upload a spreadsheet.' : 'Nothing here yet. Add items one by one, or upload a spreadsheet.') : 'Nothing matches that.'}</p>}
             {part.map((i) => {
@@ -360,7 +366,7 @@ export default function StockTab({ property, canStock, canAsk = false, setErr })
                 <div key={i.product_id} {...events} style={{ padding: '10px 12px', borderBottom: `1px solid ${ds.border}` }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     {selecting && <input type="checkbox" aria-label={`Choose ${i.label}`} checked={!!picked[i.product_id]} onChange={() => tick(i.product_id)} style={{ width: 20, height: 20 }} />}
-                    <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 700, color: ds.dark, fontSize: 14 }}>{i.label}</div><div style={{ color: ds.gray, fontSize: 12.5 }}>{[KIND_LABEL[i.kind], sub(i)].filter(Boolean).join(' · ')}</div></div>
+                    <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 700, color: ds.dark, fontSize: 14 }}>{i.label}</div><div style={{ color: ds.gray, fontSize: 12.5 }}>{[KIND_LABEL[i.kind], i.category, sub(i)].filter(Boolean).join(' · ')}</div></div>
                     <div style={{ textAlign: 'right' }}><div style={{ fontWeight: 700, color: ds.dark, fontSize: 14 }}>{qtyLabel(i)}</div>{level(i)}</div>
                     <RowMenu label={`More for ${i.label}`} items={menuFor(i)} buttonStyle={dots} />
                   </div>
@@ -372,6 +378,7 @@ export default function StockTab({ property, canStock, canAsk = false, setErr })
                   {selecting && <input type="checkbox" aria-label={`Choose ${i.label}`} checked={!!picked[i.product_id]} onChange={() => tick(i.product_id)} style={{ width: 18, height: 18 }} />}
                   <span style={{ minWidth: 0 }}><span style={{ ...clip, display: 'block', fontWeight: 700 }}>{i.label}</span>{sub(i) && <span style={{ ...clip, display: 'block', fontSize: 12, color: ds.gray }}>{sub(i)}</span>}</span>
                   <span style={{ color: ds.gray }}>{KIND_LABEL[i.kind]}</span>
+                  <span style={{ ...clip, color: ds.gray }}>{i.category || '—'}</span>
                   <span style={{ display: 'flex', gap: 10, alignItems: 'center' }}><strong>{qtyLabel(i)}</strong>{level(i)}</span>
                   {costs && <><span style={{ textAlign: 'right', color: ds.gray }}>{cost ? `${naira(cost[0])}${cost[1] ? ` / ${cost[1]}` : ''}` : '—'}</span>
                     <span style={{ textAlign: 'right' }}>{i.value === null || i.value === undefined ? '—' : naira(i.value)}</span></>}
@@ -384,10 +391,10 @@ export default function StockTab({ property, canStock, canAsk = false, setErr })
             })}
           </div>
           <Pager page={now} size={PAGE} total={shown.length} noun={shown.length === 1 ? 'item' : 'items'} onPage={setPage} numbers={!phone}>
-            {costs && <span style={{ marginRight: 12 }}>{chip === 'all' && !q.trim() ? 'Stock worth' : 'Worth of these'} <strong style={{ color: ds.dark }}>{naira(worth)}</strong></span>}
+            {costs && <span style={{ marginRight: 12 }}>{chip === 'all' && !inCat && !q.trim() ? 'Stock worth' : 'Worth of these'} <strong style={{ color: ds.dark }}>{naira(worth)}</strong></span>}
           </Pager>
         </ListFrame>)}
-      {win?.type === 'ask' && <AskDialog property={property} place={win.item?.kind === 'drink' ? 'bar' : 'kitchen'} canBoth preset={win.item?.product_id} onClose={() => setWin(null)} onDone={done} />}
+      {win?.type === 'ask' && <AskDialog property={property} place={win.item && placeOf(win.item.kind) === 'bar' ? 'bar' : 'kitchen'} canBoth preset={win.item?.product_id} onClose={() => setWin(null)} onDone={done} />}
       {win?.type === 'new' && <NewItem property={property} phone={phone} cats={catNames} onClose={() => setWin(null)} onDone={done} />}
       {win?.type === 'import' && <StockImport property={property} phone={phone} onClose={(refresh) => { setWin(null); if (refresh) refresh_() }} onDone={(text) => { setErr(''); setMsg(text) }} />}
       {win?.type === 'levels' && <LevelsDialog property={property} phone={phone} onClose={() => { setWin(null); refresh() }} onSaved={(text) => { setErr(''); setMsg(text) }} />}

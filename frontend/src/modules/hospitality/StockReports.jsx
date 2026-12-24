@@ -14,7 +14,7 @@ import {
 } from '../../services/hospitality.service'
 
 const tap = { minHeight: 44 }
-const KIND = { ingredient: 'Kitchen', drink: 'Bar', consumable: 'Housekeeping store' }
+const KIND = { ingredient: 'Kitchen', drink: 'Bar', shop: 'Shop items', consumable: 'Housekeeping store' }
 const when = (v) => { const t = new Date(v); return Number.isNaN(t.getTime()) ? '' : t.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) }
 const UNIT_CHOICES = { pcs: [['pcs', 'pieces']], g: [['g', 'g'], ['kg', 'kg']], ml: [['ml', 'ml'], ['l', 'litres']] }
 

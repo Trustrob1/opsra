@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { typeValue, dishesLast, editRow, shownRows, saveable, chunk, doneText, problemCsv, tidyNumber, levelBox, levelWords, lowSource, sameUnit, PAGE } from './stockImportLogic.js'
 
-assert.equal(typeValue('drinks'), 'Drink'); assert.equal(typeValue(' Room Supplies '), 'Room supply'); assert.equal(typeValue('Kitchen'), 'Ingredient'); assert.equal(typeValue('Dish'), 'Dish'); assert.equal(typeValue('shop item'), 'Other sellable'); assert.equal(typeValue('Meal'), 'Dish'); assert.equal(typeValue(null), '')
+assert.equal(typeValue('drinks'), 'Drink'); assert.equal(typeValue(' Room Supplies '), 'Room supply'); assert.equal(typeValue('Kitchen'), 'Ingredient'); assert.equal(typeValue('Dish'), 'Dish'); assert.equal(typeValue('shop item'), 'Shop item'); assert.equal(typeValue('other sellable'), 'Shop item'); assert.equal(typeValue('Meal'), 'Dish'); assert.equal(typeValue(null), '')
 assert.deepEqual(dishesLast([{ n: 1, type: 'dish' }, { n: 2, type: 'Drink' }, { n: 3, type: 'Dish' }, { n: 4, type: 'Ingredient' }]).map((r) => r.n), [2, 4, 1, 3])
 
 const rows = [{ n: 2, name: 'Rice' }, { n: 3, name: 'Beer' }, { n: 4, name: 'Dish' }]
