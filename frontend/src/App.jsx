@@ -104,7 +104,7 @@ import {
   CheckSquare, Briefcase, ClipboardList, Settings, Bell, Circle,
   Menu, X, Eye, EyeOff, Lock, Mail, Lightbulb, Zap, AlertTriangle,
   ChevronRight, ChevronLeft, FolderKanban, Layers, CalendarClock, Globe, CreditCard, BookOpen, MessagesSquare, Receipt, Boxes, ShoppingCart, Wallet, Truck, IdCard,
-  Hotel, CalendarDays, Sparkles, UtensilsCrossed, Dices, Zap,   // HOSP-1
+  Hotel, CalendarDays, Sparkles, UtensilsCrossed, Dices,   // HOSP-1
 } from 'lucide-react'
 import OwnerDashboardPage from './pages/OwnerDashboardPage'
 import SiteLandingPage from './pages/SiteLandingPage'   // SITE-LANDING
