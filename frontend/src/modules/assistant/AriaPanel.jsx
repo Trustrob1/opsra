@@ -23,6 +23,18 @@ import {
   streamAssistantMessage,
 } from '../../services/assistant.service'
 
+// ASK-HOTEL-1: a hotel's starter questions come from its own records, not from leads and tickets
+const isHotel = () => {
+  try { return localStorage.getItem('opsra_vertical') === 'hospitality' } catch { return false }
+}
+const HOTEL_QUESTIONS = [
+  { label: '💰 Money', items: ['How much did we make today?', 'Compare this week with last week', 'Who has not paid?'] },
+  { label: '🛏 Rooms', items: ['Which rooms are free now?', 'Who is arriving and leaving today?', 'How full were we this month?'] },
+  { label: '🍽 Sales & stock', items: ['What sold best this week?', 'What stock is low or finished?', 'Any store requests waiting?'] },
+  { label: '🔎 Keep an eye', items: ['What was cancelled or voided this week, and by who?', 'Anything unexplained in stock?', 'What did we spend this month?'] },
+  { label: '🧹 Daily work', items: ['Which rooms need cleaning?', 'Any pending guest or laundry requests?'] },
+]
+
 export default function AriaPanel({ open, onClose, briefing, onBadgeClear }) {
   const [messages,      setMessages]      = useState([])
   const [input,         setInput]         = useState('')
@@ -287,7 +299,7 @@ export default function AriaPanel({ open, onClose, briefing, onBadgeClear }) {
         {/* Expandable suggestions */}
         {showSuggestions && (
           <div style={{ padding: '0 14px 12px', maxHeight: 260, overflowY: 'auto' }}>
-            {[
+            {(isHotel() ? HOTEL_QUESTIONS : [
               {
                 label: '📊 Pipeline & Leads',
                 items: [
@@ -318,7 +330,7 @@ export default function AriaPanel({ open, onClose, briefing, onBadgeClear }) {
                   'What commissions are pending approval?',
                 ],
               },
-            ].map(group => (
+            ]).map(group => (
               <div key={group.label} style={{ marginBottom: 12 }}>
                 <div style={{
                   fontSize: 9.5, fontWeight: 700, color: '#3C4352',

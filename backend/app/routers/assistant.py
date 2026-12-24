@@ -48,6 +48,7 @@ from app.services.assistant_service import (
     store_message,
 )
 from app.services.ai_service import _log_claude_usage
+from app.services import ask_hotel_service as ask_hotel    # ASK-HOTEL-1
 
 logger = logging.getLogger(__name__)
 
@@ -131,6 +132,12 @@ async def post_message(
         full_text: list[str] = []
         try:
             async with anthropic.AsyncAnthropic(api_key=api_key) as client:
+              if ask_hotel.applies(db, org):                  # ASK-HOTEL-1: a hotel manager's questions are answered from the records
+                reply = await ask_hotel.answer(db, org, client, HAIKU_MODEL, max(MAX_TOKENS, 1200), system_prompt, messages,
+                                               lambda i, o: _log_claude_usage(db, org_id=org_id, function_name="aria_chat", model=HAIKU_MODEL, input_tokens=i, output_tokens=o))
+                full_text.append(reply)
+                yield f"data: {json.dumps({'text': reply})}\n\n"
+              else:
                 async with client.messages.stream(
                     model=HAIKU_MODEL,
                     max_tokens=MAX_TOKENS,
