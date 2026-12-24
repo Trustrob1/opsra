@@ -113,7 +113,7 @@ export default function AriaPanel({ open, onClose, briefing, onBadgeClear, hotel
       put(got, true)
     } catch (err) {
       if (err?.name !== 'AbortError') {
-        setError('Unable to reach Opsra AI. Please try again.')
+        setError(String(err?.message).includes('(429)') ? "You have reached today's limit of 50 questions. Please try again tomorrow." : 'Unable to reach Opsra AI. Please try again.')
         setMessages((p) => p.filter((m) => !m._streaming))
       }
     } finally {

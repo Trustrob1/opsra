@@ -124,9 +124,14 @@ async def post_message(
     store_message(db, org_id, user_id, "user", clean_text)
 
     # Build system prompt + messages list
-    system_prompt, messages = build_chat_payload(
-        db, org_id, user_id, role_template, clean_text
-    )
+    try:
+        system_prompt, messages = build_chat_payload(
+            db, org_id, user_id, role_template, clean_text
+        )
+    except ValueError as exc:
+        if str(exc) != "aria_daily_limit_reached":
+            raise
+        raise HTTPException(status_code=429, detail=str(exc))
 
     api_key = os.getenv("ANTHROPIC_API_KEY", "")
 
