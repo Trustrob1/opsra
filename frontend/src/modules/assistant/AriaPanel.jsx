@@ -1,530 +1,309 @@
 /**
  * frontend/src/modules/assistant/AriaPanel.jsx
- * ----------------------------------------------
- * Aria AI Assistant slide-in panel (M01-10b).
+ * OPSRA-AI-1: the Opsra AI panel (file name kept from M01-10b).
  *
- * Fixed-position overlay, slides in from the right.
- * Pattern 26 — stays mounted (display:none) when closed.
- * z-index above all content.
- *
- * Props:
- *   open        {boolean}   Controls visibility
- *   onClose     {function}  Close the panel
- *   briefing    {string|null} Pre-generated briefing text (if any)
- *   onBadgeClear {function} Called after briefing is seen/dismissed
+ * Opens from the top bar on every screen. A hotel manager sees today's four figures, the topics, and the staff book
+ * check; other businesses see their own topics. Typed and tapped questions go to the same chat as before.
+ * Full screen on a phone, a wide side panel on a computer. Stays mounted when closed (Pattern 26).
  */
-
 import { useState, useEffect, useRef, useCallback } from 'react'
+import { Sparkles, X, ChevronLeft, ChevronRight, ChevronDown, History, ArrowUp } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import BriefingCard from './BriefingCard'
-import {
-  markBriefingSeen,
-  getAssistantHistory,
-  streamAssistantMessage,
-} from '../../services/assistant.service'
+import { MoneyCard, StaffList, BookCheck, naira } from './OpsraAiViews'
+import { markBriefingSeen, getAssistantHistory, streamAssistantMessage, getAiToday } from '../../services/assistant.service'
+import { HOTEL_TOPICS, GENERAL_TOPICS } from './topics'
 
-// ASK-HOTEL-1: a hotel's starter questions come from its own records, not from leads and tickets
-const isHotel = () => {
-  try { return localStorage.getItem('opsra_vertical') === 'hospitality' } catch { return false }
+const C = { ink: '#1B1F28', gray: '#5B6270', line: '#E1E5EC', blue: '#2467E3', bg: '#F6F7FA', red: '#B03A2E', amber: '#8A5A00' }
+const card = { background: '#FFFFFF', border: `1px solid ${C.line}`, borderRadius: 14 }
+const iconBtn = { width: 44, height: 44, flexShrink: 0, border: 0, background: 'none', color: C.gray, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }
+
+function useWide() {
+  const q = '(min-width: 900px)'
+  const [wide, setWide] = useState(() => typeof window !== 'undefined' && window.matchMedia(q).matches)
+  useEffect(() => {
+    const m = window.matchMedia(q)
+    const on = () => setWide(m.matches)
+    m.addEventListener('change', on)
+    return () => m.removeEventListener('change', on)
+  }, [])
+  return wide
 }
-const HOTEL_QUESTIONS = [
-  { label: '💰 Money', items: ['How much did we make today?', 'Compare this week with last week', 'Who has not paid?'] },
-  { label: '🛏 Rooms', items: ['Which rooms are free now?', 'Who is arriving and leaving today?', 'How full were we this month?'] },
-  { label: '🍽 Sales & stock', items: ['What sold best this week?', 'What stock is low or finished?', 'Any store requests waiting?'] },
-  { label: '🔎 Keep an eye', items: ['What was cancelled or voided this week, and by who?', 'Anything unexplained in stock?', 'What did we spend this month?'] },
-  { label: '🧹 Daily work', items: ['Which rooms need cleaning?', 'Any pending guest or laundry requests?'] },
-]
 
-export default function AriaPanel({ open, onClose, briefing, onBadgeClear }) {
-  const [messages,      setMessages]      = useState([])
-  const [input,         setInput]         = useState('')
-  const [streaming,     setStreaming]      = useState(false)
-  const [showBriefing,  setShowBriefing]  = useState(false)
+const greeting = () => {
+  const h = new Date().getHours()
+  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'
+}
+
+export default function AriaPanel({ open, onClose, briefing, onBadgeClear, hotel = false }) {
+  const wide = useWide()
+  const [view, setView] = useState('home')          // home | topic | money | staff | check | chat
+  const [topic, setTopic] = useState(null)
+  const [picker, setPicker] = useState(false)
+  const [branch, setBranch] = useState(null)        // { id, name } or null for all
+  const [today, setToday] = useState(null)
+  const [todayError, setTodayError] = useState(false)
+  const [person, setPerson] = useState(null)        // the staff member being checked
+  const [day, setDay] = useState('')                // '' = today
+  const [messages, setMessages] = useState([])
+  const [input, setInput] = useState('')
+  const [streaming, setStreaming] = useState(false)
   const [historyLoaded, setHistoryLoaded] = useState(false)
-  const [error,         setError]         = useState(null)
-  const [showSuggestions, setShowSuggestions] = useState(false)
+  const [showBriefing, setShowBriefing] = useState(false)
+  const [error, setError] = useState(null)
+  const bottomRef = useRef(null)
 
-  const bottomRef   = useRef(null)
-  const inputRef    = useRef(null)
-  const abortRef    = useRef(null)
+  const topics = hotel ? HOTEL_TOPICS : GENERAL_TOPICS
+  const branches = today?.branches || []
 
-  // ── Load history on first open ──────────────────────────────────────────
   useEffect(() => {
     if (!open || historyLoaded) return
-    ;(async () => {
-      try {
-        const history = await getAssistantHistory()
-        setMessages(history)
-        setHistoryLoaded(true)
-      } catch {
-        setHistoryLoaded(true)
-      }
-    })()
+    getAssistantHistory().then((h) => setMessages((p) => (p.length ? p : h))).catch(() => {}).finally(() => setHistoryLoaded(true))
   }, [open, historyLoaded])
 
-  // ── Show briefing when available ────────────────────────────────────────
-  useEffect(() => {
-    if (open && briefing) {
-      setShowBriefing(true)
-    }
-  }, [open, briefing])
+  // today's figures are read again each time the home screen is shown
+  const loadToday = useCallback(() => {
+    if (!hotel) return
+    setTodayError(false)
+    getAiToday(branch?.id).then(setToday).catch(() => setTodayError(true))
+  }, [hotel, branch?.id])
+  useEffect(() => { if (open && ['home', 'topic', 'money'].includes(view)) loadToday() }, [open, view, loadToday])
 
-  // ── Scroll to bottom on new messages ───────────────────────────────────
+  useEffect(() => { if (open && briefing) setShowBriefing(true) }, [open, briefing])
+  useEffect(() => { if (open && view === 'chat') bottomRef.current?.scrollIntoView({ behavior: 'smooth' }) }, [messages, open, view])
   useEffect(() => {
-    if (open) {
-      bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-    }
-  }, [messages, open, showBriefing])
+    if (!open) return undefined
+    const esc = (e) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', esc)
+    return () => window.removeEventListener('keydown', esc)
+  }, [open, onClose])
 
-  // ── Focus input when panel opens ────────────────────────────────────────
-  useEffect(() => {
-    if (open) {
-      setTimeout(() => inputRef.current?.focus(), 200)
-    }
-  }, [open])
-
-  // ── Dismiss briefing ────────────────────────────────────────────────────
-  const handleBriefingAccept = useCallback(async () => {
+  const closeBriefing = useCallback(async () => {
     setShowBriefing(false)
     onBadgeClear?.()
     try { await markBriefingSeen() } catch { /* non-fatal */ }
   }, [onBadgeClear])
 
-  const handleBriefingDismiss = useCallback(async () => {
-    setShowBriefing(false)
-    onBadgeClear?.()
-    try { await markBriefingSeen() } catch { /* non-fatal */ }
-  }, [onBadgeClear])
-
-  // ── Send message ─────────────────────────────────────────────────────────
-  const handleSend = useCallback(async () => {
-    const text = input.trim()
-    if (!text || streaming) return
-
-    setInput('')
-    setError(null)
-    setMessages(prev => [...prev, { role: 'user', content: text }])
-    setStreaming(true)
-
-    // Placeholder for streaming response
-    setMessages(prev => [...prev, { role: 'assistant', content: '', _streaming: true }])
-
+  const ask = useCallback(async (raw) => {
+    const q = String(raw || '').trim()
+    if (!q || streaming) return
+    // the chosen branch goes with the question, unless the question names a branch itself
+    const named = (today?.branches || []).some((b) => q.toLowerCase().includes(String(b.name).toLowerCase()))
+    const text = hotel && branch && !named ? `${q} (${branch.name} only)` : q
+    setView('chat'); setPicker(false); setInput(''); setError(null); setStreaming(true)
+    setMessages((p) => [...p, { role: 'user', content: text }, { role: 'assistant', content: '', _streaming: true }])
+    const put = (content, done) => setMessages((p) => {
+      const next = [...p]
+      if (next[next.length - 1]?._streaming) next[next.length - 1] = { role: 'assistant', content, _streaming: !done }
+      return next
+    })
+    let got = ''
     try {
-      const { stream, abort } = streamAssistantMessage(text)
-      abortRef.current = abort
-
-      let accumulated = ''
+      const { stream } = streamAssistantMessage(text)
       for await (const chunk of stream) {
         if (chunk.done) break
-        accumulated += chunk.text
-        setMessages(prev => {
-          const next = [...prev]
-          const last = next[next.length - 1]
-          if (last?._streaming) {
-            next[next.length - 1] = { role: 'assistant', content: accumulated, _streaming: true }
-          }
-          return next
-        })
+        got += chunk.text
+        put(got, false)
       }
-
-      // Finalise — remove _streaming flag
-      setMessages(prev => {
-        const next = [...prev]
-        const last = next[next.length - 1]
-        if (last?._streaming) {
-          next[next.length - 1] = { role: 'assistant', content: accumulated }
-        }
-        return next
-      })
-
+      put(got, true)
     } catch (err) {
-      if (err?.name === 'AbortError') return
-      setError('Unable to reach Aria. Please try again.')
-      // Remove the placeholder
-      setMessages(prev => prev.filter(m => !m._streaming))
+      if (err?.name !== 'AbortError') {
+        setError('Unable to reach Opsra AI. Please try again.')
+        setMessages((p) => p.filter((m) => !m._streaming))
+      }
     } finally {
       setStreaming(false)
-      abortRef.current = null
     }
-  }, [input, streaming])
+  }, [streaming, hotel, branch, today])
 
-  const handleKeyDown = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault()
-      handleSend()
-    }
+  const goHome = () => { setView('home'); setTopic(null); setPicker(false) }
+  const openTopic = (t) => { setTopic(t); setView('topic'); setPicker(false) }
+  const goMoney = () => { setTopic(topics[0]); setView('money'); setPicker(false) }
+  const goStaff = () => { setTopic(topics[0]); setView('staff'); setPicker(false) }
+  const back = () => {
+    if (view === 'check') return setView('staff')
+    if ((view === 'money' || view === 'staff') && topic) return setView('topic')
+    return goHome()
   }
+  const pickQuestion = (item) => (item.view === 'money' ? goMoney() : item.view === 'staff' ? goStaff() : ask(item.q))
 
-  // ─── Render ───────────────────────────────────────────────────────────────
-  return (
-    // Pattern 26 — always mounted, hidden with display:none
-    <div style={{ display: open ? 'flex' : 'none', flexDirection: 'column',
-      position: 'fixed', top: 0, right: 0, bottom: 0,
-      width: 380,
-      background: '#FFFFFF',
-      borderLeft: '1px solid #E1E5EC',
-      zIndex: ds.z.modal ?? 1100,
-      boxShadow: '-8px 0 32px rgba(0,0,0,0.5)',
-      fontFamily: ds.fontDm,
-    }}>
-
-      {/* ── Header ──────────────────────────────────────────────────────── */}
-      <div style={{
-        display: 'flex', alignItems: 'center', gap: 10,
-        padding: '14px 18px',
-        borderBottom: '1px solid #E1E5EC',
-        flexShrink: 0,
-      }}>
-        <div style={{
-          width: 34, height: 34, borderRadius: '50%',
-          background: `linear-gradient(135deg, ${ds.teal}, #0097a7)`,
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          fontSize: 16, flexShrink: 0,
-        }}>
-          ✦
-        </div>
-        <div style={{ flex: 1 }}>
-          <div style={{ fontFamily: ds.fontSyne, fontWeight: 700, fontSize: 15, color: '#1B1F28' }}>
-            Aria
-          </div>
-          <div style={{ fontSize: 11, color: '#3C4352' }}>AI Operations Assistant</div>
-        </div>
-
-        {/* Clear chat */}
-        {messages.length > 0 && (
-          <button
-            onClick={() => {
-              setMessages([])
-              setError(null)
-              setShowBriefing(false)
-            }}
-            title="Clear chat"
-            style={{
-              background: 'none', border: '1px solid #E1E5EC', cursor: 'pointer',
-              color: '#3C4352', fontSize: 11, padding: '4px 9px',
-              borderRadius: 6, fontFamily: ds.fontDm, transition: 'all 0.15s',
-              whiteSpace: 'nowrap',
-            }}
-            onMouseEnter={e => { e.currentTarget.style.borderColor = '#ef4444'; e.currentTarget.style.color = '#ef4444' }}
-            onMouseLeave={e => { e.currentTarget.style.borderColor = '#1e3a4f'; e.currentTarget.style.color = '#3a5a6a' }}
-          >
-            Clear
+  const chooseBranch = (b) => { setBranch(b); setToday(null); setPerson(null); if (view === 'check') setView('staff') }
+  const chips = hotel && branches.length > 1 && (
+    <div role="group" aria-label="Branch" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      {[null, ...branches].map((b) => {
+        const on = (b?.id || null) === (branch?.id || null)
+        return (
+          <button key={b?.id || 'all'} type="button" aria-pressed={on} onClick={() => chooseBranch(b)}
+            style={{ minHeight: 40, padding: '0 14px', borderRadius: 999, border: `1px solid ${on ? C.ink : C.line}`, background: on ? C.ink : '#FFFFFF', color: on ? '#FFFFFF' : C.ink, fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>
+            {b ? b.name : 'All branches'}
           </button>
-        )}
+        )
+      })}
+    </div>
+  )
 
-        {/* Close */}
-        <button
-          onClick={onClose}
-          title="Close Aria"
-          style={{
-            background: 'none', border: 'none', cursor: 'pointer',
-            color: '#3C4352', fontSize: 18, padding: 4,
-            borderRadius: 6, transition: 'color 0.15s',
-          }}
-          onMouseEnter={e => e.currentTarget.style.color = '#7A9BAD'}
-          onMouseLeave={e => e.currentTarget.style.color = '#3a5a6a'}
-        >
-          ✕
-        </button>
+  const box = (label, value, sub, onClick, tone) => (
+    <button type="button" onClick={onClick} style={{ ...card, padding: 14, textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit', color: C.ink, minWidth: 0 }}>
+      <div style={{ fontSize: 12, color: C.gray }}>{label}</div>
+      <div style={{ fontSize: 22, fontWeight: 800, color: tone || C.ink, margin: '4px 0', overflowWrap: 'anywhere' }}>{value}</div>
+      <div style={{ fontSize: 12, color: C.gray }}>{sub}</div>
+    </button>
+  )
+
+  const t = today
+  const dash = t ? '—' : '…'
+  const home = (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {!wide && chips}
+      {showBriefing && briefing && <BriefingCard content={briefing} onAccept={closeBriefing} onDismiss={closeBriefing} />}
+      <div>
+        <div style={{ fontSize: 23, fontWeight: 800 }}>{greeting()}</div>
+        <div style={{ fontSize: 14, color: C.gray }}>{hotel ? 'Today so far. Tap a box to see more.' : 'Pick a topic or type your question.'}</div>
       </div>
-
-      {/* ── Message thread ──────────────────────────────────────────────── */}
-      <div style={{
-        flex: 1, overflowY: 'auto', padding: '16px 14px',
-        display: 'flex', flexDirection: 'column', gap: 10,
-      }}>
-
-        {/* Briefing card at top */}
-        {showBriefing && briefing && (
-          <BriefingCard
-            content={briefing}
-            onAccept={handleBriefingAccept}
-            onDismiss={handleBriefingDismiss}
-          />
-        )}
-
-        {/* Empty state */}
-        {!showBriefing && messages.length === 0 && !streaming && (
-          <div style={{ textAlign: 'center', marginTop: 48, color: '#3C4352' }}>
-            <div style={{ fontSize: 28, marginBottom: 10 }}>✦</div>
-            <div style={{ fontFamily: ds.fontSyne, fontWeight: 700, fontSize: 13.5, color: '#5B6270', marginBottom: 4 }}>
-              How can I help?
-            </div>
-            <div style={{ fontSize: 11 }}>
-              Type a question or tap <span style={{ color: ds.teal }}>Suggestions</span> below
-            </div>
-          </div>
-        )}
-
-        {/* Messages */}
-        {messages.map((msg, i) => (
-          <MessageBubble key={i} msg={msg} />
+      {hotel && todayError && (
+        <div role="alert" style={{ ...card, padding: 12, fontSize: 13 }}>
+          Today's figures could not be loaded. <button type="button" onClick={loadToday} style={{ border: 0, background: 'none', color: C.blue, fontWeight: 700, cursor: 'pointer', minHeight: 32 }}>Try again</button>
+        </div>
+      )}
+      {hotel && !todayError && (
+        <div style={{ display: 'grid', gridTemplateColumns: `repeat(${wide ? 4 : 2}, minmax(0, 1fr))`, gap: 10 }}>
+          {box('Money in', t?.money ? naira(t.money.total) : dash, t?.money ? `Yesterday ${naira(t.money.yesterday)}` : ' ', goMoney)}
+          {box('Rooms taken', t?.rooms ? `${t.rooms.taken} of ${t.rooms.total}` : dash, t?.rooms ? `${t.rooms.arriving} arriving, ${t.rooms.leaving} leaving` : ' ', () => openTopic(topics[1]))}
+          {box('Not paid', t?.unpaid ? t.unpaid.amount : dash, t?.unpaid ? `${t.unpaid.guests} ${t.unpaid.guests === 1 ? 'guest' : 'guests'}` : ' ', () => ask('Who has not paid?'), C.red)}
+          {box('Low stock', t?.stock ? `${t.stock.low} ${t.stock.low === 1 ? 'item' : 'items'}` : dash, t?.stock ? `${t.stock.finished} finished` : ' ', () => ask('What stock is low or finished?'), C.amber)}
+        </div>
+      )}
+      <div style={{ fontSize: 14, fontWeight: 800, marginTop: 4 }}>Topics</div>
+      <div style={{ display: 'grid', gridTemplateColumns: `repeat(${wide ? 4 : 2}, minmax(0, 1fr))`, gap: 10 }}>
+        {topics.map((x) => (
+          <button key={x.name} type="button" onClick={() => openTopic(x)} style={{ ...card, padding: 14, minHeight: 72, textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit', color: C.ink }}>
+            <div style={{ fontSize: 15, fontWeight: 700 }}>{x.name}</div>
+            <div style={{ fontSize: 12, color: C.gray, marginTop: 2 }}>{x.hint}</div>
+          </button>
         ))}
-
-        {/* Error */}
-        {error && (
-          <div style={{
-            background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.3)',
-            borderRadius: 8, padding: '8px 12px', fontSize: 12, color: '#fca5a5',
-          }}>
-            {error}
-          </div>
-        )}
-
-        <div ref={bottomRef} />
-      </div>
-
-      {/* ── Suggestions tray — always available, collapsible ───────────── */}
-      <div style={{ borderTop: '1px solid #E1E5EC', flexShrink: 0 }}>
-
-        {/* Toggle button */}
-        <button
-          onClick={() => setShowSuggestions(s => !s)}
-          style={{
-            width: '100%', background: 'none', border: 'none',
-            padding: '8px 14px',
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-            cursor: 'pointer', color: showSuggestions ? ds.teal : '#3a5a6a',
-            fontFamily: ds.fontDm, fontSize: 11, fontWeight: 600,
-            letterSpacing: '0.5px', textTransform: 'uppercase',
-            transition: 'color 0.15s',
-          }}
-          onMouseEnter={e => e.currentTarget.style.color = ds.teal}
-          onMouseLeave={e => e.currentTarget.style.color = showSuggestions ? ds.teal : '#3a5a6a'}
-        >
-          <span>💡 Suggested questions</span>
-          <span style={{ fontSize: 10, transition: 'transform 0.2s', display: 'inline-block', transform: showSuggestions ? 'rotate(180deg)' : 'rotate(0deg)' }}>▲</span>
-        </button>
-
-        {/* Expandable suggestions */}
-        {showSuggestions && (
-          <div style={{ padding: '0 14px 12px', maxHeight: 260, overflowY: 'auto' }}>
-            {(isHotel() ? HOTEL_QUESTIONS : [
-              {
-                label: '📊 Pipeline & Leads',
-                items: [
-                  'How many leads do I have right now?',
-                  'Which leads are most urgent today?',
-                  'Give me a summary of my pipeline',
-                ],
-              },
-              {
-                label: '✅ Tasks & Actions',
-                items: [
-                  'What tasks are overdue?',
-                  'What should I focus on today?',
-                  'Do I have any tasks due this week?',
-                ],
-              },
-              {
-                label: '🎫 Tickets & Support',
-                items: [
-                  'Are there any SLA breaches right now?',
-                  'How many open tickets do we have?',
-                ],
-              },
-              {
-                label: '🔄 Renewals & Revenue',
-                items: [
-                  'Which subscriptions are renewing soon?',
-                  'What commissions are pending approval?',
-                ],
-              },
-            ]).map(group => (
-              <div key={group.label} style={{ marginBottom: 12 }}>
-                <div style={{
-                  fontSize: 9.5, fontWeight: 700, color: '#3C4352',
-                  textTransform: 'uppercase', letterSpacing: '1px',
-                  marginBottom: 5,
-                }}>
-                  {group.label}
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-                  {group.items.map(suggestion => (
-                    <button
-                      key={suggestion}
-                      onClick={() => {
-                        setShowSuggestions(false)
-                        // Set input then immediately send via handleSend equivalent
-                        setInput('')
-                        setError(null)
-                        setMessages(prev => [...prev, { role: 'user', content: suggestion }])
-                        setStreaming(true)
-                        setMessages(prev => [...prev, { role: 'assistant', content: '', _streaming: true }])
-                        ;(async () => {
-                          try {
-                            const { stream, abort } = streamAssistantMessage(suggestion)
-                            abortRef.current = abort
-                            let accumulated = ''
-                            for await (const chunk of stream) {
-                              if (chunk.done) break
-                              accumulated += chunk.text
-                              setMessages(prev => {
-                                const next = [...prev]
-                                const last = next[next.length - 1]
-                                if (last?._streaming) next[next.length - 1] = { role: 'assistant', content: accumulated, _streaming: true }
-                                return next
-                              })
-                            }
-                            setMessages(prev => {
-                              const next = [...prev]
-                              const last = next[next.length - 1]
-                              if (last?._streaming) next[next.length - 1] = { role: 'assistant', content: accumulated }
-                              return next
-                            })
-                          } catch (err) {
-                            if (err?.name !== 'AbortError') {
-                              setError('Unable to reach Aria. Please try again.')
-                              setMessages(prev => prev.filter(m => !m._streaming))
-                            }
-                          } finally {
-                            setStreaming(false)
-                            abortRef.current = null
-                          }
-                        })()
-                      }}
-                      style={{
-                        background:   '#FFFFFF',
-                        border:       '1px solid #E1E5EC',
-                        borderRadius: 7,
-                        padding:      '7px 11px',
-                        textAlign:    'left',
-                        fontSize:     12,
-                        color:        '#5B6270',
-                        fontFamily:   ds.fontDm,
-                        cursor:       'pointer',
-                        transition:   'all 0.15s',
-                        lineHeight:   1.4,
-                      }}
-                      onMouseEnter={e => {
-                        e.currentTarget.style.borderColor = ds.teal
-                        e.currentTarget.style.color = 'white'
-                        e.currentTarget.style.background = '#0e2030'
-                      }}
-                      onMouseLeave={e => {
-                        e.currentTarget.style.borderColor = '#1e3a4f'
-                        e.currentTarget.style.color = '#7A9BAD'
-                        e.currentTarget.style.background = '#0a1a24'
-                      }}
-                    >
-                      {suggestion}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* ── Input area ──────────────────────────────────────────────────── */}
-      <div style={{
-        padding: '10px 14px 16px',
-        borderTop: '1px solid #E1E5EC',
-        flexShrink: 0,
-      }}>
-        <div style={{
-          display: 'flex', gap: 8, alignItems: 'flex-end',
-          background: '#F1F3F8', border: '1.5px solid #E1E5EC',
-          borderRadius: 10, padding: '8px 10px',
-          transition: 'border-color 0.15s',
-        }}>
-          <textarea
-            ref={inputRef}
-            value={input}
-            onChange={e => setInput(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder="Ask Aria…"
-            rows={1}
-            disabled={streaming}
-            style={{
-              flex: 1, background: 'none', border: 'none', outline: 'none',
-              resize: 'none', overflow: 'hidden',
-              fontSize: 13.5, color: '#1B1F28', fontFamily: ds.fontDm,
-              lineHeight: 1.5,
-              maxHeight: 120,
-            }}
-            onInput={e => {
-              e.target.style.height = 'auto'
-              e.target.style.height = Math.min(e.target.scrollHeight, 120) + 'px'
-            }}
-          />
-          <button
-            onClick={handleSend}
-            disabled={!input.trim() || streaming}
-            style={{
-              background:   (!input.trim() || streaming) ? '#1a3040' : ds.teal,
-              border:       'none',
-              borderRadius: 7,
-              width:        32, height: 32,
-              display:      'flex', alignItems: 'center', justifyContent: 'center',
-              cursor:       (!input.trim() || streaming) ? 'default' : 'pointer',
-              transition:   'background 0.15s',
-              flexShrink:   0,
-            }}
-          >
-            {streaming ? (
-              <span style={{ width: 14, height: 14, border: '2px solid #7A9BAD', borderTopColor: 'transparent', borderRadius: '50%', display: 'inline-block', animation: 'spin 0.7s linear infinite' }} />
-            ) : (
-              <span style={{ color: '#1B1F28', fontSize: 14 }}>↑</span>
-            )}
-          </button>
-        </div>
-        <div style={{ fontSize: 10, color: '#2a4a5a', textAlign: 'center', marginTop: 6 }}>
-          Powered by Claude Haiku · Enter to send
-        </div>
       </div>
     </div>
   )
-}
 
-// ─── Message bubble ───────────────────────────────────────────────────────────
-
-function MessageBubble({ msg }) {
-  const isUser      = msg.role === 'user'
-  const isStreaming = msg._streaming && !msg.content
-
-  return (
-    <div style={{
-      display:    'flex',
-      justifyContent: isUser ? 'flex-end' : 'flex-start',
-    }}>
-      {/* Aria avatar for assistant messages */}
-      {!isUser && (
-        <div style={{
-          width: 24, height: 24, borderRadius: '50%',
-          background: `linear-gradient(135deg, ${ds.teal}, #0097a7)`,
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          fontSize: 11, marginRight: 8, flexShrink: 0, marginTop: 2,
-        }}>
-          ✦
+  const questions = topic && (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      {hotel && topic.name === 'Money' && t?.money && (
+        <div style={{ ...card, padding: 16 }}>
+          <div style={{ fontSize: 12, color: C.gray }}>Money received today</div>
+          <div style={{ fontSize: 30, fontWeight: 800 }}>{naira(t.money.total)}</div>
+          <div style={{ fontSize: 13, color: C.gray }}>Cash {naira(t.money.cash)} · Transfer {naira(t.money.transfer)} · POS {naira(t.money.pos)}</div>
         </div>
       )}
+      <div style={{ display: 'grid', gridTemplateColumns: wide ? 'repeat(2, minmax(0, 1fr))' : 'minmax(0, 1fr)', gap: 8 }}>
+        {topic.items.filter((x) => !x.many || branches.length > 1).map((x) => (
+          <button key={x.q} type="button" onClick={() => pickQuestion(x)} disabled={streaming && !x.view}
+            style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 52, padding: '8px 14px', borderRadius: 14, border: `1px solid ${x.strong ? C.blue : C.line}`, background: x.strong ? '#E3ECFC' : '#FFFFFF', color: C.ink, textAlign: 'left', cursor: 'pointer', fontFamily: 'inherit' }}>
+            <span style={{ flex: 1, fontSize: 14, fontWeight: x.strong ? 700 : 500 }}>
+              {x.q}
+              {x.sub && <span style={{ display: 'block', fontSize: 12, fontWeight: 500, color: C.gray }}>{x.sub}</span>}
+            </span>
+            <ChevronRight size={18} aria-hidden="true" />
+          </button>
+        ))}
+      </div>
+    </div>
+  )
 
-      <div style={{
-        maxWidth:     '78%',
-        background:   isUser ? ds.teal : '#0e2030',
-        border:       isUser ? 'none' : '1px solid #E1E5EC',
-        borderRadius: isUser ? '14px 14px 4px 14px' : '14px 14px 14px 4px',
-        padding:      '9px 13px',
-        fontSize:     13.5,
-        lineHeight:   1.6,
-        color:        isUser ? 'white' : '#c8dde8',
-        fontFamily:   ds.fontDm,
-        whiteSpace:   'pre-wrap',
-        wordBreak:    'break-word',
-      }}>
-        {isStreaming ? (
-          <span style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-            {[0, 1, 2].map(i => (
-              <span key={i} style={{
-                width: 5, height: 5, borderRadius: '50%',
-                background: '#3a5a6a',
-                animation: `pulse 1.2s ease-in-out ${i * 0.2}s infinite`,
-              }} />
+  const chat = (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+      {messages.length === 0 && <div style={{ textAlign: 'center', color: C.gray, fontSize: 14, marginTop: 40 }}>No chats yet. Type a question below.</div>}
+      {messages.map((m, i) => <Bubble key={i} msg={m} />)}
+      {error && <div role="alert" style={{ background: '#FDECEA', color: '#8E2A20', borderRadius: 10, padding: '10px 12px', fontSize: 13 }}>{error}</div>}
+      {messages.length > 0 && !streaming && (
+        <button type="button" onClick={() => { setMessages([]); setError(null) }} style={{ alignSelf: 'center', border: 0, background: 'none', color: C.gray, fontSize: 12.5, cursor: 'pointer', minHeight: 40 }}>Clear this chat</button>
+      )}
+      <div ref={bottomRef} />
+    </div>
+  )
+
+  const rail = wide && view !== 'home'
+  const title = view === 'chat' ? 'Chat' : topic?.name
+
+  return (
+    <>
+      {open && wide && <div aria-hidden="true" onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(27,31,40,0.45)', zIndex: ds.z.modal ?? 1100 }} />}
+      <div role="dialog" aria-label="Opsra AI" style={{ display: open ? 'flex' : 'none', flexDirection: 'column', position: 'fixed', top: 0, right: 0, bottom: 0, width: wide ? 780 : '100%', maxWidth: '100%', height: '100dvh', background: C.bg, color: C.ink, zIndex: ds.z.modal ?? 1100, boxShadow: '-12px 0 32px rgba(27,31,40,0.25)', fontFamily: ds.fontDm }}>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: wide ? '12px 20px' : '10px 10px', background: '#FFFFFF', borderBottom: `1px solid ${C.line}`, flexShrink: 0 }}>
+          {!wide && view !== 'home' ? (
+            <>
+              <button type="button" onClick={back} aria-label="Back" style={{ ...iconBtn, color: C.ink }}><ChevronLeft size={22} /></button>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                {view === 'topic' ? (
+                  <button type="button" onClick={() => setPicker((p) => !p)} aria-expanded={picker}
+                    style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, padding: '0 14px', borderRadius: 12, border: '1px solid #C9D0DC', background: '#FFFFFF', color: C.ink, fontSize: 16, fontWeight: 800, cursor: 'pointer', fontFamily: 'inherit' }}>
+                    {title}<ChevronDown size={18} aria-hidden="true" />
+                  </button>
+                ) : <div style={{ fontSize: 16, fontWeight: 800 }}>{title}</div>}
+              </div>
+              {branch && <div style={{ fontSize: 12, color: C.gray, border: `1px solid ${C.line}`, borderRadius: 999, padding: '6px 10px' }}>{branch.name}</div>}
+            </>
+          ) : (
+            <>
+              <div style={{ width: 36, height: 36, borderRadius: 12, background: C.blue, color: '#FFFFFF', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}><Sparkles size={20} aria-hidden="true" /></div>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 16, fontWeight: 800 }}>Opsra AI</div>
+                <div style={{ fontSize: 12, color: C.gray }}>Ask about your business</div>
+              </div>
+              {wide && chips}
+              <button type="button" onClick={() => { setView('chat'); setPicker(false) }} aria-label="Past chats" title="Past chats" style={iconBtn}><History size={20} /></button>
+            </>
+          )}
+          <button type="button" onClick={onClose} aria-label="Close Opsra AI" title="Close" style={iconBtn}><X size={20} /></button>
+        </div>
+
+        {picker && !wide && view === 'topic' && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8, padding: '10px 16px 16px', background: '#FFFFFF', borderBottom: `1px solid ${C.line}`, flexShrink: 0 }}>
+            {topics.map((x) => (
+              <button key={x.name} type="button" onClick={() => openTopic(x)} style={{ minHeight: 48, textAlign: 'left', padding: '0 14px', borderRadius: 12, border: `1px solid ${x === topic ? C.ink : C.line}`, background: x === topic ? C.ink : '#FFFFFF', color: x === topic ? '#FFFFFF' : C.ink, fontSize: 14, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>{x.name}</button>
             ))}
-          </span>
-        ) : msg.content}
+          </div>
+        )}
+
+        <div style={{ flex: 1, display: 'flex', minHeight: 0 }}>
+          {rail && (
+            <nav aria-label="Topics" style={{ width: 180, flexShrink: 0, overflowY: 'auto', background: '#FFFFFF', borderRight: `1px solid ${C.line}`, padding: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <button type="button" onClick={goHome} style={{ minHeight: 44, display: 'flex', alignItems: 'center', gap: 6, border: 0, background: 'none', color: C.blue, fontSize: 14, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}><ChevronLeft size={18} />{hotel ? 'Today' : 'Home'}</button>
+              {topics.map((x) => {
+                const on = x === topic && view !== 'chat'
+                return <button key={x.name} type="button" onClick={() => openTopic(x)} style={{ minHeight: 44, textAlign: 'left', padding: '0 12px', borderRadius: 10, border: 0, background: on ? C.ink : 'transparent', color: on ? '#FFFFFF' : C.ink, fontSize: 14, fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit' }}>{x.name}</button>
+              })}
+            </nav>
+          )}
+          <div style={{ flex: 1, minWidth: 0, overflowY: 'auto', padding: wide ? 20 : '14px 16px' }}>
+            {wide && view === 'check' && <button type="button" onClick={back} style={{ display: 'flex', alignItems: 'center', gap: 4, border: 0, background: 'none', color: C.blue, fontWeight: 700, cursor: 'pointer', minHeight: 36, padding: 0, marginBottom: 6 }}><ChevronLeft size={16} />All staff</button>}
+            {view === 'home' && home}
+            {view === 'topic' && questions}
+            {view === 'money' && <MoneyCard today={today} error={todayError} retry={loadToday} onCheck={goStaff} onAsk={ask} />}
+            {view === 'staff' && <StaffList branch={branch} day={day} setDay={setDay} onPick={(p, d) => { setPerson({ ...p, day: d }); setView('check') }} />}
+            {view === 'check' && person && <BookCheck key={`${person.staff_id}-${person.day}`} person={person} branch={branch} wide={wide} onSaved={() => setView('staff')} />}
+            {view === 'chat' && chat}
+          </div>
+        </div>
+
+        {view !== 'check' && (
+          <form onSubmit={(e) => { e.preventDefault(); ask(input) }} style={{ display: 'flex', gap: 10, padding: wide ? '12px 20px' : '10px 14px calc(10px + env(safe-area-inset-bottom))', background: '#FFFFFF', borderTop: `1px solid ${C.line}`, flexShrink: 0 }}>
+            <input value={input} onChange={(e) => setInput(e.target.value)} maxLength={5000} aria-label="Ask Opsra AI" placeholder={view === 'home' ? 'Or ask anything' : topic && view !== 'chat' ? `Ask about ${topic.name.toLowerCase()}` : 'Ask a question'}
+              style={{ flex: 1, minWidth: 0, height: 48, border: '1px solid #C9D0DC', borderRadius: 14, padding: '0 16px', fontSize: 16, fontFamily: 'inherit', color: C.ink, background: '#FFFFFF' }} />
+            <button type="submit" aria-label="Send" disabled={!input.trim() || streaming} style={{ width: 48, height: 48, flexShrink: 0, border: 0, borderRadius: 14, background: C.blue, color: '#FFFFFF', opacity: !input.trim() || streaming ? 0.5 : 1, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><ArrowUp size={20} /></button>
+          </form>
+        )}
+      </div>
+    </>
+  )
+}
+
+function Bubble({ msg }) {
+  const user = msg.role === 'user'
+  return (
+    <div style={{ display: 'flex', justifyContent: user ? 'flex-end' : 'flex-start' }}>
+      <div style={{ maxWidth: '85%', background: user ? C.blue : '#FFFFFF', color: user ? '#FFFFFF' : C.ink, border: user ? 0 : `1px solid ${C.line}`, borderRadius: user ? '16px 16px 4px 16px' : '16px 16px 16px 4px', padding: '10px 14px', fontSize: 14, lineHeight: 1.6, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+        {msg._streaming && !msg.content ? 'Looking it up…' : msg.content}
       </div>
     </div>
   )

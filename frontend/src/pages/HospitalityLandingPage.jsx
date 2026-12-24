@@ -524,7 +524,7 @@ const PRICE_SECTIONS = [
     ...same(["Guest QR ordering and requests", "Kitchen screen for orders"], UPPER) ] },
   { title: "HR", openMobile: false, note: "Roster, leave, attendance", open: true, rows: same(["Staff records and departments", "Roster", "Leave management", "Attendance and clock-in", "Shift handover", "Salary advances"], EXTRA) },
   { title: "Accounting", openMobile: false, note: "Expenses, cash, supplier bills", open: true, rows: same(["Expenses and approvals", "Cash and petty cash", "Supplier bills", "End of day and money reports"], EXTRA) },
-  { title: "Fill your hotel", openMobile: false, note: "Get more guests and bring past ones back", open: true, rows: same(["Enquiry tracking", "WhatsApp campaigns to past guests", "Ask Opsra, answers about your hotel", "Staff tasks and performance", "₦15,000 message credit every month", "Priority support"], TOP) },
+  { title: "Fill your hotel", openMobile: false, note: "Get more guests and bring past ones back", open: true, rows: same(["Enquiry tracking", "WhatsApp campaigns to past guests", "Opsra AI, answers about your hotel", "Staff tasks and performance", "₦15,000 message credit every month", "Priority support"], TOP) },
   { title: "Add-ons", openMobile: true, note: "From ₦5,000 a month", mobileTitle: "Add-ons, per month", open: true, rows: [
     ["Online booking page", ["₦15,000", IN, IN]], ["Housekeeping and mini-bar", ["₦15,000", IN, IN]], ["HR", ["₦15,000", IN, IN]], ["Accounting", ["₦15,000", IN, IN]], ["Chioma on WhatsApp", ["₦25,000", "₦25,000", IN]],
     ["10 extra rooms", "₦15,000 a month, on any plan"], ["Extra staff login", "₦5,000 a month, on any plan"] ] },

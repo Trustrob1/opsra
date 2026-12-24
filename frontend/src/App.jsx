@@ -33,7 +33,7 @@
  */
 import BranchSwitcher from './modules/hospitality/BranchSwitcher'   // BRANCHES-3a
 import { useBranchStore } from './modules/hospitality/branchStore'
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import axios from 'axios'
 import useAuthStore from './store/authStore'
 import { ds } from './utils/ds'
@@ -993,6 +993,7 @@ function AppShell() {
   const [unreadCount, setUnreadCount]       = useState(0)
 
   const [ariaOpen,     setAriaOpen]    = useState(false)
+  const closeAria = useCallback(() => setAriaOpen(false), [])
   const [ariaBriefing, setAriaBriefing] = useState(null)
   const [ariaBadge,    setAriaBadge]   = useState(false)
   const [ariaMinimised, setAriaMinimised] = useState(() => {
@@ -1171,6 +1172,15 @@ function AppShell() {
                 <button onClick={() => { setView('superadmin'); setActiveNav('') }} style={pillBtn}>Superadmin</button>
               )}
             </>
+          )}
+
+          {/* OPSRA-AI-1: the AI chat, always in reach for the people who may use it */}
+          {!isNoCrm && !hotelStaff && _userTemplate !== 'affiliate_partner' && planOpens(hotelPlan, 'hotel_ask_opsra') && (
+            <button type="button" onClick={() => setAriaOpen(true)} aria-label="Opsra AI" title="Opsra AI"
+              style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, height: 44, minWidth: 44, padding: isMobile ? 0 : '0 18px', border: 'none', borderRadius: 999, background: ds.teal, color: 'white', cursor: 'pointer', fontFamily: ds.fontDm, fontSize: 14, fontWeight: 700 }}>
+              <Sparkles size={isMobile ? 20 : 17} aria-hidden="true" />{!isMobile && 'Opsra AI'}
+              {ariaBadge && <span aria-hidden="true" style={{ position: 'absolute', top: 2, right: 2, width: 10, height: 10, borderRadius: '50%', background: '#F59E0B', border: '2px solid white' }} />}
+            </button>
           )}
 
           {/* Notification bell — always visible */}
@@ -1442,9 +1452,9 @@ function AppShell() {
           }} />
       )}
 
-      {/* Aria AI Assistant (M01-10b) */}
-      {/* Floating Aria button removed (UI-REDESIGN-1). Aria opens from the conversation header's Ask Aria. */}
-      {!isNoCrm && !hotelStaff && <AriaPanel open={ariaOpen} onClose={() => setAriaOpen(false)} briefing={ariaBriefing} onBadgeClear={() => { setAriaBadge(false); setAriaBriefing(null) }} />}
+      {/* Opsra AI (M01-10b, OPSRA-AI-1) */}
+      {/* OPSRA-AI-1: opens from the Opsra AI button in the top bar, on every screen (and from a conversation's header). */}
+      {!isNoCrm && !hotelStaff && <AriaPanel open={ariaOpen} onClose={closeAria} hotel={isHospitality && _userTemplate !== 'affiliate_partner'} briefing={ariaBriefing} onBadgeClear={() => { setAriaBadge(false); setAriaBriefing(null) }} />}
 
       {/* Onboarding Checklist (ORG-ONBOARDING-B) */}
       <IOSInstallBanner />

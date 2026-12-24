@@ -96,7 +96,7 @@ _RULES = [(re.compile(p), k) for p, k in (
     (r"^/accounts/reports/(end-of-day|money|spending)(/|$)", "hotel_accounting"),
     (r"^/accounts/reports/", "reports"),
     # Ask Opsra
-    (r"^/assistant/message$", "hotel_ask_opsra"),
+    (r"^/assistant/(message|today|sales-check)$", "hotel_ask_opsra"),
 )]
 
 

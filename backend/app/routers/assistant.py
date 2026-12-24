@@ -28,9 +28,10 @@ import json
 import logging
 import os
 from datetime import date
+from typing import Optional
 
 import anthropic
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
@@ -49,6 +50,7 @@ from app.services.assistant_service import (
 )
 from app.services.ai_service import _log_claude_usage
 from app.services import ask_hotel_service as ask_hotel    # ASK-HOTEL-1
+from app.services import opsra_ai_service as opsra_ai      # OPSRA-AI-1
 
 logger = logging.getLogger(__name__)
 
@@ -183,6 +185,50 @@ async def post_message(
             "X-Accel-Buffering": "no",   # Prevent nginx buffering
         },
     )
+
+
+# ─── OPSRA-AI-1: today's figures and the staff book check (hotel managers) ───
+
+def _manager_only(db, org):
+    if not ask_hotel.applies(db, org):
+        raise HTTPException(status_code=403, detail="Only the owner or a manager of a hotel can see this.")
+
+
+@router.get("/assistant/today")
+def get_today(branch_id: Optional[str] = None, org: dict = Depends(get_current_org), db=Depends(get_supabase)):
+    _manager_only(db, org)
+    try:
+        return {"success": True, "data": opsra_ai.today_summary(db, org, branch_id)}
+    except opsra_ai.CheckError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+@router.get("/assistant/sales-check")
+def get_sales_check(day: Optional[str] = None, branch_id: Optional[str] = None,
+                    org: dict = Depends(get_current_org), db=Depends(get_supabase)):
+    _manager_only(db, org)
+    try:
+        return {"success": True, "data": opsra_ai.staff_sales(db, org, day, branch_id)}
+    except opsra_ai.CheckError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+
+class BookCheckRequest(BaseModel):
+    staff_id: str = Field("", max_length=64)
+    day: Optional[str] = Field(None, max_length=10)
+    branch_id: Optional[str] = Field(None, max_length=64)
+    book: dict = Field(default_factory=dict)
+    ticked: list = Field(default_factory=list, max_length=500)
+    note: Optional[str] = Field(None, max_length=500)
+
+
+@router.post("/assistant/sales-check")
+def post_sales_check(body: BookCheckRequest, org: dict = Depends(get_current_org), db=Depends(get_supabase)):
+    _manager_only(db, org)
+    try:
+        return {"success": True, "data": opsra_ai.save_check(db, org, body.model_dump())}
+    except opsra_ai.CheckError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
 
 
 # ─── GET /assistant/history ───────────────────────────────────────────────────

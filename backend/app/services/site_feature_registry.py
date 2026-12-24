@@ -96,7 +96,7 @@ _F = {
     # PLAN-HOTEL-1: Opsra Hospitality
     "hotel_guest_qr": ("Guest QR ordering and requests", "hotel", None, True),
     "hotel_kitchen_screen": ("Kitchen screen for orders", "hotel", None, True),
-    "hotel_ask_opsra": ("Ask Opsra answers about your hotel", "hotel", None, True),
+    "hotel_ask_opsra": ("Opsra AI answers about your hotel", "hotel", None, True),
     "hotel_online_booking": ("Online booking page", "addon", None, True),
     "hotel_housekeeping": ("Housekeeping and mini-bar", "addon", None, True),
     "hotel_hr": ("HR: staff records, roster, leave, attendance, advances", "addon", None, True),

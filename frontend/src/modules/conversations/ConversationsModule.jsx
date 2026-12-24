@@ -824,15 +824,15 @@ function ThreadPanel({ active, messages, loading, templates, threadStatus, statu
           </div>
           {/* INV-2: start an invoice or quote for the person in this chat */}
           {isLead && active.contact_id && <InvoiceQuickButton leadId={active.contact_id} compact={!!onBack} />}
-          {/* Ask Aria — opens the Aria panel without leaving Conversations */}
+          {/* Opsra AI — opens the panel without leaving Conversations */}
           {onOpenAria && (
             <button
               onClick={onOpenAria}
-              title="Ask Aria — AI Operations Assistant"
-              aria-label="Ask Aria"
+              title="Opsra AI"
+              aria-label="Opsra AI"
               style={{ flexShrink: 0, minHeight: 40, minWidth: 40, padding: onBack ? 0 : '0 14px', borderRadius: 999, border: `1px solid ${ds.border}`, background: '#fff', color: ds.purple, fontWeight: 600, fontSize: 13.5, cursor: 'pointer', fontFamily: ds.fontDm, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
             >
-              <Sparkles size={16} />{!onBack && 'Ask Aria'}
+              <Sparkles size={16} />{!onBack && 'Opsra AI'}
             </button>
           )}
         </div>

@@ -85,7 +85,7 @@ export function streamAssistantMessage(message) {
 
     if (!response.ok) {
       const errText = await response.text().catch(() => 'Unknown error')
-      throw new Error(`Aria request failed (${response.status}): ${errText}`)
+      throw new Error(`Opsra AI request failed (${response.status}): ${errText}`)
     }
 
     const reader  = response.body.getReader()
@@ -127,4 +127,21 @@ export function streamAssistantMessage(message) {
     stream: _stream(),
     abort:  () => controller.abort(),
   }
+}
+
+// ─── OPSRA-AI-1: today's figures and the staff book check ────────────────────
+
+export async function getAiToday(branchId) {
+  const r = await axios.get(`${BASE}/api/v1/assistant/today`, { headers: _h(), params: branchId ? { branch_id: branchId } : {} })
+  return r.data.data
+}
+
+export async function getSalesCheck(day, branchId) {
+  const r = await axios.get(`${BASE}/api/v1/assistant/sales-check`, { headers: _h(), params: { ...(day ? { day } : {}), ...(branchId ? { branch_id: branchId } : {}) } })
+  return r.data.data
+}
+
+export async function saveSalesCheck(body) {
+  const r = await axios.post(`${BASE}/api/v1/assistant/sales-check`, body, { headers: _h() })
+  return r.data.data
 }

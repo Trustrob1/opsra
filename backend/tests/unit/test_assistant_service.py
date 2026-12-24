@@ -275,7 +275,7 @@ def test_build_chat_payload_includes_security_rules():
         system, _ = build_chat_payload(db, ORG_ID, USER_ID, "owner", "test")
 
     assert "security_rules" in system
-    assert "Aria" in system
+    assert "Opsra AI" in system
 
 
 def test_build_chat_payload_includes_history():
