@@ -4,6 +4,8 @@
  * and the payments waiting for an admin's OK (admins confirm; reps see theirs and can take one back).
  * The records themselves are ordinary invoices and receipts, so they also show in Invoices.
  * REPORT-1 — Report tab (owners and admins); people the business named as payment confirmers see Payments to confirm.
+ * REPORT-HOTEL-1 — a hotel with Accounts reports has no Report tab here: Accounts › Reports › Sales covers rooms, food,
+ * drinks, shop, games and invoices in one place.
  * SALES-HOTEL-1 — a hotel whose items are all hotel stock has nothing for this till: Make a sale is left out (they sell
  * from Quick Sale and Restaurant & Bar). It comes back as soon as one product can be sold here.
  */
@@ -27,11 +29,11 @@ import DayClose from './DayClose'   // DAY-CLOSE-1
 
 const PAGE = 50
 
-export default function SalesModule({ hotel = false }) {
+export default function SalesModule({ hotel = false, hotelReports = false }) {
   const user = useAuthStore((s) => s.user)
   const isAdmin = useAuthStore((s) => s.hasPermission)('is_admin')
   const manager = ['owner', 'ops_manager'].includes(user?.roles?.template) || isAdmin
-  const reports = isAdmin   // owners count as admins
+  const reports = isAdmin && !hotelReports   // owners count as admins; a hotel reads its sales in Accounts › Reports
   const [canConfirm, setCanConfirm] = useState(manager)
   const [tab, setTab] = useState('new')
   const isMobile = useIsMobile()

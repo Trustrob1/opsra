@@ -32,7 +32,7 @@ from app.services import report_sheet_service as sheets
 
 from app.services import plan_gate_service as _plan_gate_hotel   # PLAN-HOTEL-1
 router = APIRouter(dependencies=[Depends(_plan_gate_hotel.require_hotel())])
-Dept = Literal["", "room", "restaurant", "bar", "games", "extras", "other"]
+Dept = Literal["", "room", "restaurant", "bar", "shop", "games", "extras", "other"]
 Method = Literal["", "cash", "bank_transfer", "pos", "ussd", "paystack", "other"]
 Sort = Literal["spent", "visits", "recent", "name"]
 PaidFrom = Literal["", "till_cash", "petty_cash", "bank_transfer", "card"]
@@ -46,8 +46,8 @@ def get_end_of_day(day: Optional[date] = None, org: dict = Depends(get_current_o
 
 @router.get("/accounts/reports/sales")
 def get_sales(from_: Optional[date] = Query(None, alias="from"), to: Optional[date] = None, department: Dept = "", point: str = ID, staff: str = ID,
-              org: dict = Depends(get_current_org), db=Depends(get_supabase)):
-    return _run(lambda: sheets.sales(db, org, from_, to, department, point, staff))
+              property: str = Query("", max_length=60), org: dict = Depends(get_current_org), db=Depends(get_supabase)):
+    return _run(lambda: sheets.sales(db, org, from_, to, department, point, staff, property))
 
 
 @router.get("/accounts/reports/money")
@@ -90,7 +90,7 @@ def get_export(kind: Literal["end-of-day", "sales", "money", "spending", "guest-
         if kind == "end-of-day":
             return sheets.end_of_day(db, org, day)
         if kind == "sales":
-            return sheets.sales(db, org, from_, to, department, point, staff)
+            return sheets.sales(db, org, from_, to, department, point, staff, property)
         if kind == "money":
             return sheets.money(db, org, from_, to, department, method)
         if kind == "spending":

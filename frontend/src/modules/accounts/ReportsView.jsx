@@ -196,7 +196,7 @@ export default function ReportsView({ setup, isMobile, segment }) {
   const params = useCallback(() => {
     if (customer) return { key: customer }
     if (kind === 'end-of-day') return day ? { day } : {}
-    if (kind === 'sales') return { from: range[0], to: range[1], department: filters.department, point: filters.point, staff: filters.staff }
+    if (kind === 'sales') return { from: range[0], to: range[1], department: filters.department, point: filters.point, staff: filters.staff, property: filters.property }
     if (kind === 'money') return { from: range[0], to: range[1], department: filters.department, method: filters.method }
     if (kind === 'spending') return { from: range[0], to: range[1], dept: filters.department, paid_from: filters.method }
     if (kind === 'guest-balances') return { from: range[0], to: range[1], property: filters.property }
@@ -350,7 +350,7 @@ export default function ReportsView({ setup, isMobile, segment }) {
                 <h2 style={{ margin: 0, fontSize: 19 }}>{sheet.title}</h2>
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', justifyContent: 'flex-end', flex: kind === 'customers' && !customer ? '1 1 380px' : 'none' }}>
-                {kind === 'sales' && <>{filter('department', 'All departments', options.departments)}{filter('point', 'All sales points', options.points)}{filter('staff', 'All staff', options.staff)}</>}
+                {kind === 'sales' && <>{filter('property', 'All branches', options.properties)}{filter('department', 'All departments', options.departments)}{filter('point', 'All sales points', options.points)}{filter('staff', 'All staff', options.staff)}</>}
                 {kind === 'money' && <>{filter('department', 'All departments', options.departments)}{filter('method', 'All payment methods', options.methods)}</>}
                 {kind === 'spending' && <>{filter('department', 'All departments', options.departments)}{filter('method', 'All paid from', options.methods)}</>}
                 {kind === 'guest-balances' && (options.properties || []).length > 1 && filter('property', options.properties[0].name, options.properties.slice(1))}

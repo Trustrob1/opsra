@@ -1376,7 +1376,7 @@ function AppShell() {
           <div style={{ animation: 'fadeIn 0.25s ease' }}><DeliveriesModule /></div>
         )}
         {view === 'sales' && _userTemplate !== 'affiliate_partner' && (
-          <div style={{ animation: 'fadeIn 0.25s ease' }}><SalesModule hotel={isHospitality} /></div>
+          <div style={{ animation: 'fadeIn 0.25s ease' }}><SalesModule hotel={isHospitality} hotelReports={isHospitality && canAccounts && planOpens(hotelPlan, 'hotel_accounting')} /></div>
         )}
         {view === 'accounts' && canAccounts && !planOpens(hotelPlan, 'hotel_accounting') && (
           <LockedFeature feature="hotel_accounting" onOpenBilling={canBilling ? () => goTo('billing') : null} />

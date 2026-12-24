@@ -21,6 +21,7 @@ from app.services import day_close_service as dayclose
 from app.services import folio_service as folio
 from app.services import hospitality_service as hosp
 from app.services import hospitality_stock_report_service as hsr
+from app.services import hospitality_stock_service as hs
 from app.services import invoice_service as inv
 from app.services import order_pages_service as pages
 from app.services import orders_service as orders
@@ -28,7 +29,7 @@ from app.services import orders_service as orders
 logger = logging.getLogger(__name__)
 MAX_DAYS = 92
 STAYED = ("checked_in", "checked_out")
-DEPT = {"room": "Rooms", "restaurant": "Restaurant", "bar": "Bar", "games": "Games", "extras": "Extras", "other": "Other sales"}
+DEPT = {"room": "Rooms", "restaurant": "Restaurant", "bar": "Bar", "shop": "Shop", "games": "Games", "extras": "Extras", "other": "Other sales"}
 METHOD = {"cash": "Cash", "bank_transfer": "Bank transfer", "pos": "Card / POS", "ussd": "USSD", "paystack": "Paystack", "other": "Other"}
 PAID_FROM = {"till_cash": "Till cash", "petty_cash": "Petty cash", "bank_transfer": "Bank transfer", "card": "Card"}
 CHUNK = 80
@@ -123,6 +124,25 @@ class Period:
         u = self.units().get(r.get("unit_id")) or {}
         return f"Room {u['number']}" if u.get("number") else "Room not set"
 
+    # ------------------------------------------------------------ shop goods
+    def shop_dishes(self) -> set:
+        """REPORT-SHOP-1: menu entries that only hand over shop goods. Their sales count as Shop, not Bar or Restaurant.
+        Goes by the recipe as it stands now; nothing stored on an order changes."""
+        def read():
+            goods = {str(r["id"]) for r in hs._rows_all(self.db, self.org_id) + hs._rows_all(self.db, self.org_id, archived=True)
+                     if hs.meta(r)["kind"] == "shop"}
+            if not goods:
+                return set()
+            used: dict = {}
+            for r in self.all(lambda: self.q("recipe_lines", "id, menu_item_id, product_id").order("id")):
+                used.setdefault(str(r["menu_item_id"]), set()).add(str(r["product_id"]))
+            return {dish for dish, products in used.items() if products <= goods}
+        return self.once("shop_dishes", read)
+
+    def as_shop(self, ln: dict) -> dict:
+        """The order line as the reports count it (a copy when it is shop goods)."""
+        return {**ln, "outlet": "shop"} if str(ln.get("menu_item_id")) in self.shop_dishes() else ln
+
     # ------------------------------------------------------------ money received
     def receipts(self) -> list:
         def read():
@@ -133,8 +153,8 @@ class Period:
             by_order: dict = {}
             for ln in self.by_ids("pos_order_lines", "order_id", list(pos)):
                 if ln.get("status") != "void":
-                    by_order.setdefault(str(ln["order_id"]), []).append(ln)
-            games_in = {k: v for k, v in by_order.items() if any(ln.get("outlet") == "games" for ln in v)}
+                    by_order.setdefault(str(ln["order_id"]), []).append(self.as_shop(ln))
+            mixed = {k: v for k, v in by_order.items() if any(ln.get("outlet") in ("shop", "games") for ln in v)}
             out = []
             for r in rows:
                 stay, order = res.get(r.get("reservation_id")), pos.get(r.get("pos_order_id"))
@@ -146,8 +166,8 @@ class Period:
                 else:
                     who, dept, key = r.get("customer_name") or "Sale", "other", f"inv:{r.get('invoice_id') or r['id']}"
                 money = [(dept, kobo(r.get("amount")))]
-                if order and not stay and str(order["id"]) in games_in:          # GAMES-1: one payment, shared between games and the rest
-                    money = list(split_order({"lines": games_in[str(order["id"])], "total_kobo": kobo(r.get("amount"))}).items()) or money
+                if order and not stay and str(order["id"]) in mixed:             # GAMES-1: one payment, shared by what it paid for
+                    money = list(split_order({"lines": mixed[str(order["id"])], "total_kobo": kobo(r.get("amount"))}).items()) or money
                 for part, amount in money:
                     out.append({"day": self.day_of(r.get("paid_at")), "at": parse_time(r.get("paid_at")), "who": who, "dept": part, "key": key,
                                 "method": r.get("method") if r.get("method") in METHOD else "other", "kobo": amount,
@@ -178,7 +198,7 @@ class Period:
             lines: dict = {}
             for ln in self.by_ids("pos_order_lines", "order_id", [o["id"] for o in rows]):
                 if ln.get("status") != "void":
-                    lines.setdefault(ln["order_id"], []).append(ln)
+                    lines.setdefault(ln["order_id"], []).append(self.as_shop(ln))
             return [{**o, "lines": lines.get(o["id"], []), "day": self.day_of(o.get("settled_at"))} for o in rows]
         return self.once("orders", read)
 
@@ -251,23 +271,23 @@ class Period:
             out = []
             for n in self.nights():
                 r = n["res"]
-                out.append({"day": n["day"], "dept": "room", "kobo": n["kobo"], "key": f"res:{r['id']}", "point": None, "staff": r.get("created_by"),
+                out.append({"day": n["day"], "dept": "room", "kobo": n["kobo"], "key": f"res:{r['id']}", "point": None, "staff": r.get("created_by"), "property": r.get("property_id"),
                             "who": f"{r.get('guest_name') or 'Guest'} · {self.room_of(r)}", "what": "Room night"})
             for n in self.short_stays():
                 r = n["res"]
-                out.append({"day": n["day"], "dept": "room", "kobo": n["kobo"], "key": f"res:{r['id']}", "point": None, "staff": r.get("created_by"),
+                out.append({"day": n["day"], "dept": "room", "kobo": n["kobo"], "key": f"res:{r['id']}", "point": None, "staff": r.get("created_by"), "property": r.get("property_id"),
                             "who": f"{r.get('guest_name') or 'Guest'} · {self.room_of(r)}", "what": "Short stay"})
             for e in self.extras():
                 r = e["res"]
-                out.append({"day": e["day"], "dept": "extras", "kobo": e["kobo"], "key": f"res:{r.get('id')}", "point": None, "staff": e.get("by"),
+                out.append({"day": e["day"], "dept": "extras", "kobo": e["kobo"], "key": f"res:{r.get('id')}", "point": None, "staff": e.get("by"), "property": r.get("property_id"),
                             "who": f"{r.get('guest_name') or 'Guest'} · {self.room_of(r)}", "what": e["what"]})
             for o in self.orders():
                 for dept, amount in split_order(o).items():
                     key = f"res:{o['reservation_id']}" if o.get("status") == "charged" and o.get("reservation_id") else f"pos:{o['id']}"
                     where = o.get("table_name") or (f"Room {o['room_number']}" if o.get("room_number") else o.get("guest_name") or "Walk-in")
-                    out.append({"day": o["day"], "dept": dept, "kobo": amount, "key": key, "point": o.get("section_id"), "staff": o.get("opened_by"), "who": f"{where} · order #{o.get('number')}", "what": DEPT[dept]})
+                    out.append({"day": o["day"], "dept": dept, "kobo": amount, "key": key, "point": o.get("section_id"), "staff": o.get("opened_by"), "property": o.get("property_id"), "who": f"{where} · order #{o.get('number')}", "what": DEPT[dept]})
             for i in self.invoices():
-                out.append({"day": str(i.get("issue_date"))[:10], "dept": "other", "kobo": kobo(i.get("total")), "key": f"inv:{i['id']}", "point": None, "staff": i.get("created_by"),
+                out.append({"day": str(i.get("issue_date"))[:10], "dept": "other", "kobo": kobo(i.get("total")), "key": f"inv:{i['id']}", "point": None, "staff": i.get("created_by"), "property": None,
                             "who": i.get("customer_name") or "Customer", "what": f"Invoice {i.get('number') or ''}".strip()})
             return out
         return self.once("earned", read)
@@ -327,12 +347,12 @@ class Period:
                 where = o.get("table_name") or (f"Room {o['room_number']}" if o.get("room_number") else o.get("guest_name") or "Walk-in")
                 out.append({"day": self.day_of(ln.get("comp_at")), "what": f"{ln['quantity']} × {ln['name']}", "who": f"{where} · order #{o.get('number')}",
                             "value": _int(ln.get("price_kobo")) * _int(ln.get("quantity")), "cost": ln.get("comp_cost_kobo"),
-                            "dept": dept_of(ln.get("outlet")), "point": o.get("section_id"), "staff": o.get("opened_by")})
+                            "dept": dept_of(self.as_shop(ln).get("outlet")), "point": o.get("section_id"), "staff": o.get("opened_by"), "property": o.get("property_id")})
             for e in nights:
                 r = res.get(e.get("reservation_id")) or {}
                 out.append({"day": self.day_of(e.get("created_at")), "what": e.get("description"), "who": f"{r.get('guest_name') or 'Guest'} · {self.room_of(r)}",
                             "value": _int(e.get("amount_kobo")), "cost": 0, "dept": "room", "point": None, "staff": e.get("created_by"),
-                            "by": names.get(e.get("created_by"))})
+                            "property": r.get("property_id"), "by": names.get(e.get("created_by"))})
             return out
         return self.once("comps", read)
 
@@ -342,6 +362,7 @@ class Period:
                     if not e.get("voided_at") and not e.get("is_comp")]
             res = self.reservations({e.get("reservation_id") for e in rows})
             out = [{"day": self.day_of(e.get("created_at")), "kobo": _int(e.get("amount_kobo")), "what": e.get("description"), "dept": "room",
+                    "property": (res.get(e.get("reservation_id")) or {}).get("property_id"),
                     "who": (res.get(e.get("reservation_id")) or {}).get("guest_name") or "Guest"} for e in rows]
             out += [{"day": str(i.get("issue_date"))[:10], "kobo": kobo(i.get("discount")), "what": f"Invoice {i.get('number') or ''}".strip(),
                      "dept": "other", "who": i.get("customer_name") or "Customer"} for i in self.invoices() if inv._money(i.get("discount")) > 0]
@@ -356,7 +377,8 @@ class Period:
             return [{"day": self.day_of(ln.get("voided_at")), "what": f"{ln['quantity']} × {ln['name']}",
                      "who": (pos.get(ln["order_id"]) or {}).get("table_name") or f"Order #{(pos.get(ln['order_id']) or {}).get('number')}",
                      "kobo": _int(ln.get("price_kobo")) * _int(ln.get("quantity")), "why": ln.get("void_reason") or "", "by": names.get(ln.get("voided_by")),
-                     "dept": dept_of(ln.get("outlet")), "point": (pos.get(ln["order_id"]) or {}).get("section_id"),
+                     "dept": dept_of(self.as_shop(ln).get("outlet")), "point": (pos.get(ln["order_id"]) or {}).get("section_id"),
+                     "property": (pos.get(ln["order_id"]) or {}).get("property_id"),
                      "staff": (pos.get(ln["order_id"]) or {}).get("opened_by")} for ln in lines]
         return self.once("voids", read)
 
@@ -449,12 +471,12 @@ class Period:
 
 def dept_of(outlet: Any) -> str:
     """Where a sale is counted. Room service counts as restaurant."""
-    return outlet if outlet in ("bar", "games") else "restaurant"
+    return outlet if outlet in ("bar", "shop", "games") else "restaurant"
 
 
 def split_order(o: dict) -> dict:
-    """{'restaurant': kobo, 'bar': kobo, 'games': kobo}: the order's frozen total shared by what was sold where."""
-    by = {"restaurant": 0, "bar": 0, "games": 0}
+    """{'restaurant': kobo, 'bar': kobo, 'shop': kobo, 'games': kobo}: the order's frozen total shared by what was sold where."""
+    by = {"restaurant": 0, "bar": 0, "shop": 0, "games": 0}
     for ln in o.get("lines") or []:
         if not ln.get("comp"):
             by[dept_of(ln.get("outlet"))] += _int(ln.get("price_kobo")) * _int(ln.get("quantity"))

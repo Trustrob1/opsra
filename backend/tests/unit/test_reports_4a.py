@@ -230,3 +230,31 @@ def test_excel_and_pdf_pages(env):
     assert "End of day, Wednesday 9 December" in cells and "'=HYPERLINK(1)" in cells and 102500 in cells
     page = export.to_html(sheet)
     assert "₦102,500" in page and "<script" not in page
+
+
+def test_shop_goods_count_as_shop_not_bar(env, taken, receipts):
+    """REPORT-SHOP-1: a menu entry that only hands over shop goods is a Shop sale in every Accounts report."""
+    db, prop = hotel(env)
+    db.t["products"] = [{"id": "p-soap", "org_id": ORG, "title": "Soap", "is_active": True, "variants": [],
+                         "custom_fields": {"internal_supply": True, "item_kind": "shop", "unit": "pcs"}}]
+    db.t["recipe_lines"] = [{"id": "r1", "org_id": ORG, "menu_item_id": "m-soap", "product_id": "p-soap", "quantity": 1}]
+    db.t["pos_order_lines"][0].update(menu_item_id="m-soap", outlet="bar", name="Soap")
+    sold = sheets.sales(db, OWNER, WED, WED)
+    rows = {r["label"]: r["value"]["k"] for r in section(sold, "departments")["rows"]}
+    assert rows["Shop"] == 750_000 and "Bar" not in rows and "Restaurant" not in rows
+    money = sheets.money(db, OWNER, WED, WED, "shop")
+    assert money["title"].startswith("Money")
+
+
+def test_sales_for_one_branch(env, taken, receipts):
+    """REPORT-BRANCH-1: a branch shows only its own orders and stays; the filter is offered only with two branches."""
+    db, prop = hotel(env)
+    assert sheets.sales(db, OWNER, WED, WED)["options"]["properties"] == []
+    other = {**db.t["hotel_properties"][0], "id": "prop-2", "name": "Second branch"} if db.t.get("hotel_properties") else None
+    table = "hotel_properties" if other else "properties"
+    other = other or {**db.t[table][0], "id": "prop-2", "name": "Second branch"}
+    db.t[table].append(other)
+    everything = card(sheets.sales(db, OWNER, WED, WED), "Sales")["k"]
+    first = card(sheets.sales(db, OWNER, WED, WED, property_id=prop["id"]), "Sales")["k"]
+    second = card(sheets.sales(db, OWNER, WED, WED, property_id="prop-2"), "Sales")["k"]
+    assert first == everything and second == 0 and first > 0

@@ -169,7 +169,7 @@ def _sold_rows(p: Period, earned: list) -> list:
             continue
         if dept == "room":
             count = _n(nights, "night") + (f", {_n(shorts, 'short stay')}" if shorts else "")
-        elif dept in ("restaurant", "bar", "games"):
+        elif dept in ("restaurant", "bar", "shop", "games"):
             count = _n(len(mine), "order")
         else:
             count = _n(len(mine), "item")
@@ -281,25 +281,34 @@ def _change(now: int, before: int) -> Any:
     return {"pct": round((now - before) * 100 / before)} if before else "—"
 
 
-def sales(db, org_ctx: dict, first: Any = None, last: Any = None, department: str = "", point: str = "", staff: str = "") -> dict:
+def sales(db, org_ctx: dict, first: Any = None, last: Any = None, department: str = "", point: str = "", staff: str = "",
+          property_id: str = "") -> dict:
     need_reports(org_ctx)
     org_id = org_ctx["org_id"]
     p = period(db, org_id, first, last)
     length = (p.last - p.first).days + 1
     before = Period(db, org_id, p.first - timedelta(days=length), p.first - timedelta(days=1))
 
+    props = hosp.list_properties(db, org_id)
+    branch = next((x for x in props if str(x["id"]) == str(property_id)), None)      # REPORT-BRANCH-1
+
     def keep(x: dict) -> bool:
-        return ((not department or x.get("dept") == department) and (not point or str(x.get("point")) == point)
+        return ((not branch or str(x.get("property")) == str(branch["id"]))
+                and (not department or x.get("dept") == department) and (not point or str(x.get("point")) == point)
                 and (not staff or str(x.get("staff")) == staff))
 
     earned = [x for x in p.earned() if keep(x)]
     old = _group([x for x in before.earned() if keep(x)], lambda x: x["dept"])
-    orders = [o for o in p.orders() if (not point or str(o.get("section_id")) == point) and (not staff or str(o.get("opened_by")) == staff)]
+    orders = [o for o in p.orders() if (not point or str(o.get("section_id")) == point) and (not staff or str(o.get("opened_by")) == staff)
+              and (not branch or str(o.get("property_id")) == str(branch["id"]))]
     names = p.names({x.get("staff") for x in p.earned() if x.get("staff")} | {o.get("opened_by") for o in p.orders()})
 
     by = _group(earned, lambda x: x["dept"])
-    nights = [n for n in p.nights() if keep({"dept": "room", "point": None, "staff": n["res"].get("created_by")})]
-    shorts = [n for n in p.short_stays() if keep({"dept": "room", "point": None, "staff": n["res"].get("created_by")})]
+    def stay(n: dict) -> dict:
+        return {"dept": "room", "point": None, "staff": n["res"].get("created_by"), "property": n["res"].get("property_id")}
+
+    nights = [n for n in p.nights() if keep(stay(n))]
+    shorts = [n for n in p.short_stays() if keep(stay(n))]
     dept_rows = []
     for dept in DEPT:
         mine = by.get(dept)
@@ -312,7 +321,7 @@ def sales(db, org_ctx: dict, first: Any = None, last: Any = None, department: st
             detail = _table("Rooms by type", ["Room type", "Nights", "Sales"],
                             [[k, f"{len(v):,}", K(_total(v))] for k, v in sorted(kinds.items(), key=lambda kv: -_total(kv[1]))]
                             + ([["Short stays", f"{len(shorts):,}", K(_total(shorts))]] if shorts else []))
-        elif dept in ("restaurant", "bar", "games"):
+        elif dept in ("restaurant", "bar", "shop", "games"):
             note = _n(sum(int(ln.get("quantity") or 0) for o in orders for ln in o["lines"]
                           if dept_of(ln.get("outlet")) == dept), "item")
             detail = _items(p, dept, orders)
@@ -341,7 +350,7 @@ def sales(db, org_ctx: dict, first: Any = None, last: Any = None, department: st
     cuts = [c for c in p.discounts() if keep({**c, "point": None, "staff": staff or None}) and not point]
     comps = [c for c in p.comps() if keep(c)]
     bookings = len({x["key"] for x in earned if x["key"].startswith("res:")})
-    count = len(orders if department in ("", "restaurant", "bar", "games") else []) + (bookings if department in ("", "room") else 0)
+    count = len(orders if department in ("", "restaurant", "bar", "shop", "games") else []) + (bookings if department in ("", "room") else 0)
     cards = [_card("Sales", K(total), "VAT and service charge included", "departments"),
              _card("Orders and bookings", f"{count:,}", f"average {_naira(round(total / count / 100) * 100)}" if count else "", "staff"),
              _card("Discounts", K(_total(cuts)), f"{_total(cuts) * 100 / (total + _total(cuts)):.1f}% of sales" if total + _total(cuts) else "", "free"),
@@ -354,9 +363,11 @@ def sales(db, org_ctx: dict, first: Any = None, last: Any = None, department: st
         _reduced(p, keep, False),
     ]
     people = sorted(({"id": str(i), "name": n or "Staff"} for i, n in names.items()), key=lambda x: x["name"].lower())
-    return {"report": "sales", "title": f"Sales, {_range_text(p.first, p.last)}", "business": _business(db, org_id), "small": "",
+    return {"report": "sales", "title": f"Sales, {_range_text(p.first, p.last)}", "business": _business(db, org_id),
+            "small": f"{branch.get('name')} (invoices have no branch, so they show under All branches only)" if branch else "",
             "from": p.first.isoformat(), "to": p.last.isoformat(), "today": p.today().isoformat(), "cards": cards, "sections": sections,
-            "options": {"departments": [{"id": k, "name": v} for k, v in DEPT.items()], "points": _points(db, org_id), "staff": people}}
+            "options": {"departments": [{"id": k, "name": v} for k, v in DEPT.items()], "points": _points(db, org_id), "staff": people,
+                        "properties": [{"id": str(x["id"]), "name": x.get("name")} for x in props] if len(props) > 1 else []}}
 
 
 def _split(o: dict) -> dict:
