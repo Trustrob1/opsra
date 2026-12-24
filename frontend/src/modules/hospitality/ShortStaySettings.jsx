@@ -13,14 +13,27 @@ import {
   copyShortStayPlans, getUnitTypes, getUnits, getProperties, hospError, toKobo, toNaira,
 } from '../../services/hospitality.service'
 import { Dialog } from './BookingScreenParts'
-import { emptyPlan, planForm, planProblem, planBody, priceRows, planLength, typePrice } from './shortStayLogic'
+import { emptyPlan, planForm, planProblem, planBody, priceRows, planLength, typePrice, simplePrice, simpleForm, hasPrice, examples } from './shortStayLogic'
 
-const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }
+const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, alignItems: 'end' }
 const h = { margin: '0 0 6px', fontSize: 16, color: ds.dark }
 const note = { margin: '0 0 12px', color: ds.gray, fontSize: 13.5 }
 const check = { display: 'flex', alignItems: 'center', gap: 10, minHeight: 42, fontSize: 15, color: ds.dark }
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']       // 0 = Monday, as the server counts them
 const money = (kobo) => nairaShort(toNaira(kobo))
+const big = { ...inp, minHeight: 52, fontSize: 20, fontWeight: 700 }
+const line = { display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', fontSize: 17, color: ds.dark }
+const pair = { display: 'inline-flex', alignItems: 'center', gap: 10, whiteSpace: 'nowrap' }
+const link = { border: 0, background: 'none', padding: 0, minHeight: 44, color: ds.teal, fontSize: 14, fontWeight: 700, cursor: 'pointer', fontFamily: ds.fontDm }
+const pill = (on) => ({ minHeight: 44, minWidth: 56, padding: '0 16px', borderRadius: 999, border: `1.5px solid ${on ? ds.teal : ds.border}`, background: on ? ds.mint : '#fff', color: ds.dark, fontSize: 14, fontWeight: on ? 700 : 500, cursor: 'pointer', fontFamily: ds.fontDm })
+
+/** A naira box that shows 20,000 while the value kept is 20000. */
+function Amount({ value, onChange, label, style, ...rest }) {
+  const [whole, part] = String(value ?? '').split('.')
+  const shown = whole ? `${Number(whole).toLocaleString('en-NG')}${part === undefined ? '' : `.${part}`}` : ''
+  return <input {...rest} aria-label={label} inputMode="decimal" style={style} value={shown}
+    onChange={(e) => onChange(e.target.value.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1'))} />
+}
 
 const toForm = (s) => ({ ...s, ss_extra_hour: s.ss_extra_hour_kobo ? String(toNaira(s.ss_extra_hour_kobo)) : '', ss_open_time: s.ss_open_time || '', ss_close_time: s.ss_close_time || '', ss_days: s.ss_days || [0, 1, 2, 3, 4, 5, 6] })
 
@@ -31,16 +44,20 @@ export default function ShortStaySettings({ property, canManage }) {
   const [units, setUnits] = useState([])
   const [others, setOthers] = useState([])
   const [edit, setEdit] = useState(null)        // { id, form } while a plan is open
+  const [simple, setSimple] = useState(null)    // the one-line price; null when there are several plans (or an hourly one)
   const [err, setErr] = useState('')
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
   const phone = useIsMobile()
   const off = !canManage
 
-  const load = useCallback((keepForm = false) => getShortStay(property.id).then((x) => { setData(x); if (!keepForm) setF(toForm(x.settings)) }), [property.id])
+  const load = useCallback((keepForm = false) => Promise.all([getShortStay(property.id), getUnitTypes(property.id)]).then(([x, t]) => {
+    const active = (t || []).filter((r) => r.is_active !== false)
+    setTypes(active); setData(x); setSimple(simplePrice(x.plans, active.map((r) => r.id)))
+    if (!keepForm) setF(toForm(x.settings))
+  }), [property.id])
   useEffect(() => {
     load().catch((e) => setErr(hospError(e)))
-    getUnitTypes(property.id).then((t) => setTypes((t || []).filter((x) => x.is_active !== false))).catch(() => {})
     getUnits(property.id).then((u) => setUnits((u || []).filter((x) => x.is_active !== false))).catch(() => {})
     getProperties().then((p) => setOthers((p || []).filter((x) => x.id !== property.id))).catch(() => {})
   }, [property.id, load])
@@ -50,12 +67,22 @@ export default function ShortStaySettings({ property, canManage }) {
   const set = (k, v) => { setF((x) => ({ ...x, [k]: v })); setMsg('') }
   const run = async (fn, done) => {
     setBusy(true); setErr(''); setMsg('')
-    try { const out = await fn(); if (done) setMsg(typeof done === 'function' ? done(out) : done) } catch (e) { setErr(hospError(e)) } finally { setBusy(false) }
+    try { const out = await fn(); if (done) setMsg(typeof done === 'function' ? done(out) : done) } catch (e) { setErr(e?.response ? hospError(e) : e.message || hospError(e)) } finally { setBusy(false) }
   }
 
   const switchOn = (on) => run(async () => { await saveShortStaySettings(property.id, { short_stay_enabled: on }); set('short_stay_enabled', on) }, on ? 'Short stays are on.' : 'Short stays are off.')
 
-  const saveRules = () => run(async () => {
+  const typeIds = types.map((t) => t.id)
+  const price = (patch) => { setSimple((x) => ({ ...x, ...patch })); setMsg(''); setErr('') }
+
+  const saveAll = () => run(async () => {
+    const withPlan = simple && (simple.id || hasPrice(simple))
+    const form = withPlan ? simpleForm(simple, typeIds) : null
+    if (withPlan) {
+      if (!types.length) throw new Error('Add your room types under Rooms and prices first.')
+      const wrong = planProblem(form)
+      if (wrong) throw new Error(wrong)
+    }
     const s = await saveShortStaySettings(property.id, {
       ss_extra_hour_kobo: toKobo(f.ss_extra_hour), ss_rounding: f.ss_rounding,
       ss_grace_minutes: Math.min(120, Math.max(0, Math.round(Number(f.ss_grace_minutes) || 0))),
@@ -63,6 +90,13 @@ export default function ShortStaySettings({ property, canManage }) {
       ss_open_time: f.ss_open_time || null, ss_close_time: f.ss_close_time || null, ss_days: f.ss_days, ss_require_id: f.ss_require_id,
     })
     setF(toForm(s))
+    if (withPlan) {
+      let id = simple.id
+      if (id) await updateShortStayPlan(id, planBody(form))
+      else { id = (await createShortStayPlan(property.id, planBody(form))).id; setSimple((x) => ({ ...x, id })) }   // a failed price save must not make a second plan
+      await setShortStayPrices(id, priceRows(form))
+      await load(true)
+    }
   }, 'Saved.')
 
   const savePlan = () => run(async () => {
@@ -95,59 +129,109 @@ export default function ShortStaySettings({ property, canManage }) {
   const setRoom = (i, patch) => setPlan({ rooms: form.rooms.map((r, j) => (j === i ? { ...r, ...patch } : r)) })
   const problem = form ? planProblem(form) : ''
 
-  return (
-    <section style={{ ...card, display: 'grid', gap: 14 }} aria-label="Short stays">
-      <div>
-        <h3 style={h}>Short stays (rooms by the hour)</h3>
-        <p style={{ ...note, margin: 0 }}>Each property has its own plans and prices. A short stay can only go into a room that is vacant.</p>
-      </div>
-      {err && !edit && <div style={errBox} role="alert">{err}</div>}
-      {msg && <div role="status" style={{ color: ds.tealDark, fontSize: 14, fontWeight: 600 }}>{msg}</div>}
-      <label style={check}><input type="checkbox" disabled={off || busy} checked={!!f.short_stay_enabled} onChange={(e) => switchOn(e.target.checked)} />Sell short stays at this property</label>
-      {f.short_stay_enabled && !data.plans.length && <div role="status" style={{ background: '#FFF1D6', color: '#7A5300', borderRadius: 10, padding: '10px 14px', fontSize: 14, fontWeight: 600 }}>Short stays can’t be booked yet. Add a plan with a price below.</div>}
+  const same = simple && !simple.byType
+  const shownPrice = same ? simple.price : simple ? simple.types[typeIds[0]] : ''
+  const pays = simple ? examples(simple.hours, shownPrice, f.ss_extra_hour) : []
+  const plan = simple?.id ? data.plans[0] : null
+  const openPlan = (p) => { setErr(''); setEdit(p ? { id: p.id, form: planForm(p) } : { id: null, form: emptyPlan() }) }
+  const daysText = f.ss_days.length === 7 ? 'every day' : f.ss_days.map((i) => DAYS[i]).join(', ')
+  const summary = `${f.ss_grace_minutes} min grace · ${f.ss_gap_minutes} min to clean · ${f.ss_open_time && f.ss_close_time ? `starts ${f.ss_open_time} to ${f.ss_close_time}` : 'any time'}, ${daysText}`
 
-      <div style={{ borderTop: `1px solid ${ds.border}`, paddingTop: 12 }}>
-        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginBottom: 8 }}>
-          <strong style={{ color: ds.dark, fontSize: 15, flex: '1 1 160px' }}>Plans and prices</strong>
-          {!off && <button type="button" style={btnP} onClick={() => { setErr(''); setEdit({ id: null, form: emptyPlan() }) }}>Add a plan</button>}
+  return (
+    <section style={{ ...card, display: 'grid', gap: 16 }} aria-label="Short stays">
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+        <div>
+          <h3 style={h}>Short stays (rooms by the hour)</h3>
+          <p style={{ ...note, margin: 0 }}>Each property has its own prices. A short stay can only go into a room that is vacant.</p>
         </div>
-        {!data.plans.length && <p style={{ ...note, margin: 0 }}>No plans yet. For example “3 hours” with a price for each room type.</p>}
-        {data.plans.map((p) => (
-          <div key={p.id} style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', padding: '10px 0', borderTop: `1px solid ${ds.border}` }}>
-            <div style={{ flex: '1 1 160px' }}>
-              <div style={{ fontWeight: 700, color: ds.dark }}>{p.name}</div>
-              <div style={{ color: ds.gray, fontSize: 13.5 }}>{planLength(p)} · {p.mode === 'per_hour' ? 'price per hour' : 'fixed price'}{p.deposit_kobo ? ` · deposit ${money(p.deposit_kobo)}` : ''}</div>
+        <label style={{ ...check, fontWeight: 700 }}><input type="checkbox" role="switch" disabled={off || busy} checked={!!f.short_stay_enabled} onChange={(e) => switchOn(e.target.checked)} />Selling short stays</label>
+      </div>
+      {f.short_stay_enabled && !data.plans.length && <div role="status" style={{ background: '#FFF1D6', color: '#7A5300', borderRadius: 10, padding: '10px 14px', fontSize: 14, fontWeight: 600 }}>Short stays can’t be booked yet. Enter your price below and save.</div>}
+
+      <div style={{ borderTop: `1px solid ${ds.border}`, paddingTop: 16, display: 'grid', gap: 14 }}>
+        <strong style={{ color: ds.dark, fontSize: 15 }}>{simple ? 'Your price' : 'Plans and prices'}</strong>
+
+        {simple && <>
+          <div style={line}>
+            <input aria-label="Number of hours" inputMode="numeric" disabled={off} style={{ ...big, width: 84, textAlign: 'center' }} value={simple.hours} onChange={(e) => price({ hours: e.target.value.replace(/[^0-9]/g, '').slice(0, 2) })} />
+            <span>{simple.hours === '1' ? 'hour costs' : 'hours cost'}</span>
+            {same && <span style={pair}><b>₦</b><Amount label="Price in naira" disabled={off} style={{ ...big, width: 180 }} placeholder="0" value={simple.price} onChange={(v) => price({ price: v })} /></span>}
+          </div>
+          {!same && (
+            <div style={grid}>
+              {types.map((t) => <div key={t.id}><label style={lab} htmlFor={`ss-t-${t.id}`}>{t.name} (₦)</label><Amount id={`ss-t-${t.id}`} disabled={off} style={big} value={simple.types[t.id] ?? ''} onChange={(v) => price({ types: { ...simple.types, [t.id]: v } })} /></div>)}
+            </div>)}
+        </>}
+
+        <div style={line}>
+          <span>Each extra hour costs</span>
+          <span style={pair}><b>₦</b><Amount label="Extra hour price in naira" disabled={off} style={{ ...big, width: 180 }} placeholder="0" value={f.ss_extra_hour} onChange={(v) => set('ss_extra_hour', v)} /></span>
+        </div>
+
+        {pays.length > 0 && (
+          <div style={{ background: ds.mint, borderRadius: 12, padding: '14px 16px', display: 'flex', gap: '10px 28px', flexWrap: 'wrap' }} aria-live="polite">
+            <div style={{ flexBasis: '100%', fontSize: 13, color: ds.gray }}>What a guest pays{same ? '' : ` (${types[0]?.name})`}</div>
+            {pays.map(([hrs, total]) => <div key={hrs}><div style={{ fontSize: 13, color: ds.gray }}>{hrs} {hrs === 1 ? 'hour' : 'hours'}</div><div style={{ fontSize: 22, fontWeight: 700, color: ds.dark }}>{nairaShort(total)}</div></div>)}
+          </div>)}
+
+        {simple && !off && (
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <div role="group" aria-label="Which rooms" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <button type="button" aria-pressed={same} style={pill(same)} onClick={() => price({ byType: false, price: simple.price || simple.types[typeIds[0]] || '' })}>Same price for every room</button>
+              <button type="button" aria-pressed={!same} style={pill(!same)} onClick={() => price({ byType: true, types: same ? Object.fromEntries(typeIds.map((id) => [id, simple.price])) : simple.types })}>Different by room type</button>
             </div>
-            <div style={{ flex: '2 1 240px', display: 'flex', gap: '4px 16px', flexWrap: 'wrap', fontSize: 14 }}>
-              {types.map((t) => { const v = typePrice(p, t.id); return <span key={t.id} style={{ color: ds.gray }}>{t.name} <b style={{ color: v === null ? '#9B1C1C' : ds.dark }}>{v === null ? 'no price' : `${money(v)}${p.mode === 'per_hour' ? '/h' : ''}`}</b></span> })}
-            </div>
-            {!off && <button type="button" style={btnG} onClick={() => { setErr(''); setEdit({ id: p.id, form: planForm(p) }) }}>Edit</button>}
-          </div>))}
+            {plan && <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap' }}>
+              <button type="button" style={link} onClick={() => openPlan(plan)}>More options</button>
+              <button type="button" style={link} onClick={() => openPlan(null)}>+ Add another length</button></div>}
+          </div>)}
+
+        {!simple && <>
+          {data.plans.map((p) => (
+            <div key={p.id} style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', padding: '10px 14px', border: `1px solid ${ds.border}`, borderRadius: 12 }}>
+              <div style={{ flex: '1 1 160px' }}>
+                <div style={{ fontWeight: 700, color: ds.dark }}>{p.name}</div>
+                <div style={{ color: ds.gray, fontSize: 13.5 }}>{planLength(p)} · {p.mode === 'per_hour' ? 'price per hour' : 'fixed price'}{p.deposit_kobo ? ` · deposit ${money(p.deposit_kobo)}` : ''}</div>
+              </div>
+              <div style={{ flex: '2 1 240px', display: 'flex', gap: '4px 16px', flexWrap: 'wrap', fontSize: 14 }}>
+                {types.map((t) => { const v = typePrice(p, t.id); return <span key={t.id} style={{ color: ds.gray }}>{t.name} <b style={{ color: v === null ? '#9B1C1C' : ds.dark }}>{v === null ? 'no price' : `${money(v)}${p.mode === 'per_hour' ? '/h' : ''}`}</b></span> })}
+              </div>
+              {!off && <button type="button" style={btnG} onClick={() => openPlan(p)}>Edit</button>}
+            </div>))}
+          {!off && <div><button type="button" style={btnG} onClick={() => openPlan(null)}>+ Add another length</button></div>}
+        </>}
+
         {!off && others.length > 0 && data.plans.length > 0 && (
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
-            {others.map((p) => <button key={p.id} type="button" style={btnG} disabled={busy} onClick={() => copy(p.id)}>Copy these plans to {p.name}</button>)}
+          <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap' }}>
+            {others.map((p) => <button key={p.id} type="button" style={link} disabled={busy} onClick={() => copy(p.id)}>Copy these prices to {p.name}</button>)}
           </div>)}
       </div>
 
-      <div style={{ borderTop: `1px solid ${ds.border}`, paddingTop: 12 }}>
-        <strong style={{ color: ds.dark, fontSize: 15 }}>Extra time and room turnaround</strong>
-        <div style={{ ...grid, marginTop: 10 }}>
-          <div><label style={lab} htmlFor="ss-x">Price for each extra hour (₦)</label><input id="ss-x" style={inp} type="number" min="0" disabled={off} value={f.ss_extra_hour} onChange={(e) => set('ss_extra_hour', e.target.value)} /></div>
+      <details style={{ border: `1px solid ${ds.border}`, borderRadius: 12, padding: '4px 16px' }}>
+        <summary style={{ minHeight: 48, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', cursor: 'pointer' }}>
+          <b style={{ color: ds.dark, fontSize: 15 }}>Timing and cleaning</b>
+          <span style={{ color: ds.gray, fontSize: 13.5 }}>{summary} · <span style={{ color: ds.teal, fontWeight: 700 }}>Change</span></span>
+        </summary>
+        <div style={{ ...grid, padding: '12px 0' }}>
+          <div><label style={lab} htmlFor="ss-g">Grace before extra time (minutes)</label><input id="ss-g" style={inp} type="number" min="0" max="120" disabled={off} value={f.ss_grace_minutes} onChange={(e) => set('ss_grace_minutes', e.target.value)} /></div>
+          <div><label style={lab} htmlFor="ss-c">Cleaning gap between guests (minutes)</label><input id="ss-c" style={inp} type="number" min="0" max="240" disabled={off} value={f.ss_gap_minutes} onChange={(e) => set('ss_gap_minutes', e.target.value)} /></div>
           <div><label style={lab} htmlFor="ss-r">A part hour is charged as</label>
             <select id="ss-r" style={inp} disabled={off} value={f.ss_rounding} onChange={(e) => set('ss_rounding', e.target.value)}><option value="hour">A full hour</option><option value="half">Half an hour or a full hour</option></select></div>
-          <div><label style={lab} htmlFor="ss-g">Grace before extra time starts (minutes)</label><input id="ss-g" style={inp} type="number" min="0" max="120" disabled={off} value={f.ss_grace_minutes} onChange={(e) => set('ss_grace_minutes', e.target.value)} /></div>
-          <div><label style={lab} htmlFor="ss-c">Cleaning gap between guests (minutes)</label><input id="ss-c" style={inp} type="number" min="0" max="240" disabled={off} value={f.ss_gap_minutes} onChange={(e) => set('ss_gap_minutes', e.target.value)} /></div>
-          <div><label style={lab} htmlFor="ss-o">Earliest start (leave both empty for any time)</label><input id="ss-o" style={inp} type="time" disabled={off} value={f.ss_open_time} onChange={(e) => set('ss_open_time', e.target.value)} /></div>
+          <div><label style={lab} htmlFor="ss-o">Earliest start</label><input id="ss-o" style={inp} type="time" disabled={off} value={f.ss_open_time} onChange={(e) => set('ss_open_time', e.target.value)} /></div>
           <div><label style={lab} htmlFor="ss-l">Latest start</label><input id="ss-l" style={inp} type="time" disabled={off} value={f.ss_close_time} onChange={(e) => set('ss_close_time', e.target.value)} /></div>
         </div>
-        <div style={{ marginTop: 10 }}>
-          <div style={lab}>Sold on</div>
-          <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
-            {DAYS.map((d, i) => <label key={d} style={check}><input type="checkbox" disabled={off} checked={f.ss_days.includes(i)} onChange={(e) => set('ss_days', e.target.checked ? [...f.ss_days, i].sort() : f.ss_days.filter((x) => x !== i))} />{d}</label>)}
-          </div>
+        <p style={note}>Leave both start times empty to sell at any time.</p>
+        <div style={lab}>Sold on</div>
+        <div role="group" aria-label="Days sold" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+          {DAYS.map((d, i) => { const on = f.ss_days.includes(i); return <button key={d} type="button" aria-pressed={on} disabled={off} style={pill(on)} onClick={() => set('ss_days', on ? f.ss_days.filter((x) => x !== i) : [...f.ss_days, i].sort())}>{d}</button> })}
         </div>
+      </details>
+
+      {err && !edit && <div style={{ ...errBox, marginBottom: 0 }} role="alert">{err}</div>}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <label style={check}><input type="checkbox" disabled={off} checked={!!f.ss_require_id} onChange={(e) => set('ss_require_id', e.target.checked)} />Ask for ID before checking a short-stay guest in</label>
-        {!off && <div style={{ marginTop: 8 }}><button type="button" style={disabled(btnP, busy)} disabled={busy} onClick={saveRules}>{busy ? 'Saving…' : 'Save short-stay rules'}</button></div>}
+        {!off && <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          {msg && <span role="status" style={{ color: ds.tealDark, fontSize: 14, fontWeight: 600 }}>{msg}</span>}
+          <button type="button" style={disabled({ ...btnP, minHeight: 48, padding: '0 28px' }, busy)} disabled={busy} onClick={saveAll}>{busy ? 'Saving…' : 'Save short stays'}</button></div>}
       </div>
 
       {edit && (

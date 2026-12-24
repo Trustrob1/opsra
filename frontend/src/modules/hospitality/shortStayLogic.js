@@ -66,6 +66,33 @@ export const priceRows = (f) => [
   ...f.rooms.map((r) => ({ unit_id: r.unit_id, price_kobo: kobo(r.price) })),
 ]
 
+// SHORT-STAY-3: the one-line price ("2 hours cost N20,000") covers a property with no plan, or one fixed plan with no one-room price.
+export function simplePrice(plans, typeIds) {
+  const p = plans[0]
+  if (plans.length > 1 || (p && (p.mode !== 'fixed' || (p.prices || []).some((x) => x.unit_id)))) return null
+  if (!p) return { id: null, name: 'Short stay', hours: '2', deposit: '', price: '', byType: false, types: {} }
+  const form = planForm(p)
+  const values = typeIds.map((id) => form.types[id] ?? '')
+  const same = values.every((v) => v === values[0])
+  return { id: p.id, name: form.name, hours: form.hours, deposit: form.deposit, price: same ? values[0] || '' : '', byType: !same, types: form.types }
+}
+
+/** The simple price as the plan form the dialog and the server use. */
+export const simpleForm = (s, typeIds) => ({
+  name: s.name, mode: 'fixed', hours: s.hours, min_hours: '1', max_hours: '6', deposit: s.deposit, rooms: [],
+  types: Object.fromEntries(typeIds.map((id) => [id, s.byType ? s.types[id] ?? '' : s.price])),
+})
+
+/** Has the person typed anything that needs saving as a plan? */
+export const hasPrice = (s) => (s.byType ? Object.values(s.types).some((v) => num(v) !== null) : num(s.price) !== null)
+
+/** [[hours, naira]] for what a guest pays: the set time, one hour more, three hours more. */
+export const examples = (hours, price, extra) => {
+  const h = num(hours), p = num(price)
+  if (!Number.isInteger(h) || h < 1 || p === null) return []
+  return [0, 1, 3].map((n) => [h + n, p + n * (num(extra) || 0)])
+}
+
 export const totalFor = (plan, priceKobo, hours) => (plan.mode === 'per_hour' ? priceKobo * hours : priceKobo)
 
 /** When a stay starting now (or at `day` `time`) would end. */

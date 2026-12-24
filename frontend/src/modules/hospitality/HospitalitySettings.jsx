@@ -13,8 +13,10 @@ import { getLocations } from '../../services/inventory.service'
 import SupplyLines from './SupplyLines'
 import ShortStaySettings from './ShortStaySettings'     // SHORT-STAY-2
 
-const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12 }
+const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, alignItems: 'end' }
 const h = { margin: '0 0 12px', fontSize: 16, color: ds.dark }
+// SHORT-STAY-3: every tick box and choice on this page has the same size and colour.
+const CSS = '.hs-page input[type=checkbox],.hs-page input[type=radio]{width:18px;height:18px;accent-color:#2467E3;flex:0 0 auto;margin:0;cursor:pointer}.hs-page summary::-webkit-details-marker{display:none}'
 const note = { margin: '0 0 12px', color: ds.gray, fontSize: 13.5 }
 const check = { display: 'flex', alignItems: 'center', gap: 10, minHeight: 42, fontSize: 15, color: ds.dark }
 
@@ -92,7 +94,8 @@ export default function HospitalitySettings({ property, canManage }) {
 
   const off = !canManage
   return (
-    <div style={{ display: 'grid', gap: 16 }}>
+    <div className="hs-page" style={{ display: 'grid', gap: 16, maxWidth: 960, fontFamily: ds.fontDm }}>
+      <style>{CSS}</style>
       {err && <div style={errBox} role="alert">{err}</div>}
       {off && <p style={note}>Only the owner, an admin or a manager can change these.</p>}
 
@@ -167,8 +170,8 @@ export default function HospitalitySettings({ property, canManage }) {
 
       <section style={card} aria-label="Online bookings">
         <h3 style={h}>Same-day online bookings</h3>
-        <label style={lab} htmlFor="hs-sd">A guest booking on the website for today</label>
-        <select id="hs-sd" style={inp} disabled={off} value={f.same_day_online} onChange={(e) => set('same_day_online', e.target.value)}>
+        <label style={lab} htmlFor="hs-web">A guest booking on the website for today</label>
+        <select id="hs-web" style={{ ...inp, maxWidth: 460 }} disabled={off} value={f.same_day_online} onChange={(e) => set('same_day_online', e.target.value)}>
           <option value="off">Not allowed</option><option value="ready_by_arrival">Only rooms that will be ready by their arrival</option><option value="always">Always allowed</option></select>
       </section>
 
@@ -237,8 +240,9 @@ export default function HospitalitySettings({ property, canManage }) {
       </section>
 
       {!off && (
-        <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-          <button type="button" style={disabled(btnP, busy)} disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save settings'}</button>
+        <div style={{ ...card, display: 'flex', gap: 12, alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+          <span style={{ marginRight: 'auto', color: ds.gray, fontSize: 13.5 }}>Saves everything on this page except short stays, which have their own button.</span>
+          <button type="button" style={disabled({ ...btnP, minHeight: 48, padding: '0 28px' }, busy)} disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save settings'}</button>
           {msg && <span role="status" style={{ color: ds.tealDark, fontSize: 14 }}>{msg}</span>}
         </div>
       )}

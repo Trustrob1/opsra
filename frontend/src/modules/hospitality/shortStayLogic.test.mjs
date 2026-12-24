@@ -48,3 +48,22 @@ test('countdown and timeline for the front desk', async () => {
   assert.deepEqual(timelineRange(rooms, '2026-12-23T00:00:00Z'), [9, 22])
   assert.equal(hourLabel(12), '12 pm')
 })
+
+// SHORT-STAY-3: the one-line price
+{
+  const { simplePrice, simpleForm, hasPrice, examples, planBody, priceRows } = await import('./shortStayLogic.js')
+  const assert = (await import('node:assert')).default
+  const fresh = simplePrice([], ['a', 'b'])
+  assert.equal(fresh.hours, '2'); assert.equal(hasPrice(fresh), false)
+  const typed = { ...fresh, price: '20000' }
+  assert.deepEqual(priceRows(simpleForm(typed, ['a', 'b'])), [{ unit_type_id: 'a', price_kobo: 2000000 }, { unit_type_id: 'b', price_kobo: 2000000 }])
+  assert.equal(planBody(simpleForm(typed, ['a'])).hours, 2)
+  const plan = { id: 'p', name: 'Short', mode: 'fixed', hours: 2, prices: [{ unit_type_id: 'a', price_kobo: 2000000 }] }
+  assert.equal(simplePrice([plan], ['a']).price, '20000')
+  assert.equal(simplePrice([plan], ['a', 'b']).byType, true)
+  assert.equal(simplePrice([plan, plan], ['a']), null)
+  assert.equal(simplePrice([{ ...plan, mode: 'per_hour' }], ['a']), null)
+  assert.equal(simplePrice([{ ...plan, prices: [{ unit_id: 'u', unit_type_id: 'a', price_kobo: 1 }] }], ['a']), null)
+  assert.deepEqual(examples('2', '20000', '10000'), [[2, 20000], [3, 30000], [5, 50000]])
+  assert.deepEqual(examples('2', '', '10000'), [])
+}
