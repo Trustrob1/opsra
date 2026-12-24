@@ -1,7 +1,7 @@
 // STOCK-IMPORT-1: plain logic behind the stock spreadsheet screens (no React), so it can be tested with node.
 
 export const PAGE = 25
-export const SAVE_CHUNK = 100
+export const SAVE_CHUNK = 25
 export const TYPES = [['Ingredient', 'Ingredient'], ['Drink', 'Drink'], ['Room supply', 'Room supply'], ['Other sellable', 'Other sellable'], ['Dish', 'Dish']]
 export const OUTLETS = [['', 'default'], ['Restaurant', 'Restaurant'], ['Bar', 'Bar'], ['Room service', 'Room service']]   // STOCK-IMPORT-2
 export const COUNTED = [['', 'blank'], ['pcs', 'pcs'], ['kg', 'kg'], ['g', 'g'], ['L', 'L'], ['ml', 'ml']]

@@ -1,7 +1,7 @@
 // INV-IMPORT-1: plain logic behind the Inventory > Stock spreadsheet upload (no React), so it can be tested with node.
 
 export const PAGE = 25
-export const SAVE_CHUNK = 80
+export const SAVE_CHUNK = 25
 export const STATUS_WORD = { ok: 'OK', check: 'Check', fix: 'Fix' }
 
 /** Rows with the cell `field` of the row numbered `n` changed. Never changes the array it was given. */

@@ -9,6 +9,7 @@ import { ds } from '../../utils/ds'
 import { inp, btnP, btnG, disabled, errBox, frozen } from '../inventory/stockUi'
 import { Dialog } from './BookingScreenParts'
 import { Pager } from './listUi'
+import UploadSteps from '../inventory/UploadSteps'   // UPLOAD-STEPS-1
 import StarterList from './StarterList'      // STOCK-IMPORT-3
 import {
   getStockTemplate, getStockExport, readStockFile, checkStockRows, commitStockRows, hospError,
@@ -236,8 +237,11 @@ export default function StockImport({ property, phone, onClose, onDone }) {
   }
   const problems = () => save(new Blob([problemCsv(rows, checks)], { type: 'text/csv;charset=utf-8' }), 'stock-problems.csv')
 
+  const todo = stage === 'saving' ? saveable(rows, checks) : []
+  const dishes = todo.filter((r) => typeValue(r.type) === 'Dish').length
+
   return (
-    <Dialog title="Add many items from a spreadsheet" subtitle={stage === 'review' ? fileName : undefined} onClose={() => (stage === 'saving' ? null : onClose(stage === 'done'))} phone={phone} width={1080} full={stage === 'review'}>
+    <Dialog title={stage === 'saving' ? `Adding ${todo.length} ${todo.length === 1 ? 'item' : 'items'}` : 'Add many items from a spreadsheet'} locked={stage === 'saving'} subtitle={stage === 'review' ? fileName : undefined} onClose={() => (stage === 'saving' ? null : onClose(stage === 'done'))} phone={phone} width={stage === 'saving' ? 560 : 1080} full={stage === 'review'}>
       {fail && <div style={errBox} role="alert">{fail}</div>}
       {stage === 'start' && <Start property={property} busy={busy} onFile={onFile} setFail={setFail} onStarter={() => setStage('starter')} />}
       {stage === 'starter' && <StarterList onUse={useStarter} onBack={() => setStage('start')} />}
@@ -245,10 +249,8 @@ export default function StockImport({ property, phone, onClose, onDone }) {
       {stage === 'review' && <Review rows={rows} checks={checks} counts={counts} only={only} setOnly={setOnly} page={page} setPage={setPage} onEdit={onEdit}
         update={update} setUpdate={flip} busy={busy} fill={!phone} onImport={run} onBack={() => { live.current += 1; setStage('start'); setRows([]); setChecks([]); setDirty(0); setNote('') }} onProblems={problems} />}
       {stage === 'saving' && (
-        <div role="status" style={{ padding: '24px 0', textAlign: 'center' }}>
-          <div style={{ fontWeight: 800, color: ds.dark }}>Saving your items…</div>
-          <div style={{ color: ds.gray, fontSize: 13.5, marginTop: 4 }}>{progress} of {saveable(rows, checks).length}. Please keep this window open.</div>
-        </div>)}
+        <UploadSteps done={progress} checkedText={`${rows.length} rows, ${counts.fix ? `${counts.fix} left out` : 'none to fix'}`}
+          groups={[{ label: 'Stock items', count: todo.length - dishes }, { label: 'Dishes', count: dishes }]} />)}
       {stage === 'done' && result && (
         <div role="status" style={{ display: 'grid', gap: 12 }}>
           <div style={{ fontWeight: 800, color: '#1B6B3A', fontSize: 16 }}>Done. {doneText(result)}</div>

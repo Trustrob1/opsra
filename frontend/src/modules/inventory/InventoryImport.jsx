@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Download, Upload, PackagePlus } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import StockModal from './StockModal'
+import UploadSteps from './UploadSteps'   // UPLOAD-STEPS-1
 import { inp, btnP, btnG, disabled, errBox, frozen } from './stockUi'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { getImportTemplate, readImportFile, checkImportRows, commitImportRows, stockError } from '../../services/inventory.service'
@@ -195,17 +196,15 @@ export default function InventoryImport({ onClose, onDone }) {
   const problems = () => save(new Blob([problemCsv(rows, checks)], { type: 'text/csv;charset=utf-8' }), 'products-and-stock-problems.csv')
 
   return (
-    <StockModal title="Upload products and stock" icon={PackagePlus} width={1100} full={stage === 'review'} busy={stage === 'saving'} onClose={() => { if (stage === 'saving') return; if (stage === 'done') { onDone(`Spreadsheet imported. ${doneText(result.sum)}`) } else onClose() }}>
+    <StockModal title="Upload products and stock" icon={PackagePlus} width={stage === 'saving' ? 560 : 1100} full={stage === 'review'} busy={stage === 'saving'} onClose={() => { if (stage === 'saving') return; if (stage === 'done') { onDone(`Spreadsheet imported. ${doneText(result.sum)}`) } else onClose() }}>
       {stage === 'review' && fileName && <div style={{ color: ds.gray, fontSize: 13, marginBottom: 8 }}>{fileName}</div>}
       {fail && <div style={errBox} role="alert">{fail}</div>}
       {stage === 'start' && <Start busy={busy} onFile={onFile} setFail={setFail} />}
       {stage === 'review' && <Review rows={rows} checks={checks} counts={counts} places={places} only={only} setOnly={setOnly} page={page} setPage={setPage} onEdit={onEdit}
         busy={busy} stockOn={stockOn} fill={!phone} onImport={run} onBack={() => { live.current += 1; setStage('start'); setRows([]); setChecks([]); setDirty(0) }} onProblems={problems} />}
       {stage === 'saving' && (
-        <div role="status" style={{ padding: '24px 0', textAlign: 'center' }}>
-          <div style={{ fontWeight: 800, color: ds.dark }}>Saving your products and stock…</div>
-          <div style={{ color: ds.gray, fontSize: 13.5, marginTop: 4 }}>{progress} of {saveable(rows, checks).length}. Please keep this window open.</div>
-        </div>)}
+        <UploadSteps done={progress} checkedText={`${rows.length} rows, ${counts.fix ? `${counts.fix} left out` : 'none to fix'}`}
+          groups={[{ label: 'Products and stock', count: saveable(rows, checks).length }]} />)}
       {stage === 'done' && result && (
         <div role="status" style={{ display: 'grid', gap: 12 }}>
           <div style={{ fontWeight: 800, color: result.failed.length ? '#8A5A00' : '#1B6B3A', fontSize: 16 }}>Done. {doneText(result.sum)}</div>
