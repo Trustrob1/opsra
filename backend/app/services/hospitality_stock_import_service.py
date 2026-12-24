@@ -672,7 +672,7 @@ def export_rows(db, org_id: str, property_id: Any) -> list:
     """Every stock item and menu item in the template's columns, with an ID on each row so an upload edits it."""
     view = [v for v in hs.list_items(db, org_id, property_id, with_cost=True) if not v.get("prepared")]
     by_id = {str(v["product_id"]): v for v in view}
-    menu_rows = rs._rows(db.table("menu_items").select("*").eq("org_id", org_id).eq("property_id", str(property_id)).execute())
+    menu_rows = [m for m in rs._rows(db.table("menu_items").select("*").eq("org_id", org_id).eq("property_id", str(property_id)).execute()) if m.get("outlet") != "games"]   # GAMES-1: games are not part of the stock upload
     rows, recipes, links = _menu_data(db, org_id, menu_rows, by_id)
     linked = {str(m["id"]) for m in links.values()}
     out = []
@@ -768,7 +768,7 @@ def check(db, org_id: str, property_id: Any, rows: list, options: Optional[dict]
     existing = _existing(db, org_id)
     places = {k: hs.place_for(db, org_id, property_id, k) for k in hs.KINDS}
     seen: dict = {}
-    menu_rows = rs._rows(db.table("menu_items").select("*").eq("org_id", org_id).eq("property_id", str(property_id)).execute())
+    menu_rows = [m for m in rs._rows(db.table("menu_items").select("*").eq("org_id", org_id).eq("property_id", str(property_id)).execute()) if m.get("outlet") != "games"]   # GAMES-1: games are not part of the stock upload
     menus = {str(r.get("name") or "").lower() for r in menu_rows}
     items = {k: {"id": r["id"], "kind": hs.meta(r)["kind"], "base": hs.meta(r)["unit"], "label": r.get("title") or k} for k, r in existing.items()}
     ctx = {"items": items, "menus": menus, "menu_new": set(), "view": {}, "menu_rows": {}, "recipes": {}, "links": {}}

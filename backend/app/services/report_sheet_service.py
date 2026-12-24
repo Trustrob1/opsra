@@ -18,7 +18,7 @@ from app.services import day_close_service as dayclose
 from app.services import hospitality_service as hosp
 from app.services import inventory_service as stock
 from app.services import invoice_service as inv
-from app.services.report_data import DEPT, MAX_DAYS, METHOD, PAID_FROM, Period, parse_time
+from app.services.report_data import DEPT, MAX_DAYS, METHOD, PAID_FROM, Period, dept_of, parse_time
 
 KINDS = ("end-of-day", "sales", "money")
 CAP = 500
@@ -169,7 +169,7 @@ def _sold_rows(p: Period, earned: list) -> list:
             continue
         if dept == "room":
             count = _n(nights, "night") + (f", {_n(shorts, 'short stay')}" if shorts else "")
-        elif dept in ("restaurant", "bar"):
+        elif dept in ("restaurant", "bar", "games"):
             count = _n(len(mine), "order")
         else:
             count = _n(len(mine), "item")
@@ -264,7 +264,7 @@ def _items(p: Period, dept: str, orders: list) -> Optional[dict]:
     for o in orders:
         total += split_order(o).get(dept, 0)
         for ln in o["lines"]:
-            if ln.get("comp") or ("bar" if ln.get("outlet") == "bar" else "restaurant") != dept:
+            if ln.get("comp") or dept_of(ln.get("outlet")) != dept:
                 continue
             x = items.setdefault(ln.get("name"), [0, 0, 0])
             x[2] = int(ln.get("price_kobo") or 0)
@@ -312,9 +312,9 @@ def sales(db, org_ctx: dict, first: Any = None, last: Any = None, department: st
             detail = _table("Rooms by type", ["Room type", "Nights", "Sales"],
                             [[k, f"{len(v):,}", K(_total(v))] for k, v in sorted(kinds.items(), key=lambda kv: -_total(kv[1]))]
                             + ([["Short stays", f"{len(shorts):,}", K(_total(shorts))]] if shorts else []))
-        elif dept in ("restaurant", "bar"):
+        elif dept in ("restaurant", "bar", "games"):
             note = _n(sum(int(ln.get("quantity") or 0) for o in orders for ln in o["lines"]
-                          if ("bar" if ln.get("outlet") == "bar" else "restaurant") == dept), "item")
+                          if dept_of(ln.get("outlet")) == dept), "item")
             detail = _items(p, dept, orders)
         else:
             detail = _table(DEPT[dept], ["From", "What", "Amount"], [[x["who"], x["what"], K(x["kobo"])] for x in mine])
@@ -341,7 +341,7 @@ def sales(db, org_ctx: dict, first: Any = None, last: Any = None, department: st
     cuts = [c for c in p.discounts() if keep({**c, "point": None, "staff": staff or None}) and not point]
     comps = [c for c in p.comps() if keep(c)]
     bookings = len({x["key"] for x in earned if x["key"].startswith("res:")})
-    count = len(orders if department in ("", "restaurant", "bar") else []) + (bookings if department in ("", "room") else 0)
+    count = len(orders if department in ("", "restaurant", "bar", "games") else []) + (bookings if department in ("", "room") else 0)
     cards = [_card("Sales", K(total), "VAT and service charge included", "departments"),
              _card("Orders and bookings", f"{count:,}", f"average {_naira(round(total / count / 100) * 100)}" if count else "", "staff"),
              _card("Discounts", K(_total(cuts)), f"{_total(cuts) * 100 / (total + _total(cuts)):.1f}% of sales" if total + _total(cuts) else "", "free"),

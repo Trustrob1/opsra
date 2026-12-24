@@ -176,6 +176,8 @@ def station_name(row: Optional[dict], place: str) -> str:
 
 def station_for(order: dict, line_outlet: str, points: list, settings: dict) -> Optional[str]:
     """Which own bar or kitchen makes this line (the sales point's id), or None for the main one."""
+    if line_outlet == "games":                                       # GAMES-1: nothing is made, so there is no ticket
+        return None
     place = "bar" if line_outlet == "bar" else "kitchen"
     section_id = order.get("section_id")
     if not section_id and order.get("outlet") == "room_service":

@@ -241,11 +241,11 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
             <span style={{ color: ds.gray }}>{l.quantity} ×</span>
             <span style={{ minWidth: 0 }}><strong>{l.name}</strong>
               {l.note && noteId !== l.id && <span style={{ display: 'block', color: '#7A5300', fontSize: 13, fontWeight: 700 }}>{l.note}</span>}
-              {open && l.status === 'new' && <span style={{ display: 'block', color: ds.gray, fontSize: 12.5 }}>to {l.made_at}</span>}
+              {open && l.status === 'new' && l.outlet !== 'games' && <span style={{ display: 'block', color: ds.gray, fontSize: 12.5 }}>to {l.made_at}</span>}
               {l.comp && <span style={{ display: 'block', color: '#136B3A', fontSize: 12.5, fontWeight: 700 }}>Complimentary · worth {money(l.price_kobo * l.quantity)}</span>}
               {open && !l.comp && comp.waiting.includes(l.id) && <span style={{ display: 'block', color: '#7A5300', fontSize: 12.5, fontWeight: 700 }}>Complimentary: waiting for a manager</span>}
               {narrow && <span style={{ display: 'block' }}><Dot k={l.status} /></span>}</span>
-            {!narrow && <><span style={{ color: ds.gray, fontSize: 13 }}>{l.outlet === 'bar' ? 'Bar' : 'Kitchen'}</span><span><Dot k={l.status} /></span></>}
+            {!narrow && <><span style={{ color: ds.gray, fontSize: 13 }}>{l.outlet === 'games' ? 'Games' : l.outlet === 'bar' ? 'Bar' : 'Kitchen'}</span><span><Dot k={l.status} /></span></>}
             <span style={{ textAlign: 'right' }}>{money(l.amount_kobo)}</span>
           </div>
           {open && l.status === 'new' && (

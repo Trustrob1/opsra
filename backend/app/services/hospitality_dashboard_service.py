@@ -21,7 +21,7 @@ from app.services import reservation_service as rs
 from app.services import short_stay_service as short_stays
 
 logger = logging.getLogger(__name__)
-OUTLET = {"restaurant": "Restaurant", "bar": "Bar", "room_service": "Room service"}
+OUTLET = {"restaurant": "Restaurant", "bar": "Bar", "room_service": "Room service", "games": "Games"}
 
 
 def _naira(kobo: int) -> str:
@@ -118,7 +118,7 @@ def _revenue(db, org_id: str, pid: str, day: date, tonight: list) -> dict:
     mini = sum(_int(c.get("total_kobo")) for c in rs._rows(db.table("minibar_checks").select("total_kobo, billed, checked_at").eq("org_id", org_id).eq("property_id", pid).eq("billed", True)
                                                           .gt("checked_at", (start - timedelta(seconds=1)).isoformat()).lt("checked_at", end.isoformat()).execute())
                if recon._lagos_day(c.get("checked_at")) == day)
-    rows = [{"key": "rooms", "label": "Rooms and shortlets", "amount_kobo": rooms}] + [{"key": k, "label": v, "amount_kobo": by[k]} for k, v in OUTLET.items()] + [{"key": "minibar", "label": "Mini-bar", "amount_kobo": mini}]
+    rows = [{"key": "rooms", "label": "Rooms and shortlets", "amount_kobo": rooms}] + [{"key": k, "label": v, "amount_kobo": by[k]} for k, v in OUTLET.items() if k != "games" or by[k]] + [{"key": "minibar", "label": "Mini-bar", "amount_kobo": mini}]
     hourly = sum(kobo for _r, kobo in short_stays.earned(db, org_id, pid, day, day))      # SHORT-STAY-REV-1
     if hourly:
         rows.insert(1, {"key": "short_stays", "label": "Short stays", "amount_kobo": hourly})

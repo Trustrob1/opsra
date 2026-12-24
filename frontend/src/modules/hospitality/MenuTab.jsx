@@ -136,7 +136,8 @@ export default function MenuTab({ property, canManage, setErr }) {
   const [open, setOpen] = useState('')
   const load = useCallback(() => {
     getSections(property.id).then(setSections).catch(() => setSections([]))
-    getMenu(property.id, true).then((x) => { setMenu(x); writeScreen(`rb-menu:${property.id}`, x) }).catch((e) => setErr(hospError(e)))
+    getMenu(property.id, true).then((all) => { const x = all.filter((m) => m.outlet !== 'games');    // GAMES-1: games are priced on the Games screen
+      setMenu(x); writeScreen(`rb-menu:${property.id}`, x) }).catch((e) => setErr(hospError(e)))
     getStockItems(property.id).then((r) => setOptions(r.filter((i) => i.kind !== 'consumable'))).catch(() => {})
   }, [property.id, setErr])
   useEffect(() => { load() }, [load])

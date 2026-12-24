@@ -109,7 +109,7 @@ def totals(lines: list, charge_lines: list) -> dict:
     live = [ln for ln in lines if ln.get("status") != "void"]
     amount = lambda ln: 0 if ln.get("comp") else int(ln.get("price_kobo") or 0) * int(ln.get("quantity") or 0)    # noqa: E731
     sub = sum(amount(ln) for ln in live)
-    food = sum(amount(ln) for ln in live if ln.get("outlet") != "bar")
+    food = sum(amount(ln) for ln in live if ln.get("outlet") not in ("bar", "games"))
     drinks = sum(amount(ln) for ln in live if ln.get("outlet") == "bar")
     out, extra = [], 0
     for c in charge_lines or []:
@@ -140,7 +140,7 @@ def _line_view(ln: dict) -> dict:
 def made_at(db, org_id: str, property_id: Any, lines: list) -> dict:
     """{line id: 'Main kitchen', 'Rooftop bar'...}: where each line is made. Points are only read if a line needs one."""
     own = {str(p["id"]): p for p in sp.rows(db, org_id, property_id)} if any(ln.get("station_id") for ln in lines) else {}
-    return {ln["id"]: sp.station_name(own.get(str(ln.get("station_id"))), "bar" if ln.get("outlet") == "bar" else "kitchen") for ln in lines}
+    return {ln["id"]: "Games" if ln.get("outlet") == "games" else sp.station_name(own.get(str(ln.get("station_id"))), "bar" if ln.get("outlet") == "bar" else "kitchen") for ln in lines}
 
 
 def _view(db, org_id: str, order: dict, lines: Optional[list] = None, settings: Optional[dict] = None) -> dict:
@@ -442,8 +442,11 @@ def _send_new(db, org_id: str, user_id: Optional[str], order: dict) -> int:
     s = hosp.get_settings(db, org_id, order["property_id"])
     due = [ln for ln in new if _deduct_mode(s, ln["outlet"]) == "sent"]
     _take(db, org_id, user_id, order["property_id"], due, "other", f"Restaurant order #{order['number']}" + (f", {order['table_name']}" if order.get("table_name") else ""))
-    ready, make = _split_by_prep(db, org_id, new)
+    games = [ln for ln in new if ln.get("outlet") == "games"]         # GAMES-1: handed over at the counter, nothing to make or carry
+    ready, make = _split_by_prep(db, org_id, [ln for ln in new if ln.get("outlet") != "games"])
     now = _now()
+    if games:
+        _patch_lines(db, org_id, [ln["id"] for ln in games], {"status": "served", "sent_at": now, "ready_at": now, "served_at": now, "served_by": user_id, "needs_prep": False})
     if make:
         _patch_lines(db, org_id, [ln["id"] for ln in make], {"status": "sent", "sent_at": now, "needs_prep": True})
     if ready:                                                       # PREP-3: bottled or canned, nothing to make, ready to carry at once

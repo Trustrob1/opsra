@@ -20,6 +20,11 @@ PAGE = 25
 SORTS = {"spent": "Most spent", "visits": "Most visits", "recent": "Last visit", "name": "Name"}
 
 
+def _spend_title(p) -> str:
+    """GAMES-1: only a business that sells games sees them named."""
+    return "Food, drinks and games" if p.q("menu_items").eq("outlet", "games").limit(1).execute().data else "Food and drink"
+
+
 def key_of(name: Any, phone: Any) -> Optional[str]:
     digits = re.sub(r"\D", "", str(phone or ""))
     if len(digits) >= 7:
@@ -222,7 +227,7 @@ def one_customer(db, org_ctx: dict, key: str) -> dict:
     sections = [_section("stays", "Stays", K(sum(f["charges_kobo"] for _, f in c["stays"])), ["Nights", "Amount"], stay_rows, empty="No stays.")]
     if c["invoices"]:
         sections.append(_section("invoices", "Invoices", K(_total([{"kobo": kobo(i.get("total"))} for i in c["invoices"]])), ["Date", "Amount"], invoice_rows))
-    sections += [_section("food", "Food and drink", K(c["food"]), ["Where", "Amount"], food_rows, empty="No food or drink recorded."),
+    sections += [_section("food", _spend_title(p), K(c["food"]), ["Where", "Amount"], food_rows, empty="No food or drink recorded."),
                  _section("payments", "Payments", K(_total([{"kobo": kobo(x.get("amount"))} for x in paid])), ["Paid by", "Amount"], pay_rows, empty="No payments recorded."),
                  _section("habits", "Habits", "", ["", ""], habits, empty="Not enough yet.")]
     return {"report": "customer", "title": c["name"], "business": _business(db, org_id), "small": c["phone"], "from": None, "to": None,

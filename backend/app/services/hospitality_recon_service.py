@@ -59,7 +59,7 @@ def no_recipe_sales(db, org_id: str, property_id: Any, day: date) -> list:
     linked = {str(x["menu_item_id"]) for x in rs._rows(db.table("recipe_lines").select("menu_item_id").eq("org_id", org_id).in_("menu_item_id", ids).execute())}
     by: dict = {}
     for r in rows:
-        if str(r["menu_item_id"]) in linked:
+        if str(r["menu_item_id"]) in linked or r.get("outlet") == "games":     # GAMES-1: a game has no recipe by design
             continue
         x = by.setdefault(str(r["menu_item_id"]), {"menu_item_id": str(r["menu_item_id"]), "name": r.get("name"), "outlet": r.get("outlet"), "quantity": 0, "revenue_kobo": 0})
         x["quantity"] += int(r.get("quantity") or 0)

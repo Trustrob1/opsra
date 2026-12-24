@@ -20,7 +20,7 @@ from app.services import sales_points_service as sp
 
 logger = logging.getLogger(__name__)
 
-OUTLETS = ("restaurant", "bar", "room_service")
+OUTLETS = ("restaurant", "bar", "room_service", "games")   # GAMES-1: games have no recipe, no stock and nothing to prepare
 OUTLET_KIND_PLACE = {"restaurant": "ingredient", "room_service": "ingredient", "bar": "drink"}
 LOW_PORTIONS = 5
 MAX_PRICE = 1_000_000_000
@@ -237,7 +237,7 @@ def _fields(body: dict, partial: bool) -> dict:
         out["category"] = hosp._text(body.get("category"), "category", 40)
     if body.get("outlet") is not None:
         if body["outlet"] not in OUTLETS:
-            raise hosp._bad("Choose restaurant, bar or room service.", "outlet")
+            raise hosp._bad("Choose restaurant, bar, room service or games.", "outlet")
         out["outlet"] = body["outlet"]
     if body.get("price_kobo") is not None:
         out["price_kobo"] = hosp._int(body["price_kobo"], "price_kobo", 0, MAX_PRICE)
@@ -270,6 +270,9 @@ def create_item(db, org_id: str, property_id: Any, body: dict) -> dict:
     if len(existing) >= MAX_MENU:
         raise hosp._bad("That is the most menu items one property can have.", "name")
     lines = _clean_lines(db, org_id, body.get("recipe"))
+    if f["outlet"] == "games":                                     # GAMES-1: the category is what puts them under "Games" on the order screen
+        f.update(category="Games", needs_prep=False)
+        lines = []
     now = rs._now()
     f.setdefault("needs_prep", _auto_needs_prep(db, org_id, lines))
     row = {"org_id": org_id, "property_id": str(prop["id"]), "price_kobo": 0, "is_active": True, "created_at": now, "updated_at": now, **f}
@@ -284,6 +287,13 @@ def update_item(db, org_id: str, item_id: Any, body: dict) -> dict:
         raise hosp._missing("Menu item")
     f = _fields(body, True)
     lines = _clean_lines(db, org_id, body["recipe"]) if "recipe" in body else None
+    was_game = rows[0].get("outlet") == "games"
+    if f.get("outlet") and (f["outlet"] == "games") != was_game:
+        raise hosp._bad("A game can't be turned into a menu item, or the other way round. Add a new one.", "outlet")
+    if was_game:
+        f.pop("category", None)
+        f.pop("needs_prep", None)
+        lines = None
     if f:
         db.table("menu_items").update({**f, "updated_at": rs._now()}).eq("org_id", org_id).eq("id", rows[0]["id"]).execute()
     if lines is not None:

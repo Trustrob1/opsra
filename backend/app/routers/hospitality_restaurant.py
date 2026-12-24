@@ -101,7 +101,7 @@ class RecipeLineIn(_Strict):
 class MenuIn(_Strict):
     name: Optional[str] = Field(None, max_length=80)
     category: Optional[str] = Field(None, max_length=40)
-    outlet: Optional[Literal["restaurant", "bar", "room_service"]] = None
+    outlet: Optional[Literal["restaurant", "bar", "room_service", "games"]] = None
     price_kobo: Optional[int] = Field(None, ge=0, le=1_000_000_000)
     is_active: Optional[bool] = None
     needs_prep: Optional[bool] = None                        # PREP-3: false = bottled or canned, ready to carry the moment it is sent

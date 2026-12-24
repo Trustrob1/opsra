@@ -21,7 +21,7 @@ export const TILE = {
 
 /** "Send order (3 to kitchen, 3 to bar)" counts of what has not been sent yet. */
 export function sendLabel(lines) {
-  const count = (bar) => lines.filter((l) => l.status === 'new' && (l.outlet === 'bar') === bar).reduce((n, l) => n + l.quantity, 0)
+  const count = (bar) => lines.filter((l) => l.status === 'new' && l.outlet !== 'games' && (l.outlet === 'bar') === bar).reduce((n, l) => n + l.quantity, 0)
   const bits = [[count(false), 'kitchen'], [count(true), 'bar']].filter(([n]) => n).map(([n, to]) => `${n} to ${to}`)
   return bits.length ? `Send order (${bits.join(', ')})` : 'Send order'
 }

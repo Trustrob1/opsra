@@ -31,7 +31,7 @@ from app.services import short_stay_service as short_stays
 
 logger = logging.getLogger(__name__)
 MAX_DAYS = 92
-OUTLET = {"restaurant": "Restaurant", "bar": "Bar", "room_service": "Room service"}
+OUTLET = {"restaurant": "Restaurant", "bar": "Bar", "room_service": "Room service", "games": "Games"}
 SOURCE = {"walk_in": "Walk-in", "phone": "Phone", "whatsapp": "WhatsApp", "staff": "Booked by staff", "online": "Website and links"}
 
 
@@ -169,7 +169,7 @@ def report(db, org_id: str, property_id: Any, start: Optional[date] = None, end:
     start, end = check_period(start, end)
     rooms = _rooms(db, org_id, pid, start, end)
     sales = _sales(db, org_id, pid, start, end)
-    rows = [("rooms", "Rooms and shortlets", rooms["revenue_kobo"])] + [(k, v, sales["by_outlet"][k]) for k, v in OUTLET.items()] + [("minibar", "Mini-bar", sales["minibar_kobo"])]
+    rows = [("rooms", "Rooms and shortlets", rooms["revenue_kobo"])] + [(k, v, sales["by_outlet"][k]) for k, v in OUTLET.items() if k != "games" or sales["by_outlet"][k]] + [("minibar", "Mini-bar", sales["minibar_kobo"])]
     if rooms["short_stay_revenue_kobo"]:                  # SHORT-STAY-REV-1
         rows.insert(1, ("short_stays", "Short stays", rooms["short_stay_revenue_kobo"]))
     total = sum(r[2] for r in rows)
