@@ -17,8 +17,8 @@ import { QuietTabs, Segmented } from './toolbarUi'
 import { HAIR } from './toolbarStyles'
 import { Dialog } from './BookingScreenParts'
 import { Dot, Pager, ListFrame, RowMenu } from './listUi'
-import TablePicker from './TablePicker'
-import { NOTE_CHIPS, hasChip, toggleChip, sendLabel, rememberedPoint, rememberPoint } from './takeLogic'
+import NewSale from './NewSale'
+import { NOTE_CHIPS, hasChip, toggleChip, sendLabel, rememberedPoint, rememberPoint, menuGroup, tableLabel } from './takeLogic'
 import { clip } from './listStyles'
 import {
   getOpenOrders, getOrder, addOrderLine, setOrderLineQty, voidOrderLine, sendOrder, settleOrder, deliverOrder, voidOrder, deleteOrder,
@@ -45,16 +45,7 @@ function Chip({ style: [fg, bg, label], children }) {
 
 /* ------------------------------------------------------------------ orders list (POS-2: list on the left, the order beside it) */
 const PAGE = 20
-// QUICK-1: shop goods and drinks get their own group on the order screen instead of "Other"
-const menuCategory = (m) => (m.is_shop ? 'Shop items' : m.category || (m.outlet === 'bar' ? 'Drinks' : 'Other'))
 const CHIPS = [['all', 'All'], ['ready', 'Ready'], ['new', 'Not sent'], ['pay', 'To pay']]
-
-function NewOrder({ property, info, point, phone, onClose, onOpen }) {
-  return (
-    <Dialog title={`New order${point ? ` · ${point.name}` : ''}`} onClose={onClose} phone={phone} width={720}>
-      <TablePicker property={property} info={info} point={point} phone={phone} onOpen={onOpen} />
-    </Dialog>)
-}
 
 export function OrdersTab({ property, setErr, counts = {}, canManage, start, openId }) {
   const phone = useIsMobile()
@@ -66,7 +57,7 @@ export function OrdersTab({ property, setErr, counts = {}, canManage, start, ope
   const [find, setFind] = useState('')                   // what is actually searched: q, a moment after typing stops
   const [page, setPage] = useState(1)
   const [current, setCurrent] = useState(openId || '')   // the order shown beside the list (on a phone: full screen)
-  const [fresh, setFresh] = useState('')                 // an order just started: it opens on the menu
+  const [opening, setOpening] = useState({ n: 0 })       // ORDER-1: how a just-saved order opens (on payment, or with what went wrong)
   const [adding, setAdding] = useState(false)
   const [creating, setCreating] = useState(!!start)     // QUICK-1: a sale started from Quick actions
   const [startCat, setStartCat] = useState(start?.cat || '')
@@ -89,12 +80,12 @@ export function OrdersTab({ property, setErr, counts = {}, canManage, start, ope
     getSalesPoints(property.id).then(setInfo).catch(() => setInfo({ points: [], restricted: false, chosen: false, rooms: true }))
   }, [property.id])
   const pick = (id) => { setChosen(id); rememberPoint(property.id, id); setPage(1); setCurrent('') }
-  const onMade = (id, isNew) => { setCreating(false); setFresh(isNew ? id : ''); setState('all'); setCurrent(id); load() }
+  const onMade = (id, how) => { setCreating(false); setOpening((o) => ({ ...how, id, n: o.n + 1 })); setState('all'); setCurrent(id); load() }
   const back = () => { setCurrent(''); setAdding(false); load() }
   const pills = points.length > 1 || (points.length === 1 && !info?.restricted)
   const items = data?.items || []
   const detail = current && (
-    <OrderScreen key={current} orderId={current} property={property} onMode={setAdding} onChanged={load} onDeleted={back} tick={data} startAdding={fresh === current} startCat={fresh === current ? startCat : ''} {...(phone ? { onBack: back } : {})} />)
+    <OrderScreen key={opening.id === current ? `${current}-${opening.n}` : current} orderId={current} property={property} onMode={setAdding} onChanged={load} onDeleted={back} tick={data} startPay={opening.id === current && opening.pay} startFail={opening.id === current ? opening.error : ''} {...(phone ? { onBack: back } : {})} />)
   if (phone && current) return detail
   const list = (
     <ListFrame height={phone ? null : '100%'}>
@@ -107,7 +98,7 @@ export function OrdersTab({ property, setErr, counts = {}, canManage, start, ope
         {items.map((o) => {
           const on = !phone && current === o.id
           return (
-            <button key={o.id} type="button" aria-current={on || undefined} onClick={() => { setFresh(''); setCurrent(o.id) }}
+            <button key={o.id} type="button" aria-current={on || undefined} onClick={() => { setOpening((v) => ({ n: v.n })); setCurrent(o.id) }}
               style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', minHeight: 52, padding: '6px 14px', border: 0, borderBottom: `1px solid ${HAIR}`, background: on ? '#EEF4FE' : '#fff', boxShadow: on ? `inset 3px 0 0 ${ds.teal}` : 'none', textAlign: 'left', cursor: 'pointer', font: 'inherit' }}>
               <span style={{ flex: 1, minWidth: 0 }}>
                 <span style={{ ...clip, display: 'block', fontSize: 14, fontWeight: 800, color: ds.dark }}>{shortWhere(o)}</span>
@@ -142,13 +133,13 @@ export function OrdersTab({ property, setErr, counts = {}, canManage, start, ope
           <div style={{ display: full ? 'none' : 'block', minHeight: 0, minWidth: 0 }}>{list}</div>
           <div style={{ minWidth: 0, minHeight: 0 }}>{detail || <ListFrame height="100%"><p style={{ color: ds.gray, margin: 'auto', padding: 20 }}>{items.length ? 'Pick an order to see it here.' : 'Nothing is open.'}</p></ListFrame>}</div>
         </div>)}
-      {creating && info && <NewOrder property={property} info={info} point={point} phone={phone} onClose={() => setCreating(false)} onOpen={onMade} />}
+      {creating && info && <NewSale property={property} info={info} point={point || points[0]} points={points} onPoint={pick} phone={phone} startCat={startCat} onClose={() => setCreating(false)} onDone={onMade} />}
     </div>
   )
 }
 
 /* ------------------------------------------------------------------ one order */
-const shortWhere = (o) => (o.room_number ? `Room ${o.room_number}` : o.table_name ? `Table ${o.table_name}` : o.outlet === 'restaurant' ? 'Counter' : OUTLET[o.outlet] || 'Order')
+const shortWhere = (o) => (o.room_number ? `Room ${o.room_number}` : o.table_name ? tableLabel(o.table_name) : o.outlet === 'restaurant' ? o.guest_name || 'Walk-in' : OUTLET[o.outlet] || 'Order')
 const orderState = (order) => {
   if (order.status !== 'open') return order.status
   const live = order.lines.filter((l) => l.status !== 'void').map((l) => l.status)
@@ -159,17 +150,17 @@ const orderState = (order) => {
 }
 const sum = { display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 13, color: ds.gray }
 
-export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChanged, onDeleted, tick, startAdding, startCat = '', taker }) {
+export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChanged, onDeleted, tick, startAdding, startCat = '', startPay, startFail = '', taker }) {
   const phone = useIsMobile()
   const [order, setOrder] = useState(null)
   const [menu, setMenu] = useState([])
   const [cat, setCat] = useState(startCat)
   const [q, setQ] = useState('')
   const [busy, setBusy] = useState(false)
-  const [fail, setFail] = useState('')
+  const [fail, setFail] = useState(startFail || '')
   const [adding, setAdding] = useState(!!startAdding)
   const [voiding, setVoiding] = useState(false)         // show the Void buttons on sent lines
-  const [panel, setPanel] = useState('')            // '' | pay | room | cancel | delete
+  const [panel, setPanel] = useState(startPay && !taker ? 'pay' : '')   // '' | pay | room | cancel | delete
   const [voidId, setVoidId] = useState('')
   const [reason, setReason] = useState('')
   const [pay, setPay] = useState({ method: 'cash', account: '', reference: '' })
@@ -196,11 +187,11 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
     setBusy(true); setFail('')
     try { const r = await fn(); if (r?.lines) setOrder((o) => ({ ...o, ...r })); else await reload(); if (after) after(r); onChanged?.() } catch (e) { setFail(hospError(e)); reload() } finally { setBusy(false) }
   }
-  const cats = useMemo(() => [...new Set(menu.map(menuCategory))], [menu])
+  const cats = useMemo(() => [...new Set(menu.map(menuGroup))], [menu])
   if (!order) return fail ? <div style={errBox} role="alert">{fail}</div> : <div style={{ color: ds.gray }}><Loading icon="sales" text="Getting this order…" /></div>
   const open = order.status === 'open'
   const needle = q.trim().toLowerCase()
-  const shown = menu.filter((m) => (!cat || menuCategory(m) === cat) && (!needle || String(m.name).toLowerCase().includes(needle)))
+  const shown = menu.filter((m) => (!cat || menuGroup(m) === cat) && (!needle || String(m.name).toLowerCase().includes(needle)))
   const live = order.lines.filter((l) => l.status !== 'void')
   const readyLines = live.filter((l) => l.status === 'ready')
   const wantKind = { bank_transfer: 'bank', pos: 'pos' }[pay.method]

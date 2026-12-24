@@ -35,7 +35,18 @@ export function nextForTaker(o) {
   return 'add'
 }
 
-export const tableOrRoom = (o) => (o.room_number ? `Room ${o.room_number}` : o.table_name ? `Table ${o.table_name}` : 'Counter')
+/** A table numbered "4" or "T1" reads "Table 4"; one with its own name ("Poolside") is shown as it is. */
+export const tableLabel = (name) => (/^[a-z]?\d+[a-z]?$/i.test(String(name)) ? `Table ${name}` : String(name))
+export const tableOrRoom = (o) => (o.room_number ? `Room ${o.room_number}` : o.table_name ? tableLabel(o.table_name) : o.guest_name || 'Walk-in')
+
+// ORDER-1: the menu-first order
+/** The group an item sits in on the order screen (QUICK-1: shop goods and drinks have their own). */
+export const menuGroup = (m) => (m.is_shop ? 'Shop items' : m.category || (m.outlet === 'bar' ? 'Drinks' : 'Other'))
+/** The most of one item that can go on: what stock allows, never above 99. */
+export const maxOf = (m) => Math.max(0, Math.min(99, Number.isFinite(m?.portions) ? m.portions : 99))
+export const cartTotal = (lines) => lines.reduce((n, l) => n + Number(l.item.price_kobo || 0) * l.qty, 0)
+/** Only shop goods and games: handed over at the counter, so the next step is the money. */
+export const nothingToMake = (lines) => lines.length > 0 && lines.every((l) => l.item.is_shop || l.item.outlet === 'games')
 
 const KEY = 'opsra.salesPoint'
 export const rememberedPoint = (pid) => { try { return window.localStorage.getItem(`${KEY}.${pid}`) || '' } catch { return '' } }

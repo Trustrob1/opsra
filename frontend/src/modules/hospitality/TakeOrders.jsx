@@ -10,9 +10,9 @@ import { ds } from '../../utils/ds'
 import { card, btnP, btnG, disabled, naira } from '../inventory/stockUi'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import useAuthStore from '../../store/authStore'
-import { Segmented, QuietTabs } from './toolbarUi'
+import { Segmented } from './toolbarUi'
 import { Dot } from './listUi'
-import TablePicker from './TablePicker'
+import NewSale from './NewSale'
 import { OrderScreen } from './OrdersModule'
 import { TILE, nextForTaker, tableOrRoom, rememberedPoint, rememberPoint } from './takeLogic'
 import { getMyOrders, getSalesPoints, sendOrder, setLineStatus, deliverOrder, hospError, toNaira } from '../../services/hospitality.service'
@@ -59,25 +59,23 @@ export default function TakeOrders({ property, setErr, start }) {
   useEffect(() => { load(); const t = setInterval(() => { if (document.visibilityState === 'visible') load() }, 15000); return () => clearInterval(t) }, [load])
   const points = (info?.points || []).filter((p) => p.is_active !== false)
   const point = points.find((p) => p.id === chosen) || points[0]
-  const open = (id, adding) => { setErr(''); setCurrent({ id, adding }) }
+  const open = (id, adding, how = {}) => { setErr(''); setCurrent({ id, adding, ...how }) }
   const back = () => { setCurrent(null); load() }
   const act = async (fn) => {
     setBusy(true); setErr('')
     try { await fn() } catch (e) { setErr(hospError(e)) } finally { await load(); setBusy(false) }
   }
-  if (current) return <OrderScreen key={current.id} orderId={current.id} property={property} taker startAdding={current.adding} startCat={startCat} onBack={back} onDeleted={back} onChanged={load} />
+  if (current) return <OrderScreen key={current.id} orderId={current.id} property={property} taker startAdding={current.adding} startCat={startCat} startFail={current.error} onBack={back} onDeleted={back} onChanged={load} />
   if (!info) return <div style={{ color: ds.gray }}><Loading icon="sales" text="Getting the till ready…" /></div>
   const ready = (mine || []).filter((o) => o.state === 'ready').length
   return (
-    <div style={{ display: 'grid', gap: 10, maxWidth: view === 'mine' ? 560 : 900 }}>
+    <div style={{ display: 'grid', gap: 10, maxWidth: view === 'mine' ? 560 : 1100 }}>
       <Segmented tabs grow={phone} label="Orders" value={view} onChange={setView}
         items={[['new', <span key="n" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Plus size={15} aria-hidden="true" />New order</span>],
           ['mine', <span key="m" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><List size={15} aria-hidden="true" />My orders{mine?.length ? ` ${mine.length}` : ''}</span>, ready > 0 ? <span key="r" aria-label={`${ready} ready`} style={{ marginLeft: 6, background: '#12805C', color: '#fff', borderRadius: 999, padding: '1px 7px', fontSize: 12 }}>{ready} ready</span> : null]]} />
       {view === 'new' ? (
-        <>
-          {points.length > 1 && <QuietTabs label="Sales point" phone={phone} items={points.map((p) => [p.id, p.name])} value={point?.id || ''} onChange={(id) => { setChosen(id); rememberPoint(property.id, id) }} />}
-          <TablePicker property={property} point={point} info={info} phone={phone} preferRooms={user?.roles?.permissions?.housekeeping === true} onOpen={open} />
-        </>
+        <NewSale inline taker key={point?.id || 'all'} property={property} info={info} point={point} points={points} phone={phone} startCat={startCat}
+          onPoint={(id) => { setChosen(id); rememberPoint(property.id, id) }} preferRooms={user?.roles?.permissions?.housekeeping === true} onDone={(id, how) => { open(id, false, how); load() }} />
       ) : !mine ? <div style={{ color: ds.gray }}><Loading list /></div> : mine.length === 0
         ? <p style={{ color: ds.gray, margin: 0 }}>You have no open orders.</p>
         : <div style={{ display: 'grid', gap: 10 }}>{mine.map((o) => <MyOrder key={o.id} o={o} busy={busy} onOpen={open} onAct={act} />)}</div>}

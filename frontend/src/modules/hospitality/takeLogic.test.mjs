@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { toggleChip, hasChip, sendLabel, nextForTaker, tableOrRoom } from './takeLogic.js'
+import { toggleChip, hasChip, sendLabel, nextForTaker, tableOrRoom, tableLabel, menuGroup, maxOf, cartTotal, nothingToMake } from './takeLogic.js'
 
 test('quick notes go on and off and keep what was typed', () => {
   assert.equal(toggleChip('', 'No pepper'), 'No pepper')
@@ -21,5 +21,20 @@ test('what an order taker does next', () => {
   assert.equal(nextForTaker(o('room_service', 'ready', 'served')), 'deliver')
   assert.equal(nextForTaker(o('room_service', 'ready', 'preparing')), 'serve')
   assert.equal(nextForTaker(o('restaurant', 'served')), 'add')
-  assert.equal(tableOrRoom({}), 'Counter')
+  assert.equal(tableOrRoom({}), 'Walk-in')
+})
+
+test('the menu-first order', () => {
+  assert.equal(tableLabel('4'), 'Table 4')
+  assert.equal(tableLabel('T1'), 'Table T1')
+  assert.equal(tableLabel('Poolside 1'), 'Poolside 1')
+  assert.equal(tableOrRoom({ guest_name: 'Mr Ade' }), 'Mr Ade')
+  assert.equal(menuGroup({ is_shop: true, category: 'x' }), 'Shop items')
+  assert.equal(menuGroup({ outlet: 'bar' }), 'Drinks')
+  assert.equal(maxOf({ portions: 3 }), 3)
+  assert.equal(maxOf({ portions: null }), 99)
+  assert.equal(cartTotal([{ item: { price_kobo: 500 }, qty: 3 }]), 1500)
+  assert.ok(nothingToMake([{ item: { is_shop: true } }, { item: { outlet: 'games' } }]))
+  assert.ok(!nothingToMake([{ item: { is_shop: true } }, { item: { outlet: 'bar' } }]))
+  assert.ok(!nothingToMake([]))
 })
