@@ -381,10 +381,12 @@ def _shape(row: dict, lines: list, names: dict, units: dict, avail: dict) -> dic
             "portions": portions, "stock_status": status, "limited_by": short if status in ("out", "low") else None}
 
 
-def _context(db, org_id: str, property_id: str, menu_ids: list, point: Optional[dict] = None) -> tuple:
+def _context(db, org_id: str, property_id: str, menu_ids: list, point: Optional[dict] = None, shop: Optional[set] = None) -> tuple:
     lines = rs._rows(db.table("recipe_lines").select("*").eq("org_id", org_id).in_("menu_item_id", menu_ids).execute()) if menu_ids else []
     all_items = {str(r["id"]): r for r in hs._rows_all(db, org_id)}
     names = {k: v.get("title") for k, v in all_items.items()}
+    if shop is not None:             # QUICK-1: the caller wants to know which stock items are shop goods
+        shop.update(k for k, v in all_items.items() if hs.meta(v)["kind"] == "shop")
     units = {k: hs.meta(v)["unit"] for k, v in all_items.items()}
     s = hosp.get_settings(db, org_id, property_id)
 
@@ -414,12 +416,15 @@ def list_menu(db, org_id: str, property_id: Any, include_inactive: bool = False,
     rows = rs._rows(db.table("menu_items").select("*").eq("org_id", org_id).eq("property_id", str(prop["id"])).execute())
     rows = [r for r in rows if include_inactive or r.get("is_active", True)]
     point = get_section(db, org_id, prop["id"], section_id) if section_id else None
-    lines, names, units, avail = _context(db, org_id, str(prop["id"]), [r["id"] for r in rows], point)
+    shop: set = set()
+    lines, names, units, avail = _context(db, org_id, str(prop["id"]), [r["id"] for r in rows], point, shop)
     prices = _prices(db, org_id, [r["id"] for r in rows])
     costing = _costing(db, org_id, lines) if with_cost else None
     out = []
     for r in rows:
-        v = _shape(r, [l for l in lines if l["menu_item_id"] == r["id"]], names, units, avail[r["outlet"]])
+        mine = [l for l in lines if l["menu_item_id"] == r["id"]]
+        v = _shape(r, mine, names, units, avail[r["outlet"]])
+        v["is_shop"] = bool(mine) and all(str(l["product_id"]) in shop for l in mine)
         if costing:
             _add_costs(v, costing)
         v["section_prices"] = prices.get(str(r["id"]), {})

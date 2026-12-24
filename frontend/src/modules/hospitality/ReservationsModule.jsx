@@ -162,7 +162,7 @@ export default function ReservationsModule() {
   }, [propertyId, tab === 'new'])     // eslint-disable-line react-hooks/exhaustive-deps -- read again each time New booking opens
   const counts = usePending(propertyId, overview?.can_manage ? ['desk_requests', 'reception_calls', 'discount_approvals', 'group_holds_ended'] : ['desk_requests', 'reception_calls', 'group_holds_ended', 'late_arrivals'])
   const [openId, setOpenId] = useState(() => peekNav('hosp-res')?.open || null)
-  const [openMode, setOpenMode] = useState('')     // TODAY-DESK-1: 'checkin' opens the booking straight into the check-in form
+  const [openMode, setOpenMode] = useState(() => peekNav('hosp-res')?.mode || '')     // TODAY-DESK-1: 'checkin' opens the booking straight into the check-in form
   const [prefill, setPrefill] = useState(null)
   const [saved, setSaved] = useState(null)         // BOOKING-FLOW-1: the result of the booking just made
   const [groupId, setGroupIdState] = useState(null)

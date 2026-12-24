@@ -44,7 +44,8 @@ function MyOrder({ o, busy, onOpen, onAct }) {
     </div>)
 }
 
-export default function TakeOrders({ property, setErr }) {
+export default function TakeOrders({ property, setErr, start }) {
+  const [startCat] = useState(start?.cat || '')          // QUICK-1
   const phone = useIsMobile()
   const user = useAuthStore((s) => s.user)
   const [info, setInfo] = useState(null)
@@ -64,7 +65,7 @@ export default function TakeOrders({ property, setErr }) {
     setBusy(true); setErr('')
     try { await fn() } catch (e) { setErr(hospError(e)) } finally { await load(); setBusy(false) }
   }
-  if (current) return <OrderScreen key={current.id} orderId={current.id} property={property} taker startAdding={current.adding} onBack={back} onDeleted={back} onChanged={load} />
+  if (current) return <OrderScreen key={current.id} orderId={current.id} property={property} taker startAdding={current.adding} startCat={startCat} onBack={back} onDeleted={back} onChanged={load} />
   if (!info) return <div style={{ color: ds.gray }}><Loading icon="sales" text="Getting the till ready…" /></div>
   const ready = (mine || []).filter((o) => o.state === 'ready').length
   return (

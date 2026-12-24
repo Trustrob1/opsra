@@ -33,6 +33,7 @@ import OrderHistory from './OrderHistory'
 import usePending from './usePending'
 import SetupShell from './SetupShell'
 import SalesPoints from './SalesPoints'
+import { peekNav, clearNav } from './hospNav'
 import { StockReports } from './StockReports'
 import {
   getOverview, getProperties, getTables, createTable, updateTable, getSections, hospError,
@@ -94,9 +95,11 @@ export default function RestaurantModule() {
   const [overview, setOverview] = useState(home?.overview ?? null)
   const [properties, setProperties] = useState(home?.properties ?? [])
   const propertyId = useBranch(properties)     // BRANCHES-3a: chosen in the header
-  const [tab, setTab] = useState('')
+  const [nav, setNav] = useState(() => peekNav('hosp-rb'))     // QUICK-1: opened from Quick actions to start a sale or see an order
+  const [tab, setTab] = useState(() => (nav?.sell ? (nav.taker ? 'take' : 'orders') : nav?.order ? 'orders' : ''))
+  useEffect(() => { clearNav() }, [])
   const [lastTab, setLastTab] = useState({})          // PREP-2: the tab last used in each group
-  const pick = (id) => { setTab(id); setLastTab((l) => ({ ...l, [groupOf(id)]: id })); setErr('') }
+  const pick = (id) => { setNav(null); setTab(id); setLastTab((l) => ({ ...l, [groupOf(id)]: id })); setErr('') }
   const [setup, setSetup] = useState(false)
   const [setupTab, setSetupTab] = useState('points')
   const [err, setErr] = useState('')
@@ -155,9 +158,9 @@ export default function RestaurantModule() {
       <>
       {err && <div style={errBox} role="alert">{err}</div>}
       {(canMoney || taker) && <GuestCalls key={`calls-${property.id}`} property={property} scope="restaurant" setErr={setErr} signal={counts.table_calls} style={{ marginBottom: 12 }} />}
-      {active === 'orders' && <OrdersTab key={property.id} property={property} setErr={setErr} counts={counts} canManage={canManage} />}
+      {active === 'orders' && <OrdersTab key={property.id} property={property} setErr={setErr} counts={counts} canManage={canManage} start={nav?.sell} openId={nav?.order} />}
       {active === 'history' && <OrderHistory key={property.id} property={property} setErr={setErr} />}
-      {active === 'take' && <TakeOrders key={property.id} property={property} setErr={setErr} />}
+      {active === 'take' && <TakeOrders key={property.id} property={property} setErr={setErr} start={nav?.sell} />}
       {active === 'kitchen' && <LiveOrders key={property.id} property={property} setErr={setErr} canOpen={canMoney} canWork={canWork} />}
       {active === 'prep' && !kitchenOpen && <LockedFeature feature="hotel_kitchen_prep" />}
       {active === 'prep' && kitchenOpen && <PrepTab key={property.id} property={property} canManage={canManage} setErr={setErr} onGoStock={() => pick('stock')} onOpenMenu={canManage ? () => pick('menu') : null} />}

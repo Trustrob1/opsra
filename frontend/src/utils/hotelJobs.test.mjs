@@ -6,9 +6,9 @@ const user = (permissions = {}, template = 'customer_success') => ({ roles: { te
 const bar = (u, opts) => hotelTabs(hotelScreens(u, opts))
 
 test('each job gets its own bottom bar', () => {
-  assert.deepEqual(bar(user({ front_desk: true })), ['hosp-res', 'conversations', 'hosp-hk', 'mywork'])
-  assert.deepEqual(bar(user({ pos_cashier: true })), ['hosp-rb', 'sales', 'mywork'])
-  assert.deepEqual(bar(user({ order_taker: true })), ['hosp-rb', 'mywork'])
+  assert.deepEqual(bar(user({ front_desk: true })), ['hosp-quick', 'hosp-res', 'conversations', 'mywork'])
+  assert.deepEqual(bar(user({ pos_cashier: true })), ['hosp-quick', 'hosp-rb', 'sales', 'mywork'])
+  assert.deepEqual(bar(user({ order_taker: true })), ['hosp-quick', 'hosp-rb', 'mywork'])
   assert.deepEqual(bar(user({ kitchen: true })), ['hosp-rb', 'mywork'])
   assert.deepEqual(bar(user({ housekeeping: true })), ['hosp-hk', 'mywork'])
   assert.deepEqual(bar(user({ hk_supervisor: true }), { canHr: true }), ['hosp-hk', 'hr', 'mywork'])
@@ -18,16 +18,17 @@ test('each job gets its own bottom bar', () => {
 })
 
 test('the rest is under More', () => {
-  assert.deepEqual([...hotelScreens(user({ front_desk: true }))].sort(), ['conversations', 'hosp-hk', 'hosp-rb', 'hosp-res', 'invoices', 'mywork', 'sales'])
+  assert.deepEqual([...hotelScreens(user({ front_desk: true }))].sort(), ['conversations', 'hosp-hk', 'hosp-quick', 'hosp-rb', 'hosp-res', 'invoices', 'mywork', 'sales'])
   assert.equal(hotelScreens(user({ order_taker: true })).has('sales'), false)
   assert.equal(hotelScreens(user({ kitchen: true })).has('conversations'), false)
   assert.equal(hotelScreens(user({}, 'finance'), { canAccounts: true }).has('accounts'), true)
 })
 
 test('each person opens on their own screen', () => {
-  assert.equal(hotelHome(hotelScreens(user({ front_desk: true }))), 'hosp-res')
+  assert.equal(hotelHome(hotelScreens(user({ front_desk: true })), user({ front_desk: true })), 'hosp-quick')
+  assert.equal(hotelHome(hotelScreens(user({ order_taker: true })), user({ order_taker: true })), 'hosp-rb')
   assert.equal(hotelHome(hotelScreens(user({ housekeeping: true }))), 'hosp-hk')
-  assert.equal(hotelHome(hotelScreens(user({ pos_cashier: true }))), 'hosp-rb')
+  assert.equal(hotelHome(hotelScreens(user({ pos_cashier: true })), user({ pos_cashier: true })), 'hosp-quick')
   assert.equal(hotelHome(hotelScreens(user({}, 'inventory_manager'))), 'inventory')
   assert.equal(hotelHome(hotelScreens(user({}))), 'mywork')
 })
@@ -53,9 +54,9 @@ test('a tapped alert opens the matching screen', () => {
 
 test('SALES-LOGIN-1: a cashier limited to their sales point loses Make a sale and Invoices only', () => {
   const cashier = { roles: { template: 'support_agent', permissions: { pos_cashier: true } } }
-  assert.deepEqual([...hotelScreens(cashier)].sort(), ['hosp-rb', 'invoices', 'mywork', 'sales'])
-  assert.deepEqual([...hotelScreens(cashier, { pointOnly: true })].sort(), ['hosp-rb', 'mywork'])
-  assert.equal(hotelHome(hotelScreens(cashier, { pointOnly: true })), 'hosp-rb')
+  assert.deepEqual([...hotelScreens(cashier)].sort(), ['hosp-quick', 'hosp-rb', 'invoices', 'mywork', 'sales'])
+  assert.deepEqual([...hotelScreens(cashier, { pointOnly: true })].sort(), ['hosp-quick', 'hosp-rb', 'mywork'])
+  assert.equal(hotelHome(hotelScreens(cashier, { pointOnly: true }), cashier), 'hosp-quick')
   const waiter = { roles: { template: 'support_agent', permissions: { order_taker: true } } }
   assert.deepEqual([...hotelScreens(waiter, { pointOnly: true })].sort(), [...hotelScreens(waiter)].sort())
 })

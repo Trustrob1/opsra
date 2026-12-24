@@ -16,9 +16,9 @@ export function canSeeAdmin(user) {
 }
 
 const SCREENS_BY_JOB = {
-  front_desk: ['hosp-res', 'conversations', 'hosp-hk', 'hosp-rb', 'sales', 'invoices'],
-  pos_cashier: ['hosp-rb', 'sales', 'invoices'],
-  order_taker: ['hosp-rb'],
+  front_desk: ['hosp-quick', 'hosp-res', 'conversations', 'hosp-hk', 'hosp-rb', 'sales', 'invoices'],
+  pos_cashier: ['hosp-quick', 'hosp-rb', 'sales', 'invoices'],
+  order_taker: ['hosp-quick', 'hosp-rb'],
   kitchen: ['hosp-rb'],
   housekeeping: ['hosp-hk'],
   guest_services: ['hosp-res'],       // ROOM-REQ-1: laundry, taxi and other guest requests only
@@ -40,17 +40,20 @@ export function hotelScreens(user, { canHr = false, canAccounts = false, hasDepa
 }
 
 // The screen a staff member opens on.
-export function hotelHome(screens) {
+export function hotelHome(screens, user) {
+  const p = permsOf(user)
+  // QUICK-1: the desk and cashiers open on Quick Sale; waiters keep opening on their orders
+  if ((p.front_desk === true || p.pos_cashier === true) && screens.has('hosp-quick')) return 'hosp-quick'
   return ['hosp-res', 'hosp-hk', 'hosp-rb', 'inventory'].find((s) => screens.has(s)) || 'mywork'
 }
 
 // Bottom bar before More: the three most used, then My work.
 export function hotelTabs(screens) {
-  const first = ['hosp-res', 'conversations', 'hosp-hk', 'hosp-rb', 'sales', 'inventory', 'hr'].filter((s) => screens.has(s)).slice(0, 3)
+  const first = ['hosp-quick', 'hosp-res', 'conversations', 'hosp-hk', 'hosp-rb', 'sales', 'inventory', 'hr'].filter((s) => screens.has(s)).slice(0, 3)
   return [...first, 'mywork']
 }
 
-export const HOTEL_TAB_SHORT = { sales: 'Sales', inventory: 'Inventory', mywork: 'My work', hr: 'Team' }
+export const HOTEL_TAB_SHORT = { 'hosp-quick': 'Quick Sale', sales: 'Sales', inventory: 'Inventory', mywork: 'My work', hr: 'Team' }
 
 // Which screen a tapped alert opens, or null to stay where you are.
 export function screenForAlert(alert, { hotel = false, canHr = false } = {}) {
