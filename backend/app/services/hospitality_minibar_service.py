@@ -69,7 +69,11 @@ def list_setup(db, org_id: str, property_id: Any) -> dict:
     options.sort(key=lambda x: str(x["label"] or "").lower())
     # Drinks and snacks that cannot go in a mini-bar because they are counted by volume or weight (e.g. wine in ml), so the screen can say why.
     not_in_pieces = sorted({str(r.get("title") or "") for r in hs._rows_all(db, org_id) if hs.meta(r)["kind"] in ("drink", "shop") and hs.meta(r)["unit"] != "pcs" and str(r["id"]) not in used and r.get("title")}, key=str.lower)
-    return {"items": items, "options": options, "bar_set": bar is not None, "not_in_pieces": not_in_pieces[:20]}
+    bar_name = None
+    if bar:
+        got = rs._rows(db.table("stock_locations").select("name").eq("org_id", org_id).eq("id", str(bar)).limit(1).execute())
+        bar_name = got[0].get("name") if got else None
+    return {"items": items, "options": options, "bar_set": bar is not None, "bar_name": bar_name, "not_in_pieces": not_in_pieces[:20]}
 
 
 def save_item(db, org_id: str, property_id: Any, body: dict) -> dict:
@@ -160,11 +164,11 @@ def restock(db, org_id: str, user_id: Optional[str], unit_id: Any) -> dict:
         return {"unit_id": unit["id"], "number": unit["number"], "added": [], "message": f"Room {unit['number']} is already full."}
     bar = _bar(db, org_id, unit["property_id"])
     if not bar:
-        raise hosp._bad("Choose the bar's stock place in the hotel settings first.")
+        raise hosp._bad("Choose where drinks are sold from in the hotel settings first.")
     free = hs.available_map(db, org_id, bar, [i["product_id"] for i, _n in need])
     for i, n in need:
         if n > free.get(i["product_id"], 0):
-            raise hosp.HospError("STOCK_SHORT", f"Not enough {i['label']} in the bar: {free.get(i['product_id'], 0)} left, {n} needed.", 422, "stock")
+            raise hosp.HospError("STOCK_SHORT", f"Not enough {i['label']} in stock: {free.get(i['product_id'], 0)} left, {n} needed.", 422, "stock")
     hs._stock_call(stock.adjust_many, db, org_id, user_id, {"location_id": bar, "reason": "other", "note": f"Mini-bar restock, room {unit['number']}",
                                                             "lines": [{"product_id": i["product_id"], "variant": "", "quantity": n, "mode": "remove"} for i, n in need]})
     hb.consumed(db, org_id, bar, [(i["product_id"], n) for i, n in need])

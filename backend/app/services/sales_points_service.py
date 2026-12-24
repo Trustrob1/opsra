@@ -244,6 +244,10 @@ def clean(db, org_id: str, property_id: Any, body: dict, current: Optional[dict]
             out[key] = body[key]
     settings = hosp.get_settings(db, org_id, property_id)
     main_places = {str(settings.get(c)) for c in hs.KIND_SETTING.values() if settings.get(c)}
+    store = _store_or_none(db, org_id, property_id)                  # SHOP-2: a point's own place is never the main store
+    if store:
+        main_places.add(store)
+    make: list = []
     taken = {loc: name for _kind, loc, name, pid in own_places(db, org_id, property_id) if pid != str(current.get("id"))}
     for place, (source, column, _kind) in _OWN.items():
         src = out.get(source, current.get(source) or "main")
@@ -251,8 +255,9 @@ def clean(db, org_id: str, property_id: Any, body: dict, current: Optional[dict]
             out[column] = _location(db, org_id, body[column], column) if body[column] else None
         loc = out.get(column, current.get(column))
         if src == "own" and (source in out or column in out):
-            if not loc:
-                raise hosp._bad(f"Choose where its own {place} stock is kept.", column)
+            if not loc:                                              # SHOP-2: none chosen = Opsra makes one, after all checks pass
+                make.append((column, place))
+                continue
             if str(loc) in main_places:
                 raise hosp._bad("That stock place is already used by your main stock. Choose another, or use the main one.", column)
             if str(loc) in taken:
@@ -260,7 +265,7 @@ def clean(db, org_id: str, property_id: Any, body: dict, current: Optional[dict]
     if out.get("drinks_source") == "own" or out.get("food_source") == "own":
         bar = out.get("bar_location_id", current.get("bar_location_id"))
         kit = out.get("kitchen_location_id", current.get("kitchen_location_id"))
-        if out.get("drinks_source", current.get("drinks_source")) == "own" and out.get("food_source", current.get("food_source")) == "own" and bar == kit:
+        if out.get("drinks_source", current.get("drinks_source")) == "own" and out.get("food_source", current.get("food_source")) == "own" and bar and bar == kit:
             raise hosp._bad("Its own bar and its own kitchen need separate stock places.", "kitchen_location_id")
     mode = body.get("staff_mode")
     if mode is not None:
@@ -293,7 +298,44 @@ def clean(db, org_id: str, property_id: Any, body: dict, current: Optional[dict]
             out["screens_only_ids"] = keep
     if out.get("staff_mode", current.get("staff_mode")) == "chosen" and ("staff_mode" in out or "staff_ids" in out) and not out.get("staff_ids", _staff_ids(current)):
         raise hosp._bad("Choose at least one person, or let all staff sell here.", "staff_ids")
+    for column, place in make:
+        name = " ".join(str(body.get("name") or current.get("name") or "").split())
+        out[column] = _make_place(db, org_id, property_id, name, place, main_places | set(taken) | {str(v) for v in out.values() if isinstance(v, str)})
     return out
+
+
+def _store_or_none(db, org_id: str, property_id: Any) -> Optional[str]:
+    try:
+        return hs.main_store(db, org_id, property_id)
+    except hosp.HospError:
+        return None
+
+
+def _make_place(db, org_id: str, property_id: Any, point_name: str, place: str, used: set) -> str:
+    """SHOP-2: the stock place of a sales point that keeps its own supply. A free place of that name in this branch is used again."""
+    from app.services import inventory_service as inv
+    base = f"{point_name} {'stock' if place == 'bar' else 'kitchen'}".strip()
+    found = rs._rows(db.table("stock_locations").select("id, name, is_active, property_id").eq("org_id", org_id).execute())
+    names = {str(r.get("name") or "").strip().lower(): r for r in found}
+    name, n = base, 1
+    while name.lower() in names:
+        r = names[name.lower()]
+        if r.get("is_active", True) and str(r.get("property_id") or "") == str(property_id) and str(r["id"]) not in used:
+            return str(r["id"])
+        n += 1
+        name = f"{base} {n}"
+    made = hs._stock_call(inv.create_location, db, org_id, {"name": name, "role": "bar" if place == "bar" else "kitchen", "property_id": str(property_id)})
+    return str(made["id"])
+
+
+def place_names(db, org_id: str, property_id: Any) -> dict:
+    """SHOP-2: what the business calls its stock places, so screens can use those names. None = not chosen."""
+    s = hosp.get_settings(db, org_id, property_id)
+    names = {str(r["id"]): r.get("name") for r in rs._rows(db.table("stock_locations").select("id, name").eq("org_id", org_id).execute())}
+    store = _store_or_none(db, org_id, property_id)
+    bar, kit = s.get("bar_stock_location_id"), s.get("kitchen_stock_location_id")
+    return {"store": names.get(store) if store else None, "bar": names.get(str(bar)) if bar else None,
+            "kitchen": names.get(str(kit)) if kit else None}
 
 
 def staff(db, org_id: str) -> list:
@@ -339,7 +381,8 @@ def overview(db, org_ctx: dict, property_id: Any) -> dict:
                       "sold_from_ids": _sold_from(r), "screens_only_ids": _screens_only(r)})
         points.append(p)
     out = {"points": points, "stations": stations(db, org_id, prop["id"], acc), "chosen": acc.chosen, "rooms": acc.rooms,
-           "restricted": acc.points is not None, "point_only": is_point_only(db, org_ctx)}
+           "restricted": acc.points is not None, "point_only": is_point_only(db, org_ctx),
+           "places": place_names(db, org_id, prop["id"])}
     if manage:
         s = hosp.get_settings(db, org_id, prop["id"])
         out.update({"staff": staff(db, org_id), "room_food_point_id": s.get("room_food_section_id"),
@@ -406,7 +449,8 @@ def set_room_orders(db, org_ctx: dict, property_id: Any, body: dict) -> dict:
 
 def move_stock(db, org_id: str, user_id: Optional[str], property_id: Any, point_id: Any, product_id: Any, quantity: Any,
                unit: Optional[str] = None, back: bool = False) -> dict:
-    """Move stock from the main bar or kitchen to a point's own one (or back). It leaves one place and arrives in the other."""
+    """Move stock from the main store to a point's own place (or back). It leaves one place and arrives in the other.
+    SHOP-2: without a main store, the main bar or kitchen supplies it, as before."""
     prop = hosp._property(db, org_id, property_id)
     point = next((r for r in rows(db, org_id, prop["id"]) if str(r["id"]) == str(point_id)), None)
     if not point:
@@ -418,7 +462,9 @@ def move_stock(db, org_id: str, user_id: Optional[str], property_id: Any, point_
     own = station_places(point).get(m["kind"])
     if not own:
         raise hosp._bad(f"{point.get('name')} does not keep this kind of stock itself.", "product_id")
-    main = hs.require_place(db, org_id, prop["id"], m["kind"])
+    main = _store_or_none(db, org_id, prop["id"]) or hs.require_place(db, org_id, prop["id"], m["kind"])
+    if main == own:
+        raise hosp._bad("The main store and this point's stock are the same place. Choose a different one.", "point_id")
     unit_in = unit or m["unit"]
     if unit_in == "pack":
         if not m["pack_size"]:

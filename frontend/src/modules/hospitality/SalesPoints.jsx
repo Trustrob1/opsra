@@ -71,8 +71,9 @@ function AddPerson({ point, onAdded, onCancel }) {
     </div>)
 }
 
-function Editor({ property, point, staff, locations, others, priced, onClose, onSaved, onPrices }) {
+function Editor({ property, point, staff, locations, places, others, priced, onClose, onSaved, onPrices }) {
   const phone = useIsMobile()
+  const store = places?.store || 'Main store'
   const [f, setF] = useState(() => ({ ...EMPTY, ...(point ? { ...point, bar_location_id: point.bar_location_id || '', kitchen_location_id: point.kitchen_location_id || '' } : {}) }))
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -111,8 +112,8 @@ function Editor({ property, point, staff, locations, others, priced, onClose, on
   const place = (idp, label, key) => (
     <div><label style={lab} htmlFor={idp}>{label}</label>
       <select id={idp} style={{ ...inp, ...tap, ...bad(key) }} value={f[key]} onChange={(e) => set({ [key]: e.target.value })}>
-        <option value="">Choose a stock place…</option>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select>
-      {locations.length < 2 && <div style={{ color: ds.gray, fontSize: 13, marginTop: 4 }}>Add another stock place under Inventory first.</div>}</div>)
+        <option value="">Create “{`${f.name.trim() || 'New point'} ${key === 'bar_location_id' ? 'stock' : 'kitchen'}`}” when I save</option>{locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select>
+      {!f[key] && <div style={{ color: ds.gray, fontSize: 13, marginTop: 4 }}>{key === 'bar_location_id' ? `Fill it with a move from the ${store}.` : 'Its own ingredients are kept there.'}</div>}</div>)
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: ds.z.modal + 1, background: 'rgba(15,27,45,.45)', display: 'flex', justifyContent: 'flex-end', alignItems: phone ? 'flex-end' : 'stretch' }}>
       <div role="dialog" aria-modal="true" aria-label={point ? `Edit ${point.name}` : 'New sales point'} onKeyDown={(e) => { if (e.key === 'Escape') onClose() }}
@@ -124,16 +125,16 @@ function Editor({ property, point, staff, locations, others, priced, onClose, on
         {err && <div style={errBox} role="alert">{err}</div>}
         <div><label style={lab} htmlFor="sp-name">Name</label>
           <input id="sp-name" style={{ ...inp, ...tap, ...bad('name') }} maxLength={40} placeholder="e.g. Lounge, Rooftop, Poolside" value={f.name} onChange={(e) => set({ name: e.target.value })} /></div>
-        <div><div style={{ ...lab, marginBottom: 4 }}>Drinks come from</div>
+        <div><div style={{ ...lab, marginBottom: 4 }}>Drinks and shop items</div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <Choice name="sp-drinks" value="main" current={f.drinks_source} onPick={(v) => set({ drinks_source: v })} title="Main bar" sub="Shares its stock" />
-            <Choice name="sp-drinks" value="own" current={f.drinks_source} onPick={(v) => set({ drinks_source: v })} title="Its own bar" sub="Own stock and ticket screen" />
+            <Choice name="sp-drinks" value="main" current={f.drinks_source} onPick={(v) => set({ drinks_source: v })} title="Sells from a shared supply" sub={places?.bar ? `Sales come off ${places.bar}.` : 'Shares the main selling stock.'} />
+            <Choice name="sp-drinks" value="own" current={f.drinks_source} onPick={(v) => set({ drinks_source: v })} title="Keeps its own supply" sub={`Topped up from the ${store}.`} />
           </div></div>
-        {f.drinks_source === 'own' && place('sp-bar', 'Drinks are kept at', 'bar_location_id')}
-        <div><div style={{ ...lab, marginBottom: 4 }}>Food comes from</div>
+        {f.drinks_source === 'own' && place('sp-bar', 'Its supply is kept at', 'bar_location_id')}
+        <div><div style={{ ...lab, marginBottom: 4 }}>Food</div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <Choice name="sp-food" value="main" current={f.food_source} onPick={(v) => set({ food_source: v })} title="Main kitchen" sub="Shares its stock" />
-            <Choice name="sp-food" value="own" current={f.food_source} onPick={(v) => set({ food_source: v })} title="Its own kitchen" sub="Own stock and ticket screen" />
+            <Choice name="sp-food" value="main" current={f.food_source} onPick={(v) => set({ food_source: v })} title="Made in the main kitchen" sub="Orders go to its ticket screen." />
+            <Choice name="sp-food" value="own" current={f.food_source} onPick={(v) => set({ food_source: v })} title="Has its own kitchen" sub="Own ingredients and ticket screen." />
           </div></div>
         {f.food_source === 'own' && place('sp-kit', 'Ingredients are kept at', 'kitchen_location_id')}
         <div><div style={{ ...lab, marginBottom: 4 }}>Who can sell here</div>
@@ -202,7 +203,7 @@ export default function SalesPoints({ property, setErr, onPrices }) {
     return (
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13.5, color: ds.dark }}>
         <Icon size={15} aria-hidden="true" color={mine ? BLUE_INK : ds.gray} />
-        {mine ? <><b style={{ color: BLUE_INK }}>{isBar ? 'Own bar' : 'Own kitchen'}</b><span style={{ color: ds.gray }}>{placeName(isBar ? p.bar_location_id : p.kitchen_location_id)}</span></> : `Main ${kind}`}
+        {mine ? <><b style={{ color: BLUE_INK }}>{isBar ? 'Own supply' : 'Own kitchen'}</b><span style={{ color: ds.gray }}>{placeName(isBar ? p.bar_location_id : p.kitchen_location_id)}</span></> : isBar ? `Shared supply${data.places?.bar ? ` · ${data.places.bar}` : ''}` : 'Main kitchen'}
       </span>)
   }
   const roomChoice = (key, column, label, place) => {
@@ -240,7 +241,7 @@ export default function SalesPoints({ property, setErr, onPrices }) {
             {roomChoice('drinks_point_id', 'drinks_source', 'Drinks come from', 'bar')}
           </div>
         </div>)}
-      {edit && <Editor key={edit.id || 'new'} property={property} point={edit === 'new' ? null : edit} staff={data.staff || []} locations={locations} others={data.points.filter((p) => p.id !== edit.id)} priced={edit === 'new' ? 0 : priced(edit.id)}
+      {edit && <Editor key={edit.id || 'new'} property={property} point={edit === 'new' ? null : edit} staff={data.staff || []} locations={locations} places={data.places} others={data.points.filter((p) => p.id !== edit.id)} priced={edit === 'new' ? 0 : priced(edit.id)}
         onClose={() => setEdit(null)} onSaved={() => { setEdit(null); load() }} onPrices={onPrices} />}
     </div>)
 }

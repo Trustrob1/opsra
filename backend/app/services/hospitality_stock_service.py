@@ -153,7 +153,9 @@ def main_store(db, org_id: str, property_id: Any) -> str:
     chosen = hosp.get_settings(db, org_id, property_id).get("store_stock_location_id")
     if chosen:
         return str(chosen)
-    for r in rs._rows(db.table("stock_locations").select("id, name, is_active").eq("org_id", org_id).execute()):
+    for r in rs._rows(db.table("stock_locations").select("id, name, is_active, property_id").eq("org_id", org_id).execute()):
+        if r.get("property_id") and str(r["property_id"]) != str(property_id):      # SHOP-2: never another branch's store
+            continue
         if r.get("is_active", True) and "main store" in str(r.get("name") or "").lower():
             return str(r["id"])
     raise hosp._bad("Choose the main store in the hotel settings first.", "store_stock_location_id")

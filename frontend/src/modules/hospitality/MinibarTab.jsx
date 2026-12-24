@@ -207,14 +207,14 @@ export function MinibarTab({ property, canManage, toolSlot }) {
       {phone && counting && <Dialog title={`Count room ${counting.number}`} subtitle={counting.guest_name || 'No guest checked in'} phone onClose={() => setOpenId('')}>{countPanel(counting)}</Dialog>}
       {panel && <MinibarItems property={property} setup={setup} phone={phone} onChanged={load} onClose={() => setPanel(false)} />}
       {asking && (
-        <Dialog title={`Stock ${plan.todo.length} rooms?`} subtitle="This takes drinks out of the bar stock." phone={phone} width={480} onClose={() => !progress && setAsking(false)}>
+        <Dialog title={`Stock ${plan.todo.length} rooms?`} subtitle={`This takes drinks out of ${setup.bar_name || 'the bar stock'}.`} phone={phone} width={480} onClose={() => !progress && setAsking(false)}>
           {plan.lines.map((l) => (
             <div key={l.product_id} style={{ display: 'flex', gap: 10, padding: '9px 0', borderBottom: `1px solid ${HAIR}`, fontSize: 14, color: ds.dark }}>
               <b style={{ flex: 1 }}>{l.label}</b><span style={{ color: ds.gray }}>{l.needed} needed</span>
-              <span style={{ minWidth: 100, textAlign: 'right', fontWeight: 700, color: l.short ? '#7A5300' : ds.dark }}>{l.in_bar} in the bar</span>
+              <span style={{ minWidth: 100, textAlign: 'right', fontWeight: 700, color: l.short ? '#7A5300' : ds.dark }}>{l.in_bar} in stock</span>
             </div>))}
           {plan.fill.length < plan.todo.length && <div style={{ background: '#FFF7E6', color: '#7A5300', borderRadius: 10, padding: '10px 12px', fontSize: 13.5, fontWeight: 600, marginTop: 10 }}>
-            {plan.fill.length ? `The bar can fill ${plan.fill.length} room${plan.fill.length === 1 ? '' : 's'} completely. Rooms with guests are filled first.` : 'The bar cannot fill any room completely. Restock the bar first.'}</div>}
+            {plan.fill.length ? `There is enough to fill ${plan.fill.length} room${plan.fill.length === 1 ? '' : 's'} completely. Rooms with guests are filled first.` : `There is not enough to fill any room completely. Restock ${setup.bar_name || 'the bar'} first.`}</div>}
           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 14, flexWrap: 'wrap' }}>
             <button type="button" style={disabled({ ...btnG, minHeight: 44 }, Boolean(progress))} disabled={Boolean(progress)} onClick={() => setAsking(false)}>Cancel</button>
             <button type="button" style={disabled({ ...btnP, minHeight: 44 }, Boolean(progress) || !plan.fill.length)} disabled={Boolean(progress) || !plan.fill.length} onClick={stockAll}>{progress || `Stock ${plan.fill.length} room${plan.fill.length === 1 ? '' : 's'}`}</button>

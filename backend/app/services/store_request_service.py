@@ -30,6 +30,17 @@ logger = logging.getLogger(__name__)
 
 PLACE_KIND = {"kitchen": "ingredient", "bar": "drink"}
 PLACE_NAME = {"kitchen": "Kitchen", "bar": "Bar"}
+
+
+def _place_name(db, org_id: str, property_id: Any, place: str) -> str:
+    """SHOP-2: the selling place by its own name, when the business has one."""
+    if place == "bar":
+        try:
+            from app.services import sales_points_service as sp
+            return sp.place_names(db, org_id, property_id)["bar"] or PLACE_NAME[place]
+        except Exception:
+            logger.warning("store request: place name failed org=%s", org_id, exc_info=True)
+    return PLACE_NAME[place]
 MAX_LINES = 30
 SCOPES = ("open", "mine", "all")
 GIVERS = ("owner", "admin", "ops_manager", "inventory_manager")
@@ -113,7 +124,7 @@ def ask(db, org_id: str, user_id: Optional[str], property_id: Any, body: dict) -
     db.table("store_request_lines").insert(lines).execute()
     first = lines[0]
     more = len(lines) - 1
-    alerts.tell(db, org_id, (), f"{PLACE_NAME[place]} asks for {first['label']}",
+    alerts.tell(db, org_id, (), f"{_place_name(db, org_id, property_id, place)} asks for {first['label']}",
                 f"{_lab(first['asked'], first['unit'])}{f' and {more} more item' + ('s' if more > 1 else '') if more else ''}. Tap to answer.",
                 "hotel_store_request", "hosp-rb", req_id, exclude=user_id, only=_givers(db, org_id))
     return {"id": req_id, "lines": len(lines)}
@@ -241,7 +252,7 @@ def give(db, org_id: str, user_id: Optional[str], property_id: Any, line_id: Any
     _claim(db, org_id, ln, {"status": status, "given": qty, "answered_by": user_id, "answered_name": who, "answered_at": _now()})
     try:
         sent = hs._stock_call(transfers.send, db, org_id, user_id, {
-            "from_location_id": src, "to_location_id": dst, "note": f"{PLACE_NAME[req['place']]} asked: {ln['label']}",
+            "from_location_id": src, "to_location_id": dst, "note": f"{_place_name(db, org_id, property_id, req['place'])} asked: {ln['label']}",
             "lines": [{"product_id": ln["product_id"], "variant": "", "quantity": qty}]})
         hs._stock_call(transfers.receive, db, org_id, user_id, sent["id"], [{"line_id": x["id"], "quantity": qty} for x in sent["lines"]])
     except Exception:
@@ -298,6 +309,7 @@ STATUS_WORDS = {"given": "Given", "part": "Part given", "declined": "Declined", 
 def report_xlsx(db, org_id: str, property_id: Any, days: int) -> bytes:
     from openpyxl import Workbook
     from openpyxl.styles import Font
+    names = {p: _place_name(db, org_id, property_id, p) for p in PLACE_NAME}
     data = report(db, org_id, property_id, days)
     wb = Workbook()
     ws = wb.active
@@ -306,7 +318,7 @@ def report_xlsx(db, org_id: str, property_id: Any, days: int) -> bytes:
     for c in ws[1]:
         c.font = Font(bold=True)
     for x in data["items"]:
-        ws.append([str(x["asked_at"] or "")[:16].replace("T", " "), PLACE_NAME.get(x["place"], x["place"]), x["label"], x["asked_label"], x["given_label"],
+        ws.append([str(x["asked_at"] or "")[:16].replace("T", " "), (names.get(x["place"]) or PLACE_NAME.get(x["place"], x["place"])), x["label"], x["asked_label"], x["given_label"],
                    STATUS_WORDS.get(x["status"], x["status"]), x["asked_by"] or "", x["answered_by"] or "", x["reason"] or ""])
     for col, w in zip("ABCDEFGHI", (18, 10, 24, 14, 14, 12, 18, 18, 36)):
         ws.column_dimensions[col].width = w

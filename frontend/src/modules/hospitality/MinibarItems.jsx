@@ -50,7 +50,7 @@ export default function MinibarItems({ property, setup, phone, onChanged, onClos
         </div>
         <div style={{ color: ds.gray, fontSize: 13.5, margin: '2px 0 8px' }}>What every room holds, and what the guest pays.</div>
         {err && <div style={errBox} role="alert">{err}</div>}
-        {!setup.bar_set && <div style={{ color: '#9A4B00', fontSize: 14, marginBottom: 8 }}>Choose the bar's stock place in Home › Setup › Hotel settings first, so restocking can take drinks out of the bar.</div>}
+        {!setup.bar_set && <div style={{ color: '#9A4B00', fontSize: 14, marginBottom: 8 }}>Choose where drinks are sold from in Home › Setup › Hotel settings first, so restocking can take drinks out of it.</div>}
         {setup.items.length === 0 && <div style={{ color: ds.gray, fontSize: 14, margin: '8px 0' }}>Nothing yet. Add the drinks and snacks every room should have.</div>}
         {setup.items.map((i) => (
           <div key={i.product_id} style={{ borderBottom: `1px solid ${ds.border}`, padding: '10px 0' }}>
@@ -58,7 +58,7 @@ export default function MinibarItems({ property, setup, phone, onChanged, onClos
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <b style={{ color: ds.dark, fontSize: 15 }}>{i.label}</b>
-                  <div style={{ color: ds.gray, fontSize: 13 }}>{i.par} per room · {naira(toNaira(i.price_kobo))}{i.in_bar !== null && i.in_bar !== undefined && ` · ${i.in_bar} in the bar`}</div>
+                  <div style={{ color: ds.gray, fontSize: 13 }}>{i.par} per room · {naira(toNaira(i.price_kobo))}{i.in_bar !== null && i.in_bar !== undefined && ` · ${i.in_bar} in stock`}</div>
                 </div>
                 <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => { setEdit(i.product_id); setRemoving('') }}>Edit</button>
                 <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => setRemoving(i.product_id)}>Remove</button>
@@ -76,7 +76,7 @@ export default function MinibarItems({ property, setup, phone, onChanged, onClos
         {setup.options.length > 0 && (
           <div style={{ border: `1px solid ${ds.border}`, borderRadius: 12, padding: 14, marginTop: 14, display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'end' }}>
             <b style={{ width: '100%', fontSize: 14, color: ds.dark }}>Add an item</b>
-            <div style={{ width: '100%' }}><label style={lab} htmlFor="mb-item">From bar stock</label>
+            <div style={{ width: '100%' }}><label style={lab} htmlFor="mb-item">From {setup.bar_name || 'bar stock'}</label>
               <select id="mb-item" style={{ ...inp, ...tap, width: '100%' }} value={f.product_id} onChange={(e) => setF({ ...f, product_id: e.target.value })}>
                 <option value="">Choose…</option>{setup.options.map((o) => <option key={o.product_id} value={o.product_id}>{o.label}</option>)}</select></div>
             <div style={{ width: 100 }}><label style={lab} htmlFor="mb-par">Per room</label><input id="mb-par" inputMode="numeric" style={{ ...inp, ...tap }} value={f.par} onChange={(e) => setF({ ...f, par: digits(e.target.value) })} /></div>

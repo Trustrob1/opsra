@@ -131,8 +131,7 @@ def test_a_chosen_person_only_sees_and_opens_their_own_orders(env, taken):
 def test_set_up_rules(env):
     db, prop, *_ = env
     *_x, restaurant, roof, _r1 = scene(db, prop)
-    for body in ({"drinks_source": "own"},                                        # no stock place
-                 {"drinks_source": "own", "bar_location_id": BAR},               # the main bar's place
+    for body in ({"drinks_source": "own", "bar_location_id": BAR},               # the main bar's place
                  {"drinks_source": "own", "bar_location_id": ROOF},              # another point's place
                  {"staff_mode": "chosen"},                                        # nobody chosen
                  {"staff_ids": [str(uuid.uuid4())]}):                             # a stranger

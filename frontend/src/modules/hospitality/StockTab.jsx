@@ -32,6 +32,8 @@ import {
 const tap = { minHeight: 44 }
 const KIND_LABEL = { ingredient: 'Ingredient', drink: 'Drink', shop: 'Shop item', consumable: 'Room supply' }
 const placeOf = (kind) => (kind === 'drink' || kind === 'shop' ? 'bar' : kind === 'consumable' ? 'housekeeping' : 'kitchen')
+// SHOP-2: screens use the stock place's own name where the business has one.
+const placeName = (places, kind) => (placeOf(kind) === 'bar' && places?.bar) || placeOf(kind)
 const cap = (w) => w.charAt(0).toUpperCase() + w.slice(1)
 const SORTS = [['name', 'A to Z'], ['low', 'Low stock first'], ['worth', 'Worth most']]
 const PAGE = 25
@@ -153,7 +155,8 @@ function EditItem({ item, phone, cats, onClose, onDone }) {
     </Dialog>)
 }
 
-function Receive({ property, item, point, phone, onClose, onDone }) {
+function Receive({ property, item, point, places, phone, onClose, onDone }) {
+  const where = placeName(places, item.kind)
   const [dest, setDest] = useState(point ? 'place' : null)            // 'store' (the main store gets deliveries first) or 'place' (straight to the kitchen or bar); null while asking
   useEffect(() => { if (point) return; getStoreStock(property.id).then((all) => setDest(all.some((x) => x.store_on_hand !== null && x.store_on_hand !== undefined) ? 'store' : 'place')).catch(() => setDest('place')) }, [property.id, point])
   const [a, setA] = useState({ qty: '', unit: item.pack_size ? 'pack' : UNIT_CHOICES[item.unit][0][0], cost: '', expiry: '', ref: '' })
@@ -177,8 +180,8 @@ function Receive({ property, item, point, phone, onClose, onDone }) {
         <div style={{ marginBottom: 12 }}>
           <div style={lab}>Put it in</div>
           <div role="tablist" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {[['store', 'Main store'], ['place', cap(placeOf(item.kind))]].map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={dest === k} style={pill(dest === k)} onClick={() => setDest(k)}>{l}</button>)}</div>
-          {dest === 'store' && <div style={{ color: ds.gray, fontSize: 13, marginTop: 6 }}>The {placeOf(item.kind)} gets it when it asks the store.</div>}
+            {[['store', places?.store || 'Main store'], ['place', cap(where)]].map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={dest === k} style={pill(dest === k)} onClick={() => setDest(k)}>{l}</button>)}</div>
+          {dest === 'store' && <div style={{ color: ds.gray, fontSize: 13, marginTop: 6 }}>{cap(where)} gets it when it asks the store.</div>}
         </div>)}
       <div style={rows}>
         <div style={{ width: 140 }}><label style={lab} htmlFor="ra">How many received</label>
@@ -203,11 +206,11 @@ function Receive({ property, item, point, phone, onClose, onDone }) {
     </Dialog>)
 }
 
-function Move({ property, item, point, back, phone, onClose, onDone }) {
+function Move({ property, item, point, places, back, phone, onClose, onDone }) {
   const [mv, setMv] = useState({ qty: '', unit: unitsFor(item)[0][0] })
   const [busy, setBusy] = useState(false)
   const [fail, setFail] = useState('')
-  const main = `main ${placeOf(item.kind)}`
+  const main = places?.store || `main ${placeOf(item.kind)}`
   const save = async () => {
     setBusy(true); setFail('')
     try {
@@ -256,6 +259,7 @@ export default function StockTab({ property, canStock, canAsk = false, setErr })
   const [view, setView] = useState('active')            // active | archived
   const [at, setAt] = useState('')                      // '' = main kitchen, bar and store; else a sales point with its own
   const [ownPoints, setOwnPoints] = useState([])
+  const [places, setPlaces] = useState(null)
   const [page, setPage] = useState(1)
   const [hot, setHot] = useState('')                    // the row under the pointer, or last tapped
   const [win, setWin] = useState(null)                  // { type, item?, back? }
@@ -265,7 +269,7 @@ export default function StockTab({ property, canStock, canAsk = false, setErr })
   const [picked, setPicked] = useState({})              // product id -> true
   const [cat, setCat] = useState('')                    // SHOP-1: show one category only ('' = all)
   const [atStore, setAtStore] = useState({})            // product id -> { label, none }: what the main store holds (storekeeper and managers)
-  useEffect(() => { getSalesPoints(property.id).then((d) => setOwnPoints((d?.points || []).filter((p) => p.drinks_source === 'own' || p.food_source === 'own'))).catch(() => setOwnPoints([])) }, [property.id])
+  useEffect(() => { getSalesPoints(property.id).then((d) => { setPlaces(d?.places || null); setOwnPoints((d?.points || []).filter((p) => p.drinks_source === 'own' || p.food_source === 'own')) }).catch(() => setOwnPoints([])) }, [property.id])
   const load = useCallback(() => {
     getStockItems(property.id, undefined, view === 'archived', at || null).then((x) => { setItems(x); if (view === 'active' && !at) writeScreen(`rb-stock:${property.id}`, x) }).catch((e) => setErr(hospError(e)))
     if (canStock && !at) getStoreStock(property.id).then((all) => setAtStore(Object.fromEntries(all.filter((x) => x.store_label).map((x) => [x.product_id, { label: x.store_label, none: !x.store_on_hand }])))).catch(() => setAtStore({}))
@@ -301,7 +305,7 @@ export default function StockTab({ property, canStock, canAsk = false, setErr })
   const menuFor = (i) => {
     if (!canStock) return []
     if (view === 'archived') return [{ key: 'restore', label: 'Restore', icon: <RotateCcw size={15} />, run: () => restoreStockItem(i.product_id).then(() => done(`${i.label} is back in use.`)).catch((e) => setErr(hospError(e))) }]
-    if (at) return [{ key: 'to', label: `Move from main ${placeOf(i.kind)}`, icon: <ArrowRightLeft size={15} />, run: () => setWin({ type: 'move', item: i, back: false }) },
+    if (at) return [{ key: 'to', label: `Move from ${places?.store || `main ${placeOf(i.kind)}`}`, icon: <ArrowRightLeft size={15} />, run: () => setWin({ type: 'move', item: i, back: false }) },
       { key: 'back', label: 'Send back', icon: <ArrowRightLeft size={15} />, run: () => setWin({ type: 'move', item: i, back: true }) }]
     return [...(i.place_set ? [{ key: 'trail', label: 'Where it went', icon: <History size={15} />, run: () => setWin({ type: 'trail', item: i }) }] : []),
       { key: 'edit', label: 'Edit', icon: <Pencil size={15} />, run: () => setWin({ type: 'edit', item: i }) },
@@ -322,8 +326,8 @@ export default function StockTab({ property, canStock, canAsk = false, setErr })
           <input aria-label="Find a stock item" placeholder="Find a stock item" value={q} maxLength={60} onChange={(e) => change(setQ)(e.target.value)} style={{ ...inp, width: '100%', minHeight: 38, boxSizing: 'border-box', paddingLeft: 36 }} />
         </div>
         {ownPoints.length > 0 && (
-          <Drop label={point?.name || 'Main kitchen and bar'} icon={<MapPin size={14} aria-hidden="true" />} active={!!at}>
-            {(close) => <Radios name="Where the stock is kept" value={at} items={[['', 'Main kitchen and bar'], ...ownPoints.map((p) => [p.id, p.name])]} onChange={(v) => { goTo(v); close() }} />}
+          <Drop label={point?.name || 'Main stock'} icon={<MapPin size={14} aria-hidden="true" />} active={!!at}>
+            {(close) => <Radios name="Where the stock is kept" value={at} items={[['', 'Main stock'], ...ownPoints.map((p) => [p.id, p.name])]} onChange={(v) => { goTo(v); close() }} />}
           </Drop>)}
         {catNames.length > 0 && (
           <Drop label={inCat || 'All categories'} active={!!inCat} width={220}>
@@ -350,7 +354,7 @@ export default function StockTab({ property, canStock, canAsk = false, setErr })
           <span style={{ color: ds.gray, fontSize: 13 }}>Tick the items, then set one low-stock level for them.</span><span style={{ flex: 1 }} />
           <button type="button" style={disabled({ ...small, minHeight: 36 }, !chosen.length)} disabled={!chosen.length} onClick={() => setWin({ type: 'setlow' })}>Set low-stock level</button>
         </div>)}
-      {point && <div style={{ color: ds.gray, fontSize: 13.5 }}>What {point.name} keeps itself. Move stock here from the main bar or kitchen, or add a delivery straight to it.</div>}
+      {point && <div style={{ color: ds.gray, fontSize: 13.5 }}>What {point.name} keeps itself. Move stock here from the {places?.store || 'main stock'}, or add a delivery straight to it.</div>}
       {missing.length > 0 && <div style={{ color: '#9A4B00', fontSize: 14 }}>Choose the {missing.join(' and ')} stock place in Home › Setup › Hotel settings to see and add stock there.</div>}
       {view === 'active' && !at && <ExpiryPanel property={property} canStock={canStock} setErr={setErr} refreshKey={bump} onChanged={load} />}
       {!items ? <div style={{ color: ds.gray }}><Loading list /></div> : (
@@ -399,9 +403,9 @@ export default function StockTab({ property, canStock, canAsk = false, setErr })
       {win?.type === 'import' && <StockImport property={property} phone={phone} onClose={(refresh) => { setWin(null); if (refresh) refresh_() }} onDone={(text) => { setErr(''); setMsg(text) }} />}
       {win?.type === 'levels' && <LevelsDialog property={property} phone={phone} onClose={() => { setWin(null); refresh() }} onSaved={(text) => { setErr(''); setMsg(text) }} />}
       {win?.type === 'setlow' && <SetLowDialog items={chosen} phone={phone} onClose={() => setWin(null)} onDone={(text) => { stopSelecting(); done(text) }} />}
-      {win?.type === 'add' && <Receive property={property} item={win.item} point={point} phone={phone} onClose={() => setWin(null)} onDone={done} />}
+      {win?.type === 'add' && <Receive property={property} item={win.item} point={point} places={places} phone={phone} onClose={() => setWin(null)} onDone={done} />}
       {win?.type === 'edit' && <EditItem item={win.item} phone={phone} cats={catNames} onClose={() => setWin(null)} onDone={done} />}
-      {win?.type === 'move' && point && <Move property={property} item={win.item} point={point} back={win.back} phone={phone} onClose={() => setWin(null)} onDone={done} />}
+      {win?.type === 'move' && point && <Move property={property} item={win.item} point={point} places={places} back={win.back} phone={phone} onClose={() => setWin(null)} onDone={done} />}
       {win?.type === 'archive' && <ArchiveItem item={win.item} phone={phone} onClose={() => setWin(null)} onDone={done} />}
       {win?.type === 'trail' && <Dialog title={win.item.label} onClose={() => { setWin(null); refresh() }} phone={phone} width={760}><TrailPanel property={property} item={win.item} setErr={setErr} onClose={() => setWin(null)} /></Dialog>}
     </div>

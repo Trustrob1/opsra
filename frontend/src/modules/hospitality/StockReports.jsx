@@ -14,7 +14,7 @@ import {
 } from '../../services/hospitality.service'
 
 const tap = { minHeight: 44 }
-const KIND = { ingredient: 'Kitchen', drink: 'Bar', shop: 'Shop items', consumable: 'Housekeeping store' }
+const KIND = { ingredient: 'Kitchen', drink: 'Drinks', shop: 'Shop items', consumable: 'Housekeeping store' }
 const when = (v) => { const t = new Date(v); return Number.isNaN(t.getTime()) ? '' : t.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) }
 const UNIT_CHOICES = { pcs: [['pcs', 'pieces']], g: [['g', 'g'], ['kg', 'kg']], ml: [['ml', 'ml'], ['l', 'litres']] }
 
@@ -42,7 +42,7 @@ function ValueTab({ property, setErr }) {
         <Stat label="Stock worth" value={nairaShort(d.total)} note={d.missing_cost ? `${d.missing_cost} item${d.missing_cost === 1 ? ' has' : 's have'} no cost yet, so they count as ₦0` : undefined} />
         {d.places.map((p) => <Stat key={p.kind} label={KIND[p.kind]} value={nairaShort(p.value)} note={`${p.items} item${p.items === 1 ? '' : 's'}`} />)}
       </div>}
-      {d.items.length === 0 ? <div style={{ ...card, color: ds.gray }}>No stock in the kitchen, bar or housekeeping store yet.</div>
+      {d.items.length === 0 ? <div style={{ ...card, color: ds.gray }}>No stock in the places that are counted yet.</div>
         : <div style={card}><Table head={money ? ['Item', 'Where', 'In stock', 'Cost each', 'Worth'] : ['Item', 'Where', 'In stock']}
           rows={d.items.map((r) => [r.label, r.place || KIND[r.kind], r.on_hand_label, ...(money ? [r.cost_each === null ? 'not set' : `₦${r.cost_each}`, r.value === null ? '—' : nairaShort(r.value)] : [])])} /></div>}
       {!money && <div style={{ color: ds.gray, fontSize: 13.5 }}>Values are shown to managers only.</div>}
@@ -169,9 +169,10 @@ function StocktakeTab({ property, setErr }) {
   const [openId, setOpenId] = useState('')
   const [busy, setBusy] = useState(false)
   const [own, setOwn] = useState([])                    // sales points that keep their own bar or kitchen stock
-  useEffect(() => { getSalesPoints(property.id).then((d) => setOwn((d?.points || []).flatMap((p) => [
-    ...(p.drinks_source === 'own' ? [['drink', p.id, `Count the ${p.name} bar`]] : []),
-    ...(p.food_source === 'own' ? [['ingredient', p.id, `Count the ${p.name} kitchen`]] : [])]))).catch(() => setOwn([])) }, [property.id])
+  const [bar, setBar] = useState('bar')                 // SHOP-2: the selling place's own name
+  useEffect(() => { getSalesPoints(property.id).then((d) => { setBar(d?.places?.bar || 'bar'); setOwn((d?.points || []).flatMap((p) => [
+    ...(p.drinks_source === 'own' ? [['drink', p.id, `Count ${p.name} stock`]] : []),
+    ...(p.food_source === 'own' ? [['ingredient', p.id, `Count the ${p.name} kitchen`]] : [])])) }).catch(() => setOwn([])) }, [property.id])
   const load = useCallback(() => getStocktakes(property.id).then(setList).catch((e) => setErr(hospError(e))), [property.id, setErr])
   useEffect(() => { load() }, [load])
   const begin = async (kind, pointId) => { setBusy(true); setErr(''); try { const c = await startStocktake(property.id, kind, pointId); setOpenId(c.id); load() } catch (e) { setErr(hospError(e)) } finally { setBusy(false) } }
@@ -182,7 +183,7 @@ function StocktakeTab({ property, setErr }) {
       <div style={{ ...card, display: 'grid', gap: 8 }}>
         <div style={lab}>Start a count</div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          {[['drink', null, own.length ? 'Count the main bar' : 'Count the bar'], ['ingredient', null, own.length ? 'Count the main kitchen' : 'Count the kitchen'], ['consumable', null, 'Count the housekeeping store'], ...own].map(([k, pid, l]) => <button key={`${k}${pid || ''}`} type="button" style={disabled({ ...btnG, ...tap }, busy)} disabled={busy} onClick={() => begin(k, pid)}>{l}</button>)}
+          {[['drink', null, bar === 'bar' ? 'Count the bar' : `Count ${bar}`], ['ingredient', null, own.length ? 'Count the main kitchen' : 'Count the kitchen'], ['consumable', null, 'Count the housekeeping store'], ...own].map(([k, pid, l]) => <button key={`${k}${pid || ''}`} type="button" style={disabled({ ...btnG, ...tap }, busy)} disabled={busy} onClick={() => begin(k, pid)}>{l}</button>)}
         </div>
         <div style={{ color: ds.gray, fontSize: 13.5 }}>Each place is counted on its own. When you finish, the screen shows what was short or over, and what it cost.</div>
       </div>

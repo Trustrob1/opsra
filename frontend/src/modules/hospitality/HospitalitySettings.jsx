@@ -186,12 +186,12 @@ export default function HospitalitySettings({ property, canManage }) {
 
       <section style={card} aria-label="Restaurant and bar stock">
         <h3 style={h}>Restaurant &amp; Bar stock</h3>
-        <p style={note}>Which stock place the kitchen and the bar use. Ingredients are taken from the kitchen and drinks from the bar when recipes are used.</p>
+        <p style={note}>Which stock places you use. Ingredients are taken from the kitchen when recipes are used. Drinks and shop items come off the place they are sold from.</p>
         <div style={grid}>
           <div><label style={lab} htmlFor="hs-kit">Kitchen stock comes from</label>
             <select id="hs-kit" style={inp} disabled={off} value={f.kitchen_stock_location_id || ''} onChange={(e) => set('kitchen_stock_location_id', e.target.value || null)}>
               <option value="">Not set</option>{locs.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></div>
-          <div><label style={lab} htmlFor="hs-bar">Bar stock comes from</label>
+          <div><label style={lab} htmlFor="hs-bar">Drinks and shop items are sold from</label>
             <select id="hs-bar" style={inp} disabled={off} value={f.bar_stock_location_id || ''} onChange={(e) => set('bar_stock_location_id', e.target.value || null)}>
               <option value="">Not set</option>{locs.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}</select></div>
           <div><label style={lab} htmlFor="hs-store">Main store (deliveries arrive here first)</label>
