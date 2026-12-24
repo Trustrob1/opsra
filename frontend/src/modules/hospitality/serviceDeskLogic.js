@@ -15,7 +15,9 @@ export function totalKobo(service, qty) {
   return pickedLines(service, qty).reduce((n, l) => n + l.price_kobo * l.quantity, 0)
 }
 
-export const kindOf = (name) => (/laundry|wash.*cloth|dry.?clean/i.test(name) ? 'laundry' : 'other')
+export const kindOf = (name) => (/car.?wash/i.test(name) ? 'car_wash' : /laundry|wash.*cloth|dry.?clean/i.test(name) ? 'laundry' : 'other')
+
+export const WHEN = [['now', 'Now'], ['this_evening', 'This evening'], ['tomorrow', 'Tomorrow']]
 
 /** Turns the typed rows into what the server takes, or says what is missing. */
 export function cleanService(card) {

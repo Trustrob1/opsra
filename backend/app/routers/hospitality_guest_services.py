@@ -95,6 +95,7 @@ class DeskRequestIn(_Strict):
     option: Optional[str] = Field(None, max_length=30)
     plate: Optional[str] = Field(None, max_length=20)
     note: Optional[str] = Field(None, max_length=300)
+    pickup: Literal["now", "this_evening", "tomorrow"] = "now"
 
 
 class DeclineIn(_Strict):

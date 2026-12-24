@@ -15,4 +15,5 @@ test('total and clean', () => {
   assert.deepEqual(cleanService({ name: 'Laundry', items: [{ name: 'Shirt', price: '1,500' }, { name: '', price: '' }] }).items, [{ name: 'Shirt', price_kobo: 150000 }])
   assert.match(cleanService({ name: 'Laundry', items: [{ name: 'Shirt', price: '' }] }).error, /enter a price for Shirt/)
   assert.equal(kindOf('Laundry'), 'laundry')
+  assert.equal(kindOf('Car wash'), 'car_wash')
 })

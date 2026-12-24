@@ -19,10 +19,10 @@ def test_desk_takes_laundry_and_it_goes_on_the_bill_when_done(stay):
     svc = _laundry(db, prop, pay_methods=["cash"])          # how QR guests pay does not limit the desk
     form = gs.desk_form(db, ORG, prop["id"])
     assert [g["reservation_id"] for g in form["guests"]] == [guest["id"]] and [s["id"] for s in form["services"]] == [svc["id"]]
-    made = gs.place_at_desk(db, ORG, USER, prop["id"], {"reservation_id": guest["id"], "service_id": svc["id"], "lines": [{"name": "Shirt", "quantity": 3}]})
+    made = gs.place_at_desk(db, ORG, USER, prop["id"], {"reservation_id": guest["id"], "service_id": svc["id"], "lines": [{"name": "Shirt", "quantity": 3}], "pickup": "tomorrow"})
     assert made["total_kobo"] == 150000
     row = next(r for r in db.t["hotel_guest_requests"] if r["id"] == made["id"])
-    assert row["status"] == "confirmed" and row["pay_method"] == "room_bill" and not row.get("folio_entry_id")
+    assert row["pickup"] == "tomorrow" and row["status"] == "confirmed" and row["pay_method"] == "room_bill" and not row.get("folio_entry_id")
     done = gs.finish(db, ORG, USER, made["id"])
     assert done["charged_kobo"] == 150000
 

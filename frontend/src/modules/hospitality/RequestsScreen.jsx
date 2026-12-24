@@ -36,7 +36,7 @@ export default function RequestsScreen({ property, properties = [], canAct = tru
       {canAct && (
         <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
           {canManage && <button type="button" style={{ ...btnG, minHeight: 44 }} onClick={() => { setSaid(''); setServing('setup') }}>Set up services</button>}
-          <button type="button" style={{ ...btnP, minHeight: 44 }} onClick={() => { setSaid(''); setServing('new') }}>+ New laundry</button>
+          <button type="button" style={{ ...btnP, minHeight: 44 }} onClick={() => { setSaid(''); setServing('new') }}>+ New request</button>
         </div>)}
       {said && <div role="status" style={{ color: ds.tealDark, fontSize: 14 }}>{said}</div>}
       {serving === 'new' && <NewServiceDialog property={property} canManage={canManage} onClose={() => setServing('')} onSetup={() => setServing('setup')}

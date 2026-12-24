@@ -13,7 +13,7 @@ import { lab, inp, btnP, btnG, disabled, errBox, naira } from '../inventory/stoc
 import { Dialog } from './BookingScreenParts'
 import { pill } from './tabPill'
 import { getDeskForm, addDeskRequest, getHotelServices, createHotelService, updateHotelService, hospError, toNaira, niceDay, isoToday } from '../../services/hospitality.service'
-import { READY_LAUNDRY, findGuests, pickedLines, totalKobo, kindOf, cleanService } from './serviceDeskLogic'
+import { READY_LAUNDRY, WHEN, findGuests, pickedLines, totalKobo, kindOf, cleanService } from './serviceDeskLogic'
 
 const tap = { minHeight: 44 }
 const money = (kobo) => naira(toNaira(kobo))
@@ -32,6 +32,7 @@ export function NewServiceDialog({ property, canManage, onClose, onDone, onSetup
   const [option, setOption] = useState('')
   const [plate, setPlate] = useState('')
   const [note, setNote] = useState('')
+  const [when, setWhen] = useState('now')
   const [busy, setBusy] = useState(false)
   const [fail, setFail] = useState('')
   useEffect(() => { getDeskForm(property.id).then((f) => { setForm(f); setServiceId(f.services[0]?.id || '') }).catch((e) => setFail(hospError(e))) }, [property.id])
@@ -45,12 +46,15 @@ export function NewServiceDialog({ property, canManage, onClose, onDone, onSetup
   const save = async () => {
     setBusy(true); setFail('')
     try {
-      await addDeskRequest(property.id, { reservation_id: guest.reservation_id, service_id: service.id, lines: lines.map((l) => ({ name: l.name, quantity: l.quantity })),
+      await addDeskRequest(property.id, { reservation_id: guest.reservation_id, service_id: service.id, pickup: when, lines: lines.map((l) => ({ name: l.name, quantity: l.quantity })),
         ...(option ? { option } : {}), ...(plate.trim() ? { plate: plate.trim() } : {}), ...(note.trim() ? { note: note.trim() } : {}) })
       onDone(`${service.name} saved for room ${guest.room}. Take payment when it is done, from Reservations › Requests.`)
     } catch (e) { setFail(hospError(e)); setBusy(false) }
   }
   const found = findGuests(form?.guests || [], q)
+  // every service is shown from the start, so nobody thinks one is missing
+  const tabs = services.length > 1 && <div role="tablist" aria-label="Service" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+    {services.map((s) => <button key={s.id} type="button" role="tab" aria-selected={serviceId === s.id} style={pill(serviceId === s.id)} onClick={() => pickService(s.id)}>{s.name}</button>)}</div>
   return (
     <Dialog title="Laundry and services" subtitle={property.name} onClose={onClose} phone={phone} width={560}>
       {fail && <div style={{ ...errBox, marginBottom: 12 }} role="alert">{fail}</div>}
@@ -60,6 +64,7 @@ export function NewServiceDialog({ property, canManage, onClose, onDone, onSetup
           {canManage && <button type="button" style={{ ...btnP, ...tap }} onClick={onSetup}>Set up services</button>}
         </div>) : !guest ? (
         <div style={{ display: 'grid', gap: 10 }}>
+          {tabs}
           <div style={{ fontWeight: 700, color: ds.dark }}>Who is it for?</div>
           <div style={{ position: 'relative' }}>
             <Search size={16} aria-hidden="true" style={{ position: 'absolute', left: 12, top: 14, color: ds.gray }} />
@@ -82,8 +87,7 @@ export function NewServiceDialog({ property, canManage, onClose, onDone, onSetup
             <span style={{ fontWeight: 700, color: ds.dark }}>Room {guest.room} · {guest.guest_name}</span>
             <button type="button" style={{ ...btnG, ...tap }} onClick={() => setGuest(null)}>Change guest</button>
           </div>
-          {services.length > 1 && <div role="tablist" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {services.map((s) => <button key={s.id} type="button" role="tab" aria-selected={serviceId === s.id} style={pill(serviceId === s.id)} onClick={() => pickService(s.id)}>{s.name}</button>)}</div>}
+          {tabs}
           {service?.price_mode === 'per_item' && <div style={box}>
             {(service.items || []).map((i, n) => (
               <div key={i.name} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 10px 8px 14px', borderTop: n ? `1px solid ${ds.border}` : 0 }}>
@@ -96,6 +100,9 @@ export function NewServiceDialog({ property, canManage, onClose, onDone, onSetup
           {service?.options?.length > 0 && <div><label style={lab} htmlFor="sd-opt">Choice</label>
             <select id="sd-opt" style={{ ...inp, ...tap }} value={option} onChange={(e) => setOption(e.target.value)}><option value="">Choose one</option>{service.options.map((o) => <option key={o} value={o}>{o}</option>)}</select></div>}
           {service?.asks_plate && <div><label style={lab} htmlFor="sd-plate">Car plate number</label><input id="sd-plate" style={{ ...inp, ...tap }} maxLength={20} value={plate} onChange={(e) => setPlate(e.target.value)} /></div>}
+          <div><div style={lab} id="sd-when">When is it needed?</div>
+            <div role="group" aria-labelledby="sd-when" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              {WHEN.map(([v, l]) => <button key={v} type="button" aria-pressed={when === v} style={pill(when === v)} onClick={() => setWhen(v)}>{l}</button>)}</div></div>
           <div><label style={lab} htmlFor="sd-note">Note (optional)</label><input id="sd-note" style={{ ...inp, ...tap }} maxLength={300} placeholder="e.g. Needed by 6pm" value={note} onChange={(e) => setNote(e.target.value)} /></div>
           <div style={{ ...box, background: '#F6F8FB', padding: '10px 14px', display: 'grid', gap: 4 }}>
             {lines.map((l) => <div key={l.name} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, color: ds.gray }}><span>{l.quantity} × {l.name}</span><span>{money(l.price_kobo * l.quantity)}</span></div>)}
@@ -133,8 +140,8 @@ export function SetupServices({ property, properties = [], onClose, onDone }) {
     const bad = cleaned.find((c) => c.error)
     if (bad) { setFail(bad.error); return }
     setBusy(true); setFail('')
-    const fields = (c) => ({ name: c.name, price_mode: 'per_item', items: c.items, is_active: true })
-    const fresh = (c) => ({ kind: kindOf(c.name), handled_by: 'front_desk', ...fields(c) })
+    const fields = (c) => ({ name: c.name, price_mode: 'per_item', items: c.items, is_active: true, ...(kindOf(c.name) === 'other' ? {} : { kind: kindOf(c.name) }) })
+    const fresh = (c) => ({ kind: 'other', handled_by: 'front_desk', ...fields(c) })
     try {
       for (const c of removed) await updateHotelService(c.id, { is_active: false })
       for (const c of cleaned) {
