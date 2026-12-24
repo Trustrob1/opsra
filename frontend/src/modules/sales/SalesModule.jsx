@@ -4,6 +4,8 @@
  * and the payments waiting for an admin's OK (admins confirm; reps see theirs and can take one back).
  * The records themselves are ordinary invoices and receipts, so they also show in Invoices.
  * REPORT-1 — Report tab (owners and admins); people the business named as payment confirmers see Payments to confirm.
+ * SALES-HOTEL-1 — a hotel whose items are all hotel stock has nothing for this till: Make a sale is left out (they sell
+ * from Quick Sale and Restaurant & Bar). It comes back as soon as one product can be sold here.
  */
 import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
@@ -13,7 +15,7 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import { NavSections } from '../../components/navSections'   // NAV-3
 import { ds } from '../../utils/ds'
 import useAuthStore from '../../store/authStore'
-import { listSales, listPaymentApprovals, getInvoiceSummary, apiError, isPlanBlocked } from '../../services/invoices.service'
+import { pickProducts, listSales, listPaymentApprovals, getInvoiceSummary, apiError, isPlanBlocked } from '../../services/invoices.service'
 import { naira, niceDate, card, inp, btnG } from '../invoices/invoiceUi'
 import StatusPill from '../invoices/StatusPill'
 import InvoiceEditor from '../invoices/InvoiceEditor'
@@ -25,7 +27,7 @@ import DayClose from './DayClose'   // DAY-CLOSE-1
 
 const PAGE = 50
 
-export default function SalesModule() {
+export default function SalesModule({ hotel = false }) {
   const user = useAuthStore((s) => s.user)
   const isAdmin = useAuthStore((s) => s.hasPermission)('is_admin')
   const manager = ['owner', 'ops_manager'].includes(user?.roles?.template) || isAdmin
@@ -38,6 +40,11 @@ export default function SalesModule() {
   const [blocked, setBlocked] = useState(false)
   const [tick, setTick] = useState(0)
   const refresh = () => setTick((t) => t + 1)
+  const [sellable, setSellable] = useState(null)        // only asked for a hotel: null until the answer is in
+  useEffect(() => {
+    if (hotel) pickProducts('', 1).then((r) => setSellable((r || []).length > 0)).catch(() => setSellable(true))
+  }, [hotel])
+  const till = hotel ? sellable : true
 
   useEffect(() => {
     getInvoiceSummary().then((s) => { setWaiting(s?.payments_waiting || 0); setCanConfirm(!!s?.can_confirm_payments) }).catch((e) => { if (isPlanBlocked(e)) setBlocked(true) })
@@ -45,32 +52,34 @@ export default function SalesModule() {
 
   if (blocked) return <div style={{ padding: 24 }}><div style={{ ...card, color: ds.gray }}>Make a sale uses Invoices, which is not included in your plan. Open Billing to see the plans.</div></div>
 
-  const tabs = [['new', 'Make a sale'], ['mine', manager ? 'All sales' : 'My sales'],
+  if (till === null) return <div style={{ padding: 24, color: ds.gray }}><Loading list /></div>
+  const shown = tab === 'new' && !till ? 'mine' : tab
+  const tabs = [...(till ? [['new', 'Make a sale']] : []), ['mine', manager ? 'All sales' : 'My sales'],
     ['waiting', `${canConfirm ? 'Payments to confirm' : 'Waiting for an admin'}${waiting ? ` (${waiting})` : ''}`],
     ['returns', 'Returns'],
     ...(manager ? [['day', 'End of day']] : []),
     ...(reports ? [['report', 'Report']] : [])]
   return (
-    <div style={{ padding: 'clamp(14px, 3vw, 28px)', maxWidth: tab === 'new' ? 1320 : 1000, margin: '0 auto', display: 'grid', gap: 16, fontFamily: ds.fontDm }}>
+    <div style={{ padding: 'clamp(14px, 3vw, 28px)', maxWidth: shown === 'new' ? 1320 : 1000, margin: '0 auto', display: 'grid', gap: 16, fontFamily: ds.fontDm }}>
       <h1 style={{ margin: 0, fontSize: 24, color: ds.dark }}>Sales</h1>
-      <NavSections value={tab} onChange={setTab} groups={[{ items: tabs.map(([id, label]) => ({ key: id,
+      <NavSections value={shown} onChange={setTab} groups={[{ items: tabs.map(([id, label]) => ({ key: id,
         label: id === 'waiting' ? (canConfirm ? 'Payments to confirm' : 'Waiting for an admin') : label, n: id === 'waiting' ? waiting : 0,
         icon: { new: ShoppingCart, mine: List, waiting: Clock, returns: Undo2, day: Moon, report: BarChart3 }[id] })) }]} />
       {isMobile && <div role="tablist" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', borderBottom: `1px solid ${ds.border}` }}>
         {tabs.map(([id, label]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}
+          <button key={id} type="button" role="tab" aria-selected={shown === id} onClick={() => setTab(id)}
             style={{ border: 'none', background: 'none', padding: '10px 12px', minHeight: 44, cursor: 'pointer', fontFamily: ds.fontDm, fontSize: 14.5,
-              fontWeight: 600, color: tab === id ? ds.tealDark : ds.gray, borderBottom: `2px solid ${tab === id ? ds.teal : 'transparent'}`, marginBottom: -1 }}>
+              fontWeight: 600, color: shown === id ? ds.tealDark : ds.gray, borderBottom: `2px solid ${shown === id ? ds.teal : 'transparent'}`, marginBottom: -1 }}>
             {label}
           </button>
         ))}
       </div>}
-      {tab === 'new' && <SaleForm onOpenInvoice={setOpenId} onSaved={refresh} />}
-      {tab === 'mine' && <SalesList key={tick} onOpen={setOpenId} />}
-      {tab === 'waiting' && <Approvals key={tick} manager={canConfirm} onChanged={refresh} />}
-      {tab === 'returns' && <ReturnsList key={tick} onChanged={refresh} />}
-      {tab === 'day' && manager && <DayClose />}
-      {tab === 'report' && reports && <SalesReport />}
+      {shown === 'new' && <SaleForm onOpenInvoice={setOpenId} onSaved={refresh} />}
+      {shown === 'mine' && <SalesList key={tick} onOpen={setOpenId} />}
+      {shown === 'waiting' && <Approvals key={tick} manager={canConfirm} onChanged={refresh} />}
+      {shown === 'returns' && <ReturnsList key={tick} onChanged={refresh} />}
+      {shown === 'day' && manager && <DayClose />}
+      {shown === 'report' && reports && <SalesReport />}
       {openId && <InvoiceEditor docId={openId} onClose={() => setOpenId(null)} onChanged={refresh} />}
     </div>
   )
@@ -98,7 +107,7 @@ function SalesList({ onOpen }) {
       </div>
       {err && <p role="alert" style={{ color: ds.red, margin: 0 }}>{err}</p>}
       {rows === null && <p style={{ color: ds.gray }}><Loading list /></p>}
-      {rows && rows.length === 0 && !err && <div style={{ ...card, color: ds.gray }}>No sales yet. Make one from the Make a sale tab.</div>}
+      {rows && rows.length === 0 && !err && <div style={{ ...card, color: ds.gray }}>No sales yet.</div>}
       {rows && rows.length > 0 && (
         <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
           {rows.map((d, i) => (
