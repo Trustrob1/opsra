@@ -288,6 +288,29 @@ def _sync_user(db, org_id: str, user_id: str, data: dict) -> None:
         _forget(user_id)
 
 
+def _sync_branches(db, org_id: str, user_id: str, staff_id: str) -> None:
+    """
+    BRANCHES-5 - the hotel screens follow the branches on the staff record. The owner and managers are left alone:
+    they see every branch unless the Team screen says otherwise.
+    """
+    from app.services import branch_access, hotel_access
+    who = _rows(db.table("users").select("id, roles(template, permissions)").eq("org_id", org_id).eq("id", user_id).limit(1).execute())
+    if not who or hotel_access.is_manager(who[0]):
+        return
+    s = _one_staff(db, org_id, staff_id)
+    wanted = [str(p) for p in [s.get("property_id"), *(s.get("other_property_ids") or [])] if p]
+    old = [str(r.get("property_id")) for r in
+           _rows(db.table("user_properties").select("property_id").eq("org_id", org_id).eq("user_id", user_id).execute())]
+    # add first, then remove: a half-finished save must never leave a limited person with no rows (which means every branch)
+    for p in dict.fromkeys(wanted):
+        if p not in old:
+            db.table("user_properties").insert({"org_id": org_id, "user_id": user_id, "property_id": p}).execute()
+    for p in old:
+        if p not in wanted:
+            db.table("user_properties").delete().eq("org_id", org_id).eq("user_id", user_id).eq("property_id", p).execute()
+    branch_access.clear(user_id)
+
+
 def _forget(user_id: str) -> None:
     try:
         from app import dependencies
@@ -316,6 +339,8 @@ def create_staff(db, org: dict, data: dict) -> dict:
     _event(db, org_id, staff_id, "Added to staff", org.get("id"))
     if user_id:
         _sync_user(db, org_id, user_id, clean)
+        if clean.get("property_id") or clean.get("other_property_ids"):
+            _sync_branches(db, org_id, user_id, staff_id)
     _audit(db, org_id, org.get("id"), "hr.staff_added", staff_id, {"name": clean["full_name"]})
     return {"id": staff_id}
 
@@ -333,6 +358,8 @@ def update_staff(db, org: dict, staff_id: str, data: dict) -> dict:
         db.table("hr_staff").update({**clean, "updated_at": _now()}).eq("id", staff_id).eq("org_id", org_id).execute()
         if s.get("user_id"):
             _sync_user(db, org_id, s["user_id"], clean)
+            if "property_id" in clean or "other_property_ids" in clean:
+                _sync_branches(db, org_id, s["user_id"], staff_id)
         _audit(db, org_id, org.get("id"), "hr.staff_updated", staff_id, {"fields": sorted(clean)})
     return {"id": staff_id}
 
@@ -351,6 +378,8 @@ def link_login(db, org: dict, staff_id: str, user_id: str) -> dict:
             raise _err("That login already belongs to another staff record.", "user_id")
         db.table("hr_staff").delete().eq("id", other["id"]).eq("org_id", org_id).execute()   # the empty one made automatically
     db.table("hr_staff").update({"user_id": user_id, "updated_at": _now()}).eq("id", staff_id).eq("org_id", org_id).execute()
+    if s.get("property_id") or s.get("other_property_ids"):
+        _sync_branches(db, org_id, user_id, staff_id)
     _event(db, org_id, staff_id, "Given an Opsra login", org.get("id"))
     return {"id": staff_id}
 
