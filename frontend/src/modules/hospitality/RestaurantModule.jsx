@@ -167,7 +167,7 @@ export default function RestaurantModule() {
       {active === 'menu' && <MenuTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
       {active === 'requests' && canStock && <StoreRequestsTab key={property.id} property={property} setErr={setErr} onCount={setWaitingStore} />}
       {active === 'asked' && canAsk && <AskedTab key={property.id} property={property} setErr={setErr} place={has('kitchen') ? 'kitchen' : 'bar'} canBoth={has('kitchen') && (has('pos_cashier') || has('front_desk'))} />}
-      {active === 'stock' && <StockTab key={property.id} property={property} canStock={canStock} canAsk={canAsk} setErr={setErr} />}
+      {active === 'stock' && <StockTab key={property.id} property={property} canStock={canStock} canManage={canManage} onGoMenu={() => pick('menu')} canAsk={canAsk} setErr={setErr} />}
       {active === 'reports' && canStock && <StockReports key={property.id} property={property} setErr={setErr} />}
       {active === 'tables' && <TablesTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
       </>

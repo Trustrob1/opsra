@@ -22,12 +22,14 @@ import { UNIT_CHOICES, num } from './stockUnits'
 import { ExpiryPanel, PackFields } from './StockExtras'
 import { TrailPanel } from './StockReports'
 import { AskDialog } from './StoreRequests'
-import { packBody, packFromItem, emptyPack } from './stockPack'
+import { packBody, packFromItem } from './stockPack'
 import StockImport from './StockImport'                       // STOCK-IMPORT-1
+import AddItemDialog from './AddItemDialog'                   // ADD-ITEM-1
+import { SetupServices } from './ServiceDesk'
 import { LevelsDialog, SetLowDialog } from './StockLevels'
 import { lowSource } from './stockImportLogic'
 import {
-  getStockItems, createStockItem, receiveStockItem, updateStockItem, archiveStockItem, restoreStockItem, getStockTemplate, getSalesPoints, moveStock, getStoreStock, hospError,
+  getStockItems, receiveStockItem, updateStockItem, archiveStockItem, restoreStockItem, getStockTemplate, getSalesPoints, moveStock, getStoreStock, hospError,
 } from '../../services/hospitality.service'
 
 const tap = { minHeight: 44 }
@@ -68,53 +70,6 @@ function LowField({ idp, unit, value, onChange }) {
           {units.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
       </div>
     </div>)
-}
-
-function NewItem({ property, phone, cats, onClose, onDone }) {
-  const [f, setF] = useState({ name: '', kind: 'ingredient', unit: 'g', qty: '', qtyUnit: 'kg', cost: '', category: '' })
-  const [pk, setPk] = useState(emptyPack('g'))
-  const [low, setLow] = useState({ qty: '', unit: 'kg' })
-  const [busy, setBusy] = useState(false)
-  const [fail, setFail] = useState('')
-  const cu = UNIT_CHOICES[f.unit]
-  const setUnit = (unit) => { setF((x) => ({ ...x, unit, qtyUnit: UNIT_CHOICES[unit][0][0] })); setPk(emptyPack(unit)); setLow((x) => ({ ...x, unit: UNIT_CHOICES[unit][0][0] })) }
-  const setKind = (kind) => { setF((x) => ({ ...x, kind, ...(kind !== 'ingredient' ? { unit: 'pcs', qtyUnit: 'pcs' } : {}) })); if (kind !== 'ingredient') { setPk(emptyPack('pcs')); setLow((x) => ({ ...x, unit: 'pcs' })) } }
-  const save = async () => {
-    setBusy(true); setFail('')
-    const name = f.name.trim()
-    try {
-      const made = await createStockItem(property.id, { name, kind: f.kind, unit: f.unit, ...(f.category.trim() ? { category: f.category.trim() } : {}), ...packBody(pk), ...(Number(f.qty) > 0 ? { quantity: f.qty, quantity_unit: f.qtyUnit } : {}), ...(f.cost ? { unit_cost: f.cost, cost_unit: f.qtyUnit } : {}) })
-      let warn = ''
-      if (Number(low.qty) > 0 && made?.product_id) await updateStockItem(made.product_id, { low_at: low.qty, low_unit: low.unit }).catch((e) => { warn = ` The low stock warning was not saved: ${hospError(e)}` })
-      onDone(`${name} added.${warn}`)
-    } catch (e) { setFail(hospError(e)); setBusy(false) }
-  }
-  return (
-    <Dialog title="New stock item" onClose={onClose} phone={phone} width={600}>
-      <Fail text={fail} />
-      <div style={rows}>
-        <div style={{ flex: 2, minWidth: 170 }}><label style={lab} htmlFor="si-name">Name</label>
-          <input id="si-name" style={{ ...inp, ...tap, width: '100%', boxSizing: 'border-box' }} maxLength={80} placeholder="e.g. Rice, Star beer" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
-        <div style={{ minWidth: 150 }}><label style={lab} htmlFor="si-kind">Type</label>
-          <select id="si-kind" style={{ ...inp, ...tap }} value={f.kind} onChange={(e) => setKind(e.target.value)}>
-            <option value="ingredient">Ingredient (kitchen)</option><option value="drink">Drink (bar)</option><option value="shop">Shop item (not a drink)</option><option value="consumable">Room supply (housekeeping)</option></select></div>
-        <div style={{ minWidth: 150 }}><label style={lab} htmlFor="si-unit">Counted in</label>
-          <select id="si-unit" style={{ ...inp, ...tap }} value={f.unit} onChange={(e) => setUnit(e.target.value)}>
-            <option value="pcs">Pieces</option><option value="g">Weight (kg / g)</option><option value="ml">Volume (L / ml)</option></select></div>
-      </div>
-      <div style={{ ...rows, marginTop: 8 }}><CategoryField idp="si" value={f.category} onChange={(v) => setF({ ...f, category: v })} names={cats} /></div>
-      <PackFields idp="si" unit={f.unit} value={pk} onChange={setPk} />
-      <div style={{ ...rows, marginTop: 8 }}>
-        <div style={{ width: 130 }}><label style={lab} htmlFor="si-qty">Starting stock</label>
-          <input id="si-qty" inputMode="decimal" style={{ ...inp, ...tap, width: '100%', boxSizing: 'border-box' }} placeholder="0" value={f.qty} onChange={(e) => setF({ ...f, qty: num(e.target.value, true) })} /></div>
-        <div style={{ width: 110 }}><label style={lab} htmlFor="si-qu">Unit</label>
-          <select id="si-qu" style={{ ...inp, ...tap }} value={f.qtyUnit} onChange={(e) => setF({ ...f, qtyUnit: e.target.value })}>{cu.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
-        <div style={{ width: 190 }}><label style={lab} htmlFor="si-cost">Cost each (₦ per {cu.find(([v]) => v === f.qtyUnit)?.[1] || 'piece'})</label>
-          <input id="si-cost" inputMode="decimal" style={{ ...inp, ...tap, width: '100%', boxSizing: 'border-box' }} placeholder="optional" value={f.cost} onChange={(e) => setF({ ...f, cost: num(e.target.value, true) })} /></div>
-      </div>
-      <LowField idp="si" unit={f.unit} value={low} onChange={setLow} />
-      <div style={{ marginTop: 14 }}><button type="button" style={disabled({ ...btnP, ...tap }, busy || !f.name.trim())} disabled={busy || !f.name.trim()} onClick={save}>Add item</button></div>
-    </Dialog>)
 }
 
 function EditItem({ item, phone, cats, onClose, onDone }) {
@@ -251,7 +206,7 @@ function ArchiveItem({ item, phone, onClose, onDone }) {
     </Dialog>)
 }
 
-export default function StockTab({ property, canStock, canAsk = false, setErr }) {
+export default function StockTab({ property, canStock, canManage = false, canAsk = false, setErr, onGoMenu }) {
   const phone = useIsMobile()
   const [items, setItems] = useState(() => readScreen(`rb-stock:${property.id}`))
   const [chip, setChip] = useState('all')
@@ -346,7 +301,7 @@ export default function StockTab({ property, canStock, canAsk = false, setErr })
         {canStock && !at && <button type="button" style={{ ...small, minHeight: 36 }} onClick={() => setWin({ type: 'levels' })}><Gauge size={15} aria-hidden="true" />Low-stock levels</button>}
         {canStock && !at && <button type="button" style={{ ...small, minHeight: 36 }} onClick={getTemplate}><Download size={15} aria-hidden="true" />Download template</button>}
         {canStock && !at && <button type="button" style={{ ...small, minHeight: 36 }} onClick={() => setWin({ type: 'import' })}><Upload size={15} aria-hidden="true" />Upload a spreadsheet</button>}
-        {canStock && !at && <button type="button" style={{ ...btnP, minHeight: 36, display: 'inline-flex', alignItems: 'center', gap: 6 }} onClick={() => setWin({ type: 'new' })}><Plus size={16} aria-hidden="true" />New item</button>}
+        {canStock && !at && <button type="button" style={{ ...btnP, minHeight: 36, display: 'inline-flex', alignItems: 'center', gap: 6 }} onClick={() => setWin({ type: 'new' })}><Plus size={16} aria-hidden="true" />{canManage ? 'Add new item' : 'Add stock'}</button>}
       </div>
       {msg && <div role="status" style={{ color: ds.tealDark, fontSize: 14 }}>{msg}</div>}
       {selecting && (
@@ -400,7 +355,9 @@ export default function StockTab({ property, canStock, canAsk = false, setErr })
           </Pager>
         </ListFrame>)}
       {win?.type === 'ask' && <AskDialog property={property} place={(win.item ? placeOf(win.item.kind) === 'bar' : !useAuthStore.getState().hasPermission('kitchen')) ? 'bar' : 'kitchen'} canBoth preset={win.item?.product_id} onClose={() => setWin(null)} onDone={done} />}
-      {win?.type === 'new' && <NewItem property={property} phone={phone} cats={catNames} onClose={() => setWin(null)} onDone={done} />}
+      {win?.type === 'new' && <AddItemDialog property={property} onClose={() => { setWin(null); refresh() }} onDone={done} onUpload={() => setWin({ type: 'import' })}
+        onService={(branches) => setWin({ type: 'services', branches })} onChange={(out) => { setWin(null); refresh(); if (out.price_kobo) onGoMenu?.() }} />}
+      {win?.type === 'services' && <SetupServices property={property} properties={win.branches} onClose={() => setWin(null)} onDone={() => done('Services saved.')} />}
       {win?.type === 'import' && <StockImport property={property} phone={phone} onClose={(refresh) => { setWin(null); if (refresh) refresh_() }} onDone={(text) => { setErr(''); setMsg(text) }} />}
       {win?.type === 'levels' && <LevelsDialog property={property} phone={phone} onClose={() => { setWin(null); refresh() }} onSaved={(text) => { setErr(''); setMsg(text) }} />}
       {win?.type === 'setlow' && <SetLowDialog items={chosen} phone={phone} onClose={() => setWin(null)} onDone={(text) => { stopSelecting(); done(text) }} />}

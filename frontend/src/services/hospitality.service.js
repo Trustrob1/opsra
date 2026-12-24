@@ -115,6 +115,10 @@ export const resolveIssue      = (iid, note) => api.post(`/api/v1/hospitality/is
 
 // HOSP-6a: Restaurant & Bar set-up (backend: routers/hospitality_restaurant.py)
 export const getStockItems     = (id, kind, archived = false, pointId = null) => api.get(`${P(id)}/stock-items`, { params: { ...(kind ? { kind } : {}), ...(archived ? { archived: true } : {}), ...(pointId ? { point_id: pointId } : {}) } }).then(d)
+export const getAddItemSetup   = (id) => api.get(`${P(id)}/add-item/setup`).then(d)                                       // ADD-ITEM-1
+export const searchAddItem     = (id, q) => api.get(`${P(id)}/add-item/search`, { params: { q } }).then(d)
+export const createNewItem     = (id, body) => api.post(`${P(id)}/add-item`, body).then(d)
+export const addItemStock      = (id, body) => api.post(`${P(id)}/add-item/stock`, body).then(d)
 export const createStockItem   = (id, body) => api.post(`${P(id)}/stock-items`, body).then(d)
 export const receiveStockItem  = (id, body) => api.post(`${P(id)}/stock-items/receive`, body).then(d)
 export const updateStockItem   = (pid, body) => api.patch(`/api/v1/hospitality/stock-items/${pid}`, body).then(d)

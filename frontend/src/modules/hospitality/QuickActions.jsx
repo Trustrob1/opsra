@@ -4,7 +4,7 @@
  * new order), and each person sees only the buttons their job already allows. No new way of selling.
  */
 import { useEffect, useState } from 'react'
-import { BedDouble, CircleDot, PackagePlus, Shirt, ShoppingBag, UtensilsCrossed } from 'lucide-react'
+import { BedDouble, CircleDot, PackagePlus, Plus, Shirt, ShoppingBag, UtensilsCrossed } from 'lucide-react'
 import Loading from '../../components/Loading'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -18,6 +18,8 @@ import { clockText, minutesOver, overText, isHours } from './shortStayLogic'
 import { tableOrRoom } from './takeLogic'
 import { AskDialog, Chip } from './StoreRequests'     // STOREREQ-2
 import { NewServiceDialog, SetupServices } from './ServiceDesk'     // SERVICES-1
+import AddItemDialog from './AddItemDialog'     // ADD-ITEM-1
+import StockImport from './StockImport'
 
 const SHOWN = 6
 const line = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, borderTop: `1px solid ${ds.border}`, padding: '12px 0' }
@@ -86,6 +88,8 @@ export default function QuickActions() {
   const canSell = canMoney || taker
   const canAsk = !!overview && !canManage && !has('storekeeper') && (has('front_desk') || has('pos_cashier'))     // same people as Stock › My requests
   const property = properties.find((p) => p.id === propertyId)
+  const [adding, setAdding] = useState('')     // ADD-ITEM-1: '', 'item' or 'import'
+  const canAddStock = canManage || has('storekeeper')
   const ready = !!overview && !!property
 
   useEffect(() => { Promise.all([getOverview(), getProperties()]).then(([o, p]) => { setOverview(o); setProperties(p) }).catch((e) => setErr(hospError(e))) }, [])
@@ -116,6 +120,7 @@ export default function QuickActions() {
       <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '4px 12px', flexWrap: 'wrap', marginBottom: 16 }}>
         <h1 style={{ margin: 0, fontSize: 24, color: ds.dark }}>Quick Sale</h1>
         <span style={{ color: ds.gray, fontSize: 14 }}>{niceDay(isoToday())} · {property.name}</span>
+        {canAddStock && <button type="button" style={{ ...btnP, minHeight: 44, marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6 }} onClick={() => { setSent(''); setAdding('item') }}><Plus size={16} aria-hidden="true" />{canManage ? 'Add new item' : 'Add stock'}</button>}
       </div>
       {err && <div style={{ ...errBox, marginBottom: 12 }} role="alert">{err}</div>}
       <div style={{ display: 'grid', gridTemplateColumns: phone ? 'repeat(2, minmax(0, 1fr))' : 'repeat(auto-fit, minmax(190px, 1fr))', gap: phone ? 10 : 14, marginBottom: 16 }}>
@@ -158,6 +163,10 @@ export default function QuickActions() {
       </div>
       {serving === 'new' && <NewServiceDialog property={property} canManage={canManage} onClose={() => setServing('')} onSetup={() => setServing('setup')} onDone={(t) => { setServing(''); setSent(t) }} />}
       {serving === 'setup' && <SetupServices property={property} properties={properties} onClose={() => setServing('')} onDone={() => setServing('new')} />}
+      {adding === 'item' && <AddItemDialog property={property} onClose={() => setAdding('')} onDone={(t) => { setAdding(''); setSent(t) }}
+        onUpload={() => setAdding('import')} onService={() => { setAdding(''); setServing('setup') }}
+        onChange={(out) => { setAdding(''); goHosp('hosp-rb', { tab: out.product_id && !out.price_kobo ? 'stock' : 'menu' }) }} />}
+      {adding === 'import' && <StockImport property={property} phone={phone} onClose={() => setAdding('')} onDone={(t) => setSent(t)} />}
       {asking && <AskDialog property={property} place={has('kitchen') ? 'kitchen' : 'bar'} canBoth={has('kitchen')} onClose={() => setAsking(false)} onDone={(t) => { setAsking(false); setErr(''); setSent(t) }} />}
     </div>)
 }
