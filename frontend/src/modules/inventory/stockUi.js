@@ -20,3 +20,7 @@ export const ADJUST_REASONS = [
 export const errBox = { background: '#FFF5F5', border: '1px solid #F5C2C2', color: '#9B2C2C', borderRadius: 10, padding: '10px 14px', marginBottom: 14, fontSize: 14 }
 export const th = { padding: '10px 14px', fontWeight: 600, fontSize: 12.5, whiteSpace: 'nowrap' }
 export const td = { padding: '11px 14px', fontSize: 14 }
+
+/** WIDE-UPLOAD-1: a cell that stays in view while a wide table is scrolled sideways. */
+export const frozen = (left, bg) => ({ position: typeof window !== 'undefined' && window.innerWidth < 900 ? 'static' : 'sticky',   // on a narrow screen the pinned cells would cover the rest
+  left, zIndex: 2, background: bg, boxShadow: `8px 0 0 ${bg}, -${left === 12 ? 12 : 8}px 0 0 ${bg}`, alignSelf: 'stretch', display: 'flex', alignItems: 'center', minWidth: 0 })

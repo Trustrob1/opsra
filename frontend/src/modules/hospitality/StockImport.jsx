@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Download, Upload } from 'lucide-react'
 import { ds } from '../../utils/ds'
-import { inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
+import { inp, btnP, btnG, disabled, errBox, frozen } from '../inventory/stockUi'
 import { Dialog } from './BookingScreenParts'
 import { Pager } from './listUi'
 import StarterList from './StarterList'      // STOCK-IMPORT-3
@@ -85,15 +85,15 @@ function Start({ property, busy, onFile, setFail, onStarter }) {
     </div>)
 }
 
-function Cells({ row, check, onEdit }) {
+function Cells({ row, check, onEdit, bg }) {
   const e = (f) => (ev) => onEdit(row.n, f, ev.target.value)
   const bad = check?.status === 'fix'
   return (
     <>
-      <select aria-label={`Type, row ${row.n}`} style={cellInp} value={typeValue(row.type)} onChange={e('type')}>
+      <span style={frozen(84, bg)}><select aria-label={`Type, row ${row.n}`} style={cellInp} value={typeValue(row.type)} onChange={e('type')}>
         {!TYPES.some(([v]) => v === typeValue(row.type)) && <option value={typeValue(row.type)}>{typeValue(row.type) || 'Choose…'}</option>}
-        {TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-      <input aria-label={`Name, row ${row.n}`} style={{ ...cellInp, borderColor: bad && !row.name ? '#E05252' : ds.border }} maxLength={80} value={row.name} onChange={e('name')} />
+        {TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></span>
+      <span style={frozen(222, bg)}><input aria-label={`Name, row ${row.n}`} style={{ ...cellInp, borderColor: bad && !row.name ? '#E05252' : ds.border }} maxLength={80} value={row.name} onChange={e('name')} /></span>
       <select aria-label={`Counted in, row ${row.n}`} style={cellInp} value={row.unit || ''} onChange={e('unit')}>
         {!COUNTED.some(([v]) => v.toLowerCase() === String(row.unit || '').toLowerCase()) && <option value={row.unit}>{row.unit}</option>}
         {COUNTED.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
@@ -111,10 +111,10 @@ function Cells({ row, check, onEdit }) {
 
 const GRID = '64px 130px minmax(150px,1.2fr) 80px 90px 90px 84px minmax(100px,0.8fr) 90px 112px minmax(220px,1.6fr)'
 
-function Review({ rows, checks, counts, only, setOnly, page, setPage, onEdit, update, setUpdate, busy, onImport, onBack, onProblems }) {
+function Review({ rows, checks, counts, only, setOnly, page, setPage, onEdit, update, setUpdate, busy, onImport, onBack, onProblems, fill }) {
   const v = shownRows(rows, checks, only, page)
   return (
-    <div style={{ display: 'grid', gap: 12 }}>
+    <div style={fill ? { display: 'flex', flexDirection: 'column', gap: 12, flex: 1, minHeight: 0 } : { display: 'grid', gap: 12 }}>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         <Chip text={`${counts.rows} rows read`} /><Chip text={`${counts.ok} ready`} k="ok" />
         {counts.check > 0 && <Chip text={`${counts.check} to check`} k="check" />}{counts.fix > 0 && <Chip text={`${counts.fix} need a fix`} k="fix" />}
@@ -122,20 +122,21 @@ function Review({ rows, checks, counts, only, setOnly, page, setPage, onEdit, up
         <button type="button" style={{ ...btnG, minHeight: 36 }} aria-pressed={only} onClick={() => { setOnly(!only); setPage(1) }}>{only ? 'Show all rows' : 'Show only problems'}</button>
         {counts.fix + counts.check > 0 && <button type="button" style={{ ...btnG, minHeight: 36 }} onClick={onProblems}>Download problem list</button>}
       </div>
-      <div style={{ border: `1px solid ${ds.border}`, borderRadius: 12, overflowX: 'auto' }}>
-        <div style={{ minWidth: 1540 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: GRID, gap: 8, padding: '8px 12px', background: '#F3F5F9', fontSize: 11.5, fontWeight: 800, color: ds.gray, letterSpacing: '.05em' }}>
-            <span>{' '}</span><span>TYPE</span><span>NAME</span><span>COUNTED IN</span><span>OPENING QTY</span><span>COST EACH</span><span>LOW AT</span><span>CATEGORY</span><span>SELL PRICE</span><span>SELL AT</span><span>INGREDIENTS (DISHES)</span></div>
+      <div style={{ border: `1px solid ${ds.border}`, borderRadius: 12, overflow: 'auto', ...(fill ? { flex: 1, minHeight: 160 } : null) }}>
+        <div style={{ minWidth: 1320 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: GRID, gap: 8, padding: '8px 12px', background: '#F3F5F9', fontSize: 11.5, fontWeight: 800, color: ds.gray, letterSpacing: '.05em', position: 'sticky', top: 0, zIndex: 3 }}>
+            <span style={frozen(12, '#F3F5F9')}>{' '}</span><span style={frozen(84, '#F3F5F9')}>TYPE</span><span style={frozen(222, '#F3F5F9')}>NAME</span><span>COUNTED IN</span><span>OPENING QTY</span><span>COST EACH</span><span>LOW AT</span><span>CATEGORY</span><span>SELL PRICE</span><span>SELL AT</span><span>INGREDIENTS (DISHES)</span></div>
           {v.part.length === 0 && <div style={{ padding: 16, color: ds.gray }}>No problems. Every row is ready.</div>}
           {v.part.map(({ row, check }) => {
             const k = check?.status || 'ok'
+            const bg = k === 'fix' ? '#FFF7F6' : k === 'check' ? '#FFFBEF' : '#fff'
             return (
-              <div key={row.n} style={{ borderTop: `1px solid ${ds.border}`, background: k === 'fix' ? '#FFF7F6' : k === 'check' ? '#FFFBEF' : '#fff', padding: '8px 12px' }}>
+              <div key={row.n} style={{ borderTop: `1px solid ${ds.border}`, background: bg, padding: '8px 12px' }}>
                 <div style={{ display: 'grid', gridTemplateColumns: GRID, gap: 8, alignItems: 'center' }}>
-                  <span title={`Row ${row.n} in your file`}><Chip text={STATUS_WORD[k]} k={k} /></span>
-                  <Cells row={row} check={check} onEdit={onEdit} />
+                  <span title={`Row ${row.n} in your file`} style={frozen(12, bg)}><Chip text={STATUS_WORD[k]} k={k} /></span>
+                  <Cells row={row} check={check} onEdit={onEdit} bg={bg} />
                 </div>
-                <div style={{ margin: '4px 0 0 72px', fontSize: 12.5, color: '#475569' }}>
+                <div style={{ margin: '4px 0 0 72px', fontSize: 12.5, color: '#475569', position: 'sticky', left: 84, width: 'max-content', maxWidth: 640 }}>
                   <b style={{ color: ds.dark }}>{check?.what || ''}</b>
                   {(check?.messages || []).map((m, i) => <div key={i} style={{ color: m.level === 'fix' ? '#B42318' : '#8A5A00' }}>{m.text}</div>)}
                 </div>
@@ -143,18 +144,22 @@ function Review({ rows, checks, counts, only, setOnly, page, setPage, onEdit, up
           })}
         </div>
       </div>
-      <Pager page={v.page} size={PAGE} total={v.total} noun={v.total === 1 ? 'row' : 'rows'} onPage={setPage} numbers />
       <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', fontSize: 14, color: ds.dark, lineHeight: 1.4 }}>
         <input type="checkbox" checked={update} onChange={(e) => setUpdate(e.target.checked)} style={{ marginTop: 3 }} />
         <span><b>Items that already exist: also take the low-stock level and category from this file.</b><br />
           <span style={{ color: ds.gray, fontSize: 12.5 }}>Off by default. Either way, a quantity on a row adds to the stock you already have, and nothing else about the item changes.</span></span>
       </label>
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        <button type="button" style={disabled({ ...btnP, ...tap }, busy || counts.importable === 0)} disabled={busy || counts.importable === 0} onClick={onImport}>
-          {counts.importable === 0 ? 'Nothing to import yet' : `Import ${counts.importable} ${counts.importable === 1 ? 'item' : 'items'}`}</button>
-        <button type="button" style={{ ...btnG, ...tap }} onClick={onBack}>Back</button>
+      <div style={fill ? { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 16px' } : { display: 'grid', gap: 12 }}>
+        <div style={fill ? { order: 3, flex: '0 1 420px' } : undefined}>
+          <Pager page={v.page} size={PAGE} total={v.total} noun={v.total === 1 ? 'row' : 'rows'} onPage={setPage} numbers />
+        </div>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button type="button" style={disabled({ ...btnP, ...tap }, busy || counts.importable === 0)} disabled={busy || counts.importable === 0} onClick={onImport}>
+            {counts.importable === 0 ? 'Nothing to import yet' : `Import ${counts.importable} ${counts.importable === 1 ? 'item' : 'items'}`}</button>
+          <button type="button" style={{ ...btnG, ...tap }} onClick={onBack}>Back</button>
+        </div>
+        <div style={{ color: ds.gray, fontSize: 12.5, ...(fill ? { flex: '1 1 240px' } : null) }}>Rows marked Fix are left out. Opening stock is saved as a “Starting stock” entry in each place, dated today, so counts and reports stay clean.</div>
       </div>
-      <div style={{ color: ds.gray, fontSize: 12.5 }}>Rows marked Fix are left out. Opening stock is saved as a “Starting stock” entry in each place, dated today, so counts and reports stay clean.</div>
     </div>)
 }
 
@@ -232,13 +237,13 @@ export default function StockImport({ property, phone, onClose, onDone }) {
   const problems = () => save(new Blob([problemCsv(rows, checks)], { type: 'text/csv;charset=utf-8' }), 'stock-problems.csv')
 
   return (
-    <Dialog title="Add many items from a spreadsheet" subtitle={stage === 'review' ? fileName : undefined} onClose={() => (stage === 'saving' ? null : onClose(stage === 'done'))} phone={phone} width={1080}>
+    <Dialog title="Add many items from a spreadsheet" subtitle={stage === 'review' ? fileName : undefined} onClose={() => (stage === 'saving' ? null : onClose(stage === 'done'))} phone={phone} width={1080} full={stage === 'review'}>
       {fail && <div style={errBox} role="alert">{fail}</div>}
       {stage === 'start' && <Start property={property} busy={busy} onFile={onFile} setFail={setFail} onStarter={() => setStage('starter')} />}
       {stage === 'starter' && <StarterList onUse={useStarter} onBack={() => setStage('start')} />}
       {stage === 'review' && note && <div style={{ background: ds.mint, border: `1px solid ${ds.teal}`, borderRadius: 10, padding: '8px 12px', color: ds.dark, fontSize: 13.5, marginBottom: 10 }}>{note}</div>}
       {stage === 'review' && <Review rows={rows} checks={checks} counts={counts} only={only} setOnly={setOnly} page={page} setPage={setPage} onEdit={onEdit}
-        update={update} setUpdate={flip} busy={busy} onImport={run} onBack={() => { live.current += 1; setStage('start'); setRows([]); setChecks([]); setDirty(0); setNote('') }} onProblems={problems} />}
+        update={update} setUpdate={flip} busy={busy} fill={!phone} onImport={run} onBack={() => { live.current += 1; setStage('start'); setRows([]); setChecks([]); setDirty(0); setNote('') }} onProblems={problems} />}
       {stage === 'saving' && (
         <div role="status" style={{ padding: '24px 0', textAlign: 'center' }}>
           <div style={{ fontWeight: 800, color: ds.dark }}>Saving your items…</div>

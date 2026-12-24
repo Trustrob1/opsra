@@ -17,13 +17,13 @@ const TINT = { info: ['#E7EEFD', '#1F4FB0'], money: ['#E8F6EE', '#136B3A'], warn
 const h2 = { margin: '0 0 10px', fontSize: 15, color: ds.dark }
 
 /** A form in the middle of the screen (from the bottom on a phone). It closes only on its own buttons or Escape, so typing is not lost. */
-export function Dialog({ title, subtitle, onClose, phone, children, width = 520 }) {
+export function Dialog({ title, subtitle, onClose, phone, children, width = 520, full = false }) {
   const ref = useRef(null)
   useEffect(() => { const before = document.activeElement; ref.current?.focus(); return () => before?.focus?.() }, [])
   return (
     <div style={{ position: 'fixed', inset: 0, zIndex: ds.z.modal + 1, background: 'rgba(15,27,45,.45)', display: 'flex', alignItems: phone ? 'flex-end' : 'center', justifyContent: 'center', padding: phone ? 0 : 20 }}>
       <div ref={ref} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}
-        style={{ background: '#fff', width: '100%', maxWidth: phone ? 'none' : width, maxHeight: phone ? '92dvh' : '90vh', overflowY: 'auto', boxSizing: 'border-box', borderRadius: phone ? '18px 18px 0 0' : 14, padding: phone ? '14px 14px 18px' : 20, boxShadow: '0 14px 34px rgba(11,27,43,.18)', outline: 'none' }}>
+        style={{ background: '#fff', width: '100%', maxWidth: phone || full ? 'none' : width, maxHeight: phone ? '92dvh' : full ? '100%' : '90vh', overflowY: 'auto', ...(full && !phone ? { height: '100%', display: 'flex', flexDirection: 'column' } : null), boxSizing: 'border-box', borderRadius: phone ? '18px 18px 0 0' : 14, padding: phone ? '14px 14px 18px' : 20, boxShadow: '0 14px 34px rgba(11,27,43,.18)', outline: 'none' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, marginBottom: 14 }}>
           <div><h2 style={{ margin: 0, fontSize: 19, color: ds.dark }}>{title}</h2>{subtitle && <div style={{ fontSize: 13.5, color: ds.gray, marginTop: 2 }}>{subtitle}</div>}</div>
           <button type="button" style={{ ...btnG, minWidth: 44, minHeight: 44, padding: 0 }} aria-label="Close" onClick={onClose}><X size={18} /></button>

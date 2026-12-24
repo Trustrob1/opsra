@@ -7,14 +7,15 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Download, Upload, PackagePlus } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import StockModal from './StockModal'
-import { inp, btnP, btnG, disabled, errBox } from './stockUi'
+import { inp, btnP, btnG, disabled, errBox, frozen } from './stockUi'
+import { useIsMobile } from '../../hooks/useIsMobile'
 import { getImportTemplate, readImportFile, checkImportRows, commitImportRows, stockError } from '../../services/inventory.service'
 import { STATUS_WORD, PAGE, editRow, shownRows, saveable, chunkByProduct, doneText, problemCsv, tidyNumber, tidyWhole } from './inventoryImportLogic'
 
 const tap = { minHeight: 44 }
 const TONE = { ok: ['#E3F5EA', '#1B6B3A'], check: ['#FFF4D6', '#8A5A00'], fix: ['#FFF1F0', '#B42318'] }
 const cellInp = { ...inp, minHeight: 34, padding: '4px 8px', fontSize: 13.5 }
-const GRID = '64px minmax(160px,1.4fr) 110px 100px 110px 110px 90px 100px 90px 70px 120px 80px'
+const GRID = '64px minmax(170px,1.6fr) minmax(80px,.7fr) minmax(90px,.8fr) minmax(120px,1.2fr) minmax(100px,1fr) minmax(80px,.7fr) minmax(90px,.9fr) minmax(90px,.7fr) minmax(90px,.7fr) minmax(130px,1.2fr) minmax(100px,.8fr)'
 
 const save = (blob, name) => {
   const url = URL.createObjectURL(blob)
@@ -63,10 +64,10 @@ function Start({ busy, onFile, setFail }) {
 const FIELDS = [['name', 'Product name', 'text'], ['size', 'Size', 'text'], ['price', 'Selling price', 'money'], ['category', 'Category', 'text'], ['sub', 'Subcategory', 'text'],
   ['sku', 'SKU', 'text'], ['barcode', 'Barcode', 'text'], ['cost', 'Cost price', 'money'], ['low', 'Low-stock level', 'whole'], ['location', 'Location', 'place'], ['qty', 'Opening quantity', 'whole']]
 
-function Review({ rows, checks, counts, places, only, setOnly, page, setPage, onEdit, busy, onImport, onBack, onProblems, stockOn }) {
+function Review({ rows, checks, counts, places, only, setOnly, page, setPage, onEdit, busy, onImport, onBack, onProblems, stockOn, fill }) {
   const v = shownRows(rows, checks, only, page)
   return (
-    <div style={{ display: 'grid', gap: 12 }}>
+    <div style={fill ? { display: 'flex', flexDirection: 'column', gap: 12, flex: 1, minHeight: 0 } : { display: 'grid', gap: 12 }}>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         <Chip text={`${counts.total} rows read`} /><Chip text={`${counts.ok} ready`} k="ok" />
         {counts.check > 0 && <Chip text={`${counts.check} to check`} k="check" />}{counts.fix > 0 && <Chip text={`${counts.fix} need a fix`} k="fix" />}
@@ -75,18 +76,19 @@ function Review({ rows, checks, counts, places, only, setOnly, page, setPage, on
         <button type="button" style={{ ...btnG, minHeight: 36 }} aria-pressed={only} onClick={() => { setOnly(!only); setPage(1) }}>{only ? 'Show all rows' : 'Show only problems'}</button>
         {counts.fix + counts.check > 0 && <button type="button" style={{ ...btnG, minHeight: 36 }} onClick={onProblems}>Download problem list</button>}
       </div>
-      <div style={{ border: `1px solid ${ds.border}`, borderRadius: 12, overflowX: 'auto' }}>
-        <div style={{ minWidth: 1380 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: GRID, gap: 8, padding: '8px 12px', background: '#F3F5F9', fontSize: 11.5, fontWeight: 800, color: ds.gray, letterSpacing: '.05em' }}>
-            <span>{' '}</span>{FIELDS.map(([k, l]) => <span key={k}>{l.toUpperCase()}</span>)}
+      <div style={{ border: `1px solid ${ds.border}`, borderRadius: 12, overflow: 'auto', ...(fill ? { flex: 1, minHeight: 160 } : null) }}>
+        <div style={{ minWidth: 1320 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: GRID, gap: 8, padding: '8px 12px', background: '#F3F5F9', fontSize: 11.5, fontWeight: 800, color: ds.gray, letterSpacing: '.05em', position: 'sticky', top: 0, zIndex: 3 }}>
+            <span style={frozen(12, '#F3F5F9')}>{' '}</span>{FIELDS.map(([k, l]) => <span key={k} style={k === 'name' ? frozen(84, '#F3F5F9') : undefined}>{l.toUpperCase()}</span>)}
           </div>
           {v.part.length === 0 && <div style={{ padding: 16, color: ds.gray }}>No problems. Every row is ready.</div>}
           {v.part.map(({ row, check }) => {
             const k = check?.status || 'ok'
+            const bg = k === 'fix' ? '#FFF7F6' : k === 'check' ? '#FFFBEF' : '#fff'
             return (
-              <div key={row.n} style={{ borderTop: `1px solid ${ds.border}`, background: k === 'fix' ? '#FFF7F6' : k === 'check' ? '#FFFBEF' : '#fff', padding: '8px 12px' }}>
+              <div key={row.n} style={{ borderTop: `1px solid ${ds.border}`, background: bg, padding: '8px 12px' }}>
                 <div style={{ display: 'grid', gridTemplateColumns: GRID, gap: 8, alignItems: 'center' }}>
-                  <span title={`Row ${row.n} in your file`}><Chip text={STATUS_WORD[k]} k={k} /></span>
+                  <span title={`Row ${row.n} in your file`} style={frozen(12, bg)}><Chip text={STATUS_WORD[k]} k={k} /></span>
                   {FIELDS.map(([f, label, kind]) => (kind === 'place'
                     ? (
                       <select key={f} aria-label={`${label}, row ${row.n}`} style={cellInp} value={row[f] || ''} onChange={(e) => onEdit(row.n, f, e.target.value)}>
@@ -94,11 +96,13 @@ function Review({ rows, checks, counts, places, only, setOnly, page, setPage, on
                         {row[f] && !places.some((p) => p.name.toLowerCase() === String(row[f]).toLowerCase()) && <option value={row[f]}>{row[f]}</option>}
                         {places.map((p) => <option key={p.name} value={p.name}>{p.name}</option>)}
                       </select>)
+                    : f === 'name' ? (
+                      <span key={f} style={frozen(84, bg)}><input aria-label={`${label}, row ${row.n}`} style={cellInp} maxLength={200} value={row[f] || ''} onChange={(e) => onEdit(row.n, f, e.target.value)} /></span>)
                     : (
-                      <input key={f} aria-label={`${label}, row ${row.n}`} style={cellInp} inputMode={kind === 'text' ? 'text' : 'decimal'} maxLength={f === 'name' ? 200 : 100} value={row[f] || ''}
+                      <input key={f} aria-label={`${label}, row ${row.n}`} style={cellInp} inputMode={kind === 'text' ? 'text' : 'decimal'} maxLength={100} value={row[f] || ''}
                         onChange={(e) => onEdit(row.n, f, kind === 'money' ? tidyNumber(e.target.value) : kind === 'whole' ? tidyWhole(e.target.value) : e.target.value)} />)))}
                 </div>
-                <div style={{ margin: '4px 0 0 72px', fontSize: 12.5, color: '#475569' }}>
+                <div style={{ margin: '4px 0 0 72px', fontSize: 12.5, color: '#475569', position: 'sticky', left: 84, width: 'max-content', maxWidth: 640 }}>
                   <b style={{ color: ds.dark }}>{check?.what || ''}</b>
                   {(check?.messages || []).map((m, i) => <div key={i} style={{ color: m.level === 'fix' ? '#B42318' : '#8A5A00' }}>{m.text}</div>)}
                 </div>
@@ -106,23 +110,26 @@ function Review({ rows, checks, counts, places, only, setOnly, page, setPage, on
           })}
         </div>
       </div>
-      {v.last > 1 && (
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'center', color: ds.gray, fontSize: 13 }}>
-          <button type="button" style={{ ...btnG, minHeight: 36 }} disabled={v.page <= 1} onClick={() => setPage(v.page - 1)}>Previous</button>
-          <span>Page {v.page} of {v.last} ({v.total} rows, {PAGE} a page)</span>
-          <button type="button" style={{ ...btnG, minHeight: 36 }} disabled={v.page >= v.last} onClick={() => setPage(v.page + 1)}>Next</button>
-        </div>)}
       {!stockOn && <div style={{ ...errBox, marginBottom: 0 }}>Stock is switched off. Products can still be added, but rows with an opening quantity need stock turned on in Inventory &gt; Settings first.</div>}
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        <button type="button" style={disabled({ ...btnP, ...tap }, busy || counts.importable === 0)} disabled={busy || counts.importable === 0} onClick={onImport}>
-          {counts.importable === 0 ? 'Nothing to import yet' : `Import ${counts.importable} ${counts.importable === 1 ? 'row' : 'rows'}`}</button>
-        <button type="button" style={{ ...btnG, ...tap }} onClick={onBack}>Back</button>
+      <div style={fill ? { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px 16px' } : { display: 'grid', gap: 12 }}>
+        {v.last > 1 && (
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'center', color: ds.gray, fontSize: 13, ...(fill ? { order: 3 } : null) }}>
+            <button type="button" style={{ ...btnG, minHeight: 36 }} disabled={v.page <= 1} onClick={() => setPage(v.page - 1)}>Previous</button>
+            <span>Page {v.page} of {v.last} ({v.total} rows, {PAGE} a page)</span>
+            <button type="button" style={{ ...btnG, minHeight: 36 }} disabled={v.page >= v.last} onClick={() => setPage(v.page + 1)}>Next</button>
+          </div>)}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button type="button" style={disabled({ ...btnP, ...tap }, busy || counts.importable === 0)} disabled={busy || counts.importable === 0} onClick={onImport}>
+            {counts.importable === 0 ? 'Nothing to import yet' : `Import ${counts.importable} ${counts.importable === 1 ? 'row' : 'rows'}`}</button>
+          <button type="button" style={{ ...btnG, ...tap }} onClick={onBack}>Back</button>
+        </div>
+        <div style={{ color: ds.gray, fontSize: 12.5, ...(fill ? { flex: '1 1 240px' } : null) }}>Rows marked Fix are left out. Opening stock is received into the place on each row and shows in History as “Opening stock from a spreadsheet upload”.</div>
       </div>
-      <div style={{ color: ds.gray, fontSize: 12.5 }}>Rows marked Fix are left out. Opening stock is received into the place on each row and shows in History as “Opening stock from a spreadsheet upload”.</div>
     </div>)
 }
 
 export default function InventoryImport({ onClose, onDone }) {
+  const phone = useIsMobile()
   const [stage, setStage] = useState('start')             // start | review | saving | done
   const [rows, setRows] = useState([])
   const [checks, setChecks] = useState([])
@@ -188,12 +195,12 @@ export default function InventoryImport({ onClose, onDone }) {
   const problems = () => save(new Blob([problemCsv(rows, checks)], { type: 'text/csv;charset=utf-8' }), 'products-and-stock-problems.csv')
 
   return (
-    <StockModal title="Upload products and stock" icon={PackagePlus} width={1100} busy={stage === 'saving'} onClose={() => { if (stage === 'saving') return; if (stage === 'done') { onDone(`Spreadsheet imported. ${doneText(result.sum)}`) } else onClose() }}>
+    <StockModal title="Upload products and stock" icon={PackagePlus} width={1100} full={stage === 'review'} busy={stage === 'saving'} onClose={() => { if (stage === 'saving') return; if (stage === 'done') { onDone(`Spreadsheet imported. ${doneText(result.sum)}`) } else onClose() }}>
       {stage === 'review' && fileName && <div style={{ color: ds.gray, fontSize: 13, marginBottom: 8 }}>{fileName}</div>}
       {fail && <div style={errBox} role="alert">{fail}</div>}
       {stage === 'start' && <Start busy={busy} onFile={onFile} setFail={setFail} />}
       {stage === 'review' && <Review rows={rows} checks={checks} counts={counts} places={places} only={only} setOnly={setOnly} page={page} setPage={setPage} onEdit={onEdit}
-        busy={busy} stockOn={stockOn} onImport={run} onBack={() => { live.current += 1; setStage('start'); setRows([]); setChecks([]); setDirty(0) }} onProblems={problems} />}
+        busy={busy} stockOn={stockOn} fill={!phone} onImport={run} onBack={() => { live.current += 1; setStage('start'); setRows([]); setChecks([]); setDirty(0) }} onProblems={problems} />}
       {stage === 'saving' && (
         <div role="status" style={{ padding: '24px 0', textAlign: 'center' }}>
           <div style={{ fontWeight: 800, color: ds.dark }}>Saving your products and stock…</div>
