@@ -41,8 +41,9 @@ export default function AriaPanel({ open, onClose, briefing, onBadgeClear, hotel
   const [topic, setTopic] = useState(null)
   const [picker, setPicker] = useState(false)
   const [branch, setBranch] = useState(null)        // { id, name } or null for all
-  const [today, setToday] = useState(null)
-  const [todayError, setTodayError] = useState(false)
+  const [figures, setFigures] = useState({})        // today's figures kept per branch ('' = all), so switching does not blank the screen
+  const [branches, setBranches] = useState([])      // kept apart from the figures so the branch buttons never disappear
+  const [failed, setFailed] = useState(null)        // the branch key whose figures could not be loaded
   const [person, setPerson] = useState(null)        // the staff member being checked
   const [day, setDay] = useState('')                // '' = today
   const [messages, setMessages] = useState([])
@@ -54,7 +55,9 @@ export default function AriaPanel({ open, onClose, briefing, onBadgeClear, hotel
   const bottomRef = useRef(null)
 
   const topics = hotel ? HOTEL_TOPICS : GENERAL_TOPICS
-  const branches = today?.branches || []
+  const branchKey = branch?.id || ''
+  const today = figures[branchKey] || null
+  const todayError = failed === branchKey && !today
 
   useEffect(() => {
     if (!open || historyLoaded) return
@@ -64,9 +67,11 @@ export default function AriaPanel({ open, onClose, briefing, onBadgeClear, hotel
   // today's figures are read again each time the home screen is shown
   const loadToday = useCallback(() => {
     if (!hotel) return
-    setTodayError(false)
-    getAiToday(branch?.id).then(setToday).catch(() => setTodayError(true))
-  }, [hotel, branch?.id])
+    setFailed(null)
+    getAiToday(branchKey || undefined)
+      .then((d) => { setFigures((f) => ({ ...f, [branchKey]: d })); setBranches(d.branches || []) })
+      .catch(() => setFailed(branchKey))
+  }, [hotel, branchKey])
   useEffect(() => { if (open && ['home', 'topic', 'money'].includes(view)) loadToday() }, [open, view, loadToday])
 
   useEffect(() => { if (open && briefing) setShowBriefing(true) }, [open, briefing])
@@ -88,7 +93,7 @@ export default function AriaPanel({ open, onClose, briefing, onBadgeClear, hotel
     const q = String(raw || '').trim()
     if (!q || streaming) return
     // the chosen branch goes with the question, unless the question names a branch itself
-    const named = (today?.branches || []).some((b) => q.toLowerCase().includes(String(b.name).toLowerCase()))
+    const named = branches.some((b) => q.toLowerCase().includes(String(b.name).toLowerCase()))
     const text = hotel && branch && !named ? `${q} (${branch.name} only)` : q
     setView('chat'); setPicker(false); setInput(''); setError(null); setStreaming(true)
     setMessages((p) => [...p, { role: 'user', content: text }, { role: 'assistant', content: '', _streaming: true }])
@@ -114,7 +119,7 @@ export default function AriaPanel({ open, onClose, briefing, onBadgeClear, hotel
     } finally {
       setStreaming(false)
     }
-  }, [streaming, hotel, branch, today])
+  }, [streaming, hotel, branch, branches])
 
   const goHome = () => { setView('home'); setTopic(null); setPicker(false) }
   const openTopic = (t) => { setTopic(t); setView('topic'); setPicker(false) }
@@ -127,7 +132,7 @@ export default function AriaPanel({ open, onClose, briefing, onBadgeClear, hotel
   }
   const pickQuestion = (item) => (item.view === 'money' ? goMoney() : item.view === 'staff' ? goStaff() : ask(item.q))
 
-  const chooseBranch = (b) => { setBranch(b); setToday(null); setPerson(null); if (view === 'check') setView('staff') }
+  const chooseBranch = (b) => { setBranch(b); setPerson(null); if (view === 'check') setView('staff') }
   const chips = hotel && branches.length > 1 && (
     <div role="group" aria-label="Branch" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
       {[null, ...branches].map((b) => {

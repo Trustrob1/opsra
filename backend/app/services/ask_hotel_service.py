@@ -6,12 +6,15 @@ Money in the results is already in naira. A lookup that fails says so, so it is 
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Optional
+
+from anthropic._types import Omit
 
 from app.services import branch_access
 from app.services import folio_service as folio
@@ -593,12 +596,15 @@ async def answer(db, org: dict, client, model: str, max_tokens: int, system: str
     tools = tool_specs(sc.all)
     messages = list(messages)
     for turn in range(MAX_ROUNDS):
-        msg = await client.messages.create(model=model, max_tokens=max_tokens, system=system + instructions(sc.all), messages=messages, tools=tools,
-                                           **({"tool_choice": {"type": "none"}} if turn == MAX_ROUNDS - 1 else {}))
+        # The pinned SDK (0.26.1) only takes tools on its beta resource. Tools are generally available now, so the old beta header is left off.
+        msg = await client.beta.tools.messages.create(model=model, max_tokens=max_tokens, system=system + instructions(sc.all), messages=messages,
+                                                      tools=tools, extra_headers={"anthropic-beta": Omit()},
+                                                      **({"tool_choice": {"type": "none"}} if turn == MAX_ROUNDS - 1 else {}))
         log_usage(msg.usage.input_tokens, msg.usage.output_tokens)
         calls = [b for b in msg.content if b.type == "tool_use"]
         if not calls:
             return "".join(b.text for b in msg.content if b.type == "text").strip() or "I could not work out an answer. Please ask it another way."
-        messages.append({"role": "assistant", "content": msg.content})
-        messages.append({"role": "user", "content": [{"type": "tool_result", "tool_use_id": c.id, "content": run(db, org, c.name, c.input)} for c in calls]})
+        messages.append({"role": "assistant", "content": [b.model_dump() for b in msg.content]})
+        results = [{"type": "tool_result", "tool_use_id": c.id, "content": await asyncio.to_thread(run, db, org, c.name, c.input)} for c in calls]   # off the event loop
+        messages.append({"role": "user", "content": results})
     return "That question needs too many lookups. Please ask about one thing at a time."

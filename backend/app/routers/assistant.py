@@ -35,7 +35,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app.database import get_supabase
+from app.database import _active_clients, close_client_sessions, get_supabase
 from app.dependencies import get_current_org
 from app.services.assistant_service import (
     HAIKU_MODEL,
@@ -130,6 +130,13 @@ async def post_message(
 
     api_key = os.getenv("ANTHROPIC_API_KEY", "")
 
+    # OPSRA-AI-1b: the reply is written while the response streams, after the request middleware has closed this
+    # request's database clients. Take this one off its list, and close it when the reply is finished.
+    tracked = _active_clients.get()
+    keep = tracked is not None and db in tracked
+    if keep:
+        tracked.remove(db)
+
     async def sse_generator():
         full_text: list[str] = []
         try:
@@ -174,6 +181,8 @@ async def post_message(
                     store_message(db, org_id, user_id, "assistant", complete)
                 except Exception as exc:
                     logger.error("assistant: failed to store AI response — %s", exc)
+            if keep:
+                close_client_sessions(db)
 
         yield "data: [DONE]\n\n"
 

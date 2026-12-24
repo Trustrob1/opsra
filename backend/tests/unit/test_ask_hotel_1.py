@@ -98,7 +98,7 @@ def test_sales_stock_requests_faults_and_cancellations_are_reported(hotel):
 def test_the_model_calls_a_lookup_and_then_answers(hotel):
     db, *_ = hotel
     seen = []
-    use = NS(type="tool_use", id="t1", name="takings", input={})
+    use = NS(type="tool_use", id="t1", name="takings", input={}, model_dump=lambda: {"type": "tool_use", "id": "t1", "name": "takings", "input": {}})
 
     class Messages:
         async def create(self, **kw):
@@ -106,7 +106,7 @@ def test_the_model_calls_a_lookup_and_then_answers(hotel):
             content = [use] if len(seen) == 1 else [NS(type="text", text="You received ₦5,000.")]
             return NS(content=content, usage=NS(input_tokens=1, output_tokens=2))
     used = []
-    out = asyncio.run(ask.answer(db, OWNER, NS(messages=Messages()), "m", 100, "sys", [{"role": "user", "content": "takings?"}], lambda i, o: used.append((i, o))))
+    out = asyncio.run(ask.answer(db, OWNER, NS(beta=NS(tools=NS(messages=Messages()))), "m", 100, "sys", [{"role": "user", "content": "takings?"}], lambda i, o: used.append((i, o))))
     assert out == "You received ₦5,000." and len(used) == 2
     result = seen[1]["messages"][-1]["content"][0]
     assert result["tool_use_id"] == "t1" and "₦5,000" in result["content"]

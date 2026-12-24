@@ -51,13 +51,13 @@ def _kobo(v: Any) -> int:
     return int((Decimal(str(v or 0)) * 100).to_integral_value())
 
 
-def _payments(db, sc, day: date) -> list:
-    """Payments taken on that Lagos day that belong to the chosen branches, with what each was for."""
+def _payments(db, sc, start: date, end: date) -> list:
+    """Payments taken on those Lagos days that belong to the chosen branches, with what each was for."""
     units = ask._units(db, sc.org_id)
     stays = {str(r["id"]): r for r in ask._rows(db, "reservations", "id, property_id, unit_id", sc.org_id)}
     orders = {str(r["id"]): r for r in ask._rows(db, "pos_orders", "id, property_id, number", sc.org_id)}
     out = []
-    for r in ask._between(db, "receipts", "id, number, amount, method, description, paid_at, recorded_by, reservation_id, pos_order_id, voided_at", sc.org_id, "paid_at", day, day):
+    for r in ask._between(db, "receipts", "id, number, amount, method, description, paid_at, recorded_by, reservation_id, pos_order_id, voided_at", sc.org_id, "paid_at", start, end):
         if r.get("voided_at"):
             continue
         stay, order = stays.get(str(r.get("reservation_id"))), orders.get(str(r.get("pos_order_id")))
@@ -71,7 +71,7 @@ def _payments(db, sc, day: date) -> list:
         else:
             what = r.get("description") or "Payment"
         out.append({"id": str(r["id"]), "number": r.get("number"), "amount_kobo": _kobo(r.get("amount")), "method": r.get("method") or "other",
-                    "what": what, "time": (ask._local(r.get("paid_at")) or "")[11:], "by": str(r.get("recorded_by") or "")})
+                    "what": what, "day": (ask._local(r.get("paid_at")) or "")[:10], "time": (ask._local(r.get("paid_at")) or "")[11:], "by": str(r.get("recorded_by") or "")})
     return sorted(out, key=lambda x: x["time"])
 
 
@@ -89,8 +89,9 @@ def today_summary(db, org: dict, branch_id: Optional[str] = None) -> dict:
     day = recon.today()
 
     def money():
-        now = _totals(_payments(db, sc, day))
-        return {**now, "yesterday": _totals(_payments(db, sc, day - timedelta(days=1)))["total"]}
+        both = _payments(db, sc, day - timedelta(days=1), day)
+        now = _totals([x for x in both if x["day"] == day.isoformat()])
+        return {**now, "yesterday": sum(x["amount_kobo"] for x in both if x["day"] != day.isoformat())}
 
     def earned():
         by: dict = defaultdict(int)
@@ -126,8 +127,9 @@ def today_summary(db, org: dict, branch_id: Optional[str] = None) -> dict:
                     low.add(key)
         return {"low": len(low | done), "finished": len(done)}
 
-    return {"day": day.isoformat(), "time": datetime.now(timezone(timedelta(hours=1))).strftime("%H:%M"), "branches": branches,
-            "money": _safe(money), "sales": _safe(earned), "rooms": _safe(rooms), "unpaid": _safe(unpaid), "stock": _safe(stock)}
+    parts = {"money": money, "sales": earned, "rooms": rooms, "unpaid": unpaid, "stock": stock}
+    got = rs._side_by_side({k: (lambda f=f: _safe(f)) for k, f in parts.items()})      # read at the same time: they do not depend on each other
+    return {"day": day.isoformat(), "time": datetime.now(timezone(timedelta(hours=1))).strftime("%H:%M"), "branches": branches, **got}
 
 
 def _day(v: Any) -> date:
@@ -147,7 +149,7 @@ def staff_sales(db, org: dict, day_text: Optional[str] = None, branch_id: Option
     day = _day(day_text)
     names = ask._names(db, sc.org_id)
     by: dict = defaultdict(list)
-    for x in _payments(db, sc, day):
+    for x in _payments(db, sc, day, day):
         by[x["by"]].append(x)
     saved = rs._rows(db.table("staff_book_checks").select("*").eq("org_id", sc.org_id).eq("day", day.isoformat()).order("created_at").execute())
     last = {(str(c.get("staff_id") or ""), str(c.get("property_id") or "")): c for c in saved}
