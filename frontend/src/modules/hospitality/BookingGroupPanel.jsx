@@ -33,7 +33,7 @@ export default function BookingGroupPanel({ groupId, propertyId, canAct, onClose
   const [ok, setOk] = useState('')
   const [busy, setBusy] = useState(false)
   const [mode, setMode] = useState('')    // '' | pay | discount
-  const [f, setF] = useState({ amount: '', method: 'cash', account: '', reference: '', percent: '', reason: '' })
+  const [f, setF] = useState({ amount: '', method: '', account: '', reference: '', percent: '', reason: '' })
   const [accts, setAccts] = useState([])
   const [pr, setPr] = useState(null)                 // BOOKING-FLOW-2: payment details per room (when each guest pays their own)
   const [confirmRelease, setConfirmRelease] = useState(false)
@@ -57,7 +57,7 @@ export default function BookingGroupPanel({ groupId, propertyId, canAct, onClose
   const acctId = opts.length === 1 ? opts[0].id : f.account
   const amountKobo = toKobo(f.amount)
   const owed = g ? g.totals.balance_kobo : 0
-  const payWhy = amountKobo < 1 ? 'Enter the amount the guest is paying.' : amountKobo > owed ? 'That is more than the group owes.' : (opts.length && !acctId) ? 'Choose the bank account or POS terminal.' : ''
+  const payWhy = amountKobo < 1 ? 'Enter the amount the guest is paying.' : amountKobo > owed ? 'That is more than the group owes.' : !f.method ? 'Choose how they paid.' : (opts.length && !acctId) ? 'Choose the bank account or POS terminal.' : ''
   const pct = Number(f.percent)
   const roomTotal = g ? g.reservations.filter((r) => ['confirmed', 'held', 'checked_in'].includes(r.status)).reduce((s, r) => s + (r.folio?.room_kobo || 0), 0) : 0
   const discWhy = !(pct > 0 && pct <= 100) ? 'Enter a percentage between 1 and 100.' : f.reason.trim().length < 3 ? 'Say what the discount is for.' : ''
@@ -107,7 +107,7 @@ export default function BookingGroupPanel({ groupId, propertyId, canAct, onClose
 
   const go = async (fn, done) => {
     setBusy(true); setErr(''); setOk('')
-    try { await fn(); setMode(''); setF((x) => ({ ...x, amount: '', reference: '', percent: '', reason: '' })); setOk(done); load(); onChanged() } catch (e) { setErr(hospError(e)) } finally { setBusy(false) }
+    try { await fn(); setMode(''); setF((x) => ({ ...x, amount: '', method: '', account: '', reference: '', percent: '', reason: '' })); setOk(done); load(); onChanged() } catch (e) { setErr(hospError(e)) } finally { setBusy(false) }
   }
 
   return (
@@ -185,7 +185,7 @@ export default function BookingGroupPanel({ groupId, propertyId, canAct, onClose
             {mode === 'pay' && (
               <div style={{ ...card, display: 'grid', gap: 10 }}>
                 <div><label style={lab} htmlFor="gp-a">Amount (₦)</label><input id="gp-a" style={inp} inputMode="decimal" value={f.amount} onChange={(e) => set('amount', cleanAmt(e.target.value))} /></div>
-                <div><label style={lab} htmlFor="gp-m">How they paid</label><select id="gp-m" style={inp} value={f.method} onChange={(e) => { set('method', e.target.value); set('account', '') }}>{METHODS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
+                <div><label style={lab} htmlFor="gp-m">How they paid</label><select id="gp-m" style={inp} value={f.method} onChange={(e) => { set('method', e.target.value); set('account', '') }}><option value="">Choose…</option>{METHODS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
                 {opts.length > 1 && <div><label style={lab} htmlFor="gp-c">{kind === 'pos' ? 'Which POS terminal' : 'Which bank account'}</label>
                   <select id="gp-c" style={inp} value={f.account} onChange={(e) => set('account', e.target.value)}><option value="">Choose…</option>{opts.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</select></div>}
                 <div><label style={lab} htmlFor="gp-r">Reference (optional)</label><input id="gp-r" style={inp} maxLength={200} value={f.reference} onChange={(e) => set('reference', e.target.value)} /></div>

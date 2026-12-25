@@ -28,7 +28,7 @@ export default function ShortStayForm({ property, plans, settings, onBooked, pre
   const [av, setAv] = useState(null)
   const [unitId, setUnitId] = useState('')
   const [guest, setGuest] = useState(() => ({ guest_name: prefill?.guest?.guest_name || '', guest_phone: prefill?.guest?.guest_phone || '', id_type: prefill?.guest?.id_type || '', id_number: prefill?.guest?.id_number || '' }))
-  const [method, setMethod] = useState('cash')
+  const [method, setMethod] = useState(null)   // PAY-CHOICE-1: null = not chosen yet, '' = pay when leaving
   const [account, setAccount] = useState('')
   const [reference, setReference] = useState('')
   const [accts, setAccts] = useState([])
@@ -57,7 +57,7 @@ export default function ShortStayForm({ property, plans, settings, onBooked, pre
   const checkIn = !later && room?.state === 'ready'
   const end = av?.end_at ? new Date(av.end_at) : endsAt(n, later ? day : null, later ? time : null)
   const start = av?.start_at ? new Date(av.start_at) : (later && time ? new Date(`${day}T${time}:00`) : new Date())
-  const why = !timeReady ? 'Choose the start time.' : !room ? 'Choose a room.' : acctOpts.length && !acctId ? (acctKind === 'pos' ? 'Choose the POS terminal.' : 'Choose the bank account.')
+  const why = !timeReady ? 'Choose the start time.' : !room ? 'Choose a room.' : total > 0 && method === null ? 'Choose how the guest is paying.' : acctOpts.length && !acctId ? (acctKind === 'pos' ? 'Choose the POS terminal.' : 'Choose the bank account.')
     : checkIn && settings.ss_require_id && !(guest.id_type.trim() && guest.id_number.trim()) ? 'Enter the guest’s ID.' : ''
 
   const submit = async () => {
@@ -156,7 +156,7 @@ export default function ShortStayForm({ property, plans, settings, onBooked, pre
         {summaryRow('Time', timeReady ? `${clockText(start)} to ${clockText(end)}` : 'Not chosen')}
         {settings.ss_extra_hour_kobo > 0 && summaryRow('Extra hour', money(settings.ss_extra_hour_kobo))}
         <div style={{ borderTop: `1px solid ${ds.border}`, paddingTop: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}><span style={{ fontWeight: 700 }}>To pay</span><strong style={{ fontSize: 20, color: ds.dark }}>{total === null ? '—' : money(total)}</strong></div>
-        <div style={head}>Paid with</div>
+        <div style={head}>How is the guest paying?</div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{PAY.map(([k, label]) => <button key={label} type="button" aria-pressed={method === k} style={pill(method === k)} onClick={() => { setMethod(k); setAccount('') }}>{label}</button>)}</div>
         {acctOpts.length > 1 && <div><label style={lab} htmlFor="sf-a">{acctKind === 'pos' ? 'POS terminal' : 'Bank account'}</label>
           <select id="sf-a" style={inp} value={account} onChange={(e) => setAccount(e.target.value)}><option value="">Choose</option>{acctOpts.map((a) => <option key={a.id} value={a.id}>{a.label || a.name || a.bank_name}</option>)}</select></div>}

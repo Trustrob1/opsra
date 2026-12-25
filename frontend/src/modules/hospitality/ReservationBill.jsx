@@ -96,7 +96,7 @@ export default function ReservationBill({ reservation, version, request, phone, 
   const [field, setField] = useState('')
   const [busy, setBusy] = useState(false)
   const [mode, setMode] = useState('')   // '' | pay | advance | charge | refund | keep | void
-  const [form, setForm] = useState({ amount: '', method: 'cash', reference: '', description: '', kind: 'extra', reason: '' })
+  const [form, setForm] = useState({ amount: '', method: '', reference: '', description: '', kind: 'extra', reason: '' })
   const [target, setTarget] = useState(null)   // { type: 'entry'|'payment', id, label }
   const [msg, setMsg] = useState(null)
   const [copied, setCopied] = useState(false)
@@ -149,7 +149,7 @@ export default function ReservationBill({ reservation, version, request, phone, 
     } catch (e) { setErr(hospError(e)) } finally { setBusy(false) }
   }
 
-  const open_ = (m, amount = '') => { onOpenForm(); setMode(m); setErr(''); setField(''); setForm((x) => ({ ...x, amount, reason: '' })) }
+  const open_ = (m, amount = '') => { onOpenForm(); setMode(m); setErr(''); setField(''); setForm((x) => ({ ...x, amount, reason: '', method: '' })) }
   const openPay = () => open_('pay', f && f.balance_kobo > 0 ? String(toNaira(f.deposit_outstanding_kobo || f.balance_kobo)) : '')
   const openRefund = (kobo) => { const k = typeof kobo === 'number' ? kobo : f?.held_kobo; open_('refund', k > 0 ? String(toNaira(k)) : '') }
   // the booking panel can ask for a form: "Take payment" or "Return the money" on a stopped check-out
@@ -176,9 +176,9 @@ export default function ReservationBill({ reservation, version, request, phone, 
   const amountKobo = toKobo(form.amount)
 
   // BOOKING-FLOW-1b: say why a button is greyed out
-  const payWhy = amountKobo < 1 ? 'Enter the amount the guest is paying.' : (needAcct && !acctId) ? 'Choose the bank account or POS terminal.' : ''
+  const payWhy = amountKobo < 1 ? 'Enter the amount the guest is paying.' : !form.method ? 'Choose how they paid.' : (needAcct && !acctId) ? 'Choose the bank account or POS terminal.' : ''
   const chargeWhy = !form.description.trim() ? (form.kind === 'discount' ? 'Say what this discount is for.' : 'Say what this charge is for.') : amountKobo < 1 ? 'Enter the amount.' : ''
-  const refundWhy = amountKobo < 1 ? 'Enter the amount to give back.' : form.reason.trim().length < 3 ? 'Give a reason, at least 3 letters.' : (needAcct && !acctId) ? 'Choose the bank account or POS terminal.' : ''
+  const refundWhy = amountKobo < 1 ? 'Enter the amount to give back.' : !form.method ? 'Choose how it was paid back.' : form.reason.trim().length < 3 ? 'Give a reason, at least 3 letters.' : (needAcct && !acctId) ? 'Choose the bank account or POS terminal.' : ''
   const voidWhy = form.reason.trim().length < 3 ? 'Say why, at least 3 letters.' : ''
 
   const savePay = () => {
@@ -231,7 +231,7 @@ export default function ReservationBill({ reservation, version, request, phone, 
       {(mode === 'pay' || mode === 'advance') && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, alignItems: 'end' }}>
           <div><label style={lab} htmlFor="pay-a">Amount (₦)</label><input id="pay-a" style={{ ...inp, ...(field === 'amount' ? { borderColor: '#C53030' } : {}) }} inputMode="decimal" value={fmtAmt(form.amount)} onChange={(e) => { set('amount', cleanAmt(e.target.value)) }} /></div>
-          <div><label style={lab} htmlFor="pay-m">How they paid</label><select id="pay-m" style={inp} value={form.method} onChange={(e) => set('method', e.target.value)}>{METHODS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
+          <div><label style={lab} htmlFor="pay-m">How they paid</label><select id="pay-m" style={inp} value={form.method} onChange={(e) => set('method', e.target.value)}><option value="">Choose…</option>{METHODS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
           {acctPicker}
           <div><label style={lab} htmlFor="pay-r">Reference (optional)</label><input id="pay-r" style={inp} maxLength={200} value={form.reference} onChange={(e) => set('reference', e.target.value)} /></div>
           <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -262,11 +262,11 @@ export default function ReservationBill({ reservation, version, request, phone, 
       {mode === 'refund' && (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10, alignItems: 'end' }}>
           <div><label style={lab} htmlFor="rf-a">Amount (₦, up to {money(f.net_paid_kobo)})</label><input id="rf-a" style={{ ...inp, ...(field === 'amount' ? { borderColor: '#C53030' } : {}) }} inputMode="decimal" value={fmtAmt(form.amount)} onChange={(e) => set('amount', cleanAmt(e.target.value))} /></div>
-          <div><label style={lab} htmlFor="rf-m">Paid back by</label><select id="rf-m" style={inp} value={form.method} onChange={(e) => set('method', e.target.value)}>{METHODS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
+          <div><label style={lab} htmlFor="rf-m">Paid back by</label><select id="rf-m" style={inp} value={form.method} onChange={(e) => set('method', e.target.value)}><option value="">Choose…</option>{METHODS.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
           {acctPicker}
           <div><label style={lab} htmlFor="rf-r">Reason</label><input id="rf-r" style={{ ...inp, ...(field === 'reason' ? { borderColor: '#C53030' } : {}) }} maxLength={200} value={form.reason} onChange={(e) => set('reason', e.target.value)} /></div>
           <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" style={disabled(btnP, busy || amountKobo < 1 || form.reason.trim().length < 3 || (needAcct && !acctId))} disabled={busy || amountKobo < 1 || form.reason.trim().length < 3 || (needAcct && !acctId)} onClick={() => run(() => refundGuest(reservationId, { amount_kobo: amountKobo, method: form.method, reason: form.reason.trim(), payment_account_id: acctId || null }))}><Ic n="refund" />Record refund</button>
+            <button type="button" style={disabled(btnP, busy || !!refundWhy)} disabled={busy || !!refundWhy} onClick={() => run(() => refundGuest(reservationId, { amount_kobo: amountKobo, method: form.method, reason: form.reason.trim(), payment_account_id: acctId || null }))}><Ic n="refund" />Record refund</button>
             <button type="button" style={btnG} onClick={close}><Ic n="back" />Back</button>
           </div>
           {refundWhy && <p role="status" style={hintStyle}>{refundWhy}</p>}

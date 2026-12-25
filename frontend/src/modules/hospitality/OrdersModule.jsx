@@ -10,6 +10,7 @@ import Loading from '../../components/Loading'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { MapPin, Martini, CookingPot, Search, Plus, Send, Banknote, Gift, BedDouble, Printer, Check, ChevronDown, ChevronLeft, Ban, X, Trash2, Route, Percent } from 'lucide-react'
 import { pill } from './tabPill'
+import { takeLabel } from './payLogic'
 import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, btnG, btnDanger, disabled, errBox, naira } from '../inventory/stockUi'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -91,7 +92,7 @@ export function OrdersTab({ property, setErr, counts = {}, canManage, start, ope
   const pills = points.length > 1 || (points.length === 1 && !info?.restricted)
   const items = data?.items || []
   const detail = current && (
-    <OrderScreen key={opening.id === current ? `${current}-${opening.n}` : current} orderId={current} property={property} onMode={setAdding} onChanged={load} onDeleted={back} tick={data} startPay={opening.id === current && opening.pay} startComp={opening.id === current && opening.comp} startFail={opening.id === current ? opening.error : ''} {...(phone ? { onBack: back } : {})} />)
+    <OrderScreen key={opening.id === current ? `${current}-${opening.n}` : current} orderId={current} property={property} onMode={setAdding} onChanged={load} onDeleted={back} tick={data} startComp={opening.id === current && opening.comp} startFail={opening.id === current ? opening.error : ''} {...(phone ? { onBack: back } : {})} />)
   if (phone && current) return detail
   const list = (
     <ListFrame height={phone ? null : '100%'}>
@@ -157,7 +158,7 @@ const orderState = (order) => {
 }
 const sum = { display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 13, color: ds.gray }
 
-export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChanged, onDeleted, tick, startAdding, startCat = '', startPay, startFail = '', startComp, taker }) {
+export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChanged, onDeleted, tick, startAdding, startCat = '', startFail = '', startComp, taker }) {
   const phone = useIsMobile()
   const [order, setOrder] = useState(null)
   const [menu, setMenu] = useState([])
@@ -167,9 +168,11 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
   const [fail, setFail] = useState(startFail || '')
   const [adding, setAdding] = useState(!!startAdding)
   const [voiding, setVoiding] = useState(false)         // show the Void buttons on sent lines
-  const [panel, setPanel] = useState(startPay && !taker ? 'pay' : '')   // '' | pay | room | cancel | delete
+  const [panel, setPanel] = useState('')                // '' | room | cancel | delete
   const [reason, setReason] = useState('')
-  const [pay, setPay] = useState({ method: 'cash', account: '', reference: '' })
+  const [pay, setPay] = useState({ method: '', account: '', reference: '' })   // PAY-CHOICE-1: nothing pre-selected
+  const [box, setBox] = useState(null)                  // the bill's body, measured so payment can sit beside it
+  const [wide, setWide] = useState(false)
   const [accounts, setAccounts] = useState([])
   const [guests, setGuests] = useState(null)
   const [guest, setGuest] = useState('')
@@ -195,6 +198,12 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
     setBusy(true); setFail('')
     try { const r = await fn(); if (r?.lines) setOrder((o) => ({ ...o, ...r })); else await reload(); if (after) after(r); onChanged?.() } catch (e) { setFail(hospError(e)); reload() } finally { setBusy(false) }
   }
+  useEffect(() => {
+    if (!box || typeof ResizeObserver === 'undefined') return undefined
+    const watch = new ResizeObserver(([e]) => setWide(e.contentRect.width >= 560))
+    watch.observe(box)
+    return () => watch.disconnect()
+  }, [box])
   const cats = useMemo(() => [...new Set(menu.map(menuGroup))], [menu])
   if (!order) return fail ? <div style={errBox} role="alert">{fail}</div> : <div style={{ color: ds.gray }}><Loading icon="sales" text="Getting this order…" /></div>
   const open = order.status === 'open'
@@ -218,7 +227,10 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
   const closeFree = () => act(() => settleOrder(order.id, { mode: 'pay', method: 'cash' }))
   const saveNote = (lid, text) => act(() => setOrderLineNote(lid, text))
   const voidable = live.some((l) => ['sent', 'preparing', 'ready', 'served'].includes(l.status))
-  const togglePay = () => setPanel(panel === 'pay' ? '' : 'pay')
+  // PAY-CHOICE-1: an order that can be paid shows the payment choices all the time, with one button to take the money
+  const canPay = open && !taker && live.length > 0 && !allFree && !changeWaiting
+  const payPane = canPay && !isAdding
+  const beside = payPane && wide
   // nothing was ever put on it (anything sent stays on as a line, even voided), so it can simply be removed
   const empty = order.lines.length === 0 && (open || order.status === 'void')
   const remove = async () => {
@@ -241,7 +253,7 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
   const lineRows = live.length === 0
     ? <p style={{ color: ds.gray, margin: 0, padding: '14px 0' }}>{open ? (isAdding ? 'Tap a dish to add it.' : 'Nothing on this order yet.') : 'No items.'}</p>
     : live.map((l) => {
-      const narrow = phone || inPanel || isAdding
+      const narrow = phone || inPanel || isAdding || payPane
       return (
         <div key={l.id} style={{ padding: '10px 0', borderBottom: `1px solid ${HAIR}` }}>
           <div style={{ display: 'grid', gridTemplateColumns: narrow ? '34px minmax(0,1fr) auto' : '34px minmax(0,1fr) 90px 100px 100px', gap: 10, alignItems: 'center', fontSize: 14, color: ds.dark }}>
@@ -307,20 +319,7 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
     </>)
 
   const section = { marginTop: 14, borderTop: `1px solid ${ds.border}`, paddingTop: 12, display: 'grid', gap: 8 }
-  const forms = (
-    <>
-      {open && panel === 'pay' && (
-        <div style={section}>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            {METHODS.map(([v, l]) => <button key={v} type="button" aria-pressed={pay.method === v} style={{ ...pill(pay.method === v) }} onClick={() => setPay({ method: v, account: '', reference: pay.reference })}>{l}</button>)}
-          </div>
-          {options.length > 0 && <div><label style={lab} htmlFor="pay-acct">{wantKind === 'bank' ? 'Which bank account' : 'Which POS terminal'}</label>
-            <select id="pay-acct" style={{ ...inp, ...tap }} value={pay.account} onChange={(e) => setPay({ ...pay, account: e.target.value })}><option value="">Choose…</option>{options.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</select></div>}
-          <div><label style={lab} htmlFor="pay-ref">Reference (optional)</label><input id="pay-ref" style={{ ...inp, ...tap }} maxLength={200} value={pay.reference} onChange={(e) => setPay({ ...pay, reference: e.target.value })} /></div>
-          <div><button type="button" style={disabled({ ...btnP, ...tap }, busy || (options.length > 0 && !pay.account))} disabled={busy || (options.length > 0 && !pay.account)}
-            onClick={() => act(() => settleOrder(order.id, { mode: 'pay', method: pay.method, ...(pay.account ? { payment_account_id: pay.account } : {}), ...(pay.reference.trim() ? { reference: pay.reference.trim() } : {}) }), (r) => { setPanel(''); autoPrint(r?.receipt_id) })}>Take {money(order.total_kobo)}</button></div>
-        </div>)}
-      {open && panel === 'room' && (
+  const roomForm = open && panel === 'room' && (
         <div style={section}>
           {guests === null ? <div style={{ color: ds.gray }}><Loading list /></div> : guests.length === 0
             ? <div style={{ color: ds.gray }}>No guest is checked in right now, so nothing can be charged to a room.</div>
@@ -329,7 +328,29 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
                 <select id="room-guest" style={{ ...inp, ...tap }} value={guest} onChange={(e) => setGuest(e.target.value)}>{guests.map((g) => <option key={g.reservation_id} value={g.reservation_id}>Room {g.room} · {g.guest_name}</option>)}</select></div>
               <div><button type="button" style={disabled({ ...btnP, ...tap }, busy || !guest)} disabled={busy || !guest} onClick={() => act(() => settleOrder(order.id, { mode: 'room', reservation_id: guest }), () => setPanel(''))}>Charge {money(order.total_kobo)} to the room</button></div>
             </>}
-        </div>)}
+        </div>)
+  const needAccount = options.length > 0 && !pay.account
+  const payBlocked = busy || !pay.method || needAccount
+  const payForm = payPane && (panel === 'room'
+    ? <div>{roomForm}<button type="button" style={{ ...btnG, ...tap, marginTop: 10 }} onClick={() => setPanel('')}>Back to payment</button></div>
+    : (
+      <div role="group" aria-label="Payment" style={{ display: 'flex', flexDirection: 'column', gap: 12, flex: 1 }}>
+        <strong style={{ color: ds.dark, fontSize: 16 }}>How is the guest paying?</strong>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
+          {METHODS.map(([v, l]) => <button key={v} type="button" aria-pressed={pay.method === v} style={{ ...pill(pay.method === v), minHeight: 48, borderRadius: 12 }} onClick={() => setPay({ method: v, account: '', reference: pay.reference })}>{l}</button>)}
+        </div>
+        {options.length > 0 && <div><label style={lab} htmlFor="pay-acct">{wantKind === 'bank' ? 'Which bank account' : 'Which POS terminal'}</label>
+          <select id="pay-acct" style={{ ...inp, ...tap, width: '100%', boxSizing: 'border-box' }} value={pay.account} onChange={(e) => setPay({ ...pay, account: e.target.value })}><option value="">Choose…</option>{options.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</select></div>}
+        <div><label style={lab} htmlFor="pay-ref">Reference (optional)</label><input id="pay-ref" style={{ ...inp, ...tap, width: '100%', boxSizing: 'border-box' }} maxLength={200} value={pay.reference} onChange={(e) => setPay({ ...pay, reference: e.target.value })} /></div>
+        <button type="button" disabled={payBlocked}
+          style={{ ...btnP, ...tap, ...withIcon, justifyContent: 'center', minHeight: 56, padding: '6px 10px', fontSize: 16, fontWeight: 800, marginTop: 'auto', ...(!pay.method || needAccount ? { background: '#EEF0F4', color: '#5B6270', border: '1px dashed #B9C2D3', cursor: 'not-allowed' } : busy ? { opacity: 0.6 } : {}) }}
+          onClick={() => act(() => settleOrder(order.id, { mode: 'pay', method: pay.method, ...(pay.account ? { payment_account_id: pay.account } : {}), ...(pay.reference.trim() ? { reference: pay.reference.trim() } : {}) }), (r) => { setPanel(''); autoPrint(r?.receipt_id) })}>
+          <Banknote size={18} aria-hidden="true" />{takeLabel(money(order.total_kobo), pay.method, needAccount)}</button>
+      </div>))
+
+  const forms = (
+    <>
+      {!payPane && roomForm}
       {empty && panel === 'delete' && (
         <div style={section}>
           <div style={{ color: ds.dark, fontSize: 14 }}>Delete order #{order.number}? It has nothing on it.</div>
@@ -354,19 +375,20 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
       {next === 'send' && <button type="button" style={primary} disabled={busy} onClick={() => act(() => sendOrder(order.id))}><Send size={16} aria-hidden="true" />{sendLabel(live)}</button>}
       {next === 'deliver' && <button type="button" style={primary} disabled={busy} onClick={() => act(() => deliverOrder(order.id))}><Check size={16} aria-hidden="true" />Delivered to room {order.room_number}: charge the bill</button>}
       {next === 'serve' && <button type="button" style={primary} disabled={busy} onClick={serveAll}><Check size={16} aria-hidden="true" />Mark served</button>}
-      {next === 'pay' && !allFree && <button type="button" style={primary} disabled={busy} onClick={togglePay}><Banknote size={16} aria-hidden="true" />Take payment</button>}
       {next === 'pay' && allFree && <button type="button" style={primary} disabled={busy} onClick={closeFree}><Check size={16} aria-hidden="true" />Close order (complimentary)</button>}
-      {open && !isAdding && <button type="button" style={next === 'add' ? primary : outlineBtn} onClick={() => setAdding(true)}><Plus size={16} aria-hidden="true" />Add items</button>}
+      {open && !isAdding && !beside && <button type="button" style={next === 'add' ? primary : outlineBtn} onClick={() => setAdding(true)}><Plus size={16} aria-hidden="true" />Add items</button>}
       {!taker && (order.status === 'paid' || order.status === 'charged') && !changeWaiting && !correcting && <button type="button" style={outlineBtn} onClick={() => setCorrecting({ mode: 'correct' })}>Correct order</button>}
-      {!taker && open && !changeWaiting && live.length > 0 && next !== 'pay' && !allFree && <button type="button" style={outlineBtn} onClick={togglePay}><Banknote size={16} aria-hidden="true" />Take payment</button>}
+      {isAdding && canPay && <button type="button" style={outlineBtn} onClick={() => { setAdding(false); setCat(''); setQ('') }}><Banknote size={16} aria-hidden="true" />Done, take payment</button>}
       {order.status === 'paid' && order.receipt_id && <button type="button" style={outlineBtn} onClick={() => printReceipt(order.receipt_id, true).catch(() => printBill(order))}><Printer size={16} aria-hidden="true" />Print receipt</button>}
       {!open && live.length > 0 && !(order.status === 'paid' && order.receipt_id) && <button type="button" style={outlineBtn} onClick={() => printBill(order)}><Printer size={16} aria-hidden="true" />Print bill</button>}
       {!open && !taker && <button type="button" style={outlineBtn} aria-pressed={trail} onClick={() => setTrail((v) => !v)}><Route size={16} aria-hidden="true" />{trail ? 'Hide where it went' : 'Where it went'}</button>}
       {taker && open && live.length > 0 && order.unsent === 0 && !canDeliver && <span style={{ color: ds.gray, fontSize: 13 }}>A cashier takes the payment.</span>}
       <span style={{ flex: 1 }} />
       {empty && <button type="button" style={{ ...outlineBtn, color: '#B42318' }} onClick={() => setPanel(panel === 'delete' ? '' : 'delete')}><Trash2 size={16} aria-hidden="true" />Delete order</button>}
-      {open && <RowMenu label="More actions" up items={more} buttonStyle={outlineBtn} button={<>More <ChevronDown size={14} aria-hidden="true" /></>} />}
+      {open && !beside && <RowMenu label="More actions" up items={more} buttonStyle={outlineBtn} button={<>More <ChevronDown size={14} aria-hidden="true" /></>} />}
     </div>)
+
+  const barNeeded = !beside || ['send', 'deliver', 'serve'].includes(next) || empty
 
   const head = (
     <div style={{ minWidth: 0 }}>
@@ -376,8 +398,15 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
 
   const bill = (
     <ListFrame height={!phone && !inPanel && !isAdding ? '100%' : null} style={isAdding && !phone ? { position: 'sticky', top: 12, maxHeight: 'calc(100dvh - 24px)' } : { overflow: 'visible' }}>
-      {!isAdding && <div style={{ padding: '18px 20px 0' }}>{head}</div>}
-      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '10px 20px 18px' }}>
+      {!isAdding && (
+        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap', padding: beside ? '16px 20px 14px' : '18px 20px 0', ...(beside ? { borderBottom: `1px solid ${ds.border}` } : {}) }}>
+          <div style={{ flex: 1, minWidth: 0 }}>{head}</div>
+          {beside && <button type="button" style={outlineBtn} onClick={() => setAdding(true)}><Plus size={16} aria-hidden="true" />Add items</button>}
+          {beside && <RowMenu label="More actions" items={more} buttonStyle={outlineBtn} button={<>More <ChevronDown size={14} aria-hidden="true" /></>} />}
+        </div>)}
+      <div ref={setBox} style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: beside ? 'row' : 'column', ...(payPane && !beside ? { overflowY: 'auto' } : {}) }}>
+        <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0, flex: payPane && !beside ? 'none' : 1 }}>
+      <div style={{ flex: 1, minHeight: 0, overflowY: beside || !payPane ? 'auto' : 'visible', padding: '10px 20px 18px' }}>
         {fail && <div style={errBox} role="alert">{fail}</div>}
         <div style={{ borderTop: `1px solid ${ds.border}` }}>{lineRows}</div>
         {live.length > 0 && totals}
@@ -391,7 +420,10 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
         {freeing && <OrderComp order={order} waiting={comp.waiting} manager={comp.manager} phone={phone} onClose={() => setFreeing(false)}
           onDone={(r) => { setFreeing(false); if (r?.order) setOrder((o) => ({ ...o, ...r.order })); getOrderComp(order.id).then(setComp).catch(() => {}); onChanged?.() }} />}
       </div>
-      {actions}
+          {barNeeded && actions}
+        </div>
+        {payPane && <div style={{ display: 'flex', flexDirection: 'column', flex: 'none', boxSizing: 'border-box', padding: '16px 18px', background: '#F6F8FC', ...(beside ? { width: 'clamp(260px, 42%, 320px)', overflowY: 'auto', borderLeft: `1px solid ${ds.border}` } : { borderTop: `1px solid ${ds.border}` }) }}>{payForm}</div>}
+      </div>
     </ListFrame>)
 
   return (

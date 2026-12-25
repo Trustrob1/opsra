@@ -54,7 +54,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
   const [accts, setAccts] = useState([])
   const [disc, setDisc] = useState({ on: false, kind: 'percent', value: '', reason: '' })
   const [payMode, setPayModeState] = useState('booker')   // booker | rest | guests (several rooms only)
-  const [pay, setPay] = useState({ kind: 'later', other: '', method: 'cash', account: '', reference: '' })
+  const [pay, setPay] = useState({ kind: 'later', other: '', method: '', account: '', reference: '' })   // PAY-CHOICE-1: no method pre-selected
   const [payTouched, setPayTouched] = useState(false)
   const [hold, setHold] = useState({ kind: 'hours', hours: 24, at: '' })
   const [via, setVia] = useState('whatsapp')
@@ -171,8 +171,8 @@ export default function BookingForm({ property, prefill, onBooked }) {
     : holdDate.getTime() < Date.now() + 3600000 ? 'Hold the rooms for at least 1 hour' : holdDate.getTime() > Date.now() + 30 * 86400000 ? 'A hold can last up to 30 days' : ''
   const needContact = guestsPay ? rooms.findIndex((x, i) => i !== payNow && !contactOk(x.s)) : -1
   const payIssue = guestsPay
-    ? (holdIssue || (needContact >= 0 ? `Room ${rooms[needContact].u.number} needs a phone or email to send the details` : '') || (takingMoney && acctOpts.length && !acctId ? (acctKind === 'pos' ? 'Choose the POS terminal' : 'Choose the bank account') : ''))
-    : !takingMoney ? '' : payKobo <= 0 ? 'Enter the amount the guest is paying' : payKobo > effective && !extraKobo ? 'That is more than the guest owes' : acctOpts.length && !acctId ? (acctKind === 'pos' ? 'Choose the POS terminal' : 'Choose the bank account') : ''
+    ? (holdIssue || (needContact >= 0 ? `Room ${rooms[needContact].u.number} needs a phone or email to send the details` : '') || (takingMoney && !pay.method ? 'Choose how the guest is paying' : '') || (takingMoney && acctOpts.length && !acctId ? (acctKind === 'pos' ? 'Choose the POS terminal' : 'Choose the bank account') : ''))
+    : !takingMoney ? '' : payKobo <= 0 ? 'Enter the amount the guest is paying' : payKobo > effective && !extraKobo ? 'That is more than the guest owes' : !pay.method ? 'Choose how the guest is paying' : acctOpts.length && !acctId ? (acctKind === 'pos' ? 'Choose the POS terminal' : 'Choose the bank account') : ''
 
   useEffect(() => { if (!payTouched && depositDue > 0 && pay.kind === 'later') setPay((x) => ({ ...x, kind: 'deposit' })) }, [depositDue]) // eslint-disable-line react-hooks/exhaustive-deps
 

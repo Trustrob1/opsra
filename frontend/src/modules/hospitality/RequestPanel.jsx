@@ -22,7 +22,7 @@ const note = (bg, line, ink) => ({ background: bg, border: `1px solid ${line}`, 
 
 function PayForm({ bill, onPaid, setErr }) {
   const r = bill.request
-  const [how, setHow] = useState('cash')
+  const [how, setHow] = useState('')   // PAY-CHOICE-1: no method pre-selected
   const [got, setGot] = useState('')
   const [accts, setAccts] = useState([])
   const [account, setAccount] = useState('')
@@ -34,7 +34,7 @@ function PayForm({ bill, onPaid, setErr }) {
   const opts = kind ? accts.filter((a) => a.kind === kind) : []
   const acctId = opts.length === 1 ? opts[0].id : (opts.some((a) => a.id === account) ? account : '')
   const amount = got === '' ? bill.due_kobo : toKobo(got)
-  const bad = amount <= 0 || amount > bill.due_kobo ? `Enter an amount up to ${money(bill.due_kobo)}.` : opts.length && !acctId ? `Choose the ${kind === 'pos' ? 'POS terminal' : 'bank account'}.` : ''
+  const bad = amount <= 0 || amount > bill.due_kobo ? `Enter an amount up to ${money(bill.due_kobo)}.` : !how ? 'Choose how it is paid.' : opts.length && !acctId ? `Choose the ${kind === 'pos' ? 'POS terminal' : 'bank account'}.` : ''
   const pay = async () => {
     setBusy(true); setErr('')
     try {
@@ -54,7 +54,7 @@ function PayForm({ bill, onPaid, setErr }) {
         <select id="rp-acct" style={{ ...inp, ...tap }} value={acctId} onChange={(e) => setAccount(e.target.value)}><option value="">Choose</option>{opts.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</select></div>}
       <div><label style={lab} htmlFor="rp-got">Amount received (₦)</label>
         <input id="rp-got" inputMode="decimal" style={{ ...inp, ...tap }} value={got === '' ? String(bill.due_kobo / 100) : got} onChange={(e) => setGot(e.target.value.replace(/[^\d.]/g, ''))} /></div>
-      {bad && <div role="alert" style={{ color: '#9B2C2C', fontSize: 14 }}>{bad}</div>}
+      {bad && <div role={how ? 'alert' : 'status'} style={{ color: how ? '#9B2C2C' : ds.gray, fontSize: 14 }}>{bad}</div>}
       <div onChange={() => redraw((n) => n + 1)}><AutoPrintSwitch /></div>
       <button type="button" style={disabled({ ...btnP, ...tap, minHeight: 50, justifyContent: 'center' }, busy || !!bad)} disabled={busy || !!bad} onClick={pay}>
         Take {money(Math.max(0, Math.min(amount, bill.due_kobo)))}{autoPrintOn() ? ' and print receipt' : ''}
