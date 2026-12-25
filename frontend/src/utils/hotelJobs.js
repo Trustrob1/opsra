@@ -16,14 +16,14 @@ export function canSeeAdmin(user) {
 }
 
 const SCREENS_BY_JOB = {
-  front_desk: ['hosp-quick', 'hosp-res', 'conversations', 'hosp-hk', 'hosp-rb', 'sales', 'invoices'],
-  pos_cashier: ['hosp-quick', 'hosp-rb', 'sales', 'invoices'],
+  front_desk: ['hosp-quick', 'hosp-store', 'hosp-res', 'conversations', 'hosp-hk', 'hosp-rb', 'sales', 'invoices'],
+  pos_cashier: ['hosp-quick', 'hosp-store', 'hosp-rb', 'sales', 'invoices'],
   order_taker: ['hosp-quick', 'hosp-rb'],
-  kitchen: ['hosp-rb'],
+  kitchen: ['hosp-rb', 'hosp-store'],
   housekeeping: ['hosp-hk'],
   guest_services: ['hosp-res'],       // ROOM-REQ-1: laundry, taxi and other guest requests only
   hk_supervisor: ['hosp-hk'],
-  storekeeper: ['hosp-rb', 'inventory'],
+  storekeeper: ['hosp-rb', 'hosp-store', 'inventory'],
 }
 const SCREENS_BY_TEMPLATE = { inventory_manager: ['inventory'], finance: ['invoices'] }
 
@@ -49,16 +49,16 @@ export function hotelHome(screens, user) {
 
 // Bottom bar before More: the three most used, then My work.
 export function hotelTabs(screens) {
-  const first = ['hosp-quick', 'hosp-res', 'conversations', 'hosp-hk', 'hosp-rb', 'sales', 'inventory', 'hr'].filter((s) => screens.has(s)).slice(0, 3)
+  const first = ['hosp-quick', 'hosp-res', 'hosp-store', 'conversations', 'hosp-hk', 'hosp-rb', 'sales', 'inventory', 'hr'].filter((s) => screens.has(s)).slice(0, 3)
   return [...first, 'mywork']
 }
 
-export const HOTEL_TAB_SHORT = { 'hosp-quick': 'Quick Sale', sales: 'Sales', inventory: 'Inventory', mywork: 'My work', hr: 'Team' }
+export const HOTEL_TAB_SHORT = { 'hosp-quick': 'Quick Sale', 'hosp-store': 'Stock requests', sales: 'Sales', inventory: 'Inventory', mywork: 'My work', hr: 'Team' }
 
 // Which screen a tapped alert opens, or null to stay where you are.
 export function screenForAlert(alert, { hotel = false, canHr = false } = {}) {
   const kind = alert?.resource_type || ''
-  if (['hosp-res', 'hosp-rb', 'hosp-hk', 'conversations'].includes(kind)) return kind
+  if (['hosp-res', 'hosp-rb', 'hosp-hk', 'hosp-store', 'conversations'].includes(kind)) return kind
   if (kind === 'housekeeping') return 'hosp-hk'
   if (kind === 'hr') {
     const title = alert?.title || ''

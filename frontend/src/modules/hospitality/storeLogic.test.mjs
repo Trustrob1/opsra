@@ -34,3 +34,15 @@ test('a pack comes first when the item has one', () => {
   assert.equal(unitsFor({ unit: 'pcs', pack_size: 24, pack_name: 'crate' })[0][0], 'pack')
   assert.deepEqual(unitsFor({ unit: 'g' }).map((x) => x[0]), ['kg', 'g'])
 })
+
+// STORE-RECEIVE-1
+test('counting: short needs a reason, never more than sent', async () => {
+  const { countRows, chipOf } = await import('./storeLogic.js')
+  const lines = [{ line_id: 'a', sent: 12, unit: 'pcs' }, { line_id: 'b', sent: 2500, unit: 'g' }]
+  assert.equal(countRows(lines, { a: '12', b: '2.5' }, '').ready, true)
+  assert.equal(countRows(lines, { a: '11', b: '2.5' }, '').ready, false)
+  assert.equal(countRows(lines, { a: '11', b: '2.5' }, 'broken').ready, true)
+  assert.equal(countRows(lines, { a: '13', b: '2.5' }, '').over, true)
+  assert.equal(countRows(lines, { a: '', b: '2.5' }, '').ready, false)
+  assert.equal(chipOf({ status: 'given', on_way: true }), 'on_way')
+})

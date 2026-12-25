@@ -12,8 +12,6 @@ import { readScreen, writeScreen } from '../../utils/screenCache'   // SCREEN-SP
 import { Settings, Lock, UtensilsCrossed, MapPin, Table2, ShoppingBag, History, ChefHat, Package, BarChart3, CookingPot } from 'lucide-react'
 import StockTab from './StockTab'
 import LockedFeature from '../billing/LockedFeature'   // PLAN-HOTEL-3
-import { StoreRequestsTab, AskedTab } from './StoreRequests'
-import useStoreWaiting from './useStoreWaiting'
 import MenuTab from './MenuTab'
 import PrepTab from './PrepTab'
 import SideMenu from '../../components/SideMenu'
@@ -105,7 +103,6 @@ export default function RestaurantModule() {
   const [err, setErr] = useState('')
   const kitchenOpen = useHotelHas('hotel_kitchen_screen')   // PLAN-HOTEL-1
   const counts = usePending(propertyId, ['guest_orders', 'table_calls', 'kitchen', 'bar'])
-  const [waitingStore, setWaitingStore] = useStoreWaiting(propertyId, !!overview && (!!overview.can_manage || useAuthStore.getState().hasPermission('storekeeper')))   // STOREREQ-1: requests waiting for the store
   useEffect(() => { Promise.all([getOverview(), getProperties()]).then(([o, p]) => { setOverview(o); setProperties(p); if (p.length) writeScreen('hotel-home', { overview: o, properties: p }) }).catch((e) => setErr(hospError(e))) }, [])
   if (!overview) return <div style={{ ...pad, color: ds.gray }}>{err ? <div style={errBox} role="alert">{err}</div> : 'Loading…'}</div>
   const property = properties.find((p) => p.id === propertyId)
@@ -126,18 +123,18 @@ export default function RestaurantModule() {
   const allTabs = takerOnly ? [['take', 'Take orders'], ['kitchen', 'Kitchen & bar']] : [...(canMoney ? [['orders', 'Orders']] : []), ...(taker ? [['take', 'Take orders']] : []), ...(canKitchen || taker ? [['kitchen', 'Kitchen & bar']] : []),
     ...(canMoney ? [['history', 'Order history']] : []),
     ['stock', 'Stock'], ...(canStock || has('kitchen') ? [['prep', 'Prep']] : []), ['menu', 'Menu'],
-    ...(canStock ? [['requests', 'Requests']] : []), ...(canAsk ? [['asked', 'My requests']] : []), ...(canStock ? [['reports', 'Stock reports']] : []), ...(canManage ? [] : [['tables', 'Tables']])]
+    ...(canStock ? [['reports', 'Stock reports']] : []), ...(canManage ? [] : [['tables', 'Tables']])]
   // PLAN-HOTEL-1: no kitchen screen on Starter. PLAN-HOTEL-3: no Prep either - managers see it with a padlock, staff don't see it.
   const pointOnly = !!overview.point_only && !canManage        // SALES-LOGIN-1: a cashier limited to their sales point: orders, the kitchen board and history only
-  const tabs = allTabs.filter(([id]) => (id !== 'kitchen' || kitchenOpen) && (id !== 'prep' || kitchenOpen || canManage) && (!pointOnly || ['orders', 'take', 'kitchen', 'history', 'asked'].includes(id)))
+  const tabs = allTabs.filter(([id]) => (id !== 'kitchen' || kitchenOpen) && (id !== 'prep' || kitchenOpen || canManage) && (!pointOnly || ['orders', 'take', 'kitchen', 'history'].includes(id)))
   const active = (tabs.some(([id]) => id === tab) && tab) || tabs[0]?.[0]
-  const badge = { orders: (counts.guest_orders || 0) + (counts.table_calls || 0), kitchen: (counts.kitchen || 0) + (counts.bar || 0), requests: waitingStore }
+  const badge = { orders: (counts.guest_orders || 0) + (counts.table_calls || 0), kitchen: (counts.kitchen || 0) + (counts.bar || 0) }
   const quiet = { border: 0, background: 'none', cursor: 'pointer', fontFamily: ds.fontDm, display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 44, whiteSpace: 'nowrap', padding: 0 }
   const setupButton = canManage && !setup && <button type="button" style={{ ...quiet, color: ds.gray, fontSize: 13.5, fontWeight: 700 }} onClick={() => { setSetup(true); setErr('') }}><Settings size={15} aria-hidden="true" />Setup</button>
   const item = (id) => { const t = tabs.find((x) => x[0] === id); return t ? [{ key: id, label: t[1], icon: TAB_ICON[id] || UtensilsCrossed, n: badge[id] || 0, locked: id === 'prep' && !kitchenOpen }] : [] }
   const menuGroups = [
     { label: 'Service', items: ['orders', 'take', 'kitchen', 'history'].flatMap(item) },
-    { label: 'Kitchen and stock', items: ['stock', 'prep', 'requests', 'asked', 'reports'].flatMap(item) },
+    { label: 'Kitchen and stock', items: ['stock', 'prep', 'reports'].flatMap(item) },
     { label: 'Setup', items: ['menu', 'tables'].flatMap(item) },
   ]
   return (
@@ -165,8 +162,6 @@ export default function RestaurantModule() {
       {active === 'prep' && !kitchenOpen && <LockedFeature feature="hotel_kitchen_prep" />}
       {active === 'prep' && kitchenOpen && <PrepTab key={property.id} property={property} canManage={canManage} setErr={setErr} onGoStock={() => pick('stock')} onOpenMenu={canManage ? () => pick('menu') : null} />}
       {active === 'menu' && <MenuTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
-      {active === 'requests' && canStock && <StoreRequestsTab key={property.id} property={property} setErr={setErr} onCount={setWaitingStore} />}
-      {active === 'asked' && canAsk && <AskedTab key={property.id} property={property} setErr={setErr} place={has('kitchen') ? 'kitchen' : 'bar'} canBoth={has('kitchen') && (has('pos_cashier') || has('front_desk'))} />}
       {active === 'stock' && <StockTab key={property.id} property={property} canStock={canStock} canManage={canManage} onGoMenu={() => pick('menu')} canAsk={canAsk} setErr={setErr} />}
       {active === 'reports' && canStock && <StockReports key={property.id} property={property} setErr={setErr} />}
       {active === 'tables' && <TablesTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}

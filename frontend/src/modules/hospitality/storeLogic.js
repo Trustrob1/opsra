@@ -6,6 +6,24 @@ export const STATUS = {
   given: ['Given', '#E7F6EC', '#17653A'],
   part: ['Part given', '#FFF4DB', '#8A5A00'],
   declined: ['Declined', '#FDECEC', '#9B1C1C'],
+  on_way: ['On the way', '#FFF4DB', '#8A5A00'],
+}
+
+export const chipOf = (l) => (l.on_way ? 'on_way' : l.status)
+
+// STORE-RECEIVE-1: what a movement row shows as its state.
+export const moveStatus = (r) => ({ on_way: STATUS.on_way, received: ['Received', '#E7F6EC', '#17653A'], short: ['Short', '#FDECEC', '#9B1C1C'], returned: ['Returned', '#EEF0F4', '#5B6270'] }[r.status] || STATUS.on_way)
+
+// The counting screen: what was typed for each sent line, and whether it can be received.
+export function countRows(lines, got, why) {
+  const rows = lines.map((l) => {
+    const [full, shownUnit] = natural(l.sent, l.unit)
+    const typed = got[l.line_id]
+    const blank = typed === '' || typed === undefined
+    return { ...l, full, shownUnit, blank, short: !blank && Number(typed) < Number(full), over: !blank && Number(typed) > Number(full) }
+  })
+  const short = rows.some((r) => r.short)
+  return { rows, short, over: rows.some((r) => r.over), ready: rows.every((r) => !r.blank) && (!short || !!String(why || '').trim()) }
 }
 
 // The units an item can be asked for in: its pack first (when it has one), then its own units.
@@ -20,6 +38,8 @@ export function natural(n, unit) {
 }
 
 export const answerText = (l) => {
+  if (l.received_label) return `Received ${l.received_label}${l.short && l.short_reason ? ` (${l.short_reason})` : ''}`
+  if (l.on_way) return `Sent ${l.given_label}${l.answered_by ? ` by ${l.answered_by}` : ''}, not yet counted`
   if (l.status === 'given') return `Given ${l.given_label}${l.answered_by ? ` by ${l.answered_by}` : ''}`
   if (l.status === 'part') return `Given ${l.given_label} of ${l.asked_label}${l.answered_by ? ` by ${l.answered_by}` : ''}`
   if (l.status === 'declined') return `Declined${l.reason ? `: ${l.reason}` : ''}`

@@ -5,7 +5,7 @@
  *   MyRequests      what I asked for and what the store answered
  *   StoreRequestsTab  the storekeeper's list: give all, give part, or decline with a reason
  *   StoreReport     what was asked, given and declined (with Excel)
- * Phone: cards and a bottom sheet. Laptop: tables and a side panel. Giving moves the stock at once; nobody approves.
+ * Phone: cards and a bottom sheet. Laptop: tables and a side panel. Nobody approves; what is given is counted on arrival.
  */
 import Loading from '../../components/Loading'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -16,7 +16,7 @@ import { lab, inp, btnP, btnG, disabled, errBox, card } from '../inventory/stock
 import { Dialog } from './BookingScreenParts'
 import { pill } from './tabPill'
 import { num } from './stockUnits'
-import { STATUS, unitsFor, natural, answerText, byRequest, giveMost, when } from './storeLogic'
+import { STATUS, chipOf, unitsFor, natural, answerText, byRequest, giveMost, when } from './storeLogic'
 import { getSalesPoints,
   getStoreStock, askStore, getStoreRequests, giveStoreLine, declineStoreLine, getStoreReport, getStoreReportFile, hospError,
 } from '../../services/hospitality.service'
@@ -112,7 +112,7 @@ function Lines({ lines, phone, showAnswer = true }) {
   if (phone) {
     return lines.map((l) => (
       <div key={l.line_id} style={{ padding: '10px 0', borderTop: `1px solid ${ds.border}` }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><b style={{ color: ds.dark }}>{l.label}</b><Chip status={l.status} /></div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><b style={{ color: ds.dark }}>{l.label}</b><Chip status={chipOf(l)} /></div>
         <div style={{ color: ds.gray, fontSize: 13.5 }}>Asked {l.asked_label}{showAnswer ? ` · ${answerText(l)}` : ''}</div>
       </div>))
   }
@@ -142,7 +142,7 @@ export function MyRequests({ property, setErr, reload = 0 }) {
       <div style={{ display: 'grid', gridTemplateColumns: grid, gap: 12, padding: '10px 16px', background: '#F6F7FA', color: ds.gray, fontSize: 12.5, fontWeight: 700 }}><span>Item</span><span>Asked</span><span>Answer</span><span>Status</span><span>When</span></div>
       {d.items.map((l) => (
         <div key={l.line_id} style={{ display: 'grid', gridTemplateColumns: grid, gap: 12, padding: '11px 16px', borderTop: `1px solid ${ds.border}`, alignItems: 'center', fontSize: 14.5 }}>
-          <b>{l.label}</b><span>{l.asked_label}</span><span style={{ color: ds.gray }}>{l.status === 'waiting' ? '' : answerText(l)}</span><span><Chip status={l.status} /></span><span style={{ color: ds.gray }}>{when(l.asked_at)}</span>
+          <b>{l.label}</b><span>{l.asked_label}</span><span style={{ color: ds.gray }}>{l.status === 'waiting' ? '' : answerText(l)}</span><span><Chip status={chipOf(l)} /></span><span style={{ color: ds.gray }}>{when(l.asked_at)}</span>
         </div>))}
     </div>)
 }

@@ -6,19 +6,19 @@ const user = (permissions = {}, template = 'customer_success') => ({ roles: { te
 const bar = (u, opts) => hotelTabs(hotelScreens(u, opts))
 
 test('each job gets its own bottom bar', () => {
-  assert.deepEqual(bar(user({ front_desk: true })), ['hosp-quick', 'hosp-res', 'conversations', 'mywork'])
-  assert.deepEqual(bar(user({ pos_cashier: true })), ['hosp-quick', 'hosp-rb', 'sales', 'mywork'])
+  assert.deepEqual(bar(user({ front_desk: true })), ['hosp-quick', 'hosp-res', 'hosp-store', 'mywork'])
+  assert.deepEqual(bar(user({ pos_cashier: true })), ['hosp-quick', 'hosp-store', 'hosp-rb', 'mywork'])
   assert.deepEqual(bar(user({ order_taker: true })), ['hosp-quick', 'hosp-rb', 'mywork'])
-  assert.deepEqual(bar(user({ kitchen: true })), ['hosp-rb', 'mywork'])
+  assert.deepEqual(bar(user({ kitchen: true })), ['hosp-store', 'hosp-rb', 'mywork'])
   assert.deepEqual(bar(user({ housekeeping: true })), ['hosp-hk', 'mywork'])
   assert.deepEqual(bar(user({ hk_supervisor: true }), { canHr: true }), ['hosp-hk', 'hr', 'mywork'])
-  assert.deepEqual(bar(user({ storekeeper: true })), ['hosp-rb', 'inventory', 'mywork'])
+  assert.deepEqual(bar(user({ storekeeper: true })), ['hosp-store', 'hosp-rb', 'inventory', 'mywork'])
   assert.deepEqual(bar(user({}, 'inventory_manager')), ['inventory', 'mywork'])
   assert.deepEqual(bar(user({})), ['mywork'])
 })
 
 test('the rest is under More', () => {
-  assert.deepEqual([...hotelScreens(user({ front_desk: true }))].sort(), ['conversations', 'hosp-hk', 'hosp-quick', 'hosp-rb', 'hosp-res', 'invoices', 'mywork', 'sales'])
+  assert.deepEqual([...hotelScreens(user({ front_desk: true }))].sort(), ['conversations', 'hosp-hk', 'hosp-quick', 'hosp-rb', 'hosp-res', 'hosp-store', 'invoices', 'mywork', 'sales'])
   assert.equal(hotelScreens(user({ order_taker: true })).has('sales'), false)
   assert.equal(hotelScreens(user({ kitchen: true })).has('conversations'), false)
   assert.equal(hotelScreens(user({}, 'finance'), { canAccounts: true }).has('accounts'), true)
@@ -54,8 +54,8 @@ test('a tapped alert opens the matching screen', () => {
 
 test('SALES-LOGIN-1: a cashier limited to their sales point loses Make a sale and Invoices only', () => {
   const cashier = { roles: { template: 'support_agent', permissions: { pos_cashier: true } } }
-  assert.deepEqual([...hotelScreens(cashier)].sort(), ['hosp-quick', 'hosp-rb', 'invoices', 'mywork', 'sales'])
-  assert.deepEqual([...hotelScreens(cashier, { pointOnly: true })].sort(), ['hosp-quick', 'hosp-rb', 'mywork'])
+  assert.deepEqual([...hotelScreens(cashier)].sort(), ['hosp-quick', 'hosp-rb', 'hosp-store', 'invoices', 'mywork', 'sales'])
+  assert.deepEqual([...hotelScreens(cashier, { pointOnly: true })].sort(), ['hosp-quick', 'hosp-rb', 'hosp-store', 'mywork'])
   assert.equal(hotelHome(hotelScreens(cashier, { pointOnly: true }), cashier), 'hosp-quick')
   const waiter = { roles: { template: 'support_agent', permissions: { order_taker: true } } }
   assert.deepEqual([...hotelScreens(waiter, { pointOnly: true })].sort(), [...hotelScreens(waiter)].sort())

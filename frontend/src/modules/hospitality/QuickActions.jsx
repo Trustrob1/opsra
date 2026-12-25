@@ -11,12 +11,13 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import useAuthStore from '../../store/authStore'
 import { useBranch } from './branchStore'
 import { card, btnP, btnG, errBox, naira } from '../inventory/stockUi'
-import { getOverview, getProperties, getToday, getMenu, getOpenOrders, getStoreRequests, hospError, toNaira, niceDay, isoToday } from '../../services/hospitality.service'
+import { getOverview, getProperties, getToday, getMenu, getOpenOrders, getStoreRequests, getStoreDeliveries, hospError, toNaira, niceDay, isoToday } from '../../services/hospitality.service'
 import { goHosp } from './hospNav'
 import { shortStays, leaving, arriving } from './todayLogic'
 import { clockText, minutesOver, overText, isHours } from './shortStayLogic'
 import { tableOrRoom } from './takeLogic'
 import { AskDialog, Chip } from './StoreRequests'     // STOREREQ-2
+import { chipOf } from './storeLogic'
 import { NewServiceDialog, SetupServices } from './ServiceDesk'     // SERVICES-1
 import AddItemDialog from './AddItemDialog'     // ADD-ITEM-1
 import StockImport from './StockImport'
@@ -78,6 +79,7 @@ export default function QuickActions() {
   const [err, setErr] = useState('')
   const [asked, setAsked] = useState(null)
   const [asking, setAsking] = useState(false)
+  const [coming, setComing] = useState([])     // STORE-RECEIVE-1: sent by the store, not counted yet
   const [sent, setSent] = useState('')
   const [serving, setServing] = useState('')     // SERVICES-1: '', 'new' or 'setup'
   const has = (k) => useAuthStore.getState().hasPermission(k)
@@ -87,6 +89,7 @@ export default function QuickActions() {
   const taker = !canMoney && has('order_taker')
   const canSell = canMoney || taker
   const canAsk = !!overview && !canManage && !has('storekeeper') && (has('front_desk') || has('pos_cashier'))     // same people as Stock › My requests
+  const canReceive = !!overview && (has('front_desk') || has('pos_cashier'))
   const property = properties.find((p) => p.id === propertyId)
   const [adding, setAdding] = useState('')     // ADD-ITEM-1: '', 'item' or 'import'
   const canAddStock = canManage || has('storekeeper')
@@ -99,12 +102,13 @@ export default function QuickActions() {
       if (canSell) getMenu(property.id).then(setMenu).catch(() => {})
       if (canBook) getToday(property.id).then(setBoard).catch((e) => setErr(hospError(e)))
       if (canMoney) getOpenOrders(property.id, { page: 1, page_size: SHOWN, state: 'all' }).then(setOrders).catch((e) => setErr(hospError(e)))
+      if (canReceive) getStoreDeliveries(property.id).then((d) => setComing(d.items)).catch(() => {})
       if (canAsk) getStoreRequests(property.id, 'mine').then(setAsked).catch((e) => setErr(hospError(e)))
     }
     load()
     const t = setInterval(() => { if (document.visibilityState === 'visible') load() }, 30000)
     return () => clearInterval(t)
-  }, [ready, property?.id, canSell, canBook, canMoney, canAsk, sent])
+  }, [ready, property?.id, canSell, canBook, canMoney, canAsk, canReceive, sent])
 
   if (!overview) return <div style={{ ...pad, color: ds.gray }}>{err ? <div style={errBox} role="alert">{err}</div> : <Loading icon="hotel" text="Opening Quick Sale…" />}</div>
   if (!property) return <div style={pad}><div style={card}>Set up your property first under Home.</div></div>
@@ -123,6 +127,11 @@ export default function QuickActions() {
         {canAddStock && <button type="button" style={{ ...btnP, minHeight: 44, marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6 }} onClick={() => { setSent(''); setAdding('item') }}><Plus size={16} aria-hidden="true" />{canManage ? 'Add new item' : 'Add stock'}</button>}
       </div>
       {err && <div style={{ ...errBox, marginBottom: 12 }} role="alert">{err}</div>}
+      {coming.length > 0 && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, background: '#FFF6E5', border: '1px solid #E9C46A', borderRadius: 14, padding: 14, marginBottom: 14 }}>
+          <span style={{ flex: 1, minWidth: 0 }}><span style={name}>{coming.length} {coming.length === 1 ? 'item' : 'items'} on the way</span><span style={sub}>Count {coming.length === 1 ? 'it' : 'them'} before you sell.</span></span>
+          <button type="button" style={{ ...btnP, minHeight: 44, flex: 'none' }} onClick={() => goHosp('hosp-store')}>Count</button>
+        </div>)}
       <div style={{ display: 'grid', gridTemplateColumns: phone ? 'repeat(2, minmax(0, 1fr))' : 'repeat(auto-fit, minmax(190px, 1fr))', gap: phone ? 10 : 14, marginBottom: 16 }}>
         {canBook && <Action phone={phone} main icon={<BedDouble size={28} />} title="Book a room" hint="Night or short stay" onClick={() => goHosp('hosp-res', { tab: 'new' })} />}
         {canBook && <Action phone={phone} icon={<Shirt size={28} />} title="Laundry and services" hint="For a checked-in guest" onClick={() => { setSent(''); setServing('new') }} />}
@@ -156,9 +165,9 @@ export default function QuickActions() {
             {!asked ? <div style={{ color: ds.gray }}><Loading list /></div> : asked.items.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>You have not asked for anything yet.</p> : asked.items.slice(0, SHOWN).map((l) => (
               <div key={l.line_id} style={line}>
                 <span style={{ minWidth: 0 }}><span style={name}>{l.label}</span><span style={sub}>{`Asked ${l.asked_label}${l.status === 'part' ? ` · got ${l.given_label}` : ''}${l.status === 'declined' && l.reason ? ` · ${l.reason}` : ''}`}</span></span>
-                <Chip status={l.status} />
+                <Chip status={chipOf(l)} />
               </div>))}
-            {asked && asked.items.length > SHOWN && <button type="button" style={{ ...btnG, minHeight: 40, marginTop: 8 }} onClick={() => goHosp('hosp-rb', { tab: 'asked' })}>See all</button>}
+            {asked && asked.items.length > 0 && <button type="button" style={{ ...btnG, minHeight: 40, marginTop: 8 }} onClick={() => goHosp('hosp-store')}>See all</button>}
           </Panel>)}
       </div>
       {serving === 'new' && <NewServiceDialog property={property} canManage={canManage} onClose={() => setServing('')} onSetup={() => setServing('setup')} onDone={(t) => { setServing(''); setSent(t) }} />}

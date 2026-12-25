@@ -6,6 +6,8 @@ STOREREQ-1 - the kitchen and the bar ask the storekeeper for stock.
   GET  /hospitality/properties/{id}/store-requests?scope=open|mine|all  open and all: storekeeper and managers; mine: the asker
   POST /hospitality/properties/{id}/store-requests/lines/{line}/give    all or part of one item
   POST /hospitality/properties/{id}/store-requests/lines/{line}/decline with a reason
+  GET  .../store-deliveries  and  POST .../store-requests/receive        STORE-RECEIVE-1: count what arrived
+  GET  .../store-movement?days=&location_id=  and .../store-movement.xlsx  moves between places
   GET  /hospitality/properties/{id}/store-stock                         what the main store and the kitchen or bar hold
   GET  /hospitality/properties/{id}/store-report?days=   and   .../store-report.xlsx?days=
 
@@ -63,6 +65,30 @@ def can_ask(org: dict) -> bool:
     return can_kitchen(org) or any(_perms(org).get(k) is True for k in ("pos_cashier", "front_desk"))     # STOREREQ-2: the front desk asks too
 
 
+class ReceiveLine(_Strict):
+    line_id: UUID
+    quantity: Num
+    unit: Optional[Literal["pcs", "g", "kg", "ml", "l", "pack"]] = None
+    reason: Optional[str] = Field(None, max_length=200)
+
+
+class ReceiveIn(_Strict):
+    lines: List[ReceiveLine] = Field(..., min_length=1, max_length=30)
+
+
+def my_places(org: dict) -> set:
+    """STORE-RECEIVE-1: whose deliveries this person counts. Managers: both. A storekeeper alone sends, and does not receive."""
+    if hosp.can_manage(org):
+        return {"kitchen", "bar"}
+    p = _perms(org)
+    out = set()
+    if p.get("kitchen") is True:
+        out.add("kitchen")
+    if p.get("front_desk") is True or p.get("pos_cashier") is True:
+        out.add("bar")
+    return out
+
+
 def _call(allowed: bool, fn, *a, **kw):
     if not allowed:
         return _deny()
@@ -92,6 +118,39 @@ def give(property_id: UUID, line_id: UUID, body: GiveIn, db=Depends(get_supabase
 @router.post("/hospitality/properties/{property_id}/store-requests/lines/{line_id}/decline")
 def decline(property_id: UUID, line_id: UUID, body: DeclineIn, db=Depends(get_supabase), org=Depends(get_current_org)):
     return _call(can_stock(org), store.decline, db, _org_id(org), _user_id(org), property_id, line_id, body.reason)
+
+
+@router.get("/hospitality/properties/{property_id}/store-deliveries")
+def deliveries(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    places = my_places(org)
+    return _call(bool(places), store.deliveries, db, _org_id(org), property_id, places)
+
+
+@router.post("/hospitality/properties/{property_id}/store-requests/receive")
+def receive(property_id: UUID, body: ReceiveIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    places = my_places(org)
+    return _call(bool(places), store.receive, db, _org_id(org), _user_id(org), property_id, places, body.model_dump(mode="json")["lines"])
+
+
+@router.get("/hospitality/properties/{property_id}/store-movement")
+def movement(property_id: UUID, days: int = Query(1, ge=1, le=90), location_id: Optional[UUID] = Query(None),
+             db=Depends(get_supabase), org=Depends(get_current_org)):
+    places = None if can_stock(org) else my_places(org)
+    return _call(can_stock(org) or bool(places), store.movement, db, _org_id(org), property_id, days, places, location_id)
+
+
+@router.get("/hospitality/properties/{property_id}/store-movement.xlsx")
+def movement_xlsx(property_id: UUID, days: int = Query(1, ge=1, le=90), location_id: Optional[UUID] = Query(None),
+                  db=Depends(get_supabase), org=Depends(get_current_org)):
+    places = None if can_stock(org) else my_places(org)
+    if not can_stock(org) and not places:
+        return _deny()
+    try:
+        data = store.movement_xlsx(db, _org_id(org), property_id, days, places, location_id)
+    except hosp.HospError as e:
+        return _fail(e)
+    return Response(content=data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="stock-movement.xlsx"'})
 
 
 @router.get("/hospitality/properties/{property_id}/store-stock")

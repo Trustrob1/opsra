@@ -43,10 +43,22 @@ def shop(env, monkeypatch):
         assert level(db, line["product_id"], body["from_location_id"])["on_hand"] >= line["quantity"]
         level(db, line["product_id"], body["from_location_id"])["on_hand"] -= line["quantity"]
         moved.append((body["from_location_id"], body["to_location_id"], line["product_id"], line["quantity"], body["note"]))
-        return {"id": "t1", "to": body["to_location_id"], "lines": [{"id": "l1", **line}]}
+        tid = f"t{len(moved)}"
+        db.t.setdefault("stock_transfers", []).append({"id": tid, "org_id": org, "from_location_id": body["from_location_id"],
+                                                       "to_location_id": body["to_location_id"], "status": "in_transit",
+                                                       "sent_by": user, "sent_at": ss._now()})
+        db.t.setdefault("stock_transfer_lines", []).append({"id": f"l{len(moved)}", "org_id": org, "transfer_id": tid,
+                                                            "product_id": line["product_id"], "variant": "",
+                                                            "quantity": line["quantity"], "received": 0, "cancelled": 0})
+        return {"id": tid, "to": body["to_location_id"], "lines": [{"id": f"l{len(moved)}", **line}]}
 
     def receive(db_, org, user, tid, lines):
-        _, to, pid, qty, _n = moved[-1]
+        _, to, pid, _q, _n = moved[int(tid[1:]) - 1]
+        qty = lines[0]["quantity"]
+        tline = next(r for r in db.t["stock_transfer_lines"] if r["transfer_id"] == tid)
+        tline["received"] += qty
+        if tline["received"] >= tline["quantity"]:
+            next(t for t in db.t["stock_transfers"] if t["id"] == tid)["status"] = "done"
         put(db, pid, to, level(db, pid, to)["on_hand"] + qty if any(r["item_id"] == f"si-{pid}" and r["location_id"] == to for r in db.t["stock_levels"]) else qty)
     monkeypatch.setattr(ss.transfers, "send", send)
     monkeypatch.setattr(ss.transfers, "receive", receive)
@@ -114,7 +126,7 @@ def test_give_all_moves_stock_from_store_to_kitchen_and_tells_the_asker(shop):
     out = ss.give(db, ORG, GIVER, prop["id"], line["line_id"], {})
     assert out["status"] == "given" and out["given"] == 10000
     assert moved[-1][:4] == (MAIN, KITCHEN, RICE, 10000)
-    assert level(db, RICE, MAIN)["on_hand"] == 30000 and level(db, RICE, KITCHEN)["on_hand"] == 35000
+    assert level(db, RICE, MAIN)["on_hand"] == 30000 and level(db, RICE, KITCHEN)["on_hand"] == 25000     # on the way, not yet theirs
     assert told[-1][0] == "The store answered your request" and "10 kg given" in told[-1][1] and told[-1][2] == [ASKER]
     assert waiting(db, prop) == []                                         # nothing left waiting
     mine = ss.list_requests(db, ORG, ASKER, prop["id"], "mine", False)["items"]
@@ -180,7 +192,7 @@ def test_store_stock_and_report(shop):
     ss.give(db, ORG, GIVER, prop["id"], rows["Rice"]["line_id"], {"quantity": "4", "unit": "kg"})
     ss.decline(db, ORG, GIVER, prop["id"], rows["Oil"]["line_id"], "Not today")
     items = {i["label"]: i for i in ss.store_stock(db, ORG, prop["id"])}
-    assert items["Rice"]["store_label"] == "36 kg" and items["Rice"]["on_hand_label"] == "29 kg" and items["Star beer"]["store_on_hand"] == 60
+    assert items["Rice"]["store_label"] == "36 kg" and items["Rice"]["on_hand_label"] == "25 kg" and items["Star beer"]["store_on_hand"] == 60
     rep = ss.report(db, ORG, prop["id"], 7)
     assert rep["totals"] == {"asked": 2, "given": 1, "declined": 1, "waiting": 0}
     assert ss.report_xlsx(db, ORG, prop["id"], 7)[:2] == b"PK"             # a real .xlsx file
@@ -234,3 +246,70 @@ def test_the_front_desk_and_cashiers_may_ask_but_not_answer(client, shop):   # S
         assert client.get(f"{base}/store-requests?scope=mine").status_code == 200
         assert client.get(f"{base}/store-stock").status_code == 200
         assert client.get(f"{base}/store-requests?scope=open").status_code == 403
+
+
+# ── STORE-RECEIVE-1 ──
+
+def sent_beer(db, prop, qty=12):
+    ask(db, prop, [{"product_id": BEER, "quantity": qty}], "bar")
+    line = waiting(db, prop)[0]["line_id"]
+    ss.give(db, ORG, GIVER, prop["id"], line, {})
+    return line
+
+
+def count(db, prop, line, qty, reason=None, places=("bar",)):
+    return ss.receive(db, ORG, ASKER, prop["id"], set(places), [{"line_id": line, "quantity": qty, "unit": "pcs", "reason": reason}])
+
+
+def test_nothing_is_theirs_until_counted(shop):
+    db, prop, told, _ = shop
+    line = sent_beer(db, prop)
+    before = level(db, BEER, BAR)["on_hand"]
+    got = ss.deliveries(db, ORG, prop["id"], {"bar"})["items"]
+    assert [(x["line_id"], x["sent"]) for x in got] == [(line, 12)]
+    assert ss.deliveries(db, ORG, prop["id"], {"kitchen"})["items"] == []
+    assert ss.list_requests(db, ORG, ASKER, prop["id"], "mine", False)["items"][0]["on_way"] is True
+    assert count(db, prop, line, 12) == {"received": 1, "short": 0}
+    assert level(db, BEER, BAR)["on_hand"] == before + 12
+    assert ss.deliveries(db, ORG, prop["id"], {"bar"})["items"] == []
+    with pytest.raises(hosp.HospError):
+        count(db, prop, line, 12)                                  # never twice
+
+
+def test_short_needs_a_reason_and_the_managers_are_told(shop):
+    db, prop, told, _ = shop
+    db.t["stock_locations"] = [{"id": x, "org_id": ORG, "name": n, "is_active": True} for x, n in ((MAIN, "Main store"), (BAR, "Front desk"))]
+    line = sent_beer(db, prop, 6)
+    before = level(db, BEER, BAR)["on_hand"]
+    for bad in ((7, "x"), (5, None)):
+        with pytest.raises(hosp.HospError):
+            count(db, prop, line, *bad)
+    with pytest.raises(hosp.HospError):
+        count(db, prop, line, 6, places=("kitchen",))
+    assert level(db, BEER, BAR)["on_hand"] == before
+    assert count(db, prop, line, 5, "one broken")["short"] == 1
+    assert level(db, BEER, BAR)["on_hand"] == before + 5
+    assert "received 5" in told[-1][1] and "one broken" in told[-1][1] and told[-1][2] == [GIVER]
+    row = ss.movement(db, ORG, prop["id"], 1, None)["items"][0]
+    assert row["status"] == "short" and row["received_label"] == "5 pcs" and row["reason"] == "one broken"
+
+
+def test_movement_for_staff_is_their_own_place_only(shop):
+    db, prop, *_ = shop
+    sent_beer(db, prop)
+    assert [r["status"] for r in ss.movement(db, ORG, prop["id"], 7, {"bar"})["items"]] == ["on_way"]
+    assert ss.movement(db, ORG, prop["id"], 7, {"kitchen"})["items"] == []
+    assert ss.movement_xlsx(db, ORG, prop["id"], 7, None)[:2] == b"PK"
+
+
+def test_who_may_receive(client, shop):
+    db, prop, *_ = shop
+    base = f"/api/v1/hospitality/properties/{prop['id']}"
+    line = sent_beer(db, prop)
+    body = {"lines": [{"line_id": line, "quantity": 12, "unit": "pcs"}]}
+    client.state["org"] = _payload("customer_success", {"storekeeper": True})
+    assert client.post(f"{base}/store-requests/receive", json=body).status_code == 403    # the sender does not confirm his own send
+    client.state["org"] = _payload("customer_success", {"front_desk": True})
+    assert len(client.get(f"{base}/store-deliveries").json()["data"]["items"]) == 1
+    assert client.get(f"{base}/store-movement").status_code == 200
+    assert client.post(f"{base}/store-requests/receive", json=body).status_code == 200
