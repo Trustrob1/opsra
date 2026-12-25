@@ -18,6 +18,7 @@ WH-1b: run_qualification_turn() removed entirely.
 from __future__ import annotations
 
 import logging
+import os
 import re
 from datetime import date
 from typing import Optional
@@ -91,15 +92,19 @@ def _get_client() -> anthropic.Anthropic:
 # ---------------------------------------------------------------------------
 _TOKEN_SOFT_LIMIT = 50_000
 _TOKEN_HARD_LIMIT = 100_000
+# REDIS-SSL-1: this cap never ran in production. Until it is switched on on purpose it only counts and alerts,
+# because blocking would leave a business's customer messages unanswered for the rest of the day.
+_TOKEN_CAP_BLOCKS = os.environ.get("AI_TOKEN_CAP_BLOCKS", "") == "1"
 
 
 def _get_redis():
     """Lazy Redis client — returns None if Redis unavailable (S14)."""
     try:
+        from app.utils.redis_url import client_url
         import redis as _redis
         from app.workers.celery_app import _add_ssl_cert_reqs
         url = _add_ssl_cert_reqs(settings.REDIS_URL)
-        return _redis.from_url(url, decode_responses=True, socket_connect_timeout=2)
+        return _redis.from_url(client_url(url), decode_responses=True, socket_connect_timeout=2)
     except Exception as exc:
         logger.warning("G2: Redis unavailable for token tracking — %s", exc)
         return None
@@ -237,7 +242,7 @@ def call_claude(
         system prompt is large and reused turn-to-turn.
     """
     # G2: Check hard limit before touching the client
-    if org_id and not check_and_increment_token_usage(org_id, 0):
+    if org_id and not check_and_increment_token_usage(org_id, 0) and _TOKEN_CAP_BLOCKS:
         logger.warning("call_claude: hard token limit reached for org %s — returning fallback", org_id)
         return ""
 

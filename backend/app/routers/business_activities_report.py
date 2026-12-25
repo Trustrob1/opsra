@@ -55,11 +55,12 @@ def _check_rate_limit(org_id: str) -> bool:
     """Same 10/hr pattern as the other two reports, own Redis key so the
     limits don't share a bucket. Fail open (S14) if Redis is unavailable."""
     try:
+        from app.utils.redis_url import client_url
         import redis as _redis
         url = os.environ.get("REDIS_URL", "")
         if not url:
             return True
-        r = _redis.from_url(url, decode_responses=True, socket_connect_timeout=1)
+        r = _redis.from_url(client_url(url), decode_responses=True, socket_connect_timeout=1)
         key = f"business_activities_report_limit:{org_id}"
         count = r.incr(key)
         if count == 1:

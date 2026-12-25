@@ -43,12 +43,13 @@ def _lockout_key(token: str) -> str:
 def _check_lockout(token: str) -> None:
     """Raise 429 if brute-force lockout is active."""
     try:
+        from app.utils.redis_url import client_url
         import redis as redis_lib
         redis_url = os.environ.get("REDIS_URL", "")
         if not redis_url:
             return
         ssl = redis_url.startswith("rediss://")
-        r = redis_lib.from_url(redis_url, decode_responses=True, ssl_cert_reqs=None if ssl else "required")
+        r = redis_lib.from_url(client_url(redis_url), decode_responses=True, ssl_cert_reqs=None if ssl else "required")
         count = r.get(_lockout_key(token))
         if count and int(count) >= _LOCKOUT_ATTEMPTS:
             raise HTTPException(status_code=429, detail="Too many failed attempts. Try again in 15 minutes.")
@@ -60,12 +61,13 @@ def _check_lockout(token: str) -> None:
 
 def _record_failed_attempt(token: str) -> None:
     try:
+        from app.utils.redis_url import client_url
         import redis as redis_lib
         redis_url = os.environ.get("REDIS_URL", "")
         if not redis_url:
             return
         ssl = redis_url.startswith("rediss://")
-        r = redis_lib.from_url(redis_url, decode_responses=True, ssl_cert_reqs=None if ssl else "required")
+        r = redis_lib.from_url(client_url(redis_url), decode_responses=True, ssl_cert_reqs=None if ssl else "required")
         key = _lockout_key(token)
         pipe = r.pipeline()
         pipe.incr(key)
@@ -77,12 +79,13 @@ def _record_failed_attempt(token: str) -> None:
 
 def _clear_lockout(token: str) -> None:
     try:
+        from app.utils.redis_url import client_url
         import redis as redis_lib
         redis_url = os.environ.get("REDIS_URL", "")
         if not redis_url:
             return
         ssl = redis_url.startswith("rediss://")
-        r = redis_lib.from_url(redis_url, decode_responses=True, ssl_cert_reqs=None if ssl else "required")
+        r = redis_lib.from_url(client_url(redis_url), decode_responses=True, ssl_cert_reqs=None if ssl else "required")
         r.delete(_lockout_key(token))
     except Exception as exc:
         logger.warning("Failed to clear lockout: %s", exc)

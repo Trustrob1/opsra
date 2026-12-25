@@ -157,8 +157,9 @@ class TestTokenUsage:
 
 class TestCallClaudeTokenIntegration:
 
-    def test_hard_limit_blocks_api_call(self):
-        """If check_and_increment returns False (hard limit), API is never called."""
+    def test_hard_limit_blocks_api_call(self, monkeypatch):
+        """With the cap switched on, the hard limit means the API is never called."""
+        monkeypatch.setattr("app.services.ai_service._TOKEN_CAP_BLOCKS", True)
         from app.services.ai_service import call_claude
 
         with patch("app.services.ai_service.check_and_increment_token_usage",

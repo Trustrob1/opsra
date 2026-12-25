@@ -71,6 +71,7 @@ def _is_retryable(exc: BaseException) -> bool:
 def _get_redis():
     """Lazy Redis client — returns None if unavailable (S14)."""
     try:
+        from app.utils.redis_url import client_url
         import redis as _redis
         redis_url = os.getenv("REDIS_URL", "")
         if not redis_url:
@@ -79,7 +80,7 @@ def _get_redis():
         if redis_url.startswith("rediss://") and "ssl_cert_reqs" not in redis_url:
             sep = "&" if "?" in redis_url else "?"
             redis_url = f"{redis_url}{sep}ssl_cert_reqs=CERT_NONE"
-        return _redis.from_url(redis_url, decode_responses=True, socket_connect_timeout=2)
+        return _redis.from_url(client_url(redis_url), decode_responses=True, socket_connect_timeout=2)
     except Exception as exc:
         logger.warning("Aria: Redis unavailable for call limit — %s", exc)
         return None

@@ -39,9 +39,10 @@ def _get_redis():
         return None
 
     try:
+        from app.utils.redis_url import client_url
         import redis as redis_lib  # noqa: PLC0415 — lazy import
 
-        _redis_client = redis_lib.from_url(url, decode_responses=True)
+        _redis_client = redis_lib.from_url(client_url(url), decode_responses=True)
         # Verify connection on first use
         _redis_client.ping()
         return _redis_client

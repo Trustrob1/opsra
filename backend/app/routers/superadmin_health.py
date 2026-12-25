@@ -269,11 +269,12 @@ async def health_integrations(
         if not _s.REDIS_URL:
             results["redis"] = {"status": "unconfigured", "detail": "REDIS_URL not set"}
         else:
+            from app.utils.redis_url import client_url
             import redis as _redis
             import ssl
             url = _add_ssl_cert_reqs(_s.REDIS_URL)
             r = _redis.from_url(
-                url,
+                client_url(url),
                 socket_connect_timeout=3,
                 ssl_cert_reqs=None,
             )

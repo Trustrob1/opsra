@@ -47,11 +47,12 @@ _ASK_TIMEOUT_SECONDS = 6.0      # slightly above DRD 5s AI threshold
 def _get_redis():
     """Return a Redis client or None if unavailable (S14)."""
     try:
+        from app.utils.redis_url import client_url
         import redis as _redis
         url = os.environ.get("REDIS_URL", "")
         if not url:
             return None
-        return _redis.from_url(url, decode_responses=True, socket_connect_timeout=1)
+        return _redis.from_url(client_url(url), decode_responses=True, socket_connect_timeout=1)
     except Exception as exc:
         logger.debug("ops._get_redis: unavailable — %s", exc)
         return None

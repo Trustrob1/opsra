@@ -35,11 +35,12 @@ _GROWTH_CACHE_TTL = 300   # 5 minutes
 def _growth_cache_get(key: str):
     """Return parsed JSON from Redis or None. S14."""
     try:
+        from app.utils.redis_url import client_url
         import redis as _redis
         url = os.environ.get("REDIS_URL", "")
         if not url:
             return None
-        r = _redis.from_url(url, decode_responses=True, socket_connect_timeout=1)
+        r = _redis.from_url(client_url(url), decode_responses=True, socket_connect_timeout=1)
         raw = r.get(key)
         return json.loads(raw) if raw else None
     except Exception as exc:
@@ -50,11 +51,12 @@ def _growth_cache_get(key: str):
 def _growth_cache_set(key: str, value, ttl: int) -> None:
     """Store value as JSON with TTL. S14: silently swallows all errors."""
     try:
+        from app.utils.redis_url import client_url
         import redis as _redis
         url = os.environ.get("REDIS_URL", "")
         if not url:
             return
-        r = _redis.from_url(url, decode_responses=True, socket_connect_timeout=1)
+        r = _redis.from_url(client_url(url), decode_responses=True, socket_connect_timeout=1)
         r.setex(key, ttl, json.dumps(value, default=str))
     except Exception as exc:
         logger.debug("growth_cache_set %s: %s", key, exc)

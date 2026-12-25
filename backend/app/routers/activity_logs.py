@@ -88,11 +88,12 @@ def _check_activity_log_report_rate_limit(org_id: str) -> bool:
     Fail open: returns True if Redis is unavailable (log warning only).
     """
     try:
+        from app.utils.redis_url import client_url
         import redis as _redis
         url = os.environ.get("REDIS_URL", "")
         if not url:
             return True
-        r = _redis.from_url(url, decode_responses=True, socket_connect_timeout=1)
+        r = _redis.from_url(client_url(url), decode_responses=True, socket_connect_timeout=1)
         key   = f"activity_log_report_limit:{org_id}"
         count = r.incr(key)
         if count == 1:

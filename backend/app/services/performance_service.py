@@ -37,6 +37,7 @@ logger = logging.getLogger(__name__)
 # Redis client — optional (fail-open if Redis unavailable)
 # ---------------------------------------------------------------------------
 try:
+    from app.utils.redis_url import client_url
     import redis as redis_lib
     _redis_url = os.environ.get("REDIS_URL", "")
 
@@ -45,7 +46,7 @@ try:
             return None
         ssl = _redis_url.startswith("rediss://")
         return redis_lib.from_url(
-            _redis_url,
+            client_url(_redis_url),
             decode_responses=True,
             ssl_cert_reqs=None if ssl else "required",
         )

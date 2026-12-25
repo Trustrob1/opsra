@@ -76,7 +76,7 @@ def _get_redis():
         url = os.environ.get("REDIS_URL", "")
         if not url:
             return None
-        return _redis.from_url(url, socket_connect_timeout=2)
+        return _redis.from_url(client_url(url), socket_connect_timeout=2)
     except Exception:
         return None
 
