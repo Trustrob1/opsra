@@ -31,6 +31,8 @@ import GuestOrders from './GuestOrders'
 import { OrderComp, CompApprovals } from './Complimentary'
 import DiscountApprovals from './DiscountApprovals'
 import DiscountBox from './DiscountBox'
+import CorrectOrder from './CorrectOrder'
+import { moneyLines, stockLines } from './correctionLogic'
 import { Badge } from './PendingBadge'
 import OrderTrail from './OrderTrail'   // TRAIL-1
 
@@ -166,7 +168,6 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
   const [adding, setAdding] = useState(!!startAdding)
   const [voiding, setVoiding] = useState(false)         // show the Void buttons on sent lines
   const [panel, setPanel] = useState(startPay && !taker ? 'pay' : '')   // '' | pay | room | cancel | delete
-  const [voidId, setVoidId] = useState('')
   const [reason, setReason] = useState('')
   const [pay, setPay] = useState({ method: 'cash', account: '', reference: '' })
   const [accounts, setAccounts] = useState([])
@@ -178,6 +179,7 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
   const [comp, setComp] = useState({ waiting: [], manager: false })
   const [freeing, setFreeing] = useState(!!startComp)   // the "Make complimentary" window
   const [discounting, setDiscounting] = useState(false)  // ORDER-DISC-1
+  const [correcting, setCorrecting] = useState(null)     // ORDER-CORR-1: {mode, lineId} | null
   const [trail, setTrail] = useState(false)             // TRAIL-1: the "Where it went" panel
   const reload = useCallback(() => getOrder(orderId).then(setOrder).catch((e) => setFail(hospError(e))), [orderId])
   const sectionId = order ? order.section_id || '' : null
@@ -207,7 +209,9 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
   const serveAll = () => act(async () => { for (const l of readyLines) await setLineStatus(l.id, 'served') })
   // one blue button: the next thing to do with this order
   const noScreen = order.kitchen_screen === false
-  const next = !open ? null : order.unsent > 0 && (!noScreen || taker) ? 'send' : canDeliver ? 'deliver' : readyLines.length > 0 ? 'serve' : live.length > 0 && !taker ? 'pay' : 'add'
+  const changeWaiting = order.correction?.waiting || null          // ORDER-CORR-1
+  const sentAny = live.some((l) => l.status !== 'new')
+  const next = !open || changeWaiting ? null : order.unsent > 0 && (!noScreen || taker) ? 'send' : canDeliver ? 'deliver' : readyLines.length > 0 ? 'serve' : live.length > 0 && !taker ? 'pay' : 'add'
   const allFree = live.length > 0 && live.every((l) => l.comp)
   const discounted = order.discount_kobo > 0 || !!order.discount_waiting_kobo
   const canFree = open && live.some((l) => !l.comp && Number(l.price_kobo) > 0)
@@ -228,8 +232,8 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
     ...(open && live.length > 0 && !allFree && !discounted ? [{ key: 'off', label: 'Add discount', icon: <Percent size={15} />, run: () => setDiscounting(true) }] : []),
     ...(canFree ? [{ key: 'free', label: 'Make complimentary', icon: <Gift size={15} />, run: () => setFreeing(true) }] : []),
     ...(!taker && open && order.outlet !== 'room_service' && live.length > 0 && !allFree ? [{ key: 'room', label: 'Charge to room', icon: <BedDouble size={15} />, run: openRoom }] : []),
-    ...(!taker && open && voidable ? [{ key: 'void', label: voiding ? 'Stop voiding items' : 'Void an item', icon: <Ban size={15} />, run: () => { setVoiding((v) => !v); setVoidId('') } }] : []),
-    ...(!taker && open && !empty ? [{ key: 'cancel', label: 'Cancel order', icon: <X size={15} />, danger: true, run: () => setPanel('cancel') }] : []),
+    ...(!taker && open && voidable && !changeWaiting ? [{ key: 'void', label: voiding ? 'Stop cancelling items' : 'Cancel an item', icon: <Ban size={15} />, run: () => { setVoiding((v) => !v) } }] : []),
+    ...(!taker && open && !empty && !changeWaiting ? [{ key: 'cancel', label: 'Cancel order', icon: <X size={15} />, danger: true, run: () => (sentAny ? setCorrecting({ mode: 'cancel' }) : setPanel('cancel')) }] : []),
   ]
   const outlineBtn = { ...btnG, ...withIcon, minHeight: 42 }
   const primary = disabled({ ...btnP, ...withIcon, minHeight: 42, padding: '0 22px' }, busy)
@@ -269,12 +273,8 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
               <input aria-label={`Note for ${l.name}`} placeholder="Or type a note" maxLength={200} style={{ ...inp, ...tap, width: '100%', boxSizing: 'border-box' }} value={note} onChange={(e) => setNote(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter') { setNoteId(''); saveNote(l.id, note) } }} />
             </div>)}
-          {open && voiding && ['sent', 'preparing', 'ready', 'served'].includes(l.status) && (voidId === l.id ? (
-            <div style={{ display: 'flex', gap: 6, marginTop: 6, flexWrap: 'wrap', paddingLeft: 44 }}>
-              <input aria-label="Why is it voided" style={{ ...inp, ...tap, flex: '1 1 180px' }} maxLength={200} placeholder="Why? (recorded as wastage)" value={reason} onChange={(e) => setReason(e.target.value)} />
-              <button type="button" style={disabled({ ...btnDanger, ...tap }, busy || reason.trim().length < 3)} disabled={busy || reason.trim().length < 3} onClick={() => act(() => voidOrderLine(l.id, reason.trim()), () => { setVoidId(''); setReason(''); setVoiding(false) })}>Void</button>
-              <button type="button" style={{ ...btnG, ...tap }} onClick={() => { setVoidId(''); setReason('') }}>Keep</button>
-            </div>) : <div style={{ marginTop: 6, paddingLeft: 44 }}><button type="button" style={{ ...btnG, minHeight: 34 }} onClick={() => { setVoidId(l.id); setReason('') }}>Void</button></div>)}
+          {open && voiding && ['sent', 'preparing', 'ready', 'served'].includes(l.status) && (
+            <div style={{ marginTop: 6, paddingLeft: 44 }}><button type="button" style={{ ...btnG, minHeight: 34 }} onClick={() => { setCorrecting({ mode: 'correct', lineId: l.id }); setVoiding(false) }}>Cancel item</button></div>)}
         </div>)
     })
 
@@ -294,6 +294,16 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
       {order.status === 'paid' && order.receipt_id && <div style={{ marginTop: 4 }}><AutoPrintSwitch /></div>}
       {order.status === 'charged' && <div style={{ color: ds.tealDark, marginTop: 10, fontSize: 14 }}>Charged to the guest's room bill.</div>}
       {order.status === 'void' && order.void_reason && <div style={{ color: ds.gray, marginTop: 10, fontSize: 14 }}>Cancelled: {order.void_reason}</div>}
+      {changeWaiting && <div role="status" style={{ marginTop: 10, background: '#FDF3E1', color: '#7A4E00', borderRadius: 10, padding: '8px 10px', fontSize: 13.5, fontWeight: 700 }}>Waiting for a manager to approve: {changeWaiting.reason}. Nothing has changed yet.</div>}
+      {order.correction?.declined && <div style={{ color: '#B42318', marginTop: 10, fontSize: 14 }}>A manager declined the change{order.correction.declined.decision_note ? `: ${order.correction.declined.decision_note}` : ''}.</div>}
+      {(order.correction?.done || []).map((c) => (
+        <div key={c.id} style={{ marginTop: 10, borderTop: `1px solid ${ds.border}`, paddingTop: 8, fontSize: 13.5, color: ds.gray, display: 'grid', gap: 3 }}>
+          <strong style={{ color: ds.dark }}>{c.summary.kind === 'cancel' ? 'Cancelled after it was made' : 'Corrected'}: {c.reason}</strong>
+          <span>Asked by {c.requested_by_name || 'staff'}, approved by {c.decided_by_name || 'a manager'}. Total {money(c.summary.total_before_kobo)} → {money(c.summary.total_after_kobo)}.</span>
+          {stockLines(c.summary.stock).map((w) => <span key={w}>{w}</span>)}
+          {moneyLines(c.summary.money, money).map((w) => <span key={w} style={{ color: '#7A4E00', fontWeight: 700 }}>{w}</span>)}
+          {c.summary.closed_day && <span>That day was already closed, so the items above show the original order.</span>}
+        </div>))}
     </>)
 
   const section = { marginTop: 14, borderTop: `1px solid ${ds.border}`, paddingTop: 12, display: 'grid', gap: 8 }
@@ -347,7 +357,8 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
       {next === 'pay' && !allFree && <button type="button" style={primary} disabled={busy} onClick={togglePay}><Banknote size={16} aria-hidden="true" />Take payment</button>}
       {next === 'pay' && allFree && <button type="button" style={primary} disabled={busy} onClick={closeFree}><Check size={16} aria-hidden="true" />Close order (complimentary)</button>}
       {open && !isAdding && <button type="button" style={next === 'add' ? primary : outlineBtn} onClick={() => setAdding(true)}><Plus size={16} aria-hidden="true" />Add items</button>}
-      {!taker && open && live.length > 0 && next !== 'pay' && !allFree && <button type="button" style={outlineBtn} onClick={togglePay}><Banknote size={16} aria-hidden="true" />Take payment</button>}
+      {!taker && (order.status === 'paid' || order.status === 'charged') && !changeWaiting && !correcting && <button type="button" style={outlineBtn} onClick={() => setCorrecting({ mode: 'correct' })}>Correct order</button>}
+      {!taker && open && !changeWaiting && live.length > 0 && next !== 'pay' && !allFree && <button type="button" style={outlineBtn} onClick={togglePay}><Banknote size={16} aria-hidden="true" />Take payment</button>}
       {order.status === 'paid' && order.receipt_id && <button type="button" style={outlineBtn} onClick={() => printReceipt(order.receipt_id, true).catch(() => printBill(order))}><Printer size={16} aria-hidden="true" />Print receipt</button>}
       {!open && live.length > 0 && !(order.status === 'paid' && order.receipt_id) && <button type="button" style={outlineBtn} onClick={() => printBill(order)}><Printer size={16} aria-hidden="true" />Print bill</button>}
       {!open && !taker && <button type="button" style={outlineBtn} aria-pressed={trail} onClick={() => setTrail((v) => !v)}><Route size={16} aria-hidden="true" />{trail ? 'Hide where it went' : 'Where it went'}</button>}
@@ -372,6 +383,8 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
         {live.length > 0 && totals}
         {notes}
         {forms}
+        {correcting && <CorrectOrder order={order} property={property} accounts={accounts} mode={correcting.mode} lineId={correcting.lineId} onClose={() => setCorrecting(null)}
+          onDone={(r) => { setCorrecting(null); if (r?.order) setOrder((o) => ({ ...o, ...r.order })); reload(); onChanged?.() }} />}
         {trail && !taker && <OrderTrail orderId={order.id} />}
         {open && discounting && <div style={{ marginTop: 12 }}><DiscountBox subtotal={order.subtotal_kobo} limitPct={order.discount_limit_pct || 0} manager={comp.manager} busy={busy} onClose={() => setDiscounting(false)}
           onApply={(body) => act(() => setOrderDiscount(order.id, body).then((r) => r.order), () => setDiscounting(false))} /></div>}

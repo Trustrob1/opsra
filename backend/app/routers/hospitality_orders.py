@@ -9,7 +9,10 @@ HOSP-6b - orders at a table or the bar, the kitchen / bar ticket screen, paying 
   POST  /hospitality/order-lines/{id}/void {reason?}                a reason is needed once it has been sent (wastage)
   POST  /hospitality/orders/{id}/send                               to the kitchen / bar; stock leaves per the property setting
   POST  /hospitality/orders/{id}/settle {mode: pay|room, method?, payment_account_id?, reference?, reservation_id?}
-  POST  /hospitality/orders/{id}/void {reason?}
+  POST  /hospitality/orders/{id}/void {reason?}                      only while nothing has been sent
+  POST  /hospitality/orders/{id}/correction {lines?, add?, method?, reason, preview?}   cancel sent items / correct a paid order
+  GET   /hospitality/properties/{id}/order-corrections               (manager) waiting
+  POST  /hospitality/order-corrections/{id}/decide {approve, note?}  (manager)
   GET   /hospitality/properties/{id}/kitchen?place=kitchen|bar     tickets being worked on
   POST  /hospitality/order-lines/{id}/status {status: preparing|ready|served}
   GET   /hospitality/properties/{id}/floor | /my-orders            order takers: tables and rooms; the orders I took
@@ -35,7 +38,9 @@ from app.routers.hospitality import _deny, _fail
 from app.routers.hospitality_reservations import _org_id, _perms, _user_id
 from app.services import hospitality_roomorder_service as roomorder
 from app.services import hospitality_service as hosp
+from app.services import order_correction_service as corrections
 from app.services import order_pages_service as pages
+from app.services.invoice_service import InvoiceError
 from app.services import order_floor_service as floor
 from app.services import order_trail_service as trail
 from app.services import orders_service as orders
@@ -223,8 +228,11 @@ def line_void(line_id: UUID, body: ReasonIn, db=Depends(get_supabase), org=Depen
         return _deny()
     try:
         _guard(db, org, line_id=line_id)
-        if not can_money(org) and orders._line(db, _org_id(org), line_id)["status"] != "new":
+        status = orders._line(db, _org_id(org), line_id)["status"]
+        if not can_money(org) and status != "new":
             return _only_cashier()
+        if status != "new":                             # ORDER-CORR-1: say where it went, and a manager approves
+            raise orders._state("This item was already sent. Use Cancel item, and say whether it was returned to stock or wasted.")
         return ok(data=orders.void_line(db, _org_id(org), _user_id(org), line_id, body.reason))
     except hosp.HospError as e:
         return _fail(e)
@@ -289,12 +297,76 @@ def order_delete(order_id: UUID, db=Depends(get_supabase), org=Depends(get_curre
         return _fail(e)
 
 
+class CorrectionLineIn(_Strict):
+    line_id: UUID
+    quantity: int = Field(..., ge=0, le=99)
+    returned: Optional[bool] = None
+
+
+class CorrectionAddIn(_Strict):
+    menu_item_id: UUID
+    quantity: int = Field(1, ge=1, le=99)
+
+
+class CorrectionIn(_Strict):
+    lines: list[CorrectionLineIn] = Field(default_factory=list, max_length=60)
+    add: list[CorrectionAddIn] = Field(default_factory=list, max_length=20)
+    method: Optional[str] = Field(None, max_length=20)
+    payment_account_id: Optional[UUID] = None
+    reason: Optional[str] = Field(None, max_length=200)
+    preview: bool = False
+
+
+class DecideIn(_Strict):
+    approve: bool
+    note: Optional[str] = Field(None, max_length=200)
+
+
+@router.post("/hospitality/orders/{order_id}/correction")
+def order_correction(order_id: UUID, body: CorrectionIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    """ORDER-CORR-1: cancel sent items, or correct a paid order. The front desk asks; a manager's own change applies at once."""
+    if not can_money(org):
+        return _deny()
+    try:
+        _guard(db, org, order_id)
+        data = body.model_dump(mode="json")
+        manager = hosp.can_manage(org)
+        out = corrections.request(db, _org_id(org), _user_id(org), order_id, data, manager=manager)
+        return ok(data={**out, "manager": manager})
+    except hosp.HospError as e:
+        return _fail(e)
+    except InvoiceError as e:
+        return _fail(hosp.HospError(e.code, e.message, e.status))
+
+
+@router.get("/hospitality/properties/{property_id}/order-corrections")
+def correction_list(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return _deny()
+    return ok(data=corrections.waiting(db, _org_id(org), property_id))
+
+
+@router.post("/hospitality/order-corrections/{correction_id}/decide")
+def correction_decide(correction_id: UUID, body: DecideIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return _deny()
+    try:
+        _guard(db, org, corrections._row(db, _org_id(org), correction_id)["order_id"])
+        return ok(data=corrections.decide(db, _org_id(org), _user_id(org), correction_id, body.approve, body.note))
+    except hosp.HospError as e:
+        return _fail(e)
+    except InvoiceError as e:
+        return _fail(hosp.HospError(e.code, e.message, e.status))
+
+
 @router.post("/hospitality/orders/{order_id}/void")
 def order_void(order_id: UUID, body: ReasonIn, db=Depends(get_supabase), org=Depends(get_current_org)):
     if not can_money(org):
         return _deny()
     try:
         _guard(db, org, order_id)
+        if any(ln["status"] not in ("new", "void") for ln in orders._lines(db, _org_id(org), order_id)):     # ORDER-CORR-1
+            raise orders._state("Something on this order was already sent. Say for each item whether it was returned to stock or wasted.")
         return ok(data=orders.void_order(db, _org_id(org), _user_id(org), order_id, body.reason))
     except hosp.HospError as e:
         return _fail(e)

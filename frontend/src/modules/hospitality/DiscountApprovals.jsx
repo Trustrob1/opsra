@@ -8,10 +8,16 @@ import { Percent } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { btnP, btnG, disabled, errBox, nairaShort, inp } from '../inventory/stockUi'
 import { getDiscountRequests, decideDiscount, hospError, toNaira, niceDay } from '../../services/hospitality.service'
+import CorrectionApprovals from './CorrectionApprovals'
 
 const money = (k) => nairaShort(toNaira(k))
 
-export default function DiscountApprovals({ property, signal, onChanged }) {
+/** The manager's waiting list: order changes (ORDER-CORR-1), then discounts. */
+export default function Approvals(props) {
+  return <><CorrectionApprovals {...props} /><DiscountApprovals {...props} /></>
+}
+
+function DiscountApprovals({ property, signal, onChanged }) {
   const [rows, setRows] = useState([])
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState('')

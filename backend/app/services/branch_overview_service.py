@@ -53,6 +53,10 @@ def _cash(db, org_id: str, day) -> dict:
         pid = stays.get(str(r.get("reservation_id")))
         if pid:
             out[pid] = out.get(pid, 0) - _int(r.get("amount_kobo"))
+    from app.services import order_correction_service as corrections     # ORDER-CORR-1: refunds on orders of closed days
+    for c in corrections.refunds_between(db, org_id, start.isoformat(), end.isoformat()):
+        if c.get("method") == "cash" and c.get("property_id"):
+            out[str(c["property_id"])] = out.get(str(c["property_id"]), 0) - _int(c.get("kobo"))
     return out
 
 

@@ -27,6 +27,7 @@ from app.models.common import ok
 from app.routers.hospitality import _deny, _fail
 from app.routers.hospitality_reservations import _org_id, _perms, _user_id
 from app.routers.hospitality_restaurant import can_kitchen, can_stock
+from app.services import branch_access
 from app.services import hospitality_service as hosp
 from app.services import plan_gate_service as plan_gate
 from app.services import store_request_service as store
@@ -96,6 +97,14 @@ def _call(allowed: bool, fn, *a, **kw):
         return ok(data=fn(*a, **kw))
     except hosp.HospError as e:
         return _fail(e)
+
+
+@router.get("/hospitality/store-requests/waiting")
+def requests_waiting(db=Depends(get_supabase), org=Depends(get_current_org)):
+    """NAV-BADGE-1: the red number on the Stock requests menu. Only people who give out stock get a number."""
+    if not can_stock(org):
+        return ok(data={"total": 0, "properties": []})
+    return ok(data=store.waiting_by_property(db, _org_id(org), branch_access.allowed(db, org)))
 
 
 @router.post("/hospitality/properties/{property_id}/store-requests")

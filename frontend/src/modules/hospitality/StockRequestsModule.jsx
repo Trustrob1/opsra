@@ -9,7 +9,8 @@ import Loading from '../../components/Loading'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import useAuthStore from '../../store/authStore'
-import { useBranch } from './branchStore'
+import { useBranch, useBranchStore } from './branchStore'
+import useStockWaiting from './useStockWaiting'
 import { card, inp, btnP, btnG, errBox, disabled } from '../inventory/stockUi'
 import { pill } from './tabPill'
 import { num } from './stockUnits'
@@ -149,6 +150,8 @@ export default function StockRequestsModule() {
   const [counting, setCounting] = useState('')
   const [waiting, setWaiting] = useState(0)
   const has = (k) => useAuthStore.getState().hasPermission(k)
+  const setBranch = useBranchStore((s) => s.setBranch)
+  const others = useStockWaiting(true).properties.filter((o) => o.property_id !== propertyId)   // NAV-BADGE-1
   const canManage = !!overview?.can_manage
   const canStock = canManage || has('storekeeper')
   const desk = has('front_desk') || has('pos_cashier')
@@ -183,6 +186,11 @@ export default function StockRequestsModule() {
         {tabs.map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={active === k} style={pill(active === k)} onClick={() => { setTab(k); setCounting(''); setMsg(''); setErr('') }}>{l}</button>)}</div>
       {err && <div style={{ ...errBox, marginBottom: 12 }} role="alert">{err}</div>}
       {msg && <div role="status" style={{ color: ds.tealDark, fontSize: 14, marginBottom: 12 }}>{msg}</div>}
+      {active === 'store' && others.map((o) => (
+        <div key={o.property_id} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', background: '#FBE4E4', border: '1px solid #F2B8B8', color: '#8A1C1C', borderRadius: 12, padding: '10px 14px', fontSize: 14, fontWeight: 600, marginBottom: 12 }}>
+          <span>{o.waiting === 1 ? '1 item' : `${o.waiting} items`} also waiting at {o.name}.</span>
+          <button type="button" style={{ ...pill(false), marginLeft: 'auto' }} onClick={() => setBranch(o.property_id)}>Show them</button>
+        </div>))}
       {active === 'store' && <StoreRequestsTab key={property.id} property={property} setErr={setErr} onCount={setWaiting} />}
       {active === 'receive' && (delivery
         ? <CountView key={delivery.id} property={property} delivery={delivery} onBack={() => setCounting('')} onDone={(t) => { setCounting(''); setMsg(t); load() }} />

@@ -182,6 +182,13 @@ class Period:
             out = [{"day": self.day_of(e.get("created_at")), "at": parse_time(e.get("created_at")), "dept": "room",
                     "key": f"res:{e.get('reservation_id')}", "who": f"Money returned · {(res.get(e.get('reservation_id')) or {}).get('guest_name') or 'Guest'}",
                     "method": e.get("method") if e.get("method") in METHOD else "other", "kobo": _int(e.get("amount_kobo"))} for e in hotel]
+            # ORDER-CORR-1: money handed back on an order whose day was already closed
+            for c in self.between("order_corrections", "decided_at", extra=lambda q: q.eq("status", "approved").eq("closed_day", True)):
+                words = c.get("summary") or {}
+                for m in c.get("refunds") or []:
+                    out.append({"day": self.day_of(c.get("decided_at")), "at": parse_time(c.get("decided_at")), "dept": dept_of(words.get("dept")),
+                                "key": f"pos:{c.get('order_id')}", "who": f"Money returned · order #{words.get('order_number')}",
+                                "method": m.get("method") if m.get("method") in METHOD else "other", "kobo": _int(m.get("kobo"))})
             for r in self.between("sale_returns", "decided_at", extra=lambda q: q.eq("status", "approved")):
                 if r.get("refund_method") in dayclose.CASH_OUT:
                     out.append({"day": self.day_of(r.get("decided_at")), "at": parse_time(r.get("decided_at")), "dept": "other",

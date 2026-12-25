@@ -31,7 +31,7 @@ _IDS = {
     "entry_id": ("folio_entries", _VIA_RESERVATION), "receipt_id": ("receipts", _VIA_RESERVATION),
     "payment_id": ("hotel_online_payments", None), "media_id": ("hotel_media", None),
     "block_id": ("unit_blocks", ("unit_id", "units")), "rate_id": ("rate_overrides", ("unit_type_id", "unit_types")),
-    "order_id": ("pos_orders", None), "line_ids": ("pos_order_lines", ("order_id", "pos_orders")),
+    "order_id": ("pos_orders", None), "correction_id": ("order_corrections", None), "line_ids": ("pos_order_lines", ("order_id", "pos_orders")),
 }
 # stock is not split by branch yet (phase 3b): these are business-wide items
 _STOCK_IDS = {"product_id", "batch_id", "count_id"}

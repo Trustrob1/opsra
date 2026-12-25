@@ -127,7 +127,15 @@ def _hotel_refunds(db, org_id: str, start: str, end: str, region: str = "", pid:
         in_region = {str(x["reservation_id"]) for x in _rows(db.table("receipts").select("reservation_id, region").eq("org_id", org_id)
                                                              .in_("reservation_id", ids).execute()) if x.get("region") == region}
         rows = [e for e in rows if str(e["reservation_id"]) in in_region]
-    return [{"method": e.get("method"), "amount": Decimal(int(e.get("amount_kobo") or 0)) / 100} for e in rows]
+    out = [{"method": e.get("method"), "amount": Decimal(int(e.get("amount_kobo") or 0)) / 100} for e in rows]
+    from app.services import order_correction_service as corrections     # ORDER-CORR-1: refunds on orders of closed days
+    for c in corrections.refunds_between(db, org_id, start, end):
+        if pid and str(c.get("property_id")) != pid:
+            continue
+        if region and not pid and c.get("region") != region:
+            continue
+        out.append({"method": c.get("method"), "amount": Decimal(int(c.get("kobo") or 0)) / 100})
+    return out
 
 
 def compute(db, org_id: str, d: date, region: str = "", till_ids: Optional[list] = None) -> dict:

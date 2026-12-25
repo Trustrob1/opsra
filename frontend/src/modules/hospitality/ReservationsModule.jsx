@@ -80,7 +80,7 @@ function TodayTab({ property, refreshKey, onOpen, onOpenGroup, onReviewHolds, co
           <span style={{ fontWeight: 600, fontSize: 15, color: '#8A1C1C' }}>{counts.group_holds_ended === 1 ? '1 group hold has ended' : `${counts.group_holds_ended} group holds have ended`} with rooms still unpaid. Rooms stay blocked until you release them.</span>
           <button type="button" style={{ ...btnP, minHeight: 40, marginLeft: 'auto' }} onClick={onReviewHolds}>Review them</button>
         </div>)}
-      {canManage && <DiscountApprovals property={property} signal={counts?.discount_approvals} onChanged={onChanged} />}
+      {canManage && <DiscountApprovals property={property} signal={`${counts?.discount_approvals}/${counts?.order_changes}`} onChanged={onChanged} />}
       {canManage && <CompApprovals property={property} signal={counts} onChanged={onChanged} />}
       <GuestCalls property={property} scope="reception" setErr={setErr} signal={counts?.reception_calls} />
       </div>
@@ -159,7 +159,7 @@ export default function ReservationsModule() {
     if (propertyId && (tab === 'new' || tab === 'today')) getShortStay(propertyId).then((x) => { if (live) setShortStay(x) }).catch(() => {})
     return () => { live = false }
   }, [propertyId, tab === 'new'])     // eslint-disable-line react-hooks/exhaustive-deps -- read again each time New booking opens
-  const counts = usePending(propertyId, overview?.can_manage ? ['desk_requests', 'reception_calls', 'discount_approvals', 'group_holds_ended'] : ['desk_requests', 'reception_calls', 'group_holds_ended', 'late_arrivals'])
+  const counts = usePending(propertyId, overview?.can_manage ? ['desk_requests', 'reception_calls', 'discount_approvals', 'order_changes', 'group_holds_ended'] : ['desk_requests', 'reception_calls', 'group_holds_ended', 'late_arrivals'])
   const [openId, setOpenId] = useState(() => peekNav('hosp-res')?.open || null)
   const [openMode, setOpenMode] = useState(() => peekNav('hosp-res')?.mode || '')     // TODAY-DESK-1: 'checkin' opens the booking straight into the check-in form
   const [prefill, setPrefill] = useState(null)
@@ -192,7 +192,8 @@ export default function ReservationsModule() {
   // late arrivals and ended holds show on Today and on the tabs' red numbers; only people waiting now follow you around
   const waiting = [counts.desk_requests > 0 && plural(counts.desk_requests, 'guest request waiting', 'guest requests waiting'),
     counts.reception_calls > 0 && plural(counts.reception_calls, 'guest asking for reception', 'guests asking for reception'),
-    canManage && counts.discount_approvals > 0 && plural(counts.discount_approvals, 'discount to approve', 'discounts to approve')].filter(Boolean)
+    canManage && counts.discount_approvals > 0 && plural(counts.discount_approvals, 'discount to approve', 'discounts to approve'),
+    canManage && counts.order_changes > 0 && plural(counts.order_changes, 'order change to approve', 'order changes to approve')].filter(Boolean)
   const filtering = tab === 'bookings' || tab === 'topups'
   const showRequests = canAct || requestOnly     // SERVICES-1: every plan records laundry and services at the desk
   const openTab = (id) => { setNav(null); setTab(id); setPrefill(null); setQuery(''); if (id === 'rooms') setRoomsMode('now'); if (id === 'bookings') { setView('all'); setGroupsView('open') } }

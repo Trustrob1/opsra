@@ -33,6 +33,8 @@
  */
 import BranchSwitcher from './modules/hospitality/BranchSwitcher'   // BRANCHES-3a
 import { useBranchStore } from './modules/hospitality/branchStore'
+import useStockWaiting from './modules/hospitality/useStockWaiting'
+import NavCount from './components/NavCount'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import axios from 'axios'
 import useAuthStore from './store/authStore'
@@ -850,6 +852,7 @@ function AppShell() {
   })
   const isHospitality = vertical === 'hospitality'
   const branchId = useBranchStore((s) => s.branchId)     // BRANCHES-3a: hotel screens start afresh for the chosen branch
+  const stockWaiting = useStockWaiting(isHospitality)    // NAV-BADGE-1
   const [pointOnly, setPointOnly] = useState(false)   // SALES-LOGIN-1: a cashier limited to their sales point's screens
   const hotelManager = ['owner', 'ops_manager'].includes(user?.roles?.template)
     || ['is_admin', 'manage_property_settings'].some((k) => user?.roles?.permissions?.[k] === true)     // same people the server calls managers
@@ -1144,10 +1147,11 @@ function AppShell() {
   }, [])
   const NAV_INK = '#3C4352'
   // NAV-3: hotel businesses get the dark menu, every other business the light one. Each module's sections open inside it.
+  const badges = { 'hosp-store': stockWaiting.total }                    // NAV-BADGE-1
   const sideItems = [
     ...NAV_GROUPS.flatMap(g => visibleNav.filter(item => item.group === g.id)).map(item => ({
       id: item.id, label: item.label, group: item.group, icon: NAV_ICONS[item.id], locked: !!item.locked, disabled: !item.active,
-      go: () => handleNavClick(item.id),
+      go: () => handleNavClick(item.id), n: badges[item.id] || 0,
     })),
     ...(canBilling ? [{ id: 'billing', label: 'Billing', group: 'admin', icon: CreditCard, go: () => goTo('billing') }] : []),
     ...(showAdmin ? [{ id: 'admin', label: 'Admin Dashboard', group: 'admin', icon: Settings, go: () => goTo('admin') }] : []),
@@ -1164,9 +1168,9 @@ function AppShell() {
   const tabItems = (isNoCrm && !hotelStaff ? visibleNav : tabOrder.map(id => visibleNav.find(n => n.id === id))).filter(Boolean).slice(0, 4)
   const tabIds = tabItems.map(n => n.id)
   const moreActive = !tabIds.includes(activeNav)
-  const tile = (key, label, Icon, onClick, tone) => (
+  const tile = (key, label, Icon, onClick, tone, n = 0) => (
     <button key={key} type="button" onClick={onClick} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, minHeight: 44, border: 'none', background: 'transparent', cursor: 'pointer', fontFamily: ds.fontDm, fontSize: 12.5, fontWeight: 600, color: ds.dark, textAlign: 'center', padding: 0 }}>
-      <span style={{ width: 52, height: 52, borderRadius: 16, background: tone === 'admin' ? '#EFE6FB' : ds.mint, color: tone === 'admin' ? ds.purple : ds.tealDark, display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Icon size={23} strokeWidth={1.9} /></span>
+      <span style={{ width: 52, height: 52, borderRadius: 16, background: tone === 'admin' ? '#EFE6FB' : ds.mint, color: tone === 'admin' ? ds.purple : ds.tealDark, display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}><Icon size={23} strokeWidth={1.9} /><NavCount n={n} corner /></span>
       <span style={{ lineHeight: 1.2 }}>{label}</span>
     </button>
   )
@@ -1292,14 +1296,14 @@ function AppShell() {
               return (
                 <button key={item.id} type="button" onClick={() => goTo(item.id)} aria-current={on ? 'page' : undefined}
                   style={{ flex: 1, minWidth: 0, minHeight: 56, border: 'none', background: 'transparent', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3, fontFamily: ds.fontDm, fontSize: 12, fontWeight: on ? 700 : 600, color: on ? ds.tealDark : ds.gray }}>
-                  <span style={{ width: 56, height: 30, borderRadius: 999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: on ? ds.mint : 'transparent' }}>{Icon && <Icon size={22} strokeWidth={on ? 2.2 : 1.8} />}</span>
+                  <span style={{ width: 56, height: 30, borderRadius: 999, display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', background: on ? ds.mint : 'transparent' }}>{Icon && <Icon size={22} strokeWidth={on ? 2.2 : 1.8} />}<NavCount n={badges[item.id]} corner /></span>
                   {TAB_SHORT[item.id] ?? (hotelStaff ? HOTEL_TAB_SHORT[item.id] : null) ?? item.label}
                 </button>
               )
             })}
             <button type="button" onClick={() => setMoreOpen(true)} aria-label="More" aria-expanded={moreOpen}
               style={{ flex: 1, minWidth: 0, minHeight: 56, border: 'none', background: 'transparent', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3, fontFamily: ds.fontDm, fontSize: 12, fontWeight: moreActive ? 700 : 600, color: moreActive ? ds.tealDark : ds.gray }}>
-              <span style={{ width: 56, height: 30, borderRadius: 999, display: 'flex', alignItems: 'center', justifyContent: 'center', background: moreActive ? ds.mint : 'transparent' }}><Menu size={22} strokeWidth={moreActive ? 2.2 : 1.8} /></span>
+              <span style={{ width: 56, height: 30, borderRadius: 999, display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', background: moreActive ? ds.mint : 'transparent' }}><Menu size={22} strokeWidth={moreActive ? 2.2 : 1.8} /><NavCount n={tabIds.includes('hosp-store') ? 0 : badges['hosp-store']} corner /></span>
               More
             </button>
           </nav>
@@ -1315,7 +1319,7 @@ function AppShell() {
               }}>
                 <div style={{ width: 40, height: 5, borderRadius: 999, background: ds.border, margin: '0 auto 14px' }} />
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '14px 6px' }}>
-                  {visibleNav.map(item => tile(item.id, item.label, item.locked ? Lock : (NAV_ICONS[item.id] ?? Settings), () => { if (item.active) goTo(item.id) }))}
+                  {visibleNav.map(item => tile(item.id, item.label, item.locked ? Lock : (NAV_ICONS[item.id] ?? Settings), () => { if (item.active) goTo(item.id) }, undefined, badges[item.id]))}
                 </div>
                 <div style={{ fontSize: 11.5, fontWeight: 600, color: ds.gray, textTransform: 'uppercase', letterSpacing: '0.06em', margin: '18px 0 8px', display: canBilling || showAdmin ? 'block' : 'none' }}>Admin</div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '14px 6px' }}>

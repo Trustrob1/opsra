@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Lock, Search, X } from 'lucide-react'
 import { ds } from '../utils/ds'
 import OpsraMark from './OpsraMark'
+import NavCount from './NavCount'
 import { useNavSections } from './navSections'
 
 // NAV-3: one sidebar for the modules and their sections. Hotels get the dark menu, every other business the light one.
@@ -83,16 +84,17 @@ export default function AppSidebar({ dark, items, activeId, onPick, collapsed, o
               {divider && <div style={{ height: 1, background: t.line, margin: '8px 6px' }} />}
               <button type="button" className="ops-nav-row" onClick={() => click(item, has)}
                 disabled={item.disabled} aria-current={on ? 'page' : undefined} aria-expanded={has ? !!expanded : undefined}
-                aria-label={item.label} title={item.disabled ? 'Coming soon' : small ? item.label : undefined}
+                aria-label={item.n > 0 ? `${item.label}, ${item.n} waiting` : item.label} title={item.disabled ? 'Coming soon' : small ? item.label : undefined}
                 style={{
                   display: 'flex', alignItems: 'center', justifyContent: small ? 'center' : 'flex-start', gap: small ? 0 : 11,
-                  width: '100%', boxSizing: 'border-box', minHeight: mobile ? 46 : 42, padding: small ? 0 : '0 11px', marginTop: 2, borderRadius: 11,
+                  position: 'relative', width: '100%', boxSizing: 'border-box', minHeight: mobile ? 46 : 42, padding: small ? 0 : '0 11px', marginTop: 2, borderRadius: 11,
                   cursor: item.disabled ? 'default' : 'pointer', opacity: item.disabled ? 0.5 : 1, textAlign: 'left',
                   fontSize: 14.5, fontWeight: on ? 600 : 500, border: `1px solid ${on ? t.onLine : 'transparent'}`,
                   background: on ? t.on : 'transparent', color: on ? t.onInk : t.ink, transition: 'background .15s',
                 }}>
                 {Icon && <Icon size={19} strokeWidth={on ? 2.2 : 1.8} aria-hidden="true" style={{ flex: 'none' }} />}
                 {!small && <span style={{ flex: 1, minWidth: 0, lineHeight: 1.3 }}>{item.label}</span>}
+                <NavCount n={item.n} corner={small} />
                 {!small && item.locked && <Lock size={14} aria-label="Not in your plan" style={{ flex: 'none', opacity: 0.75 }} />}
                 {!small && has && <ChevronRight size={17} aria-hidden="true" style={{ flex: 'none', transform: expanded ? 'rotate(90deg)' : 'none', transition: 'transform .2s ease' }} />}
               </button>

@@ -315,10 +315,12 @@ export const getPending      = (pid) => api.get(`/api/v1/hospitality/properties/
 
 // STOREREQ-1: the kitchen and the bar ask the storekeeper for stock
 export const getStoreStock       = (id) => api.get(`${P(id)}/store-stock`).then(d)
-export const askStore            = (id, body) => api.post(`${P(id)}/store-requests`, body).then(d)
+const storeChanged        = (r) => { if (typeof window !== 'undefined') window.dispatchEvent(new Event('opsra:store-changed')); return r }
+export const askStore            = (id, body) => api.post(`${P(id)}/store-requests`, body).then(d).then(storeChanged)
 export const getStoreRequests    = (id, scope = 'open', days = 14) => api.get(`${P(id)}/store-requests`, { params: { scope, days } }).then(d)
-export const giveStoreLine       = (id, line, body) => api.post(`${P(id)}/store-requests/lines/${line}/give`, body).then(d)
-export const declineStoreLine    = (id, line, reason) => api.post(`${P(id)}/store-requests/lines/${line}/decline`, { reason }).then(d)
+export const getStoreWaiting     = () => api.get('/api/v1/hospitality/store-requests/waiting').then(d)   // NAV-BADGE-1
+export const giveStoreLine       = (id, line, body) => api.post(`${P(id)}/store-requests/lines/${line}/give`, body).then(d).then(storeChanged)
+export const declineStoreLine    = (id, line, reason) => api.post(`${P(id)}/store-requests/lines/${line}/decline`, { reason }).then(d).then(storeChanged)
 export const getStoreReport      = (id, days = 7) => api.get(`${P(id)}/store-report`, { params: { days } }).then(d)
 export const getStoreDeliveries  = (id) => api.get(`${P(id)}/store-deliveries`).then(d)
 export const receiveStore        = (id, lines) => api.post(`${P(id)}/store-requests/receive`, { lines }).then(d)
@@ -356,6 +358,9 @@ export const releaseReservedRooms = (pid, reservation_ids, reason) => api.post(`
 
 // ORDER-DISC-1 — a discount on a food or drink order
 export const setOrderDiscount    = (oid, body) => api.post(`/api/v1/hospitality/orders/${oid}/discount`, body).then(d)
+export const askOrderCorrection  = (oid, body) => api.post(`/api/v1/hospitality/orders/${oid}/correction`, body).then(d)   // ORDER-CORR-1
+export const getOrderCorrections = (id) => api.get(`${P(id)}/order-corrections`).then(d)
+export const decideOrderCorrection = (cid, approve, note) => api.post(`/api/v1/hospitality/order-corrections/${cid}/decide`, { approve, note: note || null }).then(d)
 export const removeOrderDiscount = (oid) => api.delete(`/api/v1/hospitality/orders/${oid}/discount`).then(d)
 
 // REPORTS-4a — complimentary food, drinks and room nights (routers/hospitality_comp.py)

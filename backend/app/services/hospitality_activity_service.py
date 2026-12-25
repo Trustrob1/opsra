@@ -57,7 +57,7 @@ def _kitchen_counts(db, org_id: str, pid: str, acc: sp.Access = sp.ALL) -> dict:
 
 def _compute(db, org_id: str, pid: str, orders_on: bool, kitchen_on: bool, desk_on: bool, hk_on: bool, acc: sp.Access = sp.ALL, calls_on: bool = False) -> dict:
     out = {"guest_orders": 0, "table_calls": 0, "kitchen": 0, "bar": 0, "desk_requests": 0, "reception_calls": 0, "hk_requests": 0, "minibar_asks": 0,
-           "discount_approvals": 0, "group_holds_ended": 0, "late_arrivals": 0, "topups_waiting": 0}
+           "discount_approvals": 0, "group_holds_ended": 0, "late_arrivals": 0, "topups_waiting": 0, "order_changes": 0}
     calls = None
     if orders_on or calls_on or desk_on:                                  # one read of the open calls serves both counts
         calls = rs._rows(db.table("hotel_guest_calls").select("kind").eq("org_id", org_id).eq("property_id", pid).eq("status", "open").execute())
@@ -84,6 +84,11 @@ def _compute(db, org_id: str, pid: str, orders_on: bool, kitchen_on: bool, desk_
             logger.warning("pending: mini-bar requests could not be read", exc_info=True)
     from app.services import booking_flow_service as bf       # discounts waiting for a manager (shown to managers only)
     out["discount_approvals"] = bf.pending_count(db, org_id, pid)
+    try:                                                       # ORDER-CORR-1: order changes waiting for a manager
+        out["order_changes"] = len(rs._rows(db.table("order_corrections").select("id").eq("org_id", org_id).eq("property_id", pid)
+                                            .eq("status", "pending").limit(200).execute()))
+    except Exception:
+        logger.warning("pending: order changes could not be counted", exc_info=True)
     if desk_on:                                                # group holds that ended with rooms still unpaid (front desk and managers)
         out["group_holds_ended"] = bf.holds_ended_count(db, org_id, pid)
         out["late_arrivals"] = bf.late_count(db, org_id, pid)               # booked guests who have not come, still holding a room

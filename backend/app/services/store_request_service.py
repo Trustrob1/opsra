@@ -195,6 +195,18 @@ def waiting_count(db, org_id: str, property_id: Any) -> int:
     return len(hosp._rows(got))
 
 
+def waiting_by_property(db, org_id: str, allowed: Optional[frozenset] = None) -> dict:
+    """NAV-BADGE-1: how many requested items still wait for the store, per branch, for the menu badge. `allowed` = the branches this person is limited to."""
+    out = []
+    for prop in hosp.list_properties(db, org_id):
+        if allowed is not None and str(prop["id"]) not in allowed:
+            continue
+        n = waiting_count(db, org_id, prop["id"])
+        if n:
+            out.append({"property_id": prop["id"], "name": prop.get("name"), "waiting": n})
+    return {"total": sum(x["waiting"] for x in out), "properties": out}
+
+
 # ───────────────────────────── give / decline ─────────────────────────────
 
 def _line(db, org_id: str, property_id: Any, line_id: Any) -> tuple:

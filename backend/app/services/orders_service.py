@@ -51,6 +51,11 @@ def discounts():
     from app.services import order_discount_service       # it imports this module
     return order_discount_service
 
+
+def corrections():
+    from app.services import order_correction_service     # it imports this module
+    return order_correction_service
+
 def _now() -> str:
     return rs._now()
 
@@ -226,34 +231,41 @@ def _need(db, org_id: str, lines: list) -> dict:
     return need
 
 
+def places_of(db, org_id: str, property_id: Any, todo: list) -> dict:
+    """{stock place id: [(product id, quantity, stock row)]}: what these lines use, and where it is kept."""
+    if not _need(db, org_id, todo):
+        return {}
+    items = {str(r["id"]): r for r in hs._rows_all(db, org_id)}
+    points = {str(r["id"]): r for r in sp.rows(db, org_id, property_id)} if any(ln.get("station_id") for ln in todo) else {}
+    totals_at: dict = {}                                                  # (stock place, item) -> quantity
+    for station in sorted({str(ln.get("station_id") or "") for ln in todo}):
+        group_lines = [ln for ln in todo if str(ln.get("station_id") or "") == station]
+        own = sp.station_places(points.get(station))
+        bar_lines = [ln for ln in group_lines if ln.get("outlet") == "bar"]
+        food_lines = [ln for ln in group_lines if ln.get("outlet") != "bar"]
+        for lines_here, own_kind in ((bar_lines, "drink"), (food_lines, "ingredient")):
+            for pid, qty in _need(db, org_id, lines_here).items():
+                row = items.get(pid)
+                if not row:
+                    raise _bad("A dish uses a stock item that is no longer in use. Fix its recipe on the Menu tab.", "stock")
+                kind = hs.meta(row)["kind"]
+                loc = own.get(kind) if kind in (own_kind, "shop") else None      # SHOP-1
+                loc = loc or hs.require_place(db, org_id, property_id, kind)
+                totals_at[(loc, pid)] = totals_at.get((loc, pid), 0) + qty
+    by_place: dict = {}
+    for (loc, pid), qty in totals_at.items():
+        by_place.setdefault(loc, []).append((pid, qty, items[pid]))
+    return by_place
+
+
 def _take(db, org_id: str, user_id: Optional[str], property_id: Any, lines: list, reason: str, note: str) -> None:
     """Take the recipe quantities for these lines out of stock (all or nothing per stock place, everything checked first),
     then mark the lines stock_taken. Lines with no recipe take nothing but are still marked."""
     todo = [ln for ln in lines if not ln.get("stock_taken")]
     if not todo:
         return
-    need = _need(db, org_id, todo)
-    if need:
-        items = {str(r["id"]): r for r in hs._rows_all(db, org_id)}
-        points = {str(r["id"]): r for r in sp.rows(db, org_id, property_id)} if any(ln.get("station_id") for ln in todo) else {}
-        totals_at: dict = {}                                                  # (stock place, item) -> quantity
-        for station in sorted({str(ln.get("station_id") or "") for ln in todo}):
-            group_lines = [ln for ln in todo if str(ln.get("station_id") or "") == station]
-            own = sp.station_places(points.get(station))
-            bar_lines = [ln for ln in group_lines if ln.get("outlet") == "bar"]
-            food_lines = [ln for ln in group_lines if ln.get("outlet") != "bar"]
-            for lines_here, own_kind in ((bar_lines, "drink"), (food_lines, "ingredient")):
-                for pid, qty in _need(db, org_id, lines_here).items():
-                    row = items.get(pid)
-                    if not row:
-                        raise _bad("A dish uses a stock item that is no longer in use. Fix its recipe on the Menu tab.", "stock")
-                    kind = hs.meta(row)["kind"]
-                    loc = own.get(kind) if kind in (own_kind, "shop") else None      # SHOP-1
-                    loc = loc or hs.require_place(db, org_id, property_id, kind)
-                    totals_at[(loc, pid)] = totals_at.get((loc, pid), 0) + qty
-        by_place: dict = {}
-        for (loc, pid), qty in totals_at.items():
-            by_place.setdefault(loc, []).append((pid, qty, items[pid]))
+    by_place = places_of(db, org_id, property_id, todo)
+    if by_place:
         for loc, group in by_place.items():                                   # check everything before taking anything
             have = hs.available_map(db, org_id, loc, [pid for pid, _q, _r in group])
             for pid, qty, row in group:
@@ -267,7 +279,7 @@ def _take(db, org_id: str, user_id: Optional[str], property_id: Any, lines: list
                 "location_id": loc, "reason": reason, "note": note,
                 "lines": [{"product_id": pid, "variant": "", "quantity": qty, "mode": "remove"} for pid, qty, _r in group]})
             hb.consumed(db, org_id, loc, [(pid, qty) for pid, qty, _r in group])
-    _patch_lines(db, org_id, [ln["id"] for ln in todo], {"stock_taken": True})
+    _patch_lines(db, org_id, [ln["id"] for ln in todo if ln.get("id")], {"stock_taken": True})   # ORDER-CORR-1: a part of a line has no id
     for ln in todo:
         ln["stock_taken"] = True
 
@@ -350,6 +362,7 @@ def get_order(db, org_id: str, order_id: Any) -> dict:
     s = hosp.get_settings(db, org_id, order["property_id"])
     out["kitchen_screen"] = s.get("kitchen_screen") is not False
     out["discount_limit_pct"] = float(s.get("staff_discount_limit_pct") or 0)
+    out["correction"] = corrections().view(db, org_id, order["id"])          # ORDER-CORR-1
     if order.get("opened_by"):
         who = rs._rows(db.table("users").select("full_name, email").eq("org_id", org_id).eq("id", str(order["opened_by"])).limit(1).execute())
         if who:
@@ -614,6 +627,8 @@ def settle(db, org_id: str, user_id: Optional[str], order_id: Any, body: dict) -
     s = hosp.get_settings(db, org_id, order["property_id"])
     if discounts().pending(db, org_id, order["id"]):
         raise _state("A discount on this order is waiting for a manager. Wait for the answer, or remove the request.")
+    if corrections().pending(db, org_id, order["id"]):                          # ORDER-CORR-1
+        raise _state("A change to this order is waiting for a manager. Wait for the answer first.")
     apply_discount(lines, order)
     t = totals(lines, s.get("charge_lines") or [])
     if order.get("discount_amount_kobo") or order.get("discount_percent"):
