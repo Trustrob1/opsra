@@ -12,6 +12,8 @@ import { readScreen, writeScreen } from '../../utils/screenCache'   // DASH-SPEE
 import HotelReport from './HotelReport'
 import { goHosp } from './hospNav'
 import { attention } from './attention'
+import { view, hide } from './alertsLogic'
+import useAuthStore from '../../store/authStore'
 
 const money = (k) => nairaShort(toNaira(k))
 
@@ -34,19 +36,44 @@ function Forecast({ days }) {
   )
 }
 
-function Attention({ items }) {
+const DOT = { approvals: '#C0332A', rooms: '#C0332A', money: '#C0332A', stock: '#C77A00' }
+const chip = (on) => ({ minHeight: 34, padding: '0 14px', borderRadius: 999, border: `1px solid ${on ? '#2467E3' : '#E5D3A4'}`, background: on ? '#E2ECFD' : '#fff', fontWeight: 700, fontSize: 13, color: ds.dark, cursor: 'pointer', fontFamily: 'inherit' })
+const link = { border: 0, background: 'none', color: '#1A4FB5', fontWeight: 700, fontSize: 13.5, cursor: 'pointer', fontFamily: 'inherit', minHeight: 34 }
+
+function Attention({ items, storeKey }) {
+  const [hidden, setHidden] = useState(() => { try { return JSON.parse(localStorage.getItem(storeKey)) || {} } catch { return {} } })
+  const [group, setGroup] = useState('all')
+  const [expanded, setExpanded] = useState(false)
   if (items.length === 0) return null
+  const today = isoToday()
+  const v = view(items, hidden, today, group, expanded)
+  const save = (next) => { setHidden(next); try { localStorage.setItem(storeKey, JSON.stringify(next)) } catch { /* private window */ } }
   return (
     <section aria-label="Needs your attention" style={{ ...card, borderColor: '#E5C27A', background: '#FFFBF2', display: 'grid', gap: 2 }}>
-      <h2 style={{ margin: '0 0 4px', fontSize: 16, color: '#5E3C00' }}>Needs your attention</h2>
-      {items.map((x) => (
-        <div key={x.key} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', borderTop: '1px solid #F0DFB4', ...(x.debt ? { background: '#FBE4E4', borderRadius: 8, padding: '8px 10px' } : { padding: '8px 0' }) }}>
-          <div style={{ flex: '1 1 260px', minWidth: 0 }}>
-            <div style={{ fontSize: 14.5, fontWeight: 600, color: x.debt ? '#9B1C1C' : ds.dark }}>{x.text}</div>
-            {x.sub && <div style={{ fontSize: 13, color: ds.gray }}>{x.sub}</div>}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 4 }}>
+        <h2 style={{ margin: '0 8px 0 0', fontSize: 16, color: '#5E3C00' }}>Needs your attention ({v.total})</h2>
+        {v.total > 4 && v.chips.length > 1 && [{ id: 'all', label: 'All', count: v.total }, ...v.chips].map((c) => (
+          <button key={c.id} type="button" aria-pressed={v.group === c.id} style={chip(v.group === c.id)} onClick={() => setGroup(c.id)}>{c.label} {c.count}</button>))}
+        <span style={{ flex: 1 }} />
+        {v.hidden > 0 && <button type="button" style={link} onClick={() => save({})}>{v.hidden} hidden until tomorrow · Show</button>}
+      </div>
+      {v.shown.map((x) => (
+        <div key={x.key} style={{ display: 'flex', gap: 10, alignItems: 'center', borderTop: '1px solid #F0DFB4', padding: '8px 0' }}>
+          <span aria-hidden="true" style={{ width: 9, height: 9, borderRadius: 9, flex: 'none', background: x.key === 'stock-alerts' ? '#8A93A6' : DOT[x.group] }} />
+          <div style={{ flex: 1, minWidth: 0, display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            <div style={{ flex: '1 1 220px', minWidth: 0 }}>
+              <div style={{ fontSize: 14.5, fontWeight: 600, color: x.debt ? '#9B1C1C' : ds.dark }}>{x.text}</div>
+              {x.sub && <div style={{ fontSize: 13, color: ds.gray }}>{x.sub}</div>}
+            </div>
+            <button type="button" style={{ ...btnG, minHeight: 40, minWidth: 130 }} onClick={() => goHosp(x.go, x.params)}>{x.action}</button>
           </div>
-          <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => goHosp(x.go, x.params)}>{x.action}</button>
+          <button type="button" title="Hide until tomorrow" aria-label={`Hide until tomorrow: ${x.text}`} onClick={() => save(hide(hidden, x, today))}
+            style={{ width: 40, height: 40, flex: 'none', border: 0, borderRadius: 10, background: 'transparent', color: '#7A6A44', fontSize: 18, cursor: 'pointer' }}>✕</button>
         </div>))}
+      {(v.more > 0 || expanded) && (
+        <div style={{ borderTop: '1px solid #F0DFB4', textAlign: 'center' }}>
+          <button type="button" style={link} onClick={() => setExpanded(!expanded)}>{v.more > 0 ? `Show ${v.more} more ▾` : 'Show fewer ▴'}</button>
+        </div>)}
     </section>
   )
 }
@@ -72,7 +99,7 @@ export function HospitalityDashboard({ property }) {
     <div style={{ display: 'grid', gap: 14 }}>
       {err && <div role="alert" style={{ color: '#9B2C2C', fontSize: 14 }}>{err}</div>}
       {!d && !err && <div style={{ color: ds.gray }}><Loading icon="hotel" text="Getting today’s numbers…" /></div>}
-      {d && <Attention items={attention(d, money, niceDay)} />}
+      {d && <Attention key={property.id} storeKey={`opsra.hidden-alerts:${useAuthStore.getState().user?.id || ''}:${property.id}`} items={attention(d, money, niceDay)} />}
       {d && (
         <section aria-label="Today" style={{ ...card, padding: '12px 18px', display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'center' }}>
           <div style={{ ...lab, marginBottom: 0, flex: '0 0 auto' }}>Today</div>

@@ -156,7 +156,7 @@ def _approvals(db, org_id: str, pid: str) -> list:
     for table, what in (("order_corrections", "order change"), ("discount_requests", "discount"), ("comp_requests", "complimentary request")):
         n = len(rs._rows(db.table(table).select("id").eq("org_id", org_id).eq("property_id", pid).eq("status", "pending").execute()))
         if n:
-            out.append({"kind": "approval", "text": f"{n} {what}{'s' if n != 1 else ''} waiting for your approval.", "action": "Review"})
+            out.append({"kind": "approval", "text": f"{n} {what}{'s' if n != 1 else ''} waiting for your approval.", "action": "Review", "what": what, "size": n})
     return out
 
 
@@ -246,13 +246,13 @@ def dashboard(db, org_id: str, property_id: Any, day: Optional[date] = None, wit
                     "items": ([{"label": b.get("label") or b.get("title"), "what": "expiring", "days_left": b.get("days_left")} for b in expiring[:3]]
                               + [{"label": i["label"], "what": "out"} for i in out_of_stock[:3]])}
     out["forecast"] = second["forecast"]
-    out["needs_decision"] = list(first["decisions"])[:5]
+    out["needs_decision"] = list(first["decisions"])          # ALERTS-1: Home groups these and shows the top few
     unbilled = first["unbilled"]
     if unbilled:
-        out["needs_decision"].append({"kind": "minibar", "day": day.isoformat(), "text": f"{len(unbilled)} mini-bar check{'s' if len(unbilled) != 1 else ''} found missing items that could not be billed.", "action": "Open mini-bar"})
+        out["needs_decision"].append({"kind": "minibar", "day": day.isoformat(), "text": f"{len(unbilled)} mini-bar check{'s' if len(unbilled) != 1 else ''} found missing items that could not be billed.", "action": "Open mini-bar", "size": len(unbilled)})
     late = [r for r in stays["leaving"] if str(r.get("check_out"))[:10] < day.isoformat()]
     if late:
-        out["needs_decision"].insert(0, {"kind": "overstay", "day": day.isoformat(), "action": "Open today's departures",
+        out["needs_decision"].insert(0, {"kind": "overstay", "day": day.isoformat(), "action": "Open today's departures", "size": len(late),
                                          "text": f"{len(late)} guest{'s are' if len(late) != 1 else ' is'} still checked in after the departure date."})
     out["needs_decision"] = [{**a, "day": day.isoformat()} for a in first["approvals"]] + out["needs_decision"]
     out["left_owing"] = first["left_owing"]
@@ -267,7 +267,7 @@ def dashboard(db, org_id: str, property_id: Any, day: Optional[date] = None, wit
         out["owing"] = {"count": n, "total_kobo": b["owing"]["total_kobo"] if with_money else None}
         if n:
             amt = f" {_naira(b['owing']['total_kobo'])}" if with_money else ""
-            out["needs_decision"].append({"kind": "owing", "day": day.isoformat(), "text": f"{n} guest{'s' if n != 1 else ''} in house still owe{'' if n != 1 else 's'}{amt}.", "action": "Open in-house list"})
+            out["needs_decision"].append({"kind": "owing", "day": day.isoformat(), "text": f"{n} guest{'s' if n != 1 else ''} in house still owe{'' if n != 1 else 's'}{amt}.", "action": "Open in-house list", "size": b["owing"]["total_kobo"] or n})
     if with_money:
         out["revenue"] = second["revenue"]
     return out

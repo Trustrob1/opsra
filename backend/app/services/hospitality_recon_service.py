@@ -128,8 +128,8 @@ def needs_decision(db, org_id: str, property_id: Any, days: int = 3, with_cost: 
             for i in p["items"]:
                 if i["status"] == "check":
                     gone = f"{i['unexplained_label']} of {i['label']} left {i['left_from']} with no reason recorded"     # moves between places are not counted here
-                    out.append({"kind": "stock", "day": r["day"], "text": f"{label}: {gone}.", "action": "Check the difference", "value": i.get("value", 0), "product_id": i["product_id"]})
+                    out.append({"kind": "stock", "day": r["day"], "text": f"{label}: {gone}.", "action": "Check the difference", "value": i.get("value", 0), "product_id": i["product_id"], "size": i["unexplained"]})
         for m in r["no_recipe"]:
-            out.append({"kind": "no_recipe", "day": r["day"], "text": f"{label}: {m['quantity']} × {m['name']} sold, but it has no recipe so stock was not reduced.", "action": "Add a recipe", "value": 0, "menu_item_id": m["menu_item_id"]})
+            out.append({"kind": "no_recipe", "day": r["day"], "text": f"{label}: {m['quantity']} × {m['name']} sold, but it has no recipe so stock was not reduced.", "action": "Add a recipe", "value": 0, "menu_item_id": m["menu_item_id"], "name": m["name"], "size": m["quantity"]})
     out.sort(key=lambda x: (-(x["value"] or 0), x["day"]))
     return out[:20]
