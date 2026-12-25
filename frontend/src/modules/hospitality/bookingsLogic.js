@@ -122,3 +122,9 @@ export const roomLinkNote = (why) => ({
 export const roomPinNote = (state) => ({
   none: 'This booking has no room PIN and no email to send one to. Open "Room PIN" on this booking and make one to show once, then hand the guest the printed slip.',
 }[state] || '')
+
+// REBOOK-1: what a new booking takes from an old one. A name the system filled in for an unnamed guest is not copied.
+export const guestFrom = (r) => ({
+  guest_name: r?.guest_name && r.guest_name !== 'Short-stay guest' ? r.guest_name : '', guest_phone: r?.guest_phone || '', guest_email: r?.guest_email || '',
+  id_type: r?.guest_id_type || '', id_number: r?.guest_id_number || '', adults: r?.adults || 1, children: r?.children || 0,
+})

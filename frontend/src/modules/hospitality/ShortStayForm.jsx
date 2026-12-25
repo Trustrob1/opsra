@@ -18,7 +18,7 @@ const head = { fontSize: 12, fontWeight: 700, letterSpacing: '.06em', textTransf
 const pill = (on) => ({ minHeight: 42, padding: '0 16px', borderRadius: 999, border: `1.5px solid ${on ? '#2467E3' : ds.border}`, background: on ? '#2467E3' : '#fff', color: on ? '#fff' : ds.dark, fontWeight: 700, fontSize: 14, fontFamily: 'inherit', cursor: 'pointer' })
 const PAY = [['cash', 'Cash'], ['bank_transfer', 'Transfer'], ['pos', 'POS'], ['', 'Pay when leaving']]
 
-export default function ShortStayForm({ property, plans, settings, onBooked }) {
+export default function ShortStayForm({ property, plans, settings, onBooked, prefill }) {
   const phone = useIsMobile()
   const [planId, setPlanId] = useState(plans[0]?.id || '')
   const [hours, setHours] = useState('')
@@ -27,7 +27,7 @@ export default function ShortStayForm({ property, plans, settings, onBooked }) {
   const [time, setTime] = useState('')
   const [av, setAv] = useState(null)
   const [unitId, setUnitId] = useState('')
-  const [guest, setGuest] = useState({ guest_name: '', guest_phone: '', id_type: '', id_number: '' })
+  const [guest, setGuest] = useState(() => ({ guest_name: prefill?.guest?.guest_name || '', guest_phone: prefill?.guest?.guest_phone || '', id_type: prefill?.guest?.id_type || '', id_number: prefill?.guest?.id_number || '' }))
   const [method, setMethod] = useState('cash')
   const [account, setAccount] = useState('')
   const [reference, setReference] = useState('')

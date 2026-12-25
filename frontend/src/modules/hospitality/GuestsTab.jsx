@@ -3,15 +3,24 @@
  * Choosing a guest shows their stays; a stay opens its booking. Limited staff get only their own branches from the server.
  */
 import { useEffect, useState } from 'react'
+import { CalendarPlus } from 'lucide-react'
 import Loading from '../../components/Loading'
 import { ds } from '../../utils/ds'
-import { inp, btnG, errBox, disabled, nairaShort } from '../inventory/stockUi'
-import { getGuests, hospError, niceDay, toNaira } from '../../services/hospitality.service'
+import { inp, btnG, btnP, errBox, disabled, nairaShort } from '../inventory/stockUi'
+import { getGuests, getReservation, hospError, niceDay, toNaira } from '../../services/hospitality.service'
 import { branchColour } from './branchColours'
 
 const money = (k) => nairaShort(toNaira(k))
 
-export default function GuestsTab({ onOpen }) {
+export default function GuestsTab({ onOpen, onRebook }) {
+  const [busy, setBusy] = useState(false)
+  const again = async (g) => {          // REBOOK-1: their ID details come from the latest stay; name and phone are enough if that fails
+    setBusy(true)
+    let last = null
+    try { last = await getReservation(g.history[0].reservation_id) } catch { /* fall back to what the list shows */ }
+    setBusy(false)
+    onRebook(last || { guest_name: g.name, guest_phone: g.phone, guest_email: g.email })
+  }
   const [branch, setBranch] = useState('')
   const [typed, setTyped] = useState('')
   const [q, setQ] = useState('')
@@ -65,6 +74,7 @@ export default function GuestsTab({ onOpen }) {
                 </button>
                 {open === i && (
                   <div style={{ padding: '0 16px 10px', background: '#F1F6FF' }}>
+                    {onRebook && <button type="button" style={{ ...disabled(btnP, busy), minHeight: 44, marginBottom: 8 }} disabled={busy} onClick={() => again(g)}><CalendarPlus size={16} aria-hidden="true" />Book again</button>}
                     {g.history.map((h) => (
                       <button key={h.reservation_id} type="button" onClick={() => onOpen(h.reservation_id, h.property_id)}
                         style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', width: '100%', textAlign: 'left', border: 0, borderTop: `1px solid ${ds.border}`, background: 'transparent', padding: '8px 0', minHeight: 44, cursor: 'pointer', fontFamily: ds.fontDm, color: ds.dark, fontSize: 14 }}>

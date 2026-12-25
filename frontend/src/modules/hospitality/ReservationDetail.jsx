@@ -31,7 +31,7 @@ import { Dialog, MoreMenu, GuestCard, StayCard, HistoryCard } from './BookingScr
 
 const STATUS = { confirmed: 'Booked', held: 'Held', checked_in: 'In house', checked_out: 'Checked out', cancelled: 'Cancelled', no_show: 'No-show', enquiry: 'Enquiry' }
 
-export default function ReservationDetail({ id, canAct, canManage, onClose, onChanged, initialMode = '', onOpenGroup }) {
+export default function ReservationDetail({ id, canAct, canManage, onClose, onChanged, initialMode = '', onOpenGroup, onRebook }) {
   const [r, setR] = useState(null)
   const [err, setErr] = useState('')
   const [field, setField] = useState('')
@@ -300,12 +300,12 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
                 <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
                   <div style={{ flex: 1, minWidth: 0 }}>{parts.table}</div>
                   <div style={{ width: 'clamp(300px, 32%, 380px)', flex: 'none', display: 'grid', gap: 14 }}>
-                    <GuestCard r={r} onOpenGroup={onOpenGroup} /><StayCard r={r} /><HistoryCard events={r.events} />
+                    <GuestCard r={r} onOpenGroup={onOpenGroup} onRebook={canAct ? onRebook : undefined} /><StayCard r={r} /><HistoryCard events={r.events} />
                   </div>
                 </div>
               ) : (<>
                 <div role="tablist" aria-label="Booking sections" style={{ display: 'flex', borderBottom: `1px solid ${ds.border}` }}>{pill('bill', 'Statement')}{pill('guest', 'Guest and history')}</div>
-                {tab === 'bill' ? parts.table : <><GuestCard r={r} onOpenGroup={onOpenGroup} /><StayCard r={r} /><HistoryCard events={r.events} /></>}
+                {tab === 'bill' ? parts.table : <><GuestCard r={r} onOpenGroup={onOpenGroup} onRebook={canAct ? onRebook : undefined} /><StayCard r={r} /><HistoryCard events={r.events} /></>}
               </>)}
             </>)}
           </div>

@@ -92,7 +92,7 @@ function Detail({ room, onOpen, inline, canClean, onCleaned }) {
   )
 }
 
-export default function RoomsBoard({ property, canAct, canManage, initialFilter = 'all', initialUnit = '', toolSlot, onUsage }) {
+export default function RoomsBoard({ property, canAct, canManage, initialFilter = 'all', initialUnit = '', toolSlot, onUsage, onRebook }) {
   const phone = useIsMobile()
   const { b, err, load } = useBoard(property)
   const [f, setF] = useState(initialFilter)
@@ -155,7 +155,7 @@ export default function RoomsBoard({ property, canAct, canManage, initialFilter 
           </section>
           <div style={{ flex: '1 1 300px', maxWidth: 380, minWidth: 280, borderLeft: `1px solid ${ds.border}` }}>{chosen && <Detail room={chosen} onOpen={setOpenId} canClean={canClean} onCleaned={load} />}</div>
         </div>)}
-      {openId && <ReservationDetail key={openId} id={openId} canAct={canAct} canManage={canManage} onClose={() => setOpenId(null)} onChanged={load} />}
+      {openId && <ReservationDetail key={openId} id={openId} canAct={canAct} canManage={canManage} onClose={() => setOpenId(null)} onChanged={load} onRebook={onRebook} />}
     </div>
   )
 }

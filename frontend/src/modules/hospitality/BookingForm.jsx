@@ -40,15 +40,16 @@ export default function BookingForm({ property, prefill, onBooked }) {
   const mobile = useIsMobile()
   const nextId = useRef(1)
   const mkSlot = () => ({ id: nextId.current++, typeId: null, unitId: null, guest_name: '', contact: '', adults: 1, children: 0 })
+  const old = prefill?.guest                                 // REBOOK-1: a returning guest, already filled in
   const [step, setStep] = useState(prefill?.unit ? 2 : 0)
   const [ci, setCi] = useState(prefill?.check_in || today)
   const [co, setCo] = useState(prefill?.check_out || addDays(prefill?.check_in || today, 1))
   const [av, setAv] = useState(null)
   const [mode, setModeState] = useState('one')            // one | many
   const [count, setCountState] = useState(2)
-  const [slots, setSlots] = useState(() => [mkSlot()])    // one per room: { id, typeId, unitId, guest_name, contact, adults, children }
+  const [slots, setSlots] = useState(() => [{ ...mkSlot(), adults: old?.adults || 1, children: old?.children || 0 }])    // one per room: { id, typeId, unitId, guest_name, contact, adults, children }
   const [openSlot, setOpenSlot] = useState(null)
-  const [guest, setGuest] = useState({ guest_name: '', guest_phone: '', guest_email: '', company: '', notes: '', source: 'walk_in', check_in_now: false, id_type: '', id_number: '' })
+  const [guest, setGuest] = useState({ guest_name: old?.guest_name || '', guest_phone: old?.guest_phone || '', guest_email: old?.guest_email || '', company: '', notes: '', source: 'walk_in', check_in_now: false, id_type: old?.id_type || '', id_number: old?.id_number || '' })
   const [opts, setOpts] = useState({ discount_limit_pct: 0, is_manager: false })
   const [accts, setAccts] = useState([])
   const [disc, setDisc] = useState({ on: false, kind: 'percent', value: '', reason: '' })

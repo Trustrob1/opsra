@@ -4,9 +4,9 @@
  */
 import { isHours, hoursText, timeRange, dayText } from './shortStayLogic'
 import { useEffect, useRef } from 'react'
-import { X, ChevronRight, ArrowRight, Phone, Mail, MessageCircle, Users, BedDouble } from 'lucide-react'
+import { X, ChevronRight, ArrowRight, Phone, Mail, MessageCircle, Users, BedDouble, CalendarPlus } from 'lucide-react'
 import { ds } from '../../utils/ds'
-import { card, btnG, nairaShort } from '../inventory/stockUi'
+import { card, btnG, btnP, nairaShort } from '../inventory/stockUi'
 import { toNaira } from '../../services/hospitality.service'
 import { whatsappNumber } from './payLinks'
 import { timeline } from './history'
@@ -77,7 +77,7 @@ export function MoreMenu({ items, phone, name, onClose }) {
 const contactBtn = { flex: 1, minHeight: 44, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, background: '#F3F6FD', border: '1px solid #D9E3FA', borderRadius: 9, color: '#1F4FB0', fontSize: 13.5, fontWeight: 700, textDecoration: 'none', fontFamily: ds.fontDm }
 const contactLine = { display: 'flex', alignItems: 'center', gap: 10, fontSize: 14, padding: '3px 0', color: ds.dark, overflowWrap: 'anywhere' }
 
-export function GuestCard({ r, onOpenGroup }) {
+export function GuestCard({ r, onOpenGroup, onRebook }) {
   const wa = r.guest_phone ? whatsappNumber(r.guest_phone) : ''
   return (
     <section style={card} aria-label="Guest">
@@ -102,6 +102,7 @@ export function GuestCard({ r, onOpenGroup }) {
       {r.guest_id_type && <div style={{ color: ds.gray, fontSize: 14, marginTop: 10 }}>ID: {r.guest_id_type} {r.guest_id_number}</div>}
       {r.notes && <div style={{ color: ds.dark, fontSize: 14, marginTop: 10, background: '#F6F7FA', borderRadius: 8, padding: '8px 10px' }}>{r.notes}</div>}
       {r.group_id && onOpenGroup && <button type="button" style={{ ...btnG, marginTop: 10, minHeight: 44, width: '100%' }} onClick={() => onOpenGroup(r.group_id, r.property_id)}><Ic n="group" />Group booking · see all rooms</button>}
+      {onRebook && <button type="button" style={{ ...btnP, marginTop: 10, minHeight: 44, width: '100%', justifyContent: 'center' }} onClick={() => onRebook(r)}><CalendarPlus size={16} aria-hidden="true" />Book again</button>}
     </section>)
 }
 

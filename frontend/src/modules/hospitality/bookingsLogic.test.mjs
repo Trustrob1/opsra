@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { balanceOf, byPayment, byStay, byType, owingTotal, roomPinNote, searchRows } from './bookingsLogic.js'
+import { balanceOf, byPayment, byStay, byType, owingTotal, roomPinNote, searchRows, guestFrom } from './bookingsLogic.js'
 
 const rows = [
   { id: 'abcd1234-x', guest_name: 'Ada Obi', guest_phone: '0803', unit_number: '101', type_name: 'Standard', check_in: '2030-01-12', status: 'confirmed', balance_kobo: 500 },
@@ -149,4 +149,10 @@ test('opens on today, then upcoming, then past newest first', async () => {
   const rows = ['2026-12-02', '2026-12-30', '2026-12-23', '2026-12-10', '2026-12-24'].map((d) => ({ check_in: d, guest_name: d }))
   assert.deepEqual(byStay(rows, 0, '2026-12-23').map((r) => r.check_in.slice(8)), ['23', '24', '30', '10', '02'])
   assert.deepEqual(byStay(rows, 1).map((r) => r.check_in.slice(8)), ['02', '10', '23', '24', '30'])
+})
+
+test('a rebooking takes the guest, not a placeholder name', () => {
+  assert.deepEqual(guestFrom({ guest_name: 'John', guest_phone: '0810', adults: 2, guest_id_type: 'NIN', guest_id_number: '1' }),
+    { guest_name: 'John', guest_phone: '0810', guest_email: '', id_type: 'NIN', id_number: '1', adults: 2, children: 0 })
+  assert.equal(guestFrom({ guest_name: 'Short-stay guest' }).guest_name, '')
 })
