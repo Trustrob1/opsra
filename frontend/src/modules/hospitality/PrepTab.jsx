@@ -261,7 +261,7 @@ function History({ property, q, days, phone, setErr, head }) {
   const extra = (r) => (r.used || r.note ? <div style={{ fontSize: 12.5, color: ds.gray, marginTop: 4, lineHeight: 1.4 }}>{r.used ? `Used: ${r.used}` : ''}{r.used && r.note ? ' · ' : ''}{r.note || ''}</div> : null)
   const value = (r) => (r.value === null || r.value === undefined ? '—' : <b style={{ color: r.action === 'thrown' ? OWED : ds.dark }}>{naira(r.value)}</b>)
   return (
-    <ListFrame height={phone ? null : 'max(420px, calc(100dvh - 230px))'}>
+    <ListFrame height={phone ? null : 'fill'}>
       {head}
       <div role="group" aria-label="Show" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', padding: '10px 12px', borderBottom: `1px solid ${ds.border}` }}>
         {HISTORY_FILTERS.map(([k, t]) => <button key={k} type="button" aria-pressed={kind === k} onClick={() => setKind(k)} style={{ minHeight: 34, padding: '0 14px', borderRadius: 999, cursor: 'pointer', fontFamily: ds.fontDm, fontSize: 13.5, fontWeight: 700, border: `1px solid ${kind === k ? ds.teal : ds.border}`, background: kind === k ? '#E8EFFD' : '#fff', color: kind === k ? ds.dark : ds.gray }}>{t}</button>)}
@@ -401,7 +401,7 @@ export default function PrepTab({ property, canManage, setErr, onGoStock, onOpen
             {view === 'items' && makeToday(all).length > 0 && <TodayCard items={makeToday(all)} phone={phone} onMake={(i) => open('make', i, i.make_today.batches)} />}
             {all.length === 0 && canManage ? <PathCard hasIngredients={options.length > 0} count={options.length} phone={phone} onStock={onGoStock} onNew={() => open('new')} /> : null}
             {all.length > 0 && <QuietTabs label="Filter" items={chips} value={chip} onChange={(v) => { setChip(v); setPage(1); setMsg('') }} phone={phone} />}
-            {(all.length > 0 || !canManage) && <ListFrame height={phone ? null : 'max(420px, calc(100dvh - 270px))'}>
+            {(all.length > 0 || !canManage) && <ListFrame height={phone ? null : 'fill'}>
               {!phone && <div style={headRow(grid)}><span>Item</span><span>In the kitchen</span><span>Aim for</span><span>Used in</span>{money && <span>Cost each</span>}<span>Keeps</span><span /></div>}
               <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
                 {shown.length === 0 && <p style={{ color: ds.gray, margin: 0, padding: 16 }}>{all.length === 0

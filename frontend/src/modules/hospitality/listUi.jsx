@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, MoreHorizontal } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { card } from '../inventory/stockUi'
+import { useFill } from './useFill'
 import { STATE, pageList } from './listLogic'
 
 export function Dot({ k, text }) {
@@ -40,7 +41,10 @@ export function Pager({ page, size, total, noun = '', onPage, numbers = true, ch
 
 /** A white card whose rows scroll inside it while its header and page footer stay put. */
 export function ListFrame({ height, style, children }) {
-  return <div style={{ ...card, padding: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0, ...(height ? { height } : {}), ...style }}>{children}</div>
+  const fill = height === 'fill'                       // LAPTOP-FIT-1: reach the bottom of the screen, whatever sits above
+  const [ref, measured] = useFill(fill)
+  const tall = fill ? measured || 'max(400px, calc(100dvh - 300px))' : height
+  return <div ref={ref} style={{ ...card, padding: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0, ...(tall ? { height: tall } : {}), ...style }}>{children}</div>
 }
 
 /** A small menu that opens from a button. items: [{ key, label, icon, run, danger }] */

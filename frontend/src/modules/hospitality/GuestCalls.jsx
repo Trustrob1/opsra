@@ -22,18 +22,14 @@ function GuestCallsOpen({ property, scope, setErr, signal, style }) {
   }
   if (!list || list.length === 0) return null
   return (
-    <div style={{ ...card, padding: 14, borderColor: ds.accent, ...style }} aria-live="polite">
-      <div style={{ fontWeight: 800, marginBottom: 8 }}>{scope === 'reception' ? 'Guests asking reception' : 'Tables calling'} ({list.length})</div>
-      <div style={{ display: 'grid', gap: 8 }}>
-        {list.map((c) => (
-          <div key={c.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center', flexWrap: 'wrap', border: `1px solid ${ds.border}`, borderRadius: 10, padding: '10px 12px' }}>
-            <div>
-              <strong>{c.where}</strong> · {c.kind === 'reception' ? 'wants reception to get in touch' : c.label.toLowerCase()}
-              <div style={{ color: ds.gray, fontSize: 13.5 }}>{[c.guest_name, c.message, ago(c.created_at)].filter(Boolean).join(' · ')}</div>
-            </div>
-            <button type="button" style={disabled({ ...btnP, minHeight: 44 }, busy === c.id)} disabled={busy === c.id} onClick={() => done(c.id)}>Done</button>
-          </div>))}
-      </div>
+    <div style={{ ...card, padding: '8px 12px', borderColor: ds.accent, display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', maxHeight: 120, overflowY: 'auto', ...style }} aria-live="polite">
+      <strong style={{ marginRight: 4 }}>{scope === 'reception' ? 'Guests asking reception' : 'Tables calling'} ({list.length})</strong>
+      {list.map((c) => (
+        <div key={c.id} style={{ display: 'flex', gap: 10, alignItems: 'center', border: `1px solid ${ds.border}`, borderRadius: 10, padding: '4px 4px 4px 12px', fontSize: 14 }}>
+          <span><strong>{c.where}</strong> · {c.kind === 'reception' ? 'wants reception to get in touch' : c.label.toLowerCase()}
+            <span style={{ color: ds.gray }}> · {[c.guest_name, c.message, ago(c.created_at)].filter(Boolean).join(' · ')}</span></span>
+          <button type="button" style={disabled({ ...btnP, minHeight: 36, flex: 'none' }, busy === c.id)} disabled={busy === c.id} onClick={() => done(c.id)}>Done</button>
+        </div>))}
     </div>
   )
 }

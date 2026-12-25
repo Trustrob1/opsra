@@ -314,7 +314,7 @@ export default function StockTab({ property, canStock, canManage = false, canAsk
       {missing.length > 0 && <div style={{ color: '#9A4B00', fontSize: 14 }}>Choose the {missing.join(' and ')} stock place in Home › Setup › Hotel settings to see and add stock there.</div>}
       {view === 'active' && !at && <ExpiryPanel property={property} canStock={canStock} setErr={setErr} refreshKey={bump} onChanged={load} />}
       {!items ? <div style={{ color: ds.gray }}><Loading list /></div> : (
-        <ListFrame height={phone ? null : 'max(420px, calc(100dvh - 230px))'}>
+        <ListFrame height={phone ? null : 'fill'}>
           {!phone && <div style={headRow(grid)}>{selecting && <span />}<span>Item</span><span>Type</span><span>Category</span><span>In stock</span>{costs && <><span style={{ textAlign: 'right' }}>Average cost</span><span style={{ textAlign: 'right' }}>Worth</span></>}<span /></div>}
           <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
             {shown.length === 0 && <p style={{ color: ds.gray, margin: 0, padding: 16 }}>{(chip === 'consumable' ? supplies.length : all.length) === 0 ? (view === 'archived' ? 'No archived items.' : chip === 'consumable' ? 'No room supplies yet. Add them one by one, or upload a spreadsheet.' : 'Nothing here yet. Add items one by one, or upload a spreadsheet.') : 'Nothing matches that.'}</p>}

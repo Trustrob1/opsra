@@ -11,6 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { MapPin, Martini, CookingPot, Search, Plus, Send, Banknote, Gift, BedDouble, Printer, Check, ChevronLeft, X, Trash2, Route, Percent } from 'lucide-react'
 import { pill } from './tabPill'
 import { takeLabel } from './payLogic'
+import { useFill } from './useFill'
 import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, btnG, btnDanger, disabled, errBox, naira } from '../inventory/stockUi'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -69,6 +70,7 @@ export function OrdersTab({ property, setErr, counts = {}, canManage, start, ope
   const [creating, setCreating] = useState(!!start)     // QUICK-1: a sale started from Quick actions
   const [startCat, setStartCat] = useState(start?.cat || '')
   const asked = useRef(0)
+  const [fillRef, fillTall] = useFill(!phone && !adding)   // LAPTOP-FIT-1
   const points = (info?.points || []).filter((p) => p.is_active !== false)
   // someone chosen for some points always stands in one of them; everyone else may also look at all of them
   const point = points.find((p) => p.id === chosen) || (info?.chosen ? points[0] : undefined)
@@ -137,7 +139,7 @@ export function OrdersTab({ property, setErr, counts = {}, canManage, start, ope
           <button type="button" style={{ ...btnP, ...withIcon, minHeight: 36 }} disabled={!info} onClick={() => { setStartCat(''); setCreating(true) }}><Plus size={16} aria-hidden="true" />New order</button>
         </div>)}
       {phone ? list : (
-        <div style={{ display: 'grid', gridTemplateColumns: full ? 'minmax(0,1fr)' : 'minmax(260px, 390px) minmax(0,1fr)', gap: 12, ...(full ? {} : { height: 'max(520px, calc(100dvh - 230px))' }) }}>
+        <div style={{ display: 'grid', gridTemplateColumns: full ? 'minmax(0,1fr)' : 'minmax(260px, 390px) minmax(0,1fr)', gap: 12, ...(full ? {} : { height: fillTall || 'max(400px, calc(100dvh - 300px))' }) }} ref={fillRef}>
           <div style={{ display: full ? 'none' : 'block', minHeight: 0, minWidth: 0 }}>{list}</div>
           <div style={{ minWidth: 0, minHeight: 0 }}>{detail || <ListFrame height="100%"><p style={{ color: ds.gray, margin: 'auto', padding: 20 }}>{items.length ? 'Pick an order to see it here.' : 'Nothing is open.'}</p></ListFrame>}</div>
         </div>)}
@@ -326,17 +328,19 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
   const payForm = payPane && (panel === 'room'
     ? <div>{roomForm}<button type="button" style={{ ...btnG, ...tap, marginTop: 10 }} onClick={() => setPanel('')}>Back to payment</button></div>
     : (
-      <div role="group" aria-label="Payment" style={{ display: 'flex', flexDirection: 'column', gap: 12, flex: 1 }}>
+      <div role="group" aria-label="Payment" style={{ display: 'flex', flexDirection: 'column', gap: 10, flex: 1, minHeight: 0 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10, ...(beside ? { flex: 1, minHeight: 0, overflowY: 'auto' } : {}) }}>
         <strong style={{ color: ds.dark, fontSize: 16 }}>How is the guest paying?</strong>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 8 }}>
-          {METHODS.map(([v, l]) => <button key={v} type="button" aria-pressed={pay.method === v} style={{ ...pill(pay.method === v), minHeight: 48, borderRadius: 12 }} onClick={() => setPay({ method: v, account: '', reference: pay.reference })}>{l}</button>)}
-          {order.outlet !== 'room_service' && <button type="button" style={{ ...pill(false), ...withIcon, minHeight: 48, borderRadius: 12, color: ds.teal, borderColor: ds.teal }} onClick={openRoom}><BedDouble size={16} aria-hidden="true" />Charge to room</button>}
+          {METHODS.map(([v, l]) => <button key={v} type="button" aria-pressed={pay.method === v} style={{ ...pill(pay.method === v), minHeight: 42, borderRadius: 12 }} onClick={() => setPay({ method: v, account: '', reference: pay.reference })}>{l}</button>)}
+          {order.outlet !== 'room_service' && <button type="button" style={{ ...pill(false), ...withIcon, minHeight: 42, borderRadius: 12, color: ds.teal, borderColor: ds.teal }} onClick={openRoom}><BedDouble size={16} aria-hidden="true" style={{ flex: 'none' }} />Charge to room</button>}
         </div>
         {options.length > 0 && <div><label style={lab} htmlFor="pay-acct">{wantKind === 'bank' ? 'Which bank account' : 'Which POS terminal'}</label>
           <select id="pay-acct" style={{ ...inp, ...tap, width: '100%', boxSizing: 'border-box' }} value={pay.account} onChange={(e) => setPay({ ...pay, account: e.target.value })}><option value="">Choose…</option>{options.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</select></div>}
         <div><label style={lab} htmlFor="pay-ref">Reference (optional)</label><input id="pay-ref" style={{ ...inp, ...tap, width: '100%', boxSizing: 'border-box' }} maxLength={200} value={pay.reference} onChange={(e) => setPay({ ...pay, reference: e.target.value })} /></div>
+        </div>
         <button type="button" disabled={payBlocked}
-          style={{ ...btnP, ...tap, ...withIcon, justifyContent: 'center', minHeight: 56, padding: '6px 10px', fontSize: 16, fontWeight: 800, marginTop: 'auto', ...(!pay.method || needAccount ? { background: '#EEF0F4', color: '#5B6270', border: '1px dashed #B9C2D3', cursor: 'not-allowed' } : busy ? { opacity: 0.6 } : {}) }}
+          style={{ ...btnP, ...tap, ...withIcon, justifyContent: 'center', flex: 'none', minHeight: 52, padding: '6px 10px', fontSize: 16, fontWeight: 800, marginTop: 'auto', ...(!pay.method || needAccount ? { background: '#EEF0F4', color: '#5B6270', border: '1px dashed #B9C2D3', cursor: 'not-allowed' } : busy ? { opacity: 0.6 } : {}) }}
           onClick={() => act(() => settleOrder(order.id, { mode: 'pay', method: pay.method, ...(pay.account ? { payment_account_id: pay.account } : {}), ...(pay.reference.trim() ? { reference: pay.reference.trim() } : {}) }), (r) => { setPanel(''); autoPrint(r?.receipt_id) })}>
           <Banknote size={18} aria-hidden="true" />{takeLabel(money(order.total_kobo), pay.method, needAccount)}</button>
       </div>))
@@ -427,7 +431,7 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
       </div>
           {barNeeded && actions}
         </div>
-        {payPane && <div style={{ display: 'flex', flexDirection: 'column', flex: 'none', boxSizing: 'border-box', padding: '16px 18px', background: '#F6F8FC', ...(beside ? { width: 'clamp(260px, 42%, 320px)', overflowY: 'auto', borderLeft: `1px solid ${ds.border}` } : { borderTop: `1px solid ${ds.border}` }) }}>{payForm}</div>}
+        {payPane && <div style={{ display: 'flex', flexDirection: 'column', flex: 'none', boxSizing: 'border-box', padding: '16px 18px', background: '#F6F8FC', ...(beside ? { width: 'clamp(260px, 42%, 320px)', minHeight: 0, overflow: 'hidden', borderLeft: `1px solid ${ds.border}` } : { borderTop: `1px solid ${ds.border}` }) }}>{payForm}</div>}
       </div>
     </ListFrame>)
 

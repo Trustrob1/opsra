@@ -253,7 +253,7 @@ export default function MenuTab({ property, canManage, setErr }) {
         <div role="note" style={{ background: '#F5F8FE', borderRadius: 10, padding: '10px 12px', fontSize: 13.5, lineHeight: 1.45, color: '#1F3C88' }}>
           {menu.filter((m) => m.needs_prep === false).length} items are <b>Ready at once</b>: they go straight to the waiter and never show on Kitchen &amp; bar. Open <b>Edit dish and recipe</b> and turn on <b>Needs preparing</b> for anything the bar pours or mixes.</div>)}
       {money && <QuietTabs label="Filter" items={MENU_CHIPS.map(([id, label]) => [id, label, menuShown(menu, id, '', '').length])} value={chip} onChange={change(setChip)} phone={phone} />}
-      <ListFrame height={phone ? null : 'max(420px, calc(100dvh - 330px))'}>
+      <ListFrame height={phone ? null : 'fill'}>
         {!phone && <div style={headRow(grid)}><span>Dish</span><span>Price</span>{money && <><span>Food cost</span><span>You make</span><span>Cost of price</span></>}<span /></div>}
         <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
           {shown.length === 0 && <p style={{ color: ds.gray, margin: 0, padding: 16 }}>{menu.length === 0 ? 'The menu is empty.' : 'Nothing matches that.'}</p>}

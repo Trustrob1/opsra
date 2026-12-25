@@ -133,7 +133,7 @@ export default function OrderHistory({ property, setErr }) {
         Showing only orders rung up from another sales point.
         <button type="button" onClick={() => { setVia(false); setPage(1) }} style={{ ...outline(false), minHeight: 30, marginLeft: 'auto' }}>Show all</button></div>}
       {!data ? <div style={{ color: ds.gray }}><Loading list /></div> : (
-        <ListFrame height={phone ? null : 'max(420px, calc(100dvh - 230px))'}>
+        <ListFrame height={phone ? null : 'fill'}>
           {!phone && <div style={headRow(GRID)}><span>No.</span><span>Time</span><span>Where</span><span>Items</span><span>Taken by</span><span>Status</span><span style={{ textAlign: 'right' }}>Total</span></div>}
           <div style={{ flex: 1, overflowY: 'auto', minHeight: 0 }}>
             {items.length === 0 && <p style={{ color: ds.gray, margin: 0, padding: 16 }}>{find || status !== 'all' || point ? 'No order matches these filters.' : 'No orders in this period.'}</p>}
