@@ -173,9 +173,9 @@ export default function StockRequestsModule() {
 
   const tabs = [
     ...(canStock ? [['store', 'Requests', waiting]] : []),
-    ...(canReceive ? [['receive', `To receive${list?.length ? ` (${list.length})` : ''}`]] : []),
+    ...(canReceive ? [['receive', `Receive stock${list?.length ? ` (${list.length})` : ''}`]] : []),
     ...(canAsk ? [['asked', 'My requests']] : []),
-    ['movement', canStock ? 'Movement' : 'History'],
+    ['movement', canStock ? 'Movement history' : 'History'],
   ]
   const active = tabs.some(([k]) => k === tab) ? tab : tabs[0][0]           // answering comes first
   const delivery = list?.find((g) => g.id === counting)
