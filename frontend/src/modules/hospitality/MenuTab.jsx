@@ -14,6 +14,8 @@ import { card, lab, inp, btnP, btnG, disabled, naira } from '../inventory/stockU
 import { QuietTabs, Drop, Radios } from './toolbarUi'
 import { Pager, ListFrame } from './listUi'
 import { headRow, bodyRow, clip } from './listStyles'
+import CategorySelect from './CategorySelect'                       // CATEGORY-1
+import { matchCategory } from './categoryLogic'
 import { MENU_CHIPS, amount, dishSums, listed, menuShown, suggestNeedsPrep } from './kitchenLogic'
 import {
   uploadMenuPhoto, removeMenuPhoto, getStockItems, getMenu, createMenuItem, updateMenuItem,
@@ -59,7 +61,7 @@ function RecipeEditor({ lines, setLines, options }) {
   )
 }
 
-function MenuForm({ property, item, options, onDone, onCancel, setErr }) {
+function MenuForm({ property, item, options, categories, onDone, onCancel, setErr }) {
   const [f, setF] = useState(() => ({
     name: item?.name || '', category: item?.category || '', outlet: item?.outlet || 'restaurant', price: item ? String(toNaira(item.price_kobo)) : '',
     prep: item ? item.needs_prep !== false : null,                  // PREP-3: null = not chosen yet, so it follows the recipe
@@ -69,9 +71,10 @@ function MenuForm({ property, item, options, onDone, onCancel, setErr }) {
   const [busy, setBusy] = useState(false)
   const auto = suggestNeedsPrep(f.lines)
   const needsPrep = f.prep === null ? auto : f.prep
+  const needCat = f.outlet !== 'bar' && !f.category.trim()      // CATEGORY-1: a dish must sit under a tab on the order screen
   const save = async () => {
     setBusy(true); setErr(''); setField('')
-    const body = { name: f.name.trim(), category: f.category.trim() || null, outlet: f.outlet, price_kobo: toKobo(f.price), ...(f.prep === null ? {} : { needs_prep: f.prep }),
+    const body = { name: f.name.trim(), category: matchCategory(f.category, categories) || null, outlet: f.outlet, price_kobo: toKobo(f.price), ...(f.prep === null ? {} : { needs_prep: f.prep }),
       recipe: f.lines.filter((l) => Number(l.quantity) > 0).map((l) => ({ product_id: l.product_id, quantity: l.quantity, unit: l.unit })) }
     try { if (item) await updateMenuItem(item.id, body); else await createMenuItem(property.id, body); onDone() } catch (e) { setErr(hospError(e)); setField(hospErrorField(e) || '') } finally { setBusy(false) }
   }
@@ -85,8 +88,8 @@ function MenuForm({ property, item, options, onDone, onCancel, setErr }) {
           <select id="mi-out" style={{ ...inp, ...tap }} value={f.outlet} onChange={(e) => setF({ ...f, outlet: e.target.value })}>{Object.entries(OUTLET_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></div>
       </Row>
       <Row>
-        <div style={{ flex: 1, minWidth: 150 }}><label style={lab} htmlFor="mi-cat">Category (optional)</label>
-          <input id="mi-cat" style={{ ...inp, ...tap }} maxLength={40} placeholder="e.g. Mains, Soft drinks" value={f.category} onChange={(e) => setF({ ...f, category: e.target.value })} /></div>
+        <div style={{ flex: 1, minWidth: 150 }}><label style={lab} htmlFor="mi-cat">{f.outlet === 'bar' ? 'Category (optional)' : 'Category'}</label>
+          <CategorySelect id="mi-cat" style={{ ...inp, ...tap, width: '100%', boxSizing: 'border-box' }} required={f.outlet !== 'bar'} names={categories} value={f.category} onChange={(category) => setF((x) => ({ ...x, category }))} /></div>
         <div style={{ width: 160 }}><label style={lab} htmlFor="mi-price">Price (₦)</label>
           <input id="mi-price" inputMode="decimal" style={{ ...inp, ...tap }} value={f.price} onChange={(e) => setF({ ...f, price: num(e.target.value, true) })} /></div>
       </Row>
@@ -105,7 +108,7 @@ function MenuForm({ property, item, options, onDone, onCancel, setErr }) {
       <div><div style={{ ...lab, marginBottom: 6 }}>What one portion uses</div>
         <RecipeEditor lines={f.lines} setLines={(lines) => setF({ ...f, lines })} options={options} /></div>
       <Row>
-        <button type="button" style={disabled({ ...btnP, ...tap }, busy || !f.name.trim())} disabled={busy || !f.name.trim()} onClick={save}>{busy ? 'Saving…' : item ? 'Save changes' : 'Add to menu'}</button>
+        <button type="button" style={disabled({ ...btnP, ...tap }, busy || !f.name.trim() || needCat)} disabled={busy || !f.name.trim() || needCat} onClick={save}>{busy ? 'Saving…' : item ? 'Save changes' : 'Add to menu'}</button>
         <button type="button" style={{ ...btnG, ...tap }} onClick={onCancel}>Back</button>
       </Row>
     </div>
@@ -142,7 +145,7 @@ export default function MenuTab({ property, canManage, setErr }) {
   }, [property.id, setErr])
   useEffect(() => { load() }, [load])
   if (!menu) return <div style={{ color: ds.gray }}><Loading list /></div>
-  if (edit) return <MenuForm key={edit.id || 'new'} property={property} item={edit === 'new' ? null : edit} options={options} setErr={setErr} onCancel={() => setEdit(null)} onDone={() => { setEdit(null); load() }} />
+  if (edit) return <MenuForm key={edit.id || 'new'} property={property} item={edit === 'new' ? null : edit} options={options} categories={menu.map((m) => m.category).filter(Boolean)} setErr={setErr} onCancel={() => setEdit(null)} onDone={() => { setEdit(null); load() }} />
   const hide = (m) => updateMenuItem(m.id, { is_active: !m.is_active }).then(load).catch((e) => setErr(hospError(e)))
   const money = canManage
   const categories = [...new Set(menu.map((m) => m.category).filter(Boolean))].sort((a, b) => a.localeCompare(b))

@@ -12,7 +12,9 @@ import { lab, inp, btnP, btnG, disabled, errBox, naira } from '../inventory/stoc
 import { Dialog } from './BookingScreenParts'
 import { UNIT_CHOICES, num } from './stockUnits'
 import { KINDS, KIND_NAME, isPieces, isStock, looksScanned, baseOf, bought, boughtBody, sendTotal, sendsBody, shown, eachCost, toKoboN } from './addItemLogic'
-import { getAddItemSetup, searchAddItem, createNewItem, addItemStock, restoreStockItem, getStockItems, hospError, toNaira } from '../../services/hospitality.service'
+import CategorySelect from './CategorySelect'                       // CATEGORY-1
+import { matchCategory } from './categoryLogic'
+import { getAddItemSetup, searchAddItem, createNewItem, addItemStock, restoreStockItem, getStockItems, getMenu, hospError, toNaira } from '../../services/hospitality.service'
 
 const tap = { minHeight: 44 }
 const full = { ...inp, ...tap, width: '100%', boxSizing: 'border-box' }
@@ -73,6 +75,8 @@ function NewForm({ property, kind, start, setup, onSaved, onBack }) {
   const [f, setF] = useState(() => ({ ...start, ...(isPieces(kind) ? {} : { counted: 'pcs', unit: kind === 'ingredient' ? 'kg' : 'pcs' }) }))
   const [sends, setSends] = useState({})
   const [items, setItems] = useState([])
+  const [dishCats, setDishCats] = useState([])                       // CATEGORY-1: the categories already on this branch's menu
+  useEffect(() => { if (kind === 'dish') getMenu(property.id, true).then((all) => setDishCats(all.filter((m) => m.outlet !== 'games').map((m) => m.category).filter(Boolean))).catch(() => {}) }, [kind, property.id])
   const [busy, setBusy] = useState(false)
   const [fail, setFail] = useState('')
   const set = (p) => setF((x) => ({ ...x, ...p }))
@@ -88,10 +92,10 @@ function NewForm({ property, kind, start, setup, onSaved, onBack }) {
   useEffect(() => { if (kind === 'dish') getStockItems(property.id, 'ingredient').then(setItems).catch(() => setItems([])) }, [kind, property.id])
 
   const over = setup.store && stock && sendTotal(sends, unit) > have
-  const off = busy || !f.name.trim() || over || (sells && !toKoboN(f.price)) || (sells && !sellAt.length) || (pieces && f.counted === 'pack' && Number(f.qty) > 0 && !(Number(f.packSize) >= 2))
+  const off = busy || !f.name.trim() || over || (kind === 'dish' && !f.category.trim()) || (sells && !toKoboN(f.price)) || (sells && !sellAt.length) || (pieces && f.counted === 'pack' && Number(f.qty) > 0 && !(Number(f.packSize) >= 2))
   const save = async (again) => {
     setBusy(true); setFail('')
-    const body = { kind, name: f.name.trim(), ...(f.category.trim() && kind !== 'game' ? { category: f.category.trim() } : {}) }
+    const body = { kind, name: f.name.trim(), ...(f.category.trim() && kind !== 'game' ? { category: kind === 'dish' ? matchCategory(f.category, dishCats) : f.category.trim() } : {}) }
     if (stock) Object.assign(body, { base_unit: baseOf(unit), ...boughtBody({ ...f, unit, counted: pieces ? f.counted : 'pcs' }), ...(f.barcode.trim() ? { barcode: f.barcode.trim() } : {}),
       ...(Number(f.low) > 0 ? { low_at: baseOf(unit) === 'pcs' ? f.low : String(Math.round(Number(f.low) * (unit === 'kg' || unit === 'l' ? 1000 : 1))) } : {}), sends: setup.store ? sendsBody(sends, unit) : [] })
     if (sells) {
@@ -117,7 +121,8 @@ function NewForm({ property, kind, start, setup, onSaved, onBack }) {
       {sells && (
         <div style={two}>
           <Amount id="ai-price" label={kind === 'game' ? 'Price per coin (₦)' : kind === 'dish' ? 'Price (₦)' : 'Selling price each (₦)'} value={f.price} onChange={(price) => set({ price })} />
-          {kind !== 'game' && <Field id="ai-cat" label="Category (optional)"><input id="ai-cat" list="ai-cats" style={full} maxLength={40} value={f.category} onChange={(e) => set({ category: e.target.value })} />
+          {kind === 'dish' && <Field id="ai-cat" label="Category"><CategorySelect id="ai-cat" style={full} required names={dishCats} value={f.category} onChange={(category) => set({ category })} /></Field>}
+          {kind !== 'game' && kind !== 'dish' && <Field id="ai-cat" label="Category (optional)"><input id="ai-cat" list="ai-cats" style={full} maxLength={40} value={f.category} onChange={(e) => set({ category: e.target.value })} />
             <datalist id="ai-cats">{setup.categories.map((c) => <option key={c} value={c} />)}</datalist></Field>}
           {pieces && <Amount id="ai-low" label="Warn me at (pieces)" value={f.low} dec={false} onChange={(low) => set({ low })} placeholder="optional" />}
         </div>)}
