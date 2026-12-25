@@ -1394,7 +1394,6 @@ async def create_user(
     # across different supabase-py versions and project configurations.
     _supabase_url = os.getenv("SUPABASE_URL", "").strip()
     _service_key  = os.getenv("SUPABASE_SERVICE_KEY", "").strip()
-    print("KEY_REPR:", repr(_service_key[:30]), flush=True)
     try:
         _resp = httpx.post(
             f"{_supabase_url}/auth/v1/admin/users",
