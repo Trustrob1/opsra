@@ -6,6 +6,8 @@
  * driver as a link and the hotel records no money. Money is kobo.
  */
 import { useState } from 'react'
+import { autoPrint } from '../invoices/printSlip'   // PRINT-AUTO-1
+import AutoPrintSwitch from '../invoices/AutoPrintSwitch'
 import { ds } from '../../utils/ds'
 import { lab, inp, btnP, btnG, btnDanger, disabled, naira } from '../inventory/stockUi'
 import { confirmGuestRequest, declineGuestRequest, doneGuestRequest, sendProviderLink, hospError, toKobo, toNaira } from '../../services/hospitality.service'
@@ -65,6 +67,7 @@ function DoneBox({ r, busy, onDone, onBack }) {
           {how === 'room_bill' && <div style={{ fontSize: 13, color: ds.gray }}>{money(left)} is added to the guest's room bill.</div>}
         </>) : <div style={{ fontSize: 14 }}>Fully paid online. Closing this adds the service to the statement and nothing is owed.</div>}
       {bad && <div role="alert" style={{ color: '#9B2C2C', fontSize: 14 }}>{bad}</div>}
+      {taking && <AutoPrintSwitch />}
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <button type="button" style={disabled({ ...btnP, ...tap }, busy || !!bad)} disabled={busy || !!bad} onClick={() => onDone(box.needsPrice ? total : null, taking || (how === 'room_bill' && left > 0) ? how : null, taking ? receive : null)}>Mark done</button>
         <button type="button" style={{ ...btnG, ...tap }} onClick={onBack}>Back</button>
@@ -103,7 +106,7 @@ export default function RequestCard({ r, setErr, onChanged, canAct = true, compa
             onClick={() => (money_ ? setMode('done') : run(() => doneGuestRequest(r.id, null)))}>Done</button>
           <button type="button" style={{ ...btnG, ...tap }} onClick={() => setMode('decline')}>Decline</button>
         </div>)}
-      {mode === 'done' && <DoneBox r={r} busy={busy} onBack={() => setMode('')} onDone={(amount, how, got) => run(() => doneGuestRequest(r.id, amount, how, got))} />}
+      {mode === 'done' && <DoneBox r={r} busy={busy} onBack={() => setMode('')} onDone={(amount, how, got) => run(async () => { const out = await doneGuestRequest(r.id, amount, how, got); autoPrint(out?.receipt_id); return out })} />}
       {mode === 'decline' && (
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
           <input style={{ flex: 1, minWidth: 180, ...tap, border: `1px solid ${ds.border}`, borderRadius: 8, padding: '0 10px' }} aria-label="Reason for the guest" placeholder="Reason the guest will see (optional)" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} />

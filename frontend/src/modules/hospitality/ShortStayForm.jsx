@@ -5,6 +5,7 @@
  */
 import IdTypeSelect from './IdTypeSelect'
 import { useCallback, useEffect, useState } from 'react'
+import { autoPrint } from '../invoices/printSlip'   // PRINT-AUTO-1
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import Loading from '../../components/Loading'
@@ -70,7 +71,7 @@ export default function ShortStayForm({ property, plans, settings, onBooked }) {
       })
       let warning = ''
       if (method && total > 0) {
-        try { await takePayment(made.id, { amount_kobo: total, method, reference: reference.trim() || null, payment_account_id: acctId || null, advance: false }) }
+        try { const got = await takePayment(made.id, { amount_kobo: total, method, reference: reference.trim() || null, payment_account_id: acctId || null, advance: false }); autoPrint(got?.receipt?.id) }
         catch (e) { warning = `The booking is saved but the payment was not recorded: ${hospError(e)}` }
       }
       onBooked(made, warning)

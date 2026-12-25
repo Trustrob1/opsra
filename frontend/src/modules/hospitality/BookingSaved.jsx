@@ -4,7 +4,10 @@
  * check-in), and offers the next steps: take payment, open the booking or group, or start another booking.
  * BOOKING-FLOW-2: when each guest pays their own room the rooms are held; this screen says until when and leads to sending the details.
  */
-import { CheckCircle2, AlertTriangle, Clock } from 'lucide-react'
+import { useEffect } from 'react'
+import { CheckCircle2, AlertTriangle, Clock, Printer } from 'lucide-react'
+import { autoPrint, printSlip } from '../invoices/printSlip'   // PRINT-AUTO-1
+import AutoPrintSwitch from '../invoices/AutoPrintSwitch'
 import { ds } from '../../utils/ds'
 import { card, btnP, btnG, nairaShort } from '../inventory/stockUi'
 import { toNaira, niceDay } from '../../services/hospitality.service'
@@ -22,6 +25,9 @@ const Line = ({ tone, Icon, children }) => {
 export default function BookingSaved({ result, onOpen, onOpenGroup, onPay, onAnother, onToday }) {
   const { group, reservations: rs, discount: dsc, payment: pay, not_checked_in: notIn, totals } = result
   const first = rs[0]
+  const receiptIds = (pay.receipts || []).map((x) => x.id).filter(Boolean)
+  const receiptKey = receiptIds.join()
+  useEffect(() => { if (receiptKey) autoPrint(receiptKey.split(',')) }, [receiptKey])
   const many = rs.length > 1
   const owed = totals.balance_kobo
   const checkedIn = rs.filter((r) => r.status === 'checked_in').length
@@ -69,8 +75,10 @@ export default function BookingSaved({ result, onOpen, onOpenGroup, onPay, onAno
         {!held && owed > 0 && <button type="button" style={btnP} onClick={onPay}><Ic n="pay" />Take payment</button>}
         <button type="button" style={btnG} onClick={many ? onOpenGroup : () => onOpen(first.id)}><Ic n={many ? 'group' : 'open'} />{many ? 'See all the rooms' : 'Open the booking'}</button>
         <button type="button" style={btnG} onClick={onAnother}><Ic n="add" />New booking</button>
+        {receiptIds.map((id, i) => <button key={id} type="button" style={btnG} onClick={() => printSlip(id, true).catch(() => {})}><Printer size={16} aria-hidden="true" />Print receipt{receiptIds.length > 1 ? ` ${i + 1}` : ''}</button>)}
         <button type="button" style={btnG} onClick={onToday}><Ic n="back" />Back to Today</button>
       </div>
+      {receiptIds.length > 0 && <AutoPrintSwitch />}
     </div>
   )
 }

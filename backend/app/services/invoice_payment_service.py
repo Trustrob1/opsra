@@ -286,6 +286,28 @@ def _invoice_items(db, org_id: str, invoice_id: str) -> list:
         return []
 
 
+def _order_items(db, org_id: str, order_id: str) -> list:
+    """An order's lines, and any charge added on top, in the shape a receipt prints."""
+    try:
+        lines = db.table("pos_order_lines").select("*").eq("org_id", org_id).eq("order_id", str(order_id)).execute().data or []
+        order = db.table("pos_orders").select("charges").eq("org_id", org_id).eq("id", str(order_id)).limit(1).execute().data or []
+        lines = sorted((ln for ln in lines if ln.get("status") != "void"), key=lambda x: (str(x.get("created_at") or ""), str(x.get("id"))))
+        out = []
+        for ln in lines:
+            price = 0 if ln.get("comp") else int(ln.get("price_kobo") or 0)
+            qty = int(ln.get("quantity") or 0)
+            out.append({"description": f"{ln.get('name')}{' (complimentary)' if ln.get('comp') else ''}", "quantity": qty,
+                        "unit_price": price / 100, "line_total": price * qty / 100})
+        for c in (order[0].get("charges") if order else None) or []:
+            if not c.get("inclusive"):                                   # inclusive tax is already inside the prices
+                amount = int(c.get("amount_kobo") or 0) / 100
+                out.append({"description": f"{c.get('name')} {float(c.get('percent') or 0):g}%", "quantity": 1, "unit_price": amount, "line_total": amount})
+        return out
+    except Exception as exc:   # S14: a receipt still prints without its item list
+        logger.warning("invoice_payment: receipt items failed order=%s: %s", order_id, exc)
+        return []
+
+
 def receipt_doc(db, org_id: str, r: dict) -> dict:
     """What the receipt PDF needs: the receipt plus the invoice number and the balance left after this payment."""
     out = dict(r)
@@ -309,6 +331,8 @@ def receipt_doc(db, org_id: str, r: dict) -> dict:
             out["invoice_balance"] = inv._f(max(inv._money(doc.get("total") or 0) - paid, Decimal("0")))
             for k in ("customer_phone", "customer_email", "customer_address"):
                 out.setdefault(k, doc.get(k))
+    elif r.get("pos_order_id"):
+        out["items"] = _order_items(db, org_id, r["pos_order_id"])   # PRINT-AUTO-1: a restaurant or shop receipt lists what was bought
     return out
 
 

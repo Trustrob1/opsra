@@ -5,6 +5,8 @@
  * (children is a function given those parts). Money is typed in naira, sent as kobo.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { autoPrint } from '../invoices/printSlip'   // PRINT-AUTO-1
+import AutoPrintSwitch from '../invoices/AutoPrintSwitch'
 import { Gift } from 'lucide-react'
 import { statement, headline } from './statement'
 import { ds } from '../../utils/ds'
@@ -179,7 +181,7 @@ export default function ReservationBill({ reservation, version, request, phone, 
   const voidWhy = form.reason.trim().length < 3 ? 'Say why, at least 3 letters.' : ''
 
   const savePay = () => {
-    run(async () => { const out = await takePayment(reservationId, { amount_kobo: amountKobo, method: form.method, reference: form.reference.trim() || null, payment_account_id: acctId || null, advance: mode === 'advance' }); setJustPaid(out.receipt); setOpenRcpt(''); return out })
+    run(async () => { const out = await takePayment(reservationId, { amount_kobo: amountKobo, method: form.method, reference: form.reference.trim() || null, payment_account_id: acctId || null, advance: mode === 'advance' }); setJustPaid(out.receipt); setOpenRcpt(''); autoPrint(out.receipt?.id); return out })
   }
 
   // ---- the money buttons: the action bar (or the bottom bar on a phone), the statement and the More menu share them out
@@ -216,6 +218,7 @@ export default function ReservationBill({ reservation, version, request, phone, 
         <div role="status" style={{ background: '#F0FAF4', border: '1px solid #BFE3CD', borderRadius: 10, padding: 12 }}>
           <div style={{ fontWeight: 600, color: ds.dark, marginBottom: 8 }}>Payment saved · receipt {justPaid.number}</div>
           <ReceiptActions receipt={justPaid} isAdmin={false} onChanged={load} />
+          <AutoPrintSwitch />
           <div style={{ marginTop: 8 }}><button type="button" style={{ ...btnG, minHeight: 32, fontSize: 13 }} onClick={() => setJustPaid(null)}><Ic n="ok" />Done</button></div>
         </div>)}
     </div>)

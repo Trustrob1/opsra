@@ -7,6 +7,7 @@
  */
 import Loading from '../../components/Loading'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { autoPrint } from '../invoices/printSlip'   // PRINT-AUTO-1
 import { X } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, btnG, disabled, errBox, nairaShort } from '../inventory/stockUi'
@@ -190,7 +191,7 @@ export default function BookingGroupPanel({ groupId, propertyId, canAct, onClose
                 <p style={{ margin: 0, color: ds.gray, fontSize: 13.5 }}>One payment, shared across the rooms in proportion to what each one still owes.</p>
                 <div style={{ display: 'flex', gap: 8 }}>
                   <button type="button" style={disabled(btnP, busy || !!payWhy)} disabled={busy || !!payWhy}
-                    onClick={() => go(() => payBookingGroup(groupId, { amount_kobo: amountKobo, method: f.method, reference: f.reference.trim() || null, payment_account_id: acctId || null }), `Payment of ${money(amountKobo)} taken for all rooms.`)}>Take {amountKobo > 0 ? money(amountKobo) : 'payment'}</button>
+                    onClick={() => go(async () => { const got = await payBookingGroup(groupId, { amount_kobo: amountKobo, method: f.method, reference: f.reference.trim() || null, payment_account_id: acctId || null }); autoPrint((got?.receipts || []).map((x) => x.id)) }, `Payment of ${money(amountKobo)} taken for all rooms.`)}>Take {amountKobo > 0 ? money(amountKobo) : 'payment'}</button>
                   <button type="button" style={btnG} onClick={() => setMode('')}><Ic n="back" />Back</button>
                 </div>
                 {payWhy && <p role="status" style={{ margin: 0, fontSize: 13.5, color: ds.gray }}>{payWhy}</p>}

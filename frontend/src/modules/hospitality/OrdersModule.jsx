@@ -25,6 +25,8 @@ import {
   getOrderComp, setOrderLineNote, setLineStatus, getInHouse, getMenu, getSalesPoints, getPaymentAccounts, hospError, toNaira,
 } from '../../services/hospitality.service'
 import { printBill, printSlip } from './printBill'
+import { autoPrint, printSlip as printReceipt } from '../invoices/printSlip'   // PRINT-AUTO-1
+import AutoPrintSwitch from '../invoices/AutoPrintSwitch'
 import GuestOrders from './GuestOrders'
 import { OrderComp, CompApprovals } from './Complimentary'
 import { Badge } from './PendingBadge'
@@ -279,6 +281,7 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
   const notes = (
     <>
       {order.status === 'paid' && <div style={{ color: ds.tealDark, marginTop: 10, fontSize: 14 }}>Paid{order.method ? ` by ${String(order.method).replace('_', ' ')}` : ''}{order.receipt_number ? ` · Receipt ${order.receipt_number}` : ''}</div>}
+      {order.status === 'paid' && order.receipt_id && <div style={{ marginTop: 4 }}><AutoPrintSwitch /></div>}
       {order.status === 'charged' && <div style={{ color: ds.tealDark, marginTop: 10, fontSize: 14 }}>Charged to the guest's room bill.</div>}
       {order.status === 'void' && order.void_reason && <div style={{ color: ds.gray, marginTop: 10, fontSize: 14 }}>Cancelled: {order.void_reason}</div>}
     </>)
@@ -295,7 +298,7 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
             <select id="pay-acct" style={{ ...inp, ...tap }} value={pay.account} onChange={(e) => setPay({ ...pay, account: e.target.value })}><option value="">Choose…</option>{options.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</select></div>}
           <div><label style={lab} htmlFor="pay-ref">Reference (optional)</label><input id="pay-ref" style={{ ...inp, ...tap }} maxLength={200} value={pay.reference} onChange={(e) => setPay({ ...pay, reference: e.target.value })} /></div>
           <div><button type="button" style={disabled({ ...btnP, ...tap }, busy || (options.length > 0 && !pay.account))} disabled={busy || (options.length > 0 && !pay.account)}
-            onClick={() => act(() => settleOrder(order.id, { mode: 'pay', method: pay.method, ...(pay.account ? { payment_account_id: pay.account } : {}), ...(pay.reference.trim() ? { reference: pay.reference.trim() } : {}) }), () => setPanel(''))}>Take {money(order.total_kobo)}</button></div>
+            onClick={() => act(() => settleOrder(order.id, { mode: 'pay', method: pay.method, ...(pay.account ? { payment_account_id: pay.account } : {}), ...(pay.reference.trim() ? { reference: pay.reference.trim() } : {}) }), (r) => { setPanel(''); autoPrint(r?.receipt_id) })}>Take {money(order.total_kobo)}</button></div>
         </div>)}
       {open && panel === 'room' && (
         <div style={section}>
@@ -335,7 +338,8 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
       {next === 'pay' && allFree && <button type="button" style={primary} disabled={busy} onClick={closeFree}><Check size={16} aria-hidden="true" />Close order (complimentary)</button>}
       {open && !isAdding && <button type="button" style={next === 'add' ? primary : outlineBtn} onClick={() => setAdding(true)}><Plus size={16} aria-hidden="true" />Add items</button>}
       {!taker && open && live.length > 0 && next !== 'pay' && !allFree && <button type="button" style={outlineBtn} onClick={togglePay}><Banknote size={16} aria-hidden="true" />Take payment</button>}
-      {!open && live.length > 0 && <button type="button" style={outlineBtn} onClick={() => printBill(order)}><Printer size={16} aria-hidden="true" />Print bill</button>}
+      {order.status === 'paid' && order.receipt_id && <button type="button" style={outlineBtn} onClick={() => printReceipt(order.receipt_id, true).catch(() => printBill(order))}><Printer size={16} aria-hidden="true" />Print receipt</button>}
+      {!open && live.length > 0 && !(order.status === 'paid' && order.receipt_id) && <button type="button" style={outlineBtn} onClick={() => printBill(order)}><Printer size={16} aria-hidden="true" />Print bill</button>}
       {!open && !taker && <button type="button" style={outlineBtn} aria-pressed={trail} onClick={() => setTrail((v) => !v)}><Route size={16} aria-hidden="true" />{trail ? 'Hide where it went' : 'Where it went'}</button>}
       {taker && open && live.length > 0 && order.unsent === 0 && !canDeliver && <span style={{ color: ds.gray, fontSize: 13 }}>A cashier takes the payment.</span>}
       <span style={{ flex: 1 }} />

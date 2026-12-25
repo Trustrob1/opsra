@@ -624,19 +624,21 @@ def finish(db, org_id: str, user_id: Optional[str], rid: Any, amount_kobo: Any =
     if r["kind"] == "service" and amt > 0:                       # refused if the guest has left: nothing is marked done
         made = folio.add_entry(db, org_id, user_id, r["reservation_id"], "extra", f"{r['title']} (room {r.get('room_number')})", amt)
         entry = made["entry"]["id"]
-    problem = False
+    problem, receipt_id = False, None
     if got > 0:
         try:
-            folio.record_payment(db, org_id, user_id, r["reservation_id"], got, {"cash": "cash", "pos": "pos", "bank_transfer": "bank_transfer"}[how],
+            paid = folio.record_payment(db, org_id, user_id, r["reservation_id"], got, {"cash": "cash", "pos": "pos", "bank_transfer": "bank_transfer"}[how],
                                  note=f"{PAY_WORDS[how].capitalize()} received: {r['title']} (room {r.get('room_number')})", advance=True)
         except Exception:
             problem = True
             logger.error("guest request: payment could not be recorded req=%s", r["id"], exc_info=True)
             _tell(db, org_id, f"Room {r.get('room_number')}: {r['title']} was marked done, but the {folio._money(got)} {PAY_WORDS[how]} payment could not be recorded. Please add it on the bill by hand.", r["id"])
             got = 0
+        else:
+            receipt_id = (paid.get("receipt") or {}).get("id")          # PRINT-AUTO-1: the desk prints it straight away
     _move(db, org_id, r, ["waiting", "confirmed"], {"status": "done", "total_kobo": amt, "folio_entry_id": entry, "handled_by": user_id,
                                                       "paid_how": (how if got > 0 else (pay["method"] if up_front else "room_bill")), "paid_kobo": got + up_front})
-    return {"done": True, "charged_kobo": amt if entry else 0, "received_kobo": got, "paid_online_kobo": up_front, "payment_problem": problem}
+    return {"done": True, "charged_kobo": amt if entry else 0, "received_kobo": got, "paid_online_kobo": up_front, "payment_problem": problem, "receipt_id": receipt_id}
 
 
 # ------------------------------------------------------------------ the log: every request, with paging (ROOM-REQ-1)

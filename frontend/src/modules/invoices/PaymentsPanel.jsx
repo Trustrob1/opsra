@@ -10,6 +10,8 @@ import { ds } from '../../utils/ds'
 import { recordPayment, apiError } from '../../services/invoices.service'
 import { naira, niceDate, todayYmd, METHOD_LABEL, lab, inp, btnP, btnG, disabled } from './invoiceUi'
 import ReceiptActions from './ReceiptActions'
+import { autoPrint } from './printSlip'   // PRINT-AUTO-1
+import AutoPrintSwitch from './AutoPrintSwitch'
 import { PendingPaymentRow } from './PendingPayments'   // SALE-1
 import WhyDisabled from '../../shared/WhyDisabled'   // HINT-1
 
@@ -44,6 +46,7 @@ export default function PaymentsPanel({ doc, isAdmin, onChanged }) {
       setAdding(false); setF({ amount: '', method: 'bank_transfer', paid_at: todayYmd(), reference: '', note: '' })
       setMsg({ ok: true, text: r?.pending_payment ? 'Saved. It is waiting for an admin to confirm it. The receipt is made once they approve.'
         : r?.fully_paid ? `Receipt ${r.receipt?.number} made. The invoice is now fully paid.` : `Receipt ${r?.receipt?.number} made.` })
+      autoPrint(r?.receipt?.id)
       onChanged?.()
     } catch (e) { setMsg({ ok: false, text: apiError(e, 'Could not record the payment. Please try again.') }) } finally { setBusy(false) }
   }
@@ -97,6 +100,7 @@ export default function PaymentsPanel({ doc, isAdmin, onChanged }) {
           </div>
         </div>
       )}
+      {(open || receipts.length > 0) && <AutoPrintSwitch />}
       {msg && <div role="status" style={{ color: msg.ok ? ds.green : ds.red, fontSize: 14 }}>{msg.text}</div>}
     </section>
   )

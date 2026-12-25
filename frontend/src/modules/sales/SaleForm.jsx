@@ -22,7 +22,8 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import PosGrid from './PosGrid'   // POS-1
 import useAuthStore from '../../store/authStore'
 import { useParkedSales } from './parkedSales'   // PARK-1
-import { printSlip } from '../invoices/printSlip'   // RECEIPT-1
+import { printSlip, autoPrint } from '../invoices/printSlip'   // RECEIPT-1
+import AutoPrintSwitch from '../invoices/AutoPrintSwitch'   // PRINT-AUTO-1
 
 const MANUAL = ['bank_transfer', 'cash', 'pos', 'ussd', 'other']
 const num = (v) => { const n = parseFloat(String(v ?? '').replace(/,/g, '')); return Number.isFinite(n) ? n : 0 }
@@ -150,7 +151,7 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
     return Object.keys(out).length ? out : null
   }
 
-  const finished = (out) => { setDone(out); setShort(null); setF(blank()); setView('items'); onSaved?.() }
+  const finished = (out) => { autoPrint(out?.receipt?.id); setDone(out); setShort(null); setF(blank()); setView('items'); onSaved?.() }
 
   const save = async () => {
     const p = problem()
@@ -533,6 +534,7 @@ function Done({ out, onOpen, onAgain }) {
         <b style={{ fontSize: 17, color: ds.dark }}>{out.discount_request ? 'Sale saved, waiting for a manager' : waiting ? 'Sale saved, waiting for an admin' : 'Sale recorded'}</b>
       </div>
       {lines.map((t) => <div key={t} style={{ color: ds.dark, fontSize: 14.5 }}>{t}</div>)}
+      {out.receipt?.id && <AutoPrintSwitch />}
       {!out.stock_request && <small style={{ color: ds.gray }}>Open the invoice to send it{out.receipt ? ' and the receipt' : ''} to the customer.</small>}
       {printErr && <div role="alert" style={{ color: ds.red, fontSize: 14 }}>{printErr}</div>}
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
