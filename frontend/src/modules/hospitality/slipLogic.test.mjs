@@ -34,3 +34,9 @@ test('history rows of one request print together', () => {
   assert.equal(moves[0].sent_by, 'Trust')
   assert.match(moveSlip({ hotel: 'K', move: moves[0] }), /Beer/)
 })
+
+test('stock moved without a request prints as one delivery', () => {
+  const r = (id, at, to = 'Desk') => ({ id, group: null, item: id, from: 'Main', to, at, sent_label: '2 pcs' })
+  const moves = byMove([r('a', '2026-12-25T12:16:05Z'), r('b', '2026-12-25T12:15:40Z'), r('c', '2026-12-25T12:15:00Z', 'Bar'), r('d', '2026-12-25T12:14:50Z'), r('e', '2026-12-25T09:00:00Z')])
+  assert.deepEqual(moves.map((m) => m.rows.map((x) => x.id)), [['a', 'b', 'd'], ['c'], ['e']])
+})

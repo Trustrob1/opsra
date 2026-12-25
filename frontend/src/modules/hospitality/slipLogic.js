@@ -54,12 +54,21 @@ export function receivedSlip({ paper, hotel, delivery, rows, got, why }) {
   })
 }
 
-/** Movement rows that travelled for the same request (or in the same move) belong together. */
+/** Movement rows of one request belong together. Stock moved without a request: same places and sender, within two minutes. */
 export function byMove(items) {
   const order = []
   const map = {}
+  const loose = {}                                              // the latest unrequested move for each from|to|sender
   items.forEach((r) => {
-    const key = `${r.group || r.id}|${r.from}|${r.to}`
+    const route = `${r.from}|${r.to}`
+    let key = r.group ? `${r.group}|${route}` : ''
+    if (!key) {
+      const who = `${route}|${r.sent_by || ''}`
+      const last = loose[who]
+      const near = last && Math.abs(new Date(last.at) - new Date(r.at)) <= 120000     // rows arrive in time order
+      key = near ? last.key : `${who}|${r.id}`
+      loose[who] = { key, at: r.at }
+    }
     if (!map[key]) { map[key] = { key, from: r.from, to: r.to, at: r.at, rows: [] }; order.push(key) }
     map[key].rows.push(r)
   })
