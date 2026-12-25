@@ -4,7 +4,7 @@
  * more and see the moves at their own place. The storekeeper answers requests. Owners see every move.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { Download, Minus, Plus } from 'lucide-react'
+import { Download, Minus, Plus, Printer } from 'lucide-react'
 import Loading from '../../components/Loading'
 import NavCount from '../../components/NavCount'
 import { ds } from '../../utils/ds'
@@ -16,11 +16,14 @@ import { card, inp, btnP, btnG, errBox, disabled } from '../inventory/stockUi'
 import { pill } from './tabPill'
 import { num } from './stockUnits'
 import { byRequest, countRows, moveStatus, natural, when } from './storeLogic'
+import { byMove, moveSlip, receivedSlip, sentSlip } from './slipLogic'
+import { paperWidth, printSlipHtml } from '../invoices/printSlip'
 import { AskedTab, StoreRequestsTab } from './StoreRequests'
 import { getOverview, getProperties, getStoreDeliveries, receiveStore, getStoreMovement, getStoreMovementFile, hospError } from '../../services/hospitality.service'
 
 const tap = { minHeight: 44 }
 const gray = { color: ds.gray, fontSize: 13.5 }
+const printBtn = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6, flex: 'none' }
 const srOnly = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', clipPath: 'inset(50%)', whiteSpace: 'nowrap' }
 
 /* ------------------------------------------------------------------ count and receive */
@@ -36,7 +39,8 @@ function CountView({ property, delivery, onBack, onDone }) {
     setBusy(true); setFail('')
     try {
       await receiveStore(property.id, rows.map((r) => ({ line_id: r.line_id, quantity: got[r.line_id], unit: r.shownUnit, ...(r.short ? { reason: why.trim() } : {}) })))
-      onDone(short ? 'Received. The owner and manager have been told what was short.' : 'Received. It is now in your stock.')
+      const slip = receivedSlip({ paper: paperWidth(), hotel: property.name, delivery, rows, got, why })     // PRINT-STOCK-1
+      onDone(short ? 'Received. The owner and manager have been told what was short.' : 'Received. It is now in your stock.', slip)
     } catch (e) { setFail(hospError(e)); setBusy(false) }
   }
   return (
@@ -74,7 +78,10 @@ function ToReceive({ property, list, onPick }) {
           <b style={{ color: ds.dark }}>From the main store · {when(g.sent_at)}</b>
           <div style={{ fontSize: 14, color: ds.gray }}>{g.lines.map((l) => `${l.label} ${l.sent_label}`).join(' · ')}<br />
             {[g.asked_by && `Asked by ${g.asked_by}`, g.sent_by && `sent by ${g.sent_by}`].filter(Boolean).join(' · ')}</div>
-          <button type="button" style={{ ...btnP, minHeight: 46 }} onClick={() => onPick(g.id)}>Count and receive</button>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" style={{ ...btnP, minHeight: 46, flex: 1 }} onClick={() => onPick(g.id)}>Count and receive</button>
+            <button type="button" style={{ ...btnG, minHeight: 46, ...printBtn }} onClick={() => printSlipHtml(sentSlip({ paper: paperWidth(), hotel: property.name, delivery: g }))}><Printer size={16} aria-hidden="true" />Print</button>
+          </div>
         </div>))}
     </div>)
 }
@@ -84,8 +91,6 @@ function Status({ row }) {
   const [text, bg, fg] = moveStatus(row)
   return <span style={{ background: bg, color: fg, fontSize: 12.5, fontWeight: 700, borderRadius: 999, padding: '2px 10px' }}>{text}</span>
 }
-
-const people = (r) => [r.asked_by && `${r.asked_by} asked`, r.sent_by && `${r.sent_by} sent`, r.counted_by && `${r.counted_by} counted`].filter(Boolean).join(' · ')
 
 function Movement({ property, setErr }) {
   const phone = useIsMobile()
@@ -106,7 +111,7 @@ function Movement({ property, setErr }) {
   }
   const [places, setPlaces] = useState([])
   useEffect(() => { if (d && !loc) setPlaces(d.locations) }, [d, loc])
-  const cols = '110px minmax(120px,1.2fr) minmax(170px,1.6fr) 80px 90px minmax(170px,1.6fr) 130px'
+  const cols = phone ? 'minmax(0,1fr) 60px 66px 84px' : 'minmax(0,1fr) 110px 110px 120px'
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -115,25 +120,20 @@ function Movement({ property, setErr }) {
           <option value="">All places</option>{places.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}
         <button type="button" style={disabled({ ...btnG, minHeight: 40, marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 6 }, busy || !d)} disabled={busy || !d} onClick={download}><Download size={15} aria-hidden="true" />Excel</button>
       </div>
-      {!d ? <div style={{ color: ds.gray }}><Loading list /></div> : d.items.length === 0 ? <div style={{ ...card, color: ds.gray }}>Nothing was moved in this time.</div> : phone ? (
-        <div style={{ display: 'grid', gap: 8 }}>
-          {d.items.map((r) => (
-            <div key={r.id} style={{ ...card, padding: 12 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><b style={{ color: ds.dark }}>{r.item} · {r.sent_label}</b><Status row={r} /></div>
-              <div style={gray}>{r.from} → {r.to} · {when(r.at)}{r.received_label && r.status === 'short' ? ` · received ${r.received_label}` : ''}{r.reason ? ` · ${r.reason}` : ''}<br />{people(r)}</div>
-            </div>))}
-        </div>
-      ) : (
-        <div style={{ ...card, padding: 0, overflowX: 'auto' }}>
-          <div style={{ minWidth: 900 }}>
-            <div style={{ display: 'grid', gridTemplateColumns: cols, gap: 12, padding: '10px 16px', background: '#F6F7FA', color: ds.gray, fontSize: 12.5, fontWeight: 700 }}><span>When</span><span>Item</span><span>From → To</span><span>Sent</span><span>Received</span><span>People</span><span>Status</span></div>
-            {d.items.map((r) => (
-              <div key={r.id} style={{ display: 'grid', gridTemplateColumns: cols, gap: 12, padding: '11px 16px', borderTop: `1px solid ${ds.border}`, alignItems: 'center', fontSize: 14 }}>
-                <span style={{ color: ds.gray }}>{when(r.at)}</span><b>{r.item}</b><span>{r.from} → {r.to}</span><span>{r.sent_label}</span><span>{r.received_label || '—'}</span>
-                <span style={{ color: ds.gray }}>{people(r)}{r.reason ? ` · “${r.reason}”` : ''}</span><span><Status row={r} /></span>
-              </div>))}
+      {!d ? <div style={{ color: ds.gray }}><Loading list /></div> : d.items.length === 0 ? <div style={{ ...card, color: ds.gray }}>Nothing was moved in this time.</div> : byMove(d.items).map((m) => (
+        <div key={m.key} style={{ ...card, padding: 0, overflow: 'hidden' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '10px 16px', background: '#F6F7FA' }}>
+            <span style={{ flex: 1, minWidth: 0 }}><b style={{ display: 'block', color: ds.dark, fontSize: 14 }}>{m.from} → {m.to} · {when(m.at)}</b>
+              <span style={gray}>{[m.asked_by && `Asked by ${m.asked_by}`, m.sent_by && `sent by ${m.sent_by}`, m.counted_by && `counted by ${m.counted_by}`].filter(Boolean).join(' · ')}</span></span>
+            <button type="button" style={{ ...btnG, minHeight: 40, ...printBtn }} onClick={() => printSlipHtml(moveSlip({ paper: paperWidth(), hotel: property.name, move: m }))}><Printer size={16} aria-hidden="true" />Print</button>
           </div>
-        </div>)}
+          <div style={{ display: 'grid', gridTemplateColumns: cols, gap: 8, padding: '6px 16px', borderTop: `1px solid ${ds.border}`, color: ds.gray, fontSize: 12, fontWeight: 700 }}><span>Item</span><span>Sent</span><span>Received</span><span>Status</span></div>
+          {m.rows.map((r) => (
+            <div key={r.id} style={{ display: 'grid', gridTemplateColumns: cols, gap: 8, padding: '10px 16px', borderTop: `1px solid ${ds.border}`, alignItems: 'center', fontSize: 14 }}>
+              <span style={{ minWidth: 0 }}><b>{r.item}</b>{r.reason ? <span style={{ ...gray, display: 'block' }}>“{r.reason}”</span> : null}</span>
+              <span>{r.sent_label}</span><span>{r.received_label || '—'}</span><span><Status row={r} /></span>
+            </div>))}
+        </div>))}
     </div>)
 }
 
@@ -148,6 +148,7 @@ export default function StockRequestsModule() {
   const [tab, setTab] = useState('')
   const [err, setErr] = useState('')
   const [msg, setMsg] = useState('')
+  const [slip, setSlip] = useState('')          // PRINT-STOCK-1: the received slip, offered right after receiving
   const [list, setList] = useState(null)
   const [counting, setCounting] = useState('')
   const has = (k) => useAuthStore.getState().hasPermission(k)
@@ -185,9 +186,13 @@ export default function StockRequestsModule() {
         <h1 style={{ margin: 0, fontSize: 24, color: ds.dark }}>Stock requests</h1><span style={{ color: ds.gray, fontSize: 14 }}>{property.name}</span>
       </div>
       <div role="tablist" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
-        {tabs.map(([k, l, n]) => <button key={k} type="button" role="tab" aria-selected={active === k} style={{ ...pill(active === k), display: 'inline-flex', alignItems: 'center', gap: 8 }} onClick={() => { setTab(k); setCounting(''); setMsg(''); setErr('') }}>{l}<NavCount n={n} />{n ? <span style={srOnly}>{` ${n} waiting`}</span> : null}</button>)}</div>
+        {tabs.map(([k, l, n]) => <button key={k} type="button" role="tab" aria-selected={active === k} style={{ ...pill(active === k), display: 'inline-flex', alignItems: 'center', gap: 8 }} onClick={() => { setTab(k); setCounting(''); setMsg(''); setSlip(''); setErr('') }}>{l}<NavCount n={n} />{n ? <span style={srOnly}>{` ${n} waiting`}</span> : null}</button>)}</div>
       {err && <div style={{ ...errBox, marginBottom: 12 }} role="alert">{err}</div>}
-      {msg && <div role="status" style={{ color: ds.tealDark, fontSize: 14, marginBottom: 12 }}>{msg}</div>}
+      {msg && (
+        <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', color: ds.tealDark, fontSize: 14, marginBottom: 12 }}>
+          <span>{msg}</span>
+          {slip && active === 'receive' && <button type="button" style={{ ...btnP, minHeight: 44, ...printBtn }} onClick={() => printSlipHtml(slip)}><Printer size={16} aria-hidden="true" />Print received slip</button>}
+        </div>)}
       {active === 'store' && others.map((o) => (
         <div key={o.property_id} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', background: '#FBE4E4', border: '1px solid #F2B8B8', color: '#8A1C1C', borderRadius: 12, padding: '10px 14px', fontSize: 14, fontWeight: 600, marginBottom: 12 }}>
           <span>{o.waiting === 1 ? '1 item' : `${o.waiting} items`} also waiting at {o.name}.</span>
@@ -195,8 +200,8 @@ export default function StockRequestsModule() {
         </div>))}
       {active === 'store' && <StoreRequestsTab key={property.id} property={property} setErr={setErr} />}
       {active === 'receive' && (delivery
-        ? <CountView key={delivery.id} property={property} delivery={delivery} onBack={() => setCounting('')} onDone={(t) => { setCounting(''); setMsg(t); load() }} />
-        : <ToReceive property={property} list={list} onPick={(id) => { setMsg(''); setCounting(id) }} />)}
+        ? <CountView key={delivery.id} property={property} delivery={delivery} onBack={() => setCounting('')} onDone={(t, s) => { setCounting(''); setMsg(t); setSlip(s); load() }} />
+        : <ToReceive property={property} list={list} onPick={(id) => { setMsg(''); setSlip(''); setCounting(id) }} />)}
       {active === 'asked' && <AskedTab key={property.id} property={property} setErr={setErr} place={has('kitchen') ? 'kitchen' : 'bar'} canBoth={has('kitchen') && desk} />}
       {active === 'movement' && <Movement key={property.id} property={property} setErr={setErr} />}
     </div>)

@@ -451,7 +451,7 @@ def movement(db, org_id: str, property_id: Any, days: int, places: Optional[set]
                 status = "returned" if got == 0 else "short"
             shown = int(counted) if counted is not None else (None if status == "on_way" and not got else got)
             title = (prod or {}).get("title") or "Item"
-            rows.append({"id": ln.get("id"), "at": t.get("sent_at"), "item": f"{title}{' - ' + ln['variant'] if ln.get('variant') else ''}",
+            rows.append({"id": ln.get("id"), "group": str(req["id"] if req else t["id"]), "at": t.get("sent_at"), "item": f"{title}{' - ' + ln['variant'] if ln.get('variant') else ''}",
                          "from": names.get(str(t["from_location_id"])) or "Another place", "to": names.get(str(t["to_location_id"])) or "Another place",
                          "sent_label": _lab(sent, unit), "received_label": None if shown is None else _lab(shown, unit),
                          "asked_by": (req or {}).get("asked_name"), "sent_by": people.get(str(t.get("sent_by"))),

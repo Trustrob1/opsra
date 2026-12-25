@@ -10,13 +10,15 @@
 import Loading from '../../components/Loading'
 import SearchPick from '../../components/SearchPick'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { X, Download, Search } from 'lucide-react'
+import { X, Download, Search, Printer } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { lab, inp, btnP, btnG, disabled, errBox, card } from '../inventory/stockUi'
 import { Dialog } from './BookingScreenParts'
 import { pill } from './tabPill'
 import { num } from './stockUnits'
+import { paperWidth, printSlipHtml } from '../invoices/printSlip'
+import { requestSlip } from './slipLogic'
 import { STATUS, chipOf, unitsFor, natural, answerText, byRequest, giveMost, when } from './storeLogic'
 import { getSalesPoints,
   getStoreStock, askStore, getStoreRequests, giveStoreLine, declineStoreLine, getStoreReport, getStoreReportFile, hospError,
@@ -209,15 +211,26 @@ export function StoreRequestsTab({ property, setErr, onCount }) {
   const list = (d?.items || []).filter((l) => scope === 'all' || l.status === 'waiting')
   const live = pick && list.find((l) => l.line_id === pick)
   const enough = (l) => l.main_has !== null && l.main_has >= l.asked
-  const grid = 'minmax(130px,1.2fr) 90px 120px minmax(140px,1.2fr) 90px 150px'
+  const grid = 'minmax(130px,1.6fr) 100px 140px 170px'
+  const groups = byRequest(list)                                     // PRINT-STOCK-1: one block per request, each can be printed
+  const waitingLines = list.filter((l) => l.status === 'waiting')
+  const print = (lines) => printSlipHtml(requestSlip({ paper: paperWidth(), hotel: property.name, lines, placeName: (p) => places[p] }))
+  const groupHead = (g) => (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 16px', background: '#F6F7FA', borderTop: `1px solid ${ds.border}` }}>
+      <span style={{ flex: 1, minWidth: 0, fontSize: 13.5, color: ds.dark }}><b>{places[g.place]} · {g.asked_by || 'Someone'}</b> · {when(g.asked_at)}{g.note ? ` · ${g.note}` : ''}</span>
+      <button type="button" aria-label={`Print the request from ${g.asked_by || 'someone'}`} title="Print this request" style={{ ...btnG, width: 40, height: 40, padding: 0, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }} onClick={() => print(g.lines)}><Printer size={17} aria-hidden="true" /></button>
+    </div>)
   const act = (l) => (l.status !== 'waiting' ? <Chip status={l.status} /> : (
     <span style={{ display: 'inline-flex', gap: 6 }}>
       {enough(l) && <button type="button" style={disabled({ ...btnP, minHeight: 36, padding: '0 14px', fontSize: 13.5 }, busy === l.line_id)} disabled={busy === l.line_id} onClick={(e) => { e.stopPropagation(); quick(l) }}>Give</button>}
       <button type="button" style={small} onClick={(e) => { e.stopPropagation(); setPick(l.line_id) }}>{enough(l) ? 'Other' : 'Answer'}</button></span>))
   return (
     <div style={{ display: 'grid', gap: 12 }}>
+      <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
       <div role="tablist" style={{ display: 'flex', gap: 6 }}>
         {[['open', `Open${d?.waiting ? ` (${d.waiting})` : ''}`], ['all', 'Recent']].map(([k, l]) => <button key={k} type="button" role="tab" aria-selected={scope === k} style={pill(scope === k)} onClick={() => { setScope(k); setPick(null); setMsg('') }}>{l}</button>)}</div>
+        {waitingLines.length > 0 && <button type="button" style={{ ...btnP, ...tap, marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 7 }} onClick={() => print(waitingLines)}><Printer size={16} aria-hidden="true" />Print list ({waitingLines.length})</button>}
+      </div>
       {msg && <div role="status" style={{ color: ds.tealDark, fontSize: 14 }}>{msg}</div>}
       {!d ? <div style={{ color: ds.gray }}><Loading list /></div> : (
         <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>
@@ -225,23 +238,30 @@ export function StoreRequestsTab({ property, setErr, onCount }) {
             {list.length === 0 && <div style={{ ...card, color: ds.gray }}>{scope === 'open' ? 'Nothing is waiting. Requests from the kitchen and the selling places show here.' : 'Nothing in the last two weeks.'}</div>}
             {phone ? (
               <div style={{ display: 'grid', gap: 10 }}>
-                {list.map((l) => (
+                {groups.map((g) => (
+                  <div key={g.id} style={{ display: 'grid', gap: 8 }}>
+                    <div style={{ ...card, padding: 0, overflow: 'hidden' }}>{groupHead(g)}</div>
+                {g.lines.map((l) => (
                   <div key={l.line_id} style={{ ...card, padding: 12 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><b style={{ color: ds.dark, fontSize: 16 }}>{l.label}</b>{l.status !== 'waiting' && <Chip status={l.status} />}</div>
-                    <div style={{ color: ds.gray, fontSize: 13.5, margin: '2px 0 8px' }}>Asked {l.asked_label}{l.main_has_label ? ` · Store has ` : ''}{l.main_has_label ? <span style={{ color: l.main_has < l.asked ? '#B42318' : ds.gray, fontWeight: 700 }}>{l.main_has_label}</span> : ''}<br />{places[l.place]} · {l.asked_by || 'Someone'} · {when(l.asked_at)}{l.note ? ` · ${l.note}` : ''}{l.status !== 'waiting' ? ` · ${answerText(l)}` : ''}</div>
+                    <div style={{ color: ds.gray, fontSize: 13.5, margin: '2px 0 8px' }}>Asked {l.asked_label}{l.main_has_label ? ` · Store has ` : ''}{l.main_has_label ? <span style={{ color: l.main_has < l.asked ? '#B42318' : ds.gray, fontWeight: 700 }}>{l.main_has_label}</span> : ''}{l.status !== 'waiting' ? ` · ${answerText(l)}` : ''}</div>
                     {l.status === 'waiting' && <div style={{ display: 'flex', gap: 8 }}>{enough(l) && <button type="button" style={{ ...btnP, ...tap, flex: 1 }} disabled={busy === l.line_id} onClick={() => quick(l)}>Give {l.asked_label}</button>}<button type="button" style={{ ...btnG, ...tap, flex: 1 }} onClick={() => setPick(l.line_id)}>{enough(l) ? 'Give less or decline' : 'Answer'}</button></div>}
+                  </div>))}
                   </div>))}
               </div>
             ) : list.length > 0 && (
               <div style={{ ...card, padding: 0, overflow: 'hidden' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: grid, gap: 12, padding: '10px 16px', background: '#F6F7FA', color: ds.gray, fontSize: 12.5, fontWeight: 700 }}><span>Item</span><span>Asked</span><span>Main store has</span><span>From</span><span>When</span><span /></div>
-                {list.map((l) => (
+                <div style={{ display: 'grid', gridTemplateColumns: grid, gap: 12, padding: '10px 16px', background: '#F6F7FA', color: ds.gray, fontSize: 12.5, fontWeight: 700 }}><span>Item</span><span>Asked</span><span>Main store has</span><span /></div>
+                {groups.map((g) => (
+                  <div key={g.id}>
+                    {groupHead(g)}
+                {g.lines.map((l) => (
                   <div key={l.line_id} role="button" tabIndex={0} onClick={() => l.status === 'waiting' && setPick(l.line_id)} onKeyDown={(e) => { if (e.key === 'Enter' && l.status === 'waiting') setPick(l.line_id) }}
                     style={{ display: 'grid', gridTemplateColumns: grid, gap: 12, padding: '10px 16px', borderTop: `1px solid ${ds.border}`, alignItems: 'center', fontSize: 14.5, cursor: l.status === 'waiting' ? 'pointer' : 'default', background: pick === l.line_id ? '#F6F9FF' : '#fff' }}>
                     <b>{l.label}</b><span>{l.asked_label}</span>
                     <span style={{ color: l.main_has !== null && l.main_has < l.asked ? '#B42318' : ds.dark, fontWeight: l.main_has !== null && l.main_has < l.asked ? 700 : 400 }}>{l.main_has_label ?? '—'}</span>
-                    <span style={{ color: ds.gray }}>{places[l.place]} · {l.asked_by || '—'}</span><span style={{ color: ds.gray }}>{when(l.asked_at)}</span>
                     <span style={{ display: 'flex', justifyContent: 'flex-end' }}>{act(l)}</span>
+                  </div>))}
                   </div>))}
               </div>)}
           </div>
