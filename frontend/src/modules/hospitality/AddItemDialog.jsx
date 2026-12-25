@@ -4,6 +4,7 @@
  * It first looks for the item (by name or barcode) so nothing is added twice. A storekeeper only adds stock.
  */
 import { useEffect, useState } from 'react'
+import SearchPick from '../../components/SearchPick'
 import { Check, Plus, Trash2, Upload } from 'lucide-react'
 import Loading from '../../components/Loading'
 import { ds } from '../../utils/ds'
@@ -150,8 +151,9 @@ function NewForm({ property, kind, start, setup, onSaved, onBack }) {
             const it = items.find((x) => x.product_id === r.product_id)
             return (
               <div key={r.key} style={{ display: 'flex', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
-                <select aria-label="Ingredient" style={{ ...inp, ...tap, flex: '1 1 160px' }} value={r.product_id} onChange={(e) => line(i, { product_id: e.target.value, unit: UNIT_CHOICES[items.find((x) => x.product_id === e.target.value)?.unit || 'g'][0][0] })}>
-                  <option value="">Choose an ingredient</option>{items.map((x) => <option key={x.product_id} value={x.product_id}>{x.label}</option>)}</select>
+                <SearchPick ariaLabel="Ingredient" style={{ ...inp, ...tap }} wrapStyle={{ flex: '1 1 160px' }} value={r.product_id}
+                  onChange={(v) => line(i, { product_id: v, unit: UNIT_CHOICES[items.find((x) => x.product_id === v)?.unit || 'g'][0][0] })}
+                  placeholder="Type an ingredient" options={items.map((x) => ({ value: x.product_id, label: x.label }))} />
                 <input aria-label="How much" inputMode="decimal" placeholder="How much" style={{ ...inp, ...tap, width: 90 }} value={r.quantity} onChange={(e) => line(i, { quantity: num(e.target.value, true) })} />
                 <select aria-label="Unit" style={{ ...inp, ...tap, width: 90 }} value={r.unit} onChange={(e) => line(i, { unit: e.target.value })}>{UNIT_CHOICES[it?.unit || 'g'].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
                 <button type="button" aria-label="Remove ingredient" style={{ ...btnG, ...tap, minWidth: 44, padding: 0 }} onClick={() => set({ recipe: f.recipe.filter((_x, k) => k !== i) })}><Trash2 size={16} /></button>

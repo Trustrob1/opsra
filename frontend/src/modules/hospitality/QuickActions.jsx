@@ -88,7 +88,7 @@ export default function QuickActions() {
   const canMoney = canManage || has('front_desk') || has('pos_cashier')
   const taker = !canMoney && has('order_taker')
   const canSell = canMoney || taker
-  const canAsk = !!overview && !canManage && !has('storekeeper') && (has('front_desk') || has('pos_cashier'))     // same people as Stock › My requests
+  const canAsk = !!overview && (canManage || (!has('storekeeper') && (has('front_desk') || has('pos_cashier'))))     // managers see everyone's requests, staff their own
   const canReceive = !!overview && (has('front_desk') || has('pos_cashier'))
   const property = properties.find((p) => p.id === propertyId)
   const [adding, setAdding] = useState('')     // ADD-ITEM-1: '', 'item' or 'import'
@@ -103,7 +103,7 @@ export default function QuickActions() {
       if (canBook) getToday(property.id).then(setBoard).catch((e) => setErr(hospError(e)))
       if (canMoney) getOpenOrders(property.id, { page: 1, page_size: SHOWN, state: 'all' }).then(setOrders).catch((e) => setErr(hospError(e)))
       if (canReceive) getStoreDeliveries(property.id).then((d) => setComing(d.items)).catch(() => {})
-      if (canAsk) getStoreRequests(property.id, 'mine').then(setAsked).catch((e) => setErr(hospError(e)))
+      if (canAsk) getStoreRequests(property.id, canManage ? 'open' : 'mine').then(setAsked).catch((e) => setErr(hospError(e)))
     }
     load()
     const t = setInterval(() => { if (document.visibilityState === 'visible') load() }, 30000)
@@ -161,10 +161,10 @@ export default function QuickActions() {
             {orders && orders.total > orders.items.length && <button type="button" style={{ ...btnG, minHeight: 40, marginTop: 8 }} onClick={() => goHosp('hosp-rb')}>See all {orders.total}</button>}
           </Panel>)}
         {canAsk && (
-          <Panel title="My stock requests" note={asked?.waiting ? `${asked.waiting} waiting` : ''}>
-            {!asked ? <div style={{ color: ds.gray }}><Loading list /></div> : asked.items.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>You have not asked for anything yet.</p> : asked.items.slice(0, SHOWN).map((l) => (
+          <Panel title={canManage ? 'Stock requests' : 'My stock requests'} note={asked?.waiting ? `${asked.waiting} waiting` : ''}>
+            {!asked ? <div style={{ color: ds.gray }}><Loading list /></div> : asked.items.length === 0 ? <p style={{ color: ds.gray, margin: 0 }}>{canManage ? 'Nothing is waiting for the store.' : 'You have not asked for anything yet.'}</p> : asked.items.slice(0, SHOWN).map((l) => (
               <div key={l.line_id} style={line}>
-                <span style={{ minWidth: 0 }}><span style={name}>{l.label}</span><span style={sub}>{`Asked ${l.asked_label}${l.status === 'part' ? ` · got ${l.given_label}` : ''}${l.status === 'declined' && l.reason ? ` · ${l.reason}` : ''}`}</span></span>
+                <span style={{ minWidth: 0 }}><span style={name}>{l.label}</span><span style={sub}>{`Asked ${l.asked_label}${canManage && l.asked_by ? ` by ${l.asked_by}` : ''}${l.status === 'part' ? ` · got ${l.given_label}` : ''}${l.status === 'declined' && l.reason ? ` · ${l.reason}` : ''}`}</span></span>
                 <Chip status={chipOf(l)} />
               </div>))}
             {asked && asked.items.length > 0 && <button type="button" style={{ ...btnG, minHeight: 40, marginTop: 8 }} onClick={() => goHosp('hosp-store')}>See all</button>}
@@ -176,6 +176,6 @@ export default function QuickActions() {
         onUpload={() => setAdding('import')} onService={() => { setAdding(''); setServing('setup') }}
         onChange={(out) => { setAdding(''); (out.product_id && !out.price_kobo ? goHosp('hosp-stock') : goHosp('hosp-rb', { tab: 'menu' })) }} />}
       {adding === 'import' && <StockImport property={property} phone={phone} onClose={() => setAdding('')} onDone={(t) => setSent(t)} />}
-      {asking && <AskDialog property={property} place={has('kitchen') ? 'kitchen' : 'bar'} canBoth={has('kitchen')} onClose={() => setAsking(false)} onDone={(t) => { setAsking(false); setErr(''); setSent(t) }} />}
+      {asking && <AskDialog property={property} place={!canManage && has('kitchen') ? 'kitchen' : 'bar'} canBoth={canManage || has('kitchen')} onClose={() => setAsking(false)} onDone={(t) => { setAsking(false); setErr(''); setSent(t) }} />}
     </div>)
 }

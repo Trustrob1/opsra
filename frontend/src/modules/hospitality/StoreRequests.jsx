@@ -8,6 +8,7 @@
  * Phone: cards and a bottom sheet. Laptop: tables and a side panel. Nobody approves; what is given is counted on arrival.
  */
 import Loading from '../../components/Loading'
+import SearchPick from '../../components/SearchPick'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { X, Download, Search } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -82,9 +83,9 @@ export function AskDialog({ property, place: first, canBoth, preset, onClose, on
             const it = find(r.product_id)
             return (
               <div key={r.key} style={{ border: `1px solid ${ds.border}`, borderRadius: 12, padding: 10, display: 'grid', gap: 8 }}>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <select aria-label={`Item ${n + 1}`} style={{ ...inp, ...tap, flex: 1, minWidth: 0 }} value={r.product_id} onChange={(e) => pick(r.key, e.target.value)}>
-                    <option value="">Choose an item</option>{choices.map((i) => <option key={i.product_id} value={i.product_id}>{i.label}</option>)}</select>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
+                  <SearchPick ariaLabel={`Item ${n + 1}`} style={{ ...inp, ...tap }} wrapStyle={{ flex: 1 }} value={r.product_id} onChange={(v) => pick(r.key, v)}
+                    placeholder="Type an item name" options={choices.map((i) => ({ value: i.product_id, label: i.label }))} />
                   {rows.length > 1 && <button type="button" aria-label={`Remove item ${n + 1}`} style={{ ...btnG, minWidth: 44, minHeight: 44, padding: 0 }} onClick={() => setRows((rs) => rs.filter((x) => x.key !== r.key))}><X size={16} /></button>}
                 </div>
                 {it && <>

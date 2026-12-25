@@ -63,7 +63,7 @@ class DeclineIn(_Strict):
 
 
 def can_ask(org: dict) -> bool:
-    return can_kitchen(org) or any(_perms(org).get(k) is True for k in ("pos_cashier", "front_desk"))     # STOREREQ-2: the front desk asks too
+    return hosp.can_manage(org) or can_kitchen(org) or any(_perms(org).get(k) is True for k in ("pos_cashier", "front_desk"))     # STOREREQ-2: the front desk asks too
 
 
 class ReceiveLine(_Strict):

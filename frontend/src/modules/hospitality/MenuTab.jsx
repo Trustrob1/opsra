@@ -5,6 +5,7 @@
  */
 import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
+import SearchPick from '../../components/SearchPick'
 import { readScreen, writeScreen } from '../../utils/screenCache'   // SCREEN-SPEED-1
 import { Plus, Search, ChevronDown, ChevronUp } from 'lucide-react'
 import { UNIT_CHOICES, num } from './stockUnits'
@@ -53,8 +54,8 @@ function RecipeEditor({ lines, setLines, options }) {
       {lines.length === 0 && <span style={{ color: ds.gray, fontSize: 14 }}>No ingredients. Without any, the dish takes nothing out of stock.</span>}
       {options.length === 0 ? <span style={{ color: ds.gray, fontSize: 14 }}>Add ingredients or drinks on the Stock tab first.</span> : left.length > 0 && (
         <div style={{ display: 'flex', gap: 8 }}>
-          <select aria-label="Add an ingredient" style={{ ...inp, ...tap, flex: 1 }} value={pick} onChange={(e) => setPick(e.target.value)}>
-            <option value="">Add an ingredient, base or drink…</option>{left.map((o) => <option key={o.product_id} value={o.product_id}>{o.label}{o.prepared ? ' (prepared)' : ''}</option>)}</select>
+          <SearchPick ariaLabel="Add an ingredient" style={{ ...inp, ...tap }} wrapStyle={{ flex: 1 }} value={pick} onChange={setPick}
+            placeholder="Type an ingredient, base or drink" options={left.map((o) => ({ value: o.product_id, label: `${o.label}${o.prepared ? ' (prepared)' : ''}` }))} />
           <button type="button" style={{ ...btnG, ...tap }} disabled={!pick} onClick={add}>Add</button>
         </div>)}
     </div>

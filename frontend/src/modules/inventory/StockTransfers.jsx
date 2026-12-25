@@ -14,6 +14,7 @@ import { ArrowRight, Plus, Trash2, Truck } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { getTransfers, sendTransfer, receiveTransfer, cancelTransfer, stockError, pickStockProducts, getAvailability } from '../../services/inventory.service'
 import StockModal from './StockModal'
+import SearchPick from '../../components/SearchPick'
 import { card, lab, inp, btnP, btnG, disabled, errBox, units, sizeText, dateTime } from './stockUi'
 
 let keySeq = 0
@@ -140,10 +141,8 @@ export function MoveStock({ locations, sendTo, isOwner = false, isManager = fals
               <div key={l.key} style={{ border: `1px solid ${ds.border}`, borderRadius: 12, padding: 12 }}>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
                   <div style={{ flex: '2 1 220px', minWidth: 0 }}><label style={lab} htmlFor={`mv-prod-${i}`}>Product</label>
-                    <select id={`mv-prod-${i}`} style={inp} value={l.product_id} disabled={products === null} onChange={(e) => chooseProduct(l.key, e.target.value)}>
-                      <option value="">{products === null ? 'Loading products…' : 'Choose a product'}</option>
-                      {(products || []).map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
-                    </select></div>
+                    <SearchPick id={`mv-prod-${i}`} style={inp} value={l.product_id} disabled={products === null} onChange={(v) => chooseProduct(l.key, v)}
+                      placeholder={products === null ? 'Loading products…' : 'Type a product name'} options={(products || []).map((p) => ({ value: p.id, label: p.title }))} /></div>
                   <div style={{ flex: '1.5 1 180px', minWidth: 0 }}><label style={lab} htmlFor={`mv-size-${i}`}>Size</label>
                     {l.sizes.length > 0 ? (
                       <select id={`mv-size-${i}`} style={{ ...inp, borderColor: l.variant ? ds.border : ds.accent }} value={l.variant} onChange={(e) => setLine(l.key, { variant: e.target.value })}>
