@@ -160,7 +160,7 @@ def statement_pdf(reservation_id: UUID, db=Depends(get_supabase), org=Depends(ge
 
 
 @router.get("/hospitality/reservations/{reservation_id}/statement-slip")
-def statement_slip(reservation_id: UUID, paper: Literal[58, 80] = Query(80), db=Depends(get_supabase), org=Depends(get_current_org)):
+def statement_slip(reservation_id: UUID, paper: int = Query(80, ge=58, le=80), db=Depends(get_supabase), org=Depends(get_current_org)):
     """SERVICE-BILL-1: the statement on till-roll paper."""
     if not can_front_desk(org):
         return _deny()

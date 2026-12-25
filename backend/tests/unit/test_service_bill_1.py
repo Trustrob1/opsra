@@ -59,3 +59,19 @@ def test_slips_are_escaped_and_follow_the_paper(stay):
     assert "SERVICE BILL" in bill and "58mm" in bill and "<script>x" not in bill and "Still to pay" in bill
     ledger = slips.ledger_slip(db, ORG, guest["id"])
     assert "GUEST LEDGER" in ledger and "80mm" in ledger and "Total charges" in ledger and "STILL TO PAY" in ledger
+
+
+def test_the_slip_routes_take_the_paper_width_from_the_address():
+    """A query string is text: Literal[58, 80] refused "80" with 422, so nothing printed."""
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.routers import hospitality_folio, hospitality_guest_services
+    for router in (hospitality_folio.router, hospitality_guest_services.router):
+        app = FastAPI()
+        app.include_router(router)
+        slips_routes = [r for r in app.routes if str(getattr(r, "path", "")).endswith("-slip")]
+        assert slips_routes
+        for route in slips_routes:
+            field = next(f for f in route.dependant.query_params if f.name == "paper")
+            for raw in ("80", "58"):
+                assert not field.validate(raw, {}, loc=("query", "paper"))[1]
