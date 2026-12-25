@@ -9,6 +9,7 @@ import { ds } from '../../utils/ds'
 import { errBox, btnG, th, td, naira } from '../inventory/stockUi'
 import { getGuestRequestLog, hospError, toNaira } from '../../services/hospitality.service'
 import RequestCard, { PayChip } from './RequestCard'
+import RequestPanel from './RequestPanel'
 import { JOB_NAME, toCsv } from './requestsLogic'
 
 const tap = { minHeight: 44 }
@@ -48,14 +49,12 @@ export default function AllRequests({ property, canAct = true, refreshKey, onCha
             <thead><tr style={{ background: '#F6F8FB', textAlign: 'left' }}>{['When', 'Room', 'Guest', 'Request', 'Status', 'Handled by', 'Payment', ''].map((h) => <th key={h} style={th}>{h}</th>)}</tr></thead>
             <tbody>
               {data.rows.map((r) => {
-                const live = r.status === 'waiting' || r.status === 'confirmed'
-                return [
+                return (
                   <tr key={r.id} style={{ borderTop: `1px solid ${ds.border}` }}>
                     <td style={td}>{when(r.created_at)}</td><td style={td}>{r.room}</td><td style={td}>{r.guest_name}</td><td style={td}>{r.title}{r.option ? ` · ${r.option}` : ''}</td>
                     <td style={td}>{WORD[r.status] || r.status}</td><td style={td}>{JOB_NAME[r.handled_job] || r.handled_job}</td><td style={td}><PayChip r={r} /></td>
-                    <td style={td}>{live && canAct && <button type="button" style={{ ...btnG, ...tap }} aria-expanded={openId === r.id} onClick={() => setOpenId(openId === r.id ? '' : r.id)}>{openId === r.id ? 'Close' : 'Open'}</button>}</td>
-                  </tr>,
-                  openId === r.id && <tr key={`${r.id}-o`}><td colSpan={8} style={{ padding: 10, background: '#FAFBFD' }}><RequestCard r={r} setErr={setErr} onChanged={changed} canAct={canAct} /></td></tr>]
+                    <td style={td}><button type="button" style={{ ...btnG, ...tap }} onClick={() => setOpenId(r.id)}>Open</button></td>
+                  </tr>)
               })}
             </tbody>
           </table>
@@ -67,10 +66,11 @@ export default function AllRequests({ property, canAct = true, refreshKey, onCha
             return (
               <section key={name} aria-label={name} style={{ background: '#F6F8FB', borderRadius: 12, padding: 10, display: 'grid', gap: 8, alignContent: 'start' }}>
                 <div style={{ fontWeight: 800 }}>{name} <span style={{ color: ds.gray, fontWeight: 600 }}>({rows.length})</span></div>
-                {rows.map((r) => <RequestCard key={r.id} r={r} setErr={setErr} onChanged={changed} canAct={canAct} compact={!(r.status === 'waiting' || r.status === 'confirmed')} />)}
+                {rows.map((r) => <RequestCard key={r.id} r={r} setErr={setErr} onChanged={changed} canAct={canAct} compact={!(r.status === 'waiting' || r.status === 'confirmed')} onOpen={setOpenId} />)}
               </section>)
           })}
         </div>)}
+      {openId && <RequestPanel id={openId} canAct={canAct} onClose={() => setOpenId('')} onChanged={changed} />}
       {data.pages > 1 && (
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap' }}>
           <button type="button" style={{ ...btnG, ...tap }} disabled={data.page <= 1} onClick={() => setPage(data.page - 1)}>Previous</button>

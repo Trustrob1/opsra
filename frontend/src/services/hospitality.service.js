@@ -297,6 +297,11 @@ export const doneGuestRequest     = (rid, amountKobo, payMethod, receivedKobo, a
   { ...(amountKobo == null ? {} : { amount_kobo: amountKobo }), ...(payMethod ? { pay_method: payMethod } : {}), ...(receivedKobo == null ? {} : { received_kobo: receivedKobo }), ...(accountId ? { payment_account_id: accountId } : {}) }).then(d)
 // ROOM-REQ-1 - the Requests tab, the All requests log, and the link that goes to an outside driver
 export const getGuestRequestLog   = (id, params) => api.get(`${P(id)}/guest-requests/log`, { params }).then(d)
+// SERVICE-BILL-1: a request's bill, its till slip and the payment for it
+export const getRequestBill       = (rid) => api.get(`/api/v1/hospitality/guest-requests/${rid}/bill`).then(d)
+export const getRequestSlip       = (rid, paper) => api.get(`/api/v1/hospitality/guest-requests/${rid}/bill-slip`, { params: { paper } }).then(d)
+export const payGuestRequest      = (rid, body) => api.post(`/api/v1/hospitality/guest-requests/${rid}/pay`, body).then(d)
+export const getStatementSlip     = (rid, paper) => api.get(`/api/v1/hospitality/reservations/${rid}/statement-slip`, { params: { paper } }).then(d)
 export const sendProviderLink     = (rid) => api.post(`/api/v1/hospitality/guest-requests/${rid}/provider-link`).then(d)
 
 // HOSP-9c - hotel info page, and guest calls (waiter, bill, reception)

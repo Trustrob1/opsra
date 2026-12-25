@@ -44,6 +44,9 @@ function show(html) {
   frame.srcdoc = html
 }
 
+/** SERVICE-BILL-1: print slip HTML the server has already made (a service bill, a guest ledger). */
+export const printSlipHtml = (html) => show(html)
+
 export async function printSlip(receiptId, copy = false) {
   const r = await getReceiptSlip(receiptId, copy, paperWidth())
   show(r.html)

@@ -25,6 +25,7 @@ from app.models.common import ok
 from app.routers.hospitality import _deny, _fail
 from app.routers.hospitality_housekeeping import can_clean
 from app.routers.hospitality_reservations import _org_id, _perms, _user_id, can_front_desk
+from app.services import hosp_slip_service as slips
 from app.services import hospitality_guest_services as gs
 from app.services import hospitality_service as hosp
 from app.services import plan_gate_service as plan_gate
@@ -106,6 +107,12 @@ class DoneIn(_Strict):
     amount_kobo: Optional[int] = Field(None, ge=0, le=100_000_000)
     pay_method: Optional[Literal["room_bill", "cash", "bank_transfer", "pos"]] = None
     received_kobo: Optional[int] = Field(None, ge=0, le=100_000_000)
+    payment_account_id: Optional[UUID] = None
+
+
+class PayIn(_Strict):
+    pay_method: Literal["cash", "bank_transfer", "pos"]
+    received_kobo: Optional[int] = Field(None, ge=1, le=100_000_000)
     payment_account_id: Optional[UUID] = None
 
 
@@ -234,6 +241,23 @@ def guest_requests_log(property_id: UUID, status: Literal["all", "new", "accepte
         return ok(data=gs.all_requests(db, _org_id(org), property_id, status, type, q, days, page, per_page, _job_of(org)))
     except hosp.HospError as e:
         return _fail(e)
+
+
+@router.get("/hospitality/guest-requests/{request_id}/bill")
+def request_bill(request_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    """SERVICE-BILL-1: one request with what is still to collect for it."""
+    return _act(org, db, request_id, lambda: slips.bill(db, _org_id(org), request_id))
+
+
+@router.get("/hospitality/guest-requests/{request_id}/bill-slip")
+def request_bill_slip(request_id: UUID, paper: Literal[58, 80] = Query(80), db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _act(org, db, request_id, lambda: {"html": slips.bill_slip(db, _org_id(org), request_id, paper)})
+
+
+@router.post("/hospitality/guest-requests/{request_id}/pay")
+def request_pay(request_id: UUID, body: PayIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _act(org, db, request_id, lambda: slips.pay(db, _org_id(org), _user_id(org), request_id, body.pay_method, body.received_kobo,
+                                             str(body.payment_account_id) if body.payment_account_id else None))
 
 
 @router.post("/hospitality/guest-requests/{request_id}/provider-link")

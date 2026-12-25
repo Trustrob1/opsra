@@ -87,7 +87,7 @@ function DoneBox({ r, busy, onDone, onBack }) {
 }
 
 /** `compact` hides the long detail (used for finished requests in a column). `canAct` is false for people who may only look. */
-export default function RequestCard({ r, setErr, onChanged, canAct = true, compact = false }) {
+export default function RequestCard({ r, setErr, onChanged, canAct = true, compact = false, onOpen }) {
   const [busy, setBusy] = useState(false)
   const [mode, setMode] = useState('')              // '' | done | decline
   const [reason, setReason] = useState('')
@@ -95,7 +95,8 @@ export default function RequestCard({ r, setErr, onChanged, canAct = true, compa
   const money_ = r.kind === 'service' && r.pay_to !== 'provider' && r.total_kobo + (r.on_request ? 1 : 0) > 0
   const run = async (fn) => { setBusy(true); setErr(''); try { await fn(); setMode(''); setReason(''); if (onChanged) onChanged() } catch (e) { setErr(hospError(e)) } finally { setBusy(false) } }
   return (
-    <div style={{ border: `1px solid ${ds.border}`, borderRadius: 10, padding: 12, background: '#fff' }}>
+    <div style={{ border: `1px solid ${ds.border}`, borderRadius: 10, padding: 12, background: '#fff', ...(onOpen ? { cursor: 'pointer' } : {}) }}
+      onClick={onOpen ? (e) => { if (!e.target.closest('button,a,input,select,label,textarea')) onOpen(r.id) } : undefined}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
         <strong>Room {r.room} · {r.title}</strong><span style={{ color: ds.gray, fontSize: 13 }}>{ago(r.created_at)}</span>
       </div>
@@ -108,6 +109,7 @@ export default function RequestCard({ r, setErr, onChanged, canAct = true, compa
         {r.status === 'confirmed' && <span style={{ color: ds.gray, fontSize: 12.5 }}>Accepted</span>}
         {r.status === 'declined' && r.decline_reason && <span style={{ color: ds.gray, fontSize: 12.5 }}>Declined: {r.decline_reason}</span>}
       </div>
+      {onOpen && <button type="button" style={{ ...btnG, ...tap, marginTop: 6 }} onClick={() => onOpen(r.id)}>Bill and details</button>}
       {r.pay_to === 'provider' && <DriverBox r={r} setErr={setErr} />}
       {open && canAct && mode === '' && (
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>

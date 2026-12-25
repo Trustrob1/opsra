@@ -9,6 +9,7 @@ import { ds } from '../../utils/ds'
 import { errBox, btnG } from '../inventory/stockUi'
 import { getGuestRequests, getGuestRequestLog, hospError } from '../../services/hospitality.service'
 import RequestCard from './RequestCard'
+import RequestPanel from './RequestPanel'
 import { matchesType } from './requestsFilters'
 
 const tap = { minHeight: 44 }
@@ -26,6 +27,7 @@ export default function RequestsTab({ property, canAct = true, refreshKey, onCha
   const [open, setOpen] = useState(null)
   const [done, setDone] = useState([])
   const [err, setErr] = useState('')
+  const [openId, setOpenId] = useState('')   // SERVICE-BILL-1
   const load = useCallback(() => {
     Promise.all([getGuestRequests(property.id, 'all'), getGuestRequestLog(property.id, { status: 'done', days: 1, per_page: 30 })])
       .then(([o, d]) => { setOpen(o); setDone(d.rows || []); setErr('') }).catch((e) => { setErr(hospError(e)); setOpen((x) => x || []) })
@@ -45,9 +47,10 @@ export default function RequestsTab({ property, canAct = true, refreshKey, onCha
           <section key={name} aria-label={name} style={{ background: '#F6F8FB', borderRadius: 12, padding: 10, display: 'grid', gap: 8, alignContent: 'start' }}>
             <div style={{ fontWeight: 800, color: ds.dark }}>{name} <span style={{ color: ds.gray, fontWeight: 600 }}>({rows.length})</span></div>
             {rows.length === 0 && <div style={{ color: ds.gray, fontSize: 14, padding: '6px 2px' }}>{name === 'New' ? 'Nothing waiting.' : name === 'Accepted' ? 'Nothing in progress.' : 'Nothing finished yet today.'}</div>}
-            {rows.map((r) => <RequestCard key={r.id} r={r} setErr={setErr} onChanged={changed} canAct={canAct} compact={name === 'Done today'} />)}
+            {rows.map((r) => <RequestCard key={r.id} r={r} setErr={setErr} onChanged={changed} canAct={canAct} compact={name === 'Done today'} onOpen={setOpenId} />)}
           </section>))}
       </div>
+      {openId && <RequestPanel id={openId} canAct={canAct} onClose={() => setOpenId('')} onChanged={changed} />}
     </div>
   )
 }

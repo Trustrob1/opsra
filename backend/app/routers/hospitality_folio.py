@@ -27,7 +27,7 @@ from __future__ import annotations
 from typing import Literal, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.database import get_supabase
@@ -36,6 +36,7 @@ from app.models.common import ok
 from app.routers.hospitality import _deny, _fail
 from app.routers.hospitality_reservations import _org_id, _user_id, can_front_desk
 from app.services import folio_service as folio
+from app.services import hosp_slip_service as slips
 from app.services import hosp_statement_service as statements
 from app.services import hospitality_service as hosp
 from app.services import plan_gate_service as plan_gate
@@ -156,6 +157,17 @@ def statement_pdf(reservation_id: UUID, db=Depends(get_supabase), org=Depends(ge
         return _fail(e)
     return Response(content=data, media_type="application/pdf",
                     headers={"Content-Disposition": f'inline; filename="{name}"', "Cache-Control": "private, no-store"})
+
+
+@router.get("/hospitality/reservations/{reservation_id}/statement-slip")
+def statement_slip(reservation_id: UUID, paper: Literal[58, 80] = Query(80), db=Depends(get_supabase), org=Depends(get_current_org)):
+    """SERVICE-BILL-1: the statement on till-roll paper."""
+    if not can_front_desk(org):
+        return _deny()
+    try:
+        return ok(data={"html": slips.ledger_slip(db, _org_id(org), reservation_id, paper)})
+    except hosp.HospError as e:
+        return _fail(e)
 
 
 @router.get("/hospitality/reservations/{reservation_id}/statement-share")

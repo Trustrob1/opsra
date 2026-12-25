@@ -20,6 +20,7 @@ import {
 import Ic from './BtnIcon'
 import { isHours, countdown, durationText } from './shortStayLogic'
 import StatementSend from './StatementSend'
+import PrintLedger from './PrintLedger'
 import { Dialog } from './BookingScreenParts'
 import { RoomComp } from './Complimentary'
 
@@ -356,6 +357,7 @@ export default function ReservationBill({ reservation, version, request, phone, 
           {/* on a phone the advance sits in the bottom bar, unless Take payment is there instead */}
           {canAct && ahead && (wide || owing) && <button type="button" style={toolBtn} onClick={() => open_('advance')}><Ic n="pay" />{phone ? 'Advance' : 'Take advance'}</button>}
           {canAct && open && <button type="button" style={toolBtn} onClick={() => { onOpenForm(); setFreeing(true) }}><Gift size={15} aria-hidden="true" />{phone ? 'Free' : 'Complimentary'}</button>}
+          {canAct && <PrintLedger reservationId={reservationId} style={toolBtn} phone={phone} onError={setErr} />}
           {canAct && <StatementSend key={reservationId} reservationId={reservationId} onSent={onChanged} />}
         </div>
       </div>
