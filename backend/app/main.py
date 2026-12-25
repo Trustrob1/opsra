@@ -220,6 +220,7 @@ from app.routers import hospitality_restaurant as hospitality_restaurant_router 
 from app.routers import hospitality_add_item as hospitality_add_item_router  # ADD-ITEM-1
 from app.routers import hospitality_store as hospitality_store_router  # STOREREQ-1
 from app.routers import hospitality_branches as hospitality_branches_router  # BRANCHES-3a
+from app.routers import staff_pin as staff_pin_router  # PIN-1
 from app.routers import hospitality_orders as hospitality_orders_router  # HOSP-6b
 from app.routers import hospitality_guest_services as hospitality_guest_services_router  # HOSP-9b
 from app.routers import hospitality_guest_calls as hospitality_guest_calls_router  # HOSP-9c
@@ -262,6 +263,7 @@ from app.routers import public_site_versions as public_site_versions_router  # S
 from app.routers import site_version_shares as site_version_shares_router  # SITE-OPTIONS OPT-3 — builder + staff version links
 
 app.include_router(auth_router.router,          prefix="/api/v1",               tags=["auth"])
+app.include_router(staff_pin_router.router,     prefix="/api/v1",               tags=["staff_pin"])   # PIN-1
 app.include_router(admin_router.router,         prefix="/api/v1/admin",         tags=["admin"])
 app.include_router(webhooks_router.router,      prefix="/webhooks",             tags=["webhooks"])
 app.include_router(leads_router.router, dependencies=[Depends(crm_only)],         prefix="/api/v1/leads",         tags=["leads"])

@@ -94,6 +94,9 @@ import { getHrMe } from './services/hr.service'   // HR-2
 import { setHotelPlan, useHotelPlan, planOpens } from './utils/hotelPlan'   // PLAN-HOTEL-1
 import LockedFeature from './modules/billing/LockedFeature'   // PLAN-HOTEL-1
 import PrintingSettings from './modules/invoices/PrintingSettings'     // PRINT-SET-1
+import PinSignIn from './modules/auth/PinSignIn'                       // PIN-1
+import StaffPinDialog from './modules/auth/StaffPinDialog'             // PIN-1
+import { pinDevice, setPinResume } from './services/pin.service'       // PIN-1
 import { getWebchatSettings } from './services/webchat.service'          // WEBCHAT-RESULTS-1: is the chat switched on (the Web chat menu item)
 import BillingModule from './modules/billing/BillingModule'             // ACCOUNT-PLANS AP-3
 import BillingBanner from './modules/billing/BillingBanner'             // ACCOUNT-PLANS AP-3
@@ -552,6 +555,7 @@ function LoginScreen({ onAuth }) {
     }
   }
 
+  const [usePin, setUsePin] = useState(() => !!pinDevice()?.token)   // PIN-1: an approved device opens on the names
   const [showLoginPwd, setShowLoginPwd] = useState(false)
   const [mfaStep, setMfaStep]           = useState(false)
   const [mfaCode, setMfaCode]       = useState('')
@@ -610,16 +614,16 @@ function LoginScreen({ onAuth }) {
     }
   }
 
-  const _finishLogin = async (access_token, user, refresh_token) => {
+  const _finishLogin = async (access_token, user, refresh_token, keep = keepSignedIn) => {
     // refresh_token may be missing (older API); store null so keep/expiry still apply
     const refresh = refresh_token ?? null
     try {
       const meRes = await axios.get(`${BASE}/api/v1/auth/me`, {
         headers: { Authorization: `Bearer ${access_token}` },
       })
-      onAuth(access_token, meRes.data?.data ?? user, refresh, keepSignedIn)
+      onAuth(access_token, meRes.data?.data ?? user, refresh, keep)
     } catch {
-      onAuth(access_token, user, refresh, keepSignedIn)
+      onAuth(access_token, user, refresh, keep)
     }
     // PWA-1: subscribe to push notifications after login (non-blocking)
     if (typeof window.opsraSubscribeToPush === 'function') {
@@ -650,7 +654,10 @@ function LoginScreen({ onAuth }) {
           </div>
         </div>
 
-        {mfaStep ? (
+        {usePin ? (
+          <PinSignIn onSignedIn={(s) => _finishLogin(s.access_token, s.user, s.refresh_token, false)}
+            onUseEmail={(message) => { setUsePin(false); if (message) setError(message) }} />
+        ) : mfaStep ? (
           <>
             <h1 style={{ fontFamily: ds.fontSyne, fontWeight: 700, fontSize: 22, color: ds.dark, margin: '0 0 8px' }}>Two-factor authentication</h1>
             <p style={{ fontSize: 13, color: '#5B6270', marginBottom: 24, lineHeight: 1.6 }}>Enter the 6-digit code from your authenticator app.</p>
@@ -758,6 +765,10 @@ function LoginScreen({ onAuth }) {
                 Forgot your password?
               </button>
             </p>
+            {pinDevice()?.token && (
+              <p style={{ textAlign: 'center', margin: '8px 0 0' }}>
+                <button type="button" onClick={() => { setError(null); setUsePin(true) }} style={{ background: 'none', border: 'none', color: '#1F54B8', cursor: 'pointer', fontSize: 14, fontWeight: 600, textDecoration: 'underline', padding: 4 }}>Sign in with a PIN</button>
+              </p>)}
             <p style={{ fontSize: 11, color: '#5B6270', textAlign: 'center', marginTop: 8 }}>
               <a href="/privacy" style={{ color: '#5B6270', textDecoration: 'none' }}>Privacy Policy</a>
               {" · "}
@@ -1050,6 +1061,7 @@ function AppShell() {
   const [loggingOut, setLoggingOut] = useState(false)
   const [nameMenu, setNameMenu] = useState(false)       // PRINT-SET-1: the menu under the user's name
   const [printingOpen, setPrintingOpen] = useState(false)
+  const [pinDialog, setPinDialog] = useState(null)       // PIN-1: 'manage' | 'mine'
   const [isOOO, setIsOOO] = useState(user?.is_out_of_office ?? false)
   const [oooLoading, setOooLoading] = useState(false)
 
@@ -1079,6 +1091,23 @@ function AppShell() {
     } catch {}
     clearAuth()
   }
+
+  // PIN-1: managers look after PINs; everyone else may have one
+  const pinBoss = hotelManager || user?.roles?.template === 'admin' || ['is_admin', 'manage_users', 'manage_property_settings'].some((k) => user?.roles?.permissions?.[k] === true)
+  const pinStaff = !pinBoss && user?.roles?.template !== 'affiliate_partner'
+  const onPinDevice = !!pinDevice()?.token
+  const leave = async (resume) => { setPinResume(resume); await handleLogout(); window.location.reload() }
+  const pinMenu = [
+    onPinDevice && ['Switch user', () => leave(null)],
+    onPinDevice && pinStaff && ['Lock screen', () => leave(user?.id)],
+    pinStaff && ['Change my PIN', () => setPinDialog('mine')],
+    pinBoss && ['Staff PIN sign-in', () => setPinDialog('manage')],
+  ].filter(Boolean)
+  useEffect(() => {          // a tapped "needs a PIN code" alert
+    if (alertOpen !== 'staff-pins' || !user?.roles) return
+    if (pinBoss) setPinDialog('manage')
+    setAlertOpen(null); window.history.replaceState({}, '', window.location.pathname)
+  }, [alertOpen, pinBoss, user])
 
   const userInitial = user?.full_name?.[0]?.toUpperCase() ?? user?.email?.[0]?.toUpperCase() ?? '?'
   const userName    = user?.full_name ?? user?.email ?? 'User'
@@ -1220,6 +1249,8 @@ function AppShell() {
                     <div style={{ padding: '8px 10px', borderBottom: `1px solid ${ds.border}`, marginBottom: 4, fontSize: 14, fontWeight: 700, color: ds.dark }}>{userName}
                       {user?.roles?.name && <div style={{ fontSize: 12, fontWeight: 400, color: ds.gray }}>{user.roles.name}</div>}</div>
                     <button type="button" role="menuitem" onClick={() => { setNameMenu(false); setPrintingOpen(true) }} style={{ display: 'flex', width: '100%', alignItems: 'center', gap: 10, minHeight: 40, padding: '0 10px', border: 0, borderRadius: 8, background: ds.mint, color: ds.tealDark, fontSize: 14, fontWeight: 700, fontFamily: ds.fontDm, cursor: 'pointer' }}>Printing</button>
+                    {pinMenu.map(([label, run]) => (
+                      <button key={label} type="button" role="menuitem" onClick={() => { setNameMenu(false); run() }} style={{ display: 'flex', width: '100%', alignItems: 'center', minHeight: 40, padding: '0 10px', border: 0, borderRadius: 8, background: 'none', color: NAV_INK, fontSize: 14, fontWeight: 600, fontFamily: ds.fontDm, cursor: 'pointer' }}>{label}</button>))}
                   </div>
                 </>)}
               </div>
@@ -1301,6 +1332,8 @@ function AppShell() {
                   </div>
                 </div>
                 <button type="button" onClick={() => { setMoreOpen(false); setPrintingOpen(true) }} style={{ width: '100%', minHeight: 46, marginTop: 12, border: `1px solid ${ds.border}`, borderRadius: 999, background: 'white', color: NAV_INK, fontFamily: ds.fontDm, fontSize: 14.5, fontWeight: 600, cursor: 'pointer' }}>Printing</button>
+                {pinMenu.map(([label, run]) => (
+                  <button key={label} type="button" onClick={() => { setMoreOpen(false); run() }} style={{ width: '100%', minHeight: 46, marginTop: 8, border: `1px solid ${ds.border}`, borderRadius: 999, background: 'white', color: NAV_INK, fontFamily: ds.fontDm, fontSize: 14.5, fontWeight: 600, cursor: 'pointer' }}>{label}</button>))}
                 <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
                   <button type="button" onClick={handleAvailabilityToggle} disabled={oooLoading}
                     style={{ flex: 1, minHeight: 46, border: `1px solid ${isOOO ? '#F59E0B' : ds.border}`, borderRadius: 999, background: 'white', color: isOOO ? '#B45309' : NAV_INK, fontFamily: ds.fontDm, fontSize: 14.5, fontWeight: 600, cursor: 'pointer' }}>
@@ -1462,6 +1495,7 @@ function AppShell() {
       {showNotif && (
         <NotificationsDrawer onClose={() => setShowNotif(false)} onUnreadChange={setUnreadCount}
           onOpen={(alert) => {
+            if (alert?.resource_type === 'staff-pins' && pinBoss) { setShowNotif(false); setPinDialog('manage'); return }
             const target = screenForAlert(alert, { hotel: isHospitality, canHr })
             if (target && visibleNav.some(n => n.id === target)) { setShowNotif(false); goTo(target) }
           }} />
@@ -1470,6 +1504,7 @@ function AppShell() {
       {/* Opsra AI (M01-10b, OPSRA-AI-1) */}
       {/* OPSRA-AI-1: opens from the Opsra AI button in the top bar, on every screen (and from a conversation's header). */}
       {printingOpen && <PrintingSettings mobile={isMobile} onClose={() => setPrintingOpen(false)} />}
+      {pinDialog && <StaffPinDialog mode={pinDialog} mobile={isMobile} onClose={() => setPinDialog(null)} />}
       {!isNoCrm && !hotelStaff && <AriaPanel open={ariaOpen} onClose={closeAria} hotel={isHospitality && _userTemplate !== 'affiliate_partner'} briefing={ariaBriefing} onBadgeClear={() => { setAriaBadge(false); setAriaBriefing(null) }} />}
 
       {/* Onboarding Checklist (ORG-ONBOARDING-B) */}
