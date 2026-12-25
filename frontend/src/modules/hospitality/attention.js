@@ -1,7 +1,8 @@
 // DASH-2: what Home puts under "Needs your attention", in order of urgency (kept apart so it can be tested).
-const ORDER = { overstay: 0, owing: 1, stock: 3, no_recipe: 4, minibar: 5 }
+const ORDER = { overstay: 0, approval: 0.5, owing: 1, stock: 3, no_recipe: 4, minibar: 5 }
 const GO = {
   overstay: ['hosp-res', { tab: 'today' }, 'Open departures'],
+  approval: ['hosp-res', { tab: 'today' }, 'Review'],
   owing: ['hosp-res', { tab: 'rooms', filter: 'owing' }, 'See who owes'],
   stock: ['hosp-rb', null, 'Check stock'],
   no_recipe: ['hosp-rb', null, 'Open menu'],

@@ -34,7 +34,7 @@ def test_the_bar_sold_31_but_stock_fell_36(bar):
     y = recon.reconcile(db, ORG, prop["id"], recon.today() - timedelta(days=1))
     assert y["places"][0]["items"][0]["status"] == "ok" and y["flags"] == 0
     text = recon.needs_decision(db, ORG, prop["id"], 3)[0]["text"]
-    assert text == "Today: Bar sold 31 of Star beer but stock fell by 36." or "sold 31 pcs" in text and "fell by 36 pcs" in text
+    assert text == "Today: 5 pcs of Star beer left Bar with no reason recorded."
 
 
 def test_recorded_reasons_explain_stock_that_left_but_count_shortages_do_not(bar):

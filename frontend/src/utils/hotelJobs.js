@@ -60,6 +60,7 @@ export function screenForAlert(alert, { hotel = false, canHr = false } = {}) {
   const kind = alert?.resource_type || ''
   if (['hosp-res', 'hosp-rb', 'hosp-hk', 'hosp-store', 'conversations'].includes(kind)) return kind
   if (kind === 'housekeeping') return 'hosp-hk'
+  if (hotel && kind === 'discount_request') return 'hosp-res'          // APPROVE-OPEN-1: the approvals wait on the front desk screen
   if (kind === 'hr') {
     const title = alert?.title || ''
     const forTheBoss = (title.includes(' asks ') && !title.includes('with you')) || title.includes('want to swap') || title.includes('found a problem')

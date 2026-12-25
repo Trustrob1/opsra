@@ -150,6 +150,16 @@ def _forecast(db, org_id: str, pid: str, day: date, units: list, days: int = 14)
     return out
 
 
+def _approvals(db, org_id: str, pid: str) -> list:
+    """APPROVE-OPEN-1: what the front desk is waiting on a manager for, at this branch."""
+    out = []
+    for table, what in (("order_corrections", "order change"), ("discount_requests", "discount"), ("comp_requests", "complimentary request")):
+        n = len(rs._rows(db.table(table).select("id").eq("org_id", org_id).eq("property_id", pid).eq("status", "pending").execute()))
+        if n:
+            out.append({"kind": "approval", "text": f"{n} {what}{'s' if n != 1 else ''} waiting for your approval.", "action": "Review"})
+    return out
+
+
 def _left_owing(db, org_id: str, pid: str, with_money: bool) -> list:
     """CHECKOUT-1: guests a manager let leave with money owed, until it is paid."""
     from app.services import folio_service as folio
@@ -213,6 +223,7 @@ def dashboard(db, org_id: str, property_id: Any, day: Optional[date] = None, wit
 
     first = _par({
         "core": core,
+        "approvals": lambda: _safe("approvals", lambda: _approvals(db, org_id, pid), []),
         "left_owing": lambda: _safe("left owing", lambda: _left_owing(db, org_id, pid, with_money), []),
         "money_to_return": lambda: _safe("money to return", lambda: _money_to_return(db, org_id, pid, with_money), []),
         "expiring": lambda: _safe("expiry", lambda: hb.list_batches(db, org_id, pid, None, 7), []),
@@ -243,6 +254,7 @@ def dashboard(db, org_id: str, property_id: Any, day: Optional[date] = None, wit
     if late:
         out["needs_decision"].insert(0, {"kind": "overstay", "day": day.isoformat(), "action": "Open today's departures",
                                          "text": f"{len(late)} guest{'s are' if len(late) != 1 else ' is'} still checked in after the departure date."})
+    out["needs_decision"] = [{**a, "day": day.isoformat()} for a in first["approvals"]] + out["needs_decision"]
     out["left_owing"] = first["left_owing"]
     out["money_to_return"] = first["money_to_return"]
     b = first["board"]

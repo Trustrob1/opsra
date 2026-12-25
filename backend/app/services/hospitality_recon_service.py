@@ -73,7 +73,11 @@ def reconcile(db, org_id: str, property_id: Any, day: Optional[date] = None, wit
     sc = hsr._scope(db, org_id, property_id)
     start, end = _window(day)
     moves = [m for m in hsr._moves(db, org_id, list(sc["items"]), start - timedelta(seconds=1)) if _lagos_day(m.get("created_at")) == day]
-    names = {str(r["id"]): r.get("name") for r in rs._rows(db.table("stock_locations").select("id, name").eq("org_id", org_id).execute())}
+    spots = rs._rows(db.table("stock_locations").select("id, name, property_id").eq("org_id", org_id).execute())
+    names = {str(r["id"]): r.get("name") for r in spots}
+    # another branch's own places are that branch's business; a place with no branch (the main store) is everybody's
+    elsewhere = {str(r["id"]) for r in spots if r.get("property_id") and str(r["property_id"]) != str(property_id)}
+    moves = [m for m in moves if str(m.get("location_id")) not in elsewhere]
     per: dict = {}
     for m in moves:
         d = hsr._num(m.get("d_on_hand"))
@@ -123,8 +127,8 @@ def needs_decision(db, org_id: str, property_id: Any, days: int = 3, with_cost: 
         for p in r["places"]:
             for i in p["items"]:
                 if i["status"] == "check":
-                    sold = f"{i['left_from']} sold {i['sold_label']} of {i['label']} but stock fell by {i['fell_label']}" if i["sold"] else f"{i['unexplained_label']} of {i['label']} left {i['left_from']} with no reason recorded"
-                    out.append({"kind": "stock", "day": r["day"], "text": f"{label}: {sold}.", "action": "Check the difference", "value": i.get("value", 0), "product_id": i["product_id"]})
+                    gone = f"{i['unexplained_label']} of {i['label']} left {i['left_from']} with no reason recorded"     # moves between places are not counted here
+                    out.append({"kind": "stock", "day": r["day"], "text": f"{label}: {gone}.", "action": "Check the difference", "value": i.get("value", 0), "product_id": i["product_id"]})
         for m in r["no_recipe"]:
             out.append({"kind": "no_recipe", "day": r["day"], "text": f"{label}: {m['quantity']} × {m['name']} sold, but it has no recipe so stock was not reduced.", "action": "Add a recipe", "value": 0, "menu_item_id": m["menu_item_id"]})
     out.sort(key=lambda x: (-(x["value"] or 0), x["day"]))

@@ -37,6 +37,7 @@ from app.models.common import ok
 from app.routers.hospitality import _deny, _fail
 from app.routers.hospitality_reservations import _org_id, _perms, _user_id
 from app.services import hospitality_roomorder_service as roomorder
+from app.services import branch_access
 from app.services import hospitality_service as hosp
 from app.services import order_correction_service as corrections
 from app.services import order_pages_service as pages
@@ -337,6 +338,20 @@ def order_correction(order_id: UUID, body: CorrectionIn, db=Depends(get_supabase
         return _fail(e)
     except InvoiceError as e:
         return _fail(hosp.HospError(e.code, e.message, e.status))
+
+
+@router.get("/hospitality/approval-branch")
+def approval_branch(request: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    """APPROVE-OPEN-1: which branch a tapped approval alert belongs to, so the screen opens in the right place."""
+    if not hosp.can_manage(org):
+        return _deny()
+    for table in ("order_corrections", "discount_requests", "comp_requests"):
+        rows = db.table(table).select("property_id").eq("org_id", _org_id(org)).eq("id", str(request)).limit(1).execute().data
+        if rows:
+            pid = str(rows[0]["property_id"])
+            allowed = branch_access.allowed(db, org)
+            return ok(data={"property_id": pid if allowed is None or pid in allowed else None})
+    return ok(data={"property_id": None})
 
 
 @router.get("/hospitality/properties/{property_id}/order-corrections")

@@ -318,6 +318,7 @@ export const getStoreStock       = (id) => api.get(`${P(id)}/store-stock`).then(
 const storeChanged        = (r) => { if (typeof window !== 'undefined') window.dispatchEvent(new Event('opsra:store-changed')); return r }
 export const askStore            = (id, body) => api.post(`${P(id)}/store-requests`, body).then(d).then(storeChanged)
 export const getStoreRequests    = (id, scope = 'open', days = 14) => api.get(`${P(id)}/store-requests`, { params: { scope, days } }).then(d)
+export const getApprovalBranch   = (rid) => api.get(`/api/v1/hospitality/approval-branch?request=${rid}`).then(d)   // APPROVE-OPEN-1
 export const getStoreWaiting     = () => api.get('/api/v1/hospitality/store-requests/waiting').then(d)   // NAV-BADGE-1
 export const giveStoreLine       = (id, line, body) => api.post(`${P(id)}/store-requests/lines/${line}/give`, body).then(d).then(storeChanged)
 export const declineStoreLine    = (id, line, reason) => api.post(`${P(id)}/store-requests/lines/${line}/decline`, { reason }).then(d).then(storeChanged)

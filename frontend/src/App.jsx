@@ -33,6 +33,8 @@
  */
 import BranchSwitcher from './modules/hospitality/BranchSwitcher'   // BRANCHES-3a
 import { useBranchStore } from './modules/hospitality/branchStore'
+import { goHosp } from './modules/hospitality/hospNav'
+import { getApprovalBranch } from './services/hospitality.service'
 import useStockWaiting from './modules/hospitality/useStockWaiting'
 import NavCount from './components/NavCount'
 import { useState, useEffect, useRef, useCallback } from 'react'
@@ -853,6 +855,7 @@ function AppShell() {
   const isHospitality = vertical === 'hospitality'
   const branchId = useBranchStore((s) => s.branchId)     // BRANCHES-3a: hotel screens start afresh for the chosen branch
   const stockWaiting = useStockWaiting(isHospitality)    // NAV-BADGE-1
+  const [approvalOpened, setApprovalOpened] = useState(0)     // APPROVE-OPEN-1: start Reservations afresh, even if it is already open
   const [pointOnly, setPointOnly] = useState(false)   // SALES-LOGIN-1: a cashier limited to their sales point's screens
   const hotelManager = ['owner', 'ops_manager'].includes(user?.roles?.template)
     || ['is_admin', 'manage_property_settings'].some((k) => user?.roles?.permissions?.[k] === true)     // same people the server calls managers
@@ -1147,6 +1150,14 @@ function AppShell() {
   }, [])
   const NAV_INK = '#3C4352'
   // NAV-3: hotel businesses get the dark menu, every other business the light one. Each module's sections open inside it.
+  const openApproval = async (requestId) => {
+    try {
+      const at = await getApprovalBranch(requestId)
+      if (at?.property_id) useBranchStore.getState().setBranch(at.property_id)
+    } catch { /* stay on the branch already chosen */ }
+    goHosp('hosp-res', { tab: 'today' })
+    setApprovalOpened((n) => n + 1)
+  }
   const badges = { 'hosp-store': stockWaiting.total }                    // NAV-BADGE-1
   const sideItems = [
     ...NAV_GROUPS.flatMap(g => visibleNav.filter(item => item.group === g.id)).map(item => ({
@@ -1419,7 +1430,7 @@ function AppShell() {
           <div style={{ animation: 'fadeIn 0.25s ease' }}><QuickActions key={branchId} /></div>
         )}
         {view === 'hosp-res' && isHospitality && _userTemplate !== 'affiliate_partner' && (
-          <div style={{ animation: 'fadeIn 0.25s ease' }}><ReservationsModule key={branchId} /></div>
+          <div style={{ animation: 'fadeIn 0.25s ease' }}><ReservationsModule key={`${branchId}-${approvalOpened}`} /></div>
         )}
         {view === 'hosp-hk' && isHospitality && _userTemplate !== 'affiliate_partner' && !planOpens(hotelPlan, 'hotel_housekeeping') && (
           <LockedFeature feature="hotel_housekeeping" staff={hotelStaff} onOpenBilling={canBilling ? () => goTo('billing') : null} />
@@ -1506,6 +1517,9 @@ function AppShell() {
           onOpen={(alert) => {
             if (alert?.resource_type === 'staff-pins' && pinBoss) { setShowNotif(false); setPinDialog('manage'); return }
             const target = screenForAlert(alert, { hotel: isHospitality, canHr })
+            if (alert?.resource_type === 'discount_request' && target && visibleNav.some(n => n.id === target)) {   // APPROVE-OPEN-1
+              setShowNotif(false); openApproval(alert.resource_id); return
+            }
             if (target && visibleNav.some(n => n.id === target)) { setShowNotif(false); goTo(target) }
           }} />
       )}
