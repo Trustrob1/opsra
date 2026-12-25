@@ -26,7 +26,7 @@ from app.services import stock_count_service as counts
 logger = logging.getLogger(__name__)
 MAX_DAYS = 366
 BUCKET_LABEL = {
-    "received": "Received", "used_orders": "Used in restaurant and bar orders", "used_housekeeping": "Used by housekeeping",
+    "received": "Received", "used_orders": "Used in food and drink orders", "used_housekeeping": "Used by housekeeping",
     "wasted": "Wasted or damaged", "lost": "Lost or stolen", "count": "Corrected by a stock count", "moved": "Moved between places", "minibar": "Put in room mini-bars",
     "made": "Made in the kitchen", "used_prep": "Used to prepare food",
     "other_out": "Taken out (other)", "other_in": "Put in (other)", "start": "Starting stock",
@@ -281,7 +281,7 @@ def _count_place(db, org_id: str, property_id: Any, count_id: Any) -> tuple:
     for kind, loc, _name in sc["all_places"]:
         if loc == str(c["location_id"]):
             return sc, kind, c
-    raise hosp.HospError("NOT_FOUND", "That count is not at this property's kitchen, bar or housekeeping store.", 404)
+    raise hosp.HospError("NOT_FOUND", "That count is not at one of this property's stock places.", 404)
 
 
 def _shape(db, org_id: str, sc: dict, kind: str, view: dict, with_cost: bool) -> dict:
@@ -327,7 +327,7 @@ def _shape(db, org_id: str, sc: dict, kind: str, view: dict, with_cost: bool) ->
 
 def stocktake_start(db, org_id: str, user_id: Optional[str], property_id: Any, kind: str, point_id: Any = None) -> dict:
     if kind not in hs.KINDS:
-        raise hosp._bad("Choose kitchen, bar or housekeeping.", "kind")
+        raise hosp._bad("Choose ingredients, drinks or room supplies.", "kind")
     if point_id:
         loc = next((x for k, x, _n, p in sp.own_places(db, org_id, property_id) if k == kind and p == str(point_id)), None)
         if not loc:

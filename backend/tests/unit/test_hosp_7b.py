@@ -117,3 +117,13 @@ def test_routes_and_permissions(client, taken):
     assert client.get(f"{base}/reconciliation").status_code == 403
     client.state["org"] = _payload("sales_agent", {"storekeeper": True})
     assert client.get(f"{base}/reconciliation").status_code == 200
+
+
+def test_setting_opening_stock_is_not_a_loss_and_the_alert_names_the_place(bar):
+    db, prop = bar
+    move(db, BEER, BAR, "import", -2, 98, "Stock record, close of 24 December", days=0)
+    assert recon.reconcile(db, ORG, prop["id"])["flags"] == 0
+    move(db, BEER, BAR, "adjust", -1, 97, "Other", days=0)
+    db.t["stock_locations"] = [r for r in db.t.get("stock_locations", []) if str(r["id"]) != str(BAR)] + [{"id": BAR, "org_id": ORG, "name": "Front desk - Homes"}]
+    text = recon.needs_decision(db, ORG, prop["id"], days=1)[0]["text"]
+    assert "left Front desk - Homes with no reason recorded" in text

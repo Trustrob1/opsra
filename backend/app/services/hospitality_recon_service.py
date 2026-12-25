@@ -72,19 +72,22 @@ def reconcile(db, org_id: str, property_id: Any, day: Optional[date] = None, wit
     sc = hsr._scope(db, org_id, property_id)
     start, end = _window(day)
     moves = [m for m in hsr._moves(db, org_id, list(sc["items"]), start - timedelta(seconds=1)) if _lagos_day(m.get("created_at")) == day]
+    names = {str(r["id"]): r.get("name") for r in rs._rows(db.table("stock_locations").select("id, name").eq("org_id", org_id).execute())}
     per: dict = {}
     for m in moves:
         d = hsr._num(m.get("d_on_hand"))
         it = sc["items"].get(str(m["item_id"]))
-        if not it or d == 0:
+        if not it or d == 0 or hsr.bucket(m) == "start":     # opening stock being set up is not stock going missing
             continue
         pid = str(it["product_id"])
-        x = per.setdefault(pid, {"fell": 0, "explained": 0, "sold": 0, "cost": it.get("cost_price")})
+        x = per.setdefault(pid, {"fell": 0, "explained": 0, "sold": 0, "cost": it.get("cost_price"), "from": set()})
         b = hsr.bucket(m)
         if d < 0:
             x["fell"] += -d
             if b in EXPLAINED:
                 x["explained"] += -d
+            elif names.get(str(m.get("location_id"))):
+                x["from"].add(names[str(m.get("location_id"))])     # name the place it left, not "bar"
             if b == "used_orders":
                 x["sold"] += -d
     places: dict = {}
@@ -93,6 +96,7 @@ def reconcile(db, org_id: str, property_id: Any, day: Optional[date] = None, wit
         unit, kind = hsr._unit(sc, pid), hsr._kind(sc, pid)
         gone = max(0, x["fell"] - x["explained"])
         row = {"product_id": pid, "label": sc["products"][pid].get("title"), "unit": unit, "sold": x["sold"], "sold_label": hsr._qty(x["sold"], unit),
+               "left_from": " and ".join(sorted(x["from"])) or names.get(str(sc["places"].get(kind))) or PLACE[kind],
                "fell": x["fell"], "fell_label": hsr._qty(x["fell"], unit), "unexplained": gone, "unexplained_label": hsr._qty(gone, unit) if gone else None,
                "status": "check" if gone else "ok"}
         if with_cost and gone and x["cost"] is not None:
@@ -103,7 +107,7 @@ def reconcile(db, org_id: str, property_id: Any, day: Optional[date] = None, wit
     for kind in ("drink", "shop", "ingredient", "consumable"):
         rows = sorted(places.get(kind, []), key=lambda r: (r["status"] != "check", -r["unexplained"], str(r["label"]).lower()))
         if rows:
-            out_places.append({"kind": kind, "place": PLACE[kind], "items": rows, "to_check": sum(1 for r in rows if r["status"] == "check")})
+            out_places.append({"kind": kind, "place": names.get(str(sc["places"].get(kind))) or PLACE[kind], "items": rows, "to_check": sum(1 for r in rows if r["status"] == "check")})
     missing = no_recipe_sales(db, org_id, property_id, day)
     return {"day": day.isoformat(), "places": out_places, "no_recipe": missing, "flags": flags + len(missing)}
 
@@ -118,7 +122,7 @@ def needs_decision(db, org_id: str, property_id: Any, days: int = 3, with_cost: 
         for p in r["places"]:
             for i in p["items"]:
                 if i["status"] == "check":
-                    sold = f"{p['place']} sold {i['sold_label']} of {i['label']} but stock fell by {i['fell_label']}" if i["sold"] else f"{i['unexplained_label']} of {i['label']} left the {p['place'].lower()} with no reason recorded"
+                    sold = f"{i['left_from']} sold {i['sold_label']} of {i['label']} but stock fell by {i['fell_label']}" if i["sold"] else f"{i['unexplained_label']} of {i['label']} left {i['left_from']} with no reason recorded"
                     out.append({"kind": "stock", "day": r["day"], "text": f"{label}: {sold}.", "action": "Check the difference", "value": i.get("value", 0), "product_id": i["product_id"]})
         for m in r["no_recipe"]:
             out.append({"kind": "no_recipe", "day": r["day"], "text": f"{label}: {m['quantity']} × {m['name']} sold, but it has no recipe so stock was not reduced.", "action": "Add a recipe", "value": 0, "menu_item_id": m["menu_item_id"]})

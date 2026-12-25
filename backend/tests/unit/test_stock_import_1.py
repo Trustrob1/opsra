@@ -240,9 +240,9 @@ def test_the_most_specific_level_wins_and_items_keep_their_own(env):
     hlv.set_level(db, ORG, {"scope": "kind", "key": "ingredient", "unit": "g", "level": "5", "level_unit": "kg"})
     got = listing(db, prop)
     assert (got["Star beer"]["low_eff"], got["Star beer"]["low_from"], got["Star beer"]["low_group"]) == (48, "category", "Beer")
-    assert (got["Water"]["low_eff"], got["Water"]["low_from"], got["Water"]["low_group"]) == (24, "kind", "All bar drinks")
+    assert (got["Water"]["low_eff"], got["Water"]["low_from"], got["Water"]["low_group"]) == (24, "kind", "All drinks")
     assert (got["Gin"]["low_eff"], got["Gin"]["low_from"], got["Gin"]["low_at"]) == (2, "item", 2)       # its own number beats the group's 24
-    assert (got["Gin"]["group_level"], got["Gin"]["low_group"]) == (24, "All bar drinks")                # and it still shows what it would follow
+    assert (got["Gin"]["group_level"], got["Gin"]["low_group"]) == (24, "All drinks")                # and it still shows what it would follow
     assert (got["Rice"]["low_eff"], got["Rice"]["low_eff_label"]) == (5000, "5 kg")
     assert got["Star beer"]["low_at"] is None                                                           # the item's own number stays blank
     assert beer and gin and water and rice
@@ -293,7 +293,7 @@ def test_the_panel_counts_items_and_own_numbers(env):
     hlv.set_level(db, ORG, {"scope": "kind", "key": "drink", "unit": "pcs", "level": "24"})
     p = hlv.panel(db, ORG, prop["id"])
     drinks = next(k for k in p["kinds"] if k["key"] == "drink")
-    assert drinks["label"] == "All bar drinks" and drinks["groups"] == [{"unit": "pcs", "level": 24, "items": 2, "own": 1}]
+    assert drinks["label"] == "All drinks" and drinks["groups"] == [{"unit": "pcs", "level": 24, "items": 2, "own": 1}]
     assert next(k for k in p["kinds"] if k["key"] == "consumable")["groups"] == []
     beer = next(c for c in p["categories"] if c["name"] == "Beer")
     assert beer["id"] == cats["Beer"] and beer["groups"] == [{"unit": "pcs", "level": None, "effective": 24, "from": "kind", "items": 2, "own": 1}]

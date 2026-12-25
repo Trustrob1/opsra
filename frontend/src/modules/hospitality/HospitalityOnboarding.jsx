@@ -97,7 +97,7 @@ export default function HospitalityOnboarding({ onDone, onCancel, taken = [] }) 
         <div style={card}>
           <div style={{ fontWeight: 800, color: ds.dark, fontSize: 16 }}>Stock and menu</div>
           <p style={{ ...hint, margin: '6px 0 12px' }}>
-            Add your kitchen ingredients, bar drinks, room supplies, dishes and prices in one go. Pick from a list of common items, or upload a spreadsheet. You see everything before it is saved, and you can skip this and do it later from Restaurant and Bar, Stock.
+            Add your kitchen ingredients, drinks, room supplies, dishes and prices in one go. Pick from a list of common items, or upload a spreadsheet. You see everything before it is saved, and you can skip this and do it later from Restaurant and Bar, Stock.
           </p>
           {added && <div role="status" style={{ color: ds.tealDark, fontSize: 14, marginBottom: 10 }}>{added}</div>}
           {ready.stock_on === false && <div style={errBox} role="alert">Stock is not switched on yet. Turn it on in Inventory, Settings before adding stock.</div>}

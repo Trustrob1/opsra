@@ -55,7 +55,7 @@ function Start({ property, busy, onFile, setFail, onStarter }) {
       <div style={{ border: `1px solid ${ds.border}`, borderRadius: 12, padding: 14 }}>
         <div style={{ fontWeight: 800, color: ds.dark, fontSize: 15.5 }}>1. Get the spreadsheet</div>
         <div style={{ color: '#475569', fontSize: 13.5, margin: '6px 0 10px', lineHeight: 1.5 }}>
-          One file for everything. The <b>Type</b> column says what each row is: Ingredient (kitchen), Drink (bar) or Room supply. Leave a cell blank when it does not apply.
+          One file for everything. The <b>Type</b> column says what each row is: Ingredient (kitchen), Drink or Room supply. Leave a cell blank when it does not apply.
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button type="button" style={{ ...btnG, ...tap }} onClick={() => get('xlsx')}><Download size={15} aria-hidden="true" />Download Excel template</button>

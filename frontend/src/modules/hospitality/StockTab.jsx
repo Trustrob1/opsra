@@ -95,7 +95,7 @@ function EditItem({ item, phone, cats, onClose, onDone }) {
           <input id="en" style={{ ...inp, ...tap, width: '100%', boxSizing: 'border-box' }} maxLength={80} value={ed.name} onChange={(e) => setEd({ ...ed, name: e.target.value })} /></div>
         <div style={{ minWidth: 150 }}><label style={lab} htmlFor="ek">Type</label>
           <select id="ek" style={{ ...inp, ...tap }} value={ed.kind} onChange={(e) => setEd({ ...ed, kind: e.target.value })}>
-            <option value="ingredient">Ingredient (kitchen)</option><option value="drink">Drink (bar)</option><option value="shop">Shop item (not a drink)</option><option value="consumable">Room supply (housekeeping)</option></select></div>
+            <option value="ingredient">Ingredient (kitchen)</option><option value="drink">Drink</option><option value="shop">Shop item (not a drink)</option><option value="consumable">Room supply (housekeeping)</option></select></div>
         <div style={{ minWidth: 150 }}><label style={lab} htmlFor="eu">Counted in</label>
           <select id="eu" style={{ ...inp, ...tap }} value={ed.unit} onChange={(e) => setEd({ ...ed, unit: e.target.value })}>
             <option value="pcs">Pieces</option><option value="g">Weight (kg / g)</option><option value="ml">Volume (L / ml)</option></select></div>
