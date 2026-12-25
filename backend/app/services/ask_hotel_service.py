@@ -268,7 +268,7 @@ def rooms_now(db, sc: _Scope, start: date, end: date) -> dict:
             pick = lambda rows: [{"guest": r.get("guest_name"), "room": r.get("unit_number"), "check_out": str(r.get("check_out"))[:10],        # noqa: E731
                                   **({"short_stay_ends": _local(r.get("end_at")),
                                                        "overdue": bool(hsr._when(r.get("end_at")) and hsr._when(r.get("end_at")) < datetime.now(timezone.utc))} if r.get("kind") == "hours" else {})} for r in rows][:CAP]
-            return {"rooms": t["units"], "occupied": t["in_house"], "vacant": max(0, t["units"] - t["in_house"]), "occupancy_percent": t["occupancy_percent"],
+            return {"rooms": t["units"], "occupied": t["in_house"], "out_of_service": t.get("out_of_service", 0), "vacant": max(0, t["units"] - t["in_house"] - t.get("out_of_service", 0)), "occupancy_percent": t["occupancy_percent"],
                     "arriving_today": pick(t["arrivals"]), "due_to_leave_today": pick(t["departures"]), "staying_on": pick(t["staying"])}
         _part(b, "today", board)
         mine = [u for u in units.values() if str(u.get("property_id")) == str(p["id"]) and u.get("is_active", True)]

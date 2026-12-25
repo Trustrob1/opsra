@@ -60,19 +60,41 @@ def check_period(start: Optional[date], end: Optional[date]) -> tuple:
     return start, end
 
 
+def _out_of_sale(db, org_id: str, units: list, res: list, start: date, end: date) -> int:
+    """Room nights that could not be sold: the room was blocked or is out of service. A night that was sold is never taken away."""
+    ids = {str(u["id"]) for u in units}
+    blocks = _safe("blocks", lambda: rs._rows(db.table("unit_blocks").select("unit_id, start_date, end_date").eq("org_id", org_id).execute()), [])
+    spans, last_end = [], {}
+    for b in blocks:
+        uid = str(b.get("unit_id"))
+        if uid not in ids:
+            continue
+        s, e = date.fromisoformat(str(b["start_date"])[:10]), date.fromisoformat(str(b["end_date"])[:10])     # end is the day it is back
+        spans.append((uid, s, e))
+        last_end[uid] = max(e, last_end.get(uid, e))
+    today = recon.today()
+    for u in units:                       # still out of service after the date it was expected back (or with no dates at all)
+        if u.get("hk_status") == "out_of_service":
+            uid = str(u["id"])
+            spans.append((uid, min(last_end.get(uid, today), today), today + timedelta(days=1)))
+    out = set()
+    for uid, s, e in spans:
+        d, stop = max(start, s), min(end + timedelta(days=1), e)
+        while d < stop:
+            out.add((uid, d.isoformat()))
+            d += timedelta(days=1)
+    sold = {(str(r.get("unit_id")), str(n.get("date"))[:10]) for r in res for n in (r.get("nightly_rates") or [])}
+    return len(out - sold)
+
+
 def _rooms(db, org_id: str, pid: str, start: date, end: date) -> dict:
     days = (end - start).days + 1
-    units = rs._rows(db.table("units").select("id, is_active").eq("org_id", org_id).eq("property_id", pid).eq("is_active", True).execute())
+    units = rs._rows(db.table("units").select("id, is_active, hk_status").eq("org_id", org_id).eq("property_id", pid).eq("is_active", True).execute())
     ids = {str(u["id"]) for u in units}
-    blocked = 0
-    for b in _safe("blocks", lambda: rs._rows(db.table("room_blocks").select("unit_id, start_date, end_date").eq("org_id", org_id).execute()), []):
-        if str(b.get("unit_id")) not in ids:
-            continue
-        s, e = max(start, date.fromisoformat(str(b["start_date"])[:10])), min(end + timedelta(days=1), date.fromisoformat(str(b["end_date"])[:10]))
-        blocked += max(0, (e - s).days)
-    available = max(0, len(units) * days - blocked)
     res = rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", pid).in_("status", ["checked_in", "checked_out"])
                    .lt("check_in", (end + timedelta(days=1)).isoformat()).gt("check_out", start.isoformat()).execute())
+    blocked_nights = _out_of_sale(db, org_id, units, res, start, end)
+    available = max(0, len(units) * days - blocked_nights)
     short = short_stays.earned(db, org_id, pid, start, end)        # SHORT-STAY-1: not room nights, counted on the day they started
     by_day = {(start + timedelta(days=i)).isoformat(): [0, 0] for i in range(days)}
     by_source: dict = {}

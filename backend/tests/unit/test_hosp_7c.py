@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from app.services import reservation_service as rs
 from app.services import hospitality_recon_service as recon
 from app.services import hospitality_report_service as hr
 from app.services import orders_service as orders
@@ -40,7 +41,7 @@ def test_rooms_taken_out_of_sale_are_not_counted_as_empty(env):
     db, prop, std, suite, units = env
     stay(db, prop, std, units, 1)
     sid = units["S1"]["id"]
-    db.t.setdefault("room_blocks", []).append({"id": "b1", "org_id": ORG, "unit_id": sid, "start_date": iso(-3), "end_date": iso(-1)})      # 2 nights
+    db.t.setdefault("unit_blocks", []).append({"id": "b1", "org_id": ORG, "unit_id": sid, "start_date": iso(-3), "end_date": iso(-1)})      # 2 nights
     r = hr.report(db, ORG, prop["id"], recon.today() - timedelta(days=6), recon.today())["rooms"]
     assert r["available_nights"] == 26
 
@@ -135,3 +136,38 @@ def test_routes_are_for_managers(client):
     client.state["org"] = _payload("sales_agent", {})
     assert client.get(base).status_code == 403
     assert client.post(base + "/email", json={}).status_code == 403
+
+
+# ---------------------------------------------------------------- ROOMS-OOS-1
+def _week(db, prop):
+    return hr.report(db, ORG, prop["id"], recon.today() - timedelta(days=6), recon.today())["rooms"]
+
+
+def test_a_room_out_of_service_now_is_not_counted_even_without_dates(env):
+    db, prop, std, suite, units = env
+    next(u for u in db.t["units"] if u["id"] == units["S1"]["id"])["hk_status"] = "out_of_service"
+    assert _week(db, prop)["available_nights"] == 27                                  # today only
+
+
+def test_overdue_repair_counts_every_day_since_the_date_it_was_due_back(env):
+    db, prop, std, suite, units = env
+    sid = units["S1"]["id"]
+    db.t.setdefault("unit_blocks", []).append({"id": "b1", "org_id": ORG, "unit_id": sid, "start_date": iso(-5), "end_date": iso(-3)})
+    next(u for u in db.t["units"] if u["id"] == sid)["hk_status"] = "out_of_service"
+    assert _week(db, prop)["available_nights"] == 28 - 6                              # 5 days ago up to today
+
+
+def test_a_night_that_was_sold_is_never_taken_away(env):
+    db, prop, std, suite, units = env
+    g = stay(db, prop, std, units, 2)
+    db.t.setdefault("unit_blocks", []).append({"id": "b1", "org_id": ORG, "unit_id": g["unit_id"], "start_date": iso(-6), "end_date": iso(1)})
+    r = _week(db, prop)
+    assert r["available_nights"] == 28 - 7 + r["sold_nights"] and r["occupancy_pct"] <= 100
+
+
+def test_a_finished_repair_keeps_the_days_the_room_was_out(env):
+    db, prop, std, suite, units = env
+    sid = units["S1"]["id"]
+    db.t.setdefault("unit_blocks", []).append({"id": "b1", "org_id": ORG, "unit_id": sid, "start_date": iso(-4), "end_date": iso(3)})
+    rs.end_block(db, ORG, "b1", recon.today())
+    assert db.t["unit_blocks"][0]["end_date"] == iso(0) and _week(db, prop)["available_nights"] == 24

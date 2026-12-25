@@ -128,10 +128,13 @@ def _revenue(db, org_id: str, pid: str, day: date, tonight: list) -> dict:
     return {"total_kobo": total, "departments": rows}
 
 
-def _forecast(db, org_id: str, pid: str, day: date, total: int, days: int = 14) -> list:
+def _forecast(db, org_id: str, pid: str, day: date, units: list, days: int = 14) -> list:
     """HOSP-8b: how full the hotel is each of the next days (rooms taken by held, confirmed or checked-in bookings, check-out day is free)."""
-    if not total:
+    if not units:
         return []
+    ids = {str(u["id"]) for u in units}
+    broken = {str(u["id"]) for u in units if u.get("hk_status") == "out_of_service"}
+    blocks = [b for b in rs._rows(db.table("unit_blocks").select("unit_id, start_date, end_date").eq("org_id", org_id).execute()) if str(b.get("unit_id")) in ids]
     rows = [r for r in rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", pid).in_("status", ["held", "confirmed", "checked_in"]).execute())
             if r.get("kind") != "hours"]                # SHORT-STAY-1: short stays are not room nights
     # a guest still checked in after their departure date takes the room tonight
@@ -140,7 +143,9 @@ def _forecast(db, org_id: str, pid: str, day: date, total: int, days: int = 14) 
     for i in range(days):
         d = day + timedelta(days=i)
         n = sum(1 for r in rows if str(r["check_in"])[:10] <= d.isoformat() < str(r["check_out"])[:10])
-        out.append({"date": d.isoformat(), "occupied": n, "pct": min(100, round(100 * n / total))})
+        shut = {str(b["unit_id"]) for b in blocks if str(b["start_date"])[:10] <= d.isoformat() < str(b["end_date"])[:10]} | (broken if i == 0 else set())
+        total = len(units) - len(shut)
+        out.append({"date": d.isoformat(), "occupied": n, "pct": min(100, round(100 * n / total)) if total > 0 else 0})
     return out
 
 
@@ -200,7 +205,7 @@ def dashboard(db, org_id: str, property_id: Any, day: Optional[date] = None, wit
         u, s = base["units"], base["stays"]
         rest = _par({
             "arrivals": lambda: _arrival_rows(db, org_id, s["arrivals"]),
-            "forecast": lambda: _safe("forecast", lambda: _forecast(db, org_id, pid, day, len(u)), []),
+            "forecast": lambda: _safe("forecast", lambda: _forecast(db, org_id, pid, day, u), []),
             "revenue": lambda: (_safe("revenue", lambda: _revenue(db, org_id, pid, day, s["tonight"]), {"total_kobo": 0, "departments": []}) if with_money else None),
         })
         return {**base, **rest}
@@ -220,7 +225,8 @@ def dashboard(db, org_id: str, property_id: Any, day: Optional[date] = None, wit
     units, stays = second["units"], second["stays"]
     rooms = _rooms_now(units, stays["in_house"])
     total = len(units)
-    out = {"day": day.isoformat(), "units": total, "occupancy_pct": round(100 * rooms["occupied"] / total) if total else 0,
+    sellable = total - rooms["out_of_service"]
+    out = {"day": day.isoformat(), "units": total, "occupancy_pct": round(100 * rooms["occupied"] / sellable) if sellable else 0,
            "in_house": len(stays["in_house"]), "arrivals_count": len(stays["arrivals"]), "departures_count": len(stays["leaving"]),
            "rooms": rooms, "arrivals": second["arrivals"]}
     expiring, out_of_stock = first["expiring"], first["out_of_stock"]

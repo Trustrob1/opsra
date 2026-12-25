@@ -551,7 +551,7 @@ def resolve_issue(db, org_id: str, user_id: Optional[str], issue_id: Any, note: 
     db.table("hk_issues").update(patch).eq("org_id", org_id).eq("id", issue["id"]).execute()
     if issue.get("block_id"):
         try:
-            rs.delete_block(db, org_id, issue["block_id"])
+            rs.end_block(db, org_id, issue["block_id"], rs.today_for(rs._property(db, org_id, issue["property_id"])))
         except hosp.HospError:
             pass     # someone already removed the block from Room blocks
         still = [i for i in rs._rows(db.table("hk_issues").select("*").eq("org_id", org_id).eq("unit_id", issue["unit_id"]).execute())

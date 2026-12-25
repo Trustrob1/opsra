@@ -77,7 +77,7 @@ export function HospitalityDashboard({ property }) {
         <section aria-label="Today" style={{ ...card, padding: '12px 18px', display: 'flex', gap: 18, flexWrap: 'wrap', alignItems: 'center' }}>
           <div style={{ ...lab, marginBottom: 0, flex: '0 0 auto' }}>Today</div>
           {d.revenue && <Fact label="Revenue" value={money(d.revenue.total_kobo)} note="before VAT" />}
-          <Fact label="Occupancy now" value={`${d.occupancy_pct}%`} note={tonight === undefined ? `${d.rooms.occupied} of ${d.units} rooms` : `${tonight}% tonight`} />
+          <Fact label="Occupancy now" value={`${d.occupancy_pct}%`} note={tonight === undefined ? `${d.rooms.occupied} of ${d.units - d.rooms.out_of_service} rooms` : `${tonight}% tonight`} />
           <Fact label="Arrivals" value={d.arrivals_count} />
           <Fact label="Departures" value={d.departures_count} />
         </section>)}

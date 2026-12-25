@@ -508,8 +508,11 @@ def today_board(db, org_id: str, property_id: Any, today: Optional[date] = None,
     extras, groups = more["extras"], more["groups"]
     dec = lambda rows: [{**x, **extras.get(str(x["id"]), {}), **({"group_name": groups[str(x["group_id"])]} if x.get("group_id") and str(x["group_id"]) in groups else {})}
                         for x in _decorate(rows, units, types, can_view_id)]
+    taken = {str(r.get("unit_id")) for r in in_house}
+    broken = sum(1 for u in active_units if u.get("hk_status") == "out_of_service" and str(u["id"]) not in taken)
+    sellable = len(active_units) - broken                       # an out-of-service room cannot be sold, so it does not count as empty
     return {"date": today.isoformat(), "arrivals": dec(arrivals), "departures": dec(departures), "staying": dec(staying), "in_house": len(in_house),
-            "units": len(active_units), "occupancy_percent": round(100 * len(in_house) / len(active_units)) if active_units else 0}
+            "units": len(active_units), "out_of_service": broken, "occupancy_percent": min(100, round(100 * len(in_house) / sellable)) if sellable else 0}
 
 
 # ---------------------------------------------------------------- booking
@@ -962,6 +965,19 @@ def create_block(db, org_id: str, user_id: Optional[str], unit_id: Any, start: A
     row = {"org_id": org_id, "unit_id": unit["id"], "start_date": s.isoformat(), "end_date": e.isoformat(), "reason": reason,
            "note": hosp._text(note, "note", 500), "created_by": user_id, "created_at": _now()}
     return _rows(db.table("unit_blocks").insert(row).execute())[0]
+
+
+def end_block(db, org_id: str, block_id: Any, today: date) -> None:
+    """The room is back in use. Days it was already out are kept, so reports still leave them out; a block that had not
+    started a day yet is removed."""
+    rows = _rows(db.table("unit_blocks").select("*").eq("org_id", org_id).eq("id", str(block_id)).limit(1).execute())
+    if not rows:
+        raise hosp._missing("Block")
+    start, end = _date(rows[0]["start_date"], "start_date"), _date(rows[0]["end_date"], "end_date")
+    if start >= today:
+        return delete_block(db, org_id, block_id)
+    if end > today:
+        db.table("unit_blocks").update({"end_date": today.isoformat()}).eq("org_id", org_id).eq("id", str(block_id)).execute()
 
 
 def delete_block(db, org_id: str, block_id: Any) -> None:
