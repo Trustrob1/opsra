@@ -22,13 +22,13 @@ const emptyLine = () => ({ key: newKey(), product_id: '', title: '', sizes: [], 
 const STATUS = { in_transit: 'On the way', done: 'Arrived', cancelled: 'Cancelled' }
 const TONE = { in_transit: ['#FFF3E0', '#C05A00'], done: ['#EEF9F1', '#1A7A40'], cancelled: [ds.light, ds.gray] }
 
-export function MoveStock({ locations, sendTo, isOwner = false, isManager = false, onClose, onDone }) {
+export function MoveStock({ locations, sendTo, isOwner = false, isManager = false, preset, onClose, onDone }) {
   const act = (locations || []).filter((l) => l.is_active)
   const dest = (sendTo || locations || []).filter((l) => l.is_active)   // BRANCHES-3b: any branch can receive
-  const [from, setFrom] = useState(() => act.find((l) => l.is_default)?.id || act[0]?.id || '')
+  const [from, setFrom] = useState(() => preset?.location_id || act.find((l) => l.is_default)?.id || act[0]?.id || '')
   const [to, setTo] = useState(() => dest.find((l) => !l.is_default && l.id !== from)?.id || '')
   const [products, setProducts] = useState(null)      // MOVE-FORM-1: every product, for the dropdown
-  const [lines, setLines] = useState(() => [emptyLine()])
+  const [lines, setLines] = useState(() => [{ ...emptyLine(), ...(preset?.product_id ? { product_id: preset.product_id, title: preset.title, sizes: preset.sizes || [], variant: preset.variant || '' } : {}) }])
   const [avail, setAvail] = useState({})               // {product_id: {variant: available}} at the From location
   const [availFor, setAvailFor] = useState('')         // which From location avail belongs to
   const [note, setNote] = useState('')

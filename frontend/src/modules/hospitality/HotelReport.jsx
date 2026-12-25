@@ -181,7 +181,7 @@ export default function HotelReport({ property }) {
               <Title>Stock and cleaning</Title>
               <div style={{ fontSize: 14, color: ds.dark }}>Stock worth <b>{nairaShort(d.stock.value)}</b> · wasted <b>{nairaShort(d.wastage.total)}</b></div>
               {d.wastage.items.length > 0 && <Table head={['Wasted item', 'Times', 'Value']} right={[1, 2]} rows={d.wastage.items.map((x) => [x.label, x.times, nairaShort(x.value)])} />}
-              {d.stock.missing_cost > 0 && <Fix title={`${d.stock.missing_cost} item${d.stock.missing_cost === 1 ? ' has' : 's have'} no cost price`} sub="Stock value is too low" action="Add cost" onClick={() => goHosp('hosp-rb')} />}
+              {d.stock.missing_cost > 0 && <Fix title={`${d.stock.missing_cost} item${d.stock.missing_cost === 1 ? ' has' : 's have'} no cost price`} sub="Stock value is too low" action="Add cost" onClick={() => goHosp('hosp-stock')} />}
               {d.cleaning.done === 0
                 ? <Fix title="No rooms cleaned" sub="No finished cleaning jobs in this period" action="Open" onClick={() => goHosp('hosp-hk')} />
                 : <div style={{ fontSize: 14, color: ds.dark, borderTop: `1px solid ${ds.border}`, paddingTop: 9 }}><b>{d.cleaning.done}</b> rooms cleaned, average <b>{d.cleaning.avg_minutes} min</b> (fastest {d.cleaning.fastest_minutes}, slowest {d.cleaning.slowest_minutes})</div>}

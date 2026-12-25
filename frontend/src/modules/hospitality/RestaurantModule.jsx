@@ -31,7 +31,8 @@ import OrderHistory from './OrderHistory'
 import usePending from './usePending'
 import SetupShell from './SetupShell'
 import SalesPoints from './SalesPoints'
-import { peekNav, clearNav } from './hospNav'
+import { peekNav, clearNav, goHosp } from './hospNav'
+import { isHotelManager } from '../../utils/hotelJobs'
 import { StockReports } from './StockReports'
 import {
   getOverview, getProperties, getTables, createTable, updateTable, getSections, hospError,
@@ -95,7 +96,11 @@ export default function RestaurantModule() {
   const propertyId = useBranch(properties)     // BRANCHES-3a: chosen in the header
   const [nav, setNav] = useState(() => peekNav('hosp-rb'))     // QUICK-1: opened from Quick actions to start a sale or see an order
   const [tab, setTab] = useState(() => (nav?.sell ? (nav.taker ? 'take' : 'orders') : nav?.order ? 'orders' : nav?.tab || ''))
-  useEffect(() => { clearNav() }, [])
+  useEffect(() => {
+    clearNav()
+    const u = useAuthStore.getState().user                    // STOCK-ONE-1: an old link to the Stock tab opens the Stock screen
+    if (nav?.tab === 'stock' && (isHotelManager(u) || useAuthStore.getState().hasPermission('storekeeper'))) goHosp('hosp-stock')
+  }, [])
   const [lastTab, setLastTab] = useState({})          // PREP-2: the tab last used in each group
   const pick = (id) => { setNav(null); setTab(id); setLastTab((l) => ({ ...l, [groupOf(id)]: id })); setErr('') }
   const [setup, setSetup] = useState(false)
@@ -110,6 +115,7 @@ export default function RestaurantModule() {
   const has = (k) => useAuthStore.getState().hasPermission(k)
   const canManage = !!overview.can_manage
   const canStock = canManage || has('storekeeper')
+  const hub = isHotelManager(useAuthStore.getState().user) || has('storekeeper')   // STOCK-ONE-1: these use the Stock screen
   const canMoney = canManage || has('front_desk') || has('pos_cashier')
   const taker = !canMoney && has('order_taker')                       // waiters and housekeepers: take and carry, no money
   const canKitchen = canMoney || has('kitchen')
@@ -122,7 +128,7 @@ export default function RestaurantModule() {
   const canWork = has('kitchen') && !canManage                       // only kitchen and bar staff press Start and Ready; everyone else sees the board read only
   const allTabs = takerOnly ? [['take', 'Take orders'], ['kitchen', 'Kitchen & bar']] : [...(canMoney ? [['orders', 'Orders']] : []), ...(taker ? [['take', 'Take orders']] : []), ...(canKitchen || taker ? [['kitchen', 'Kitchen & bar']] : []),
     ...(canMoney ? [['history', 'Order history']] : []),
-    ['stock', 'Stock'], ...(canStock || has('kitchen') ? [['prep', 'Prep']] : []), ['menu', 'Menu'],
+    ...(hub ? [] : [['stock', 'Stock']]), ...(canStock || has('kitchen') ? [['prep', 'Prep']] : []), ['menu', 'Menu'],
     ...(canStock ? [['reports', 'Stock reports']] : []), ...(canManage ? [] : [['tables', 'Tables']])]
   // PLAN-HOTEL-1: no kitchen screen on Starter. PLAN-HOTEL-3: no Prep either - managers see it with a padlock, staff don't see it.
   const pointOnly = !!overview.point_only && !canManage        // SALES-LOGIN-1: a cashier limited to their sales point: orders, the kitchen board and history only
@@ -160,7 +166,7 @@ export default function RestaurantModule() {
       {active === 'take' && <TakeOrders key={property.id} property={property} setErr={setErr} start={nav?.sell} />}
       {active === 'kitchen' && <LiveOrders key={property.id} property={property} setErr={setErr} canOpen={canMoney} canWork={canWork} />}
       {active === 'prep' && !kitchenOpen && <LockedFeature feature="hotel_kitchen_prep" />}
-      {active === 'prep' && kitchenOpen && <PrepTab key={property.id} property={property} canManage={canManage} setErr={setErr} onGoStock={() => pick('stock')} onOpenMenu={canManage ? () => pick('menu') : null} />}
+      {active === 'prep' && kitchenOpen && <PrepTab key={property.id} property={property} canManage={canManage} setErr={setErr} onGoStock={() => (hub ? goHosp('hosp-stock') : pick('stock'))} onOpenMenu={canManage ? () => pick('menu') : null} />}
       {active === 'menu' && <MenuTab key={property.id} property={property} canManage={canManage} setErr={setErr} />}
       {active === 'stock' && <StockTab key={property.id} property={property} canStock={canStock} canManage={canManage} onGoMenu={() => pick('menu')} canAsk={canAsk} setErr={setErr} />}
       {active === 'reports' && canStock && <StockReports key={property.id} property={property} setErr={setErr} />}

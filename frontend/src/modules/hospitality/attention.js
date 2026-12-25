@@ -5,7 +5,7 @@ const GO = {
   overstay: ['hosp-res', { tab: 'today' }, 'Open departures'],
   approval: ['hosp-res', { tab: 'today' }, 'Review'],
   owing: ['hosp-res', { tab: 'rooms', filter: 'owing' }, 'See who owes'],
-  stock: ['hosp-rb', null, 'Check stock'],
+  stock: ['hosp-stock', null, 'Check stock'],
   no_recipe: ['hosp-rb', null, 'Open menu'],
   minibar: ['hosp-hk', null, 'Open mini-bar'],
 }
@@ -51,7 +51,7 @@ export function attention(d, money, day) {
   const total = (d.stock?.out || 0) + (d.stock?.expiring || 0)
   if (total > 0) {
     out.push({
-      key: 'stock-alerts', group: 'stock', size: total, rank: 7, go: 'hosp-rb', params: null, action: 'Open stock',
+      key: 'stock-alerts', group: 'stock', size: total, rank: 7, go: 'hosp-stock', params: null, action: 'Open stock',
       text: `${d.stock.out} item${d.stock.out === 1 ? '' : 's'} out of stock, ${d.stock.expiring} expiring this week.`,
       sub: items.map((s) => s.label).filter(Boolean).slice(0, 4).join(', '),
     })

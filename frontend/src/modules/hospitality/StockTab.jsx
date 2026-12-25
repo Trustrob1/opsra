@@ -111,7 +111,7 @@ function EditItem({ item, phone, cats, onClose, onDone }) {
     </Dialog>)
 }
 
-function Receive({ property, item, point, places, phone, onClose, onDone }) {
+export function Receive({ property, item, point, places, phone, onClose, onDone }) {
   const where = placeName(places, item.kind)
   const [dest, setDest] = useState(point ? 'place' : null)            // 'store' (the main store gets deliveries first) or 'place' (straight to the kitchen or bar); null while asking
   useEffect(() => { if (point) return; getStoreStock(property.id).then((all) => setDest(all.some((x) => x.store_on_hand !== null && x.store_on_hand !== undefined) ? 'store' : 'place')).catch(() => setDest('place')) }, [property.id, point])

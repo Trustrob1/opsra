@@ -89,6 +89,7 @@ import HousekeepingModule from './modules/hospitality/HousekeepingModule'   // H
 import RestaurantModule from './modules/hospitality/RestaurantModule'   // HOSP-6a
 import QuickActions from './modules/hospitality/QuickActions'   // QUICK-1
 import GamesModule from './modules/hospitality/GamesModule'   // GAMES-1
+import { StockHubModule } from './modules/hospitality/StockHub'              // STOCK-ONE-1
 import StockRequestsModule from './modules/hospitality/StockRequestsModule'   // STORE-RECEIVE-1
 import DeliveriesModule from './modules/deliveries/DeliveriesModule'    // DELIVERY-1
 import SalesModule from './modules/sales/SalesModule'                   // SALE-1
@@ -155,6 +156,7 @@ const NAV = [
   { id: 'hosp-hk', label: 'Housekeeping', icon: 'hosp-hk', module: '20', active: true, group: 'hospitality' },   // HOSP-4a
   { id: 'hosp-rb', label: 'Restaurant & Bar', icon: 'hosp-rb', module: '20', active: true, group: 'hospitality' },   // HOSP-6a
   { id: 'hosp-games', label: 'Games', icon: 'hosp-games', module: '20', active: true, group: 'hospitality' },   // GAMES-1: managers (staff screens don't list it)
+  { id: 'hosp-stock', label: 'Stock', icon: 'inventory', module: '20', active: true, group: 'hospitality' },   // STOCK-ONE-1
   { id: 'hosp-store', label: 'Stock requests', icon: 'hosp-store', module: '20', active: true, group: 'hospitality' },   // STORE-RECEIVE-1
   { id: 'support',  label: 'Support Tickets',      icon: 'support', module: '04', active: true, group: 'operations' },
   { id: 'renewal',  label: 'Client Subscription',     icon: 'renewal', module: '05', active: true, group: 'operations' },
@@ -202,7 +204,7 @@ const NAV_ICONS = {
   sites: Globe,   // SITE-1A
   invoices: Receipt,   // INV-2
   inventory: Boxes,   // STOCK-1
-  hospitality: Hotel, 'hosp-res': CalendarDays, 'hosp-hk': Sparkles, 'hosp-rb': UtensilsCrossed, 'hosp-games': Dices, 'hosp-quick': Zap, 'hosp-store': PackagePlus,   // HOSP-1
+  hospitality: Hotel, 'hosp-res': CalendarDays, 'hosp-hk': Sparkles, 'hosp-rb': UtensilsCrossed, 'hosp-games': Dices, 'hosp-quick': Zap, 'hosp-store': PackagePlus, 'hosp-stock': Boxes,   // HOSP-1
   deliveries: Truck,   // DELIVERY-1
   sales: ShoppingCart,   // SALE-1
   accounts: Wallet,   // ACCOUNTS-1
@@ -925,6 +927,7 @@ function AppShell() {
     if (hotelStaff) return staffScreens.has(item.id)
     // HOSP-1: the hotel menu belongs to hospitality businesses; they see it instead of the sales-and-marketing items
     if (item.id === 'hospitality' && !hotelManager) return false   // DASH-2: Home is the owner's and manager's dashboard
+    if (isHospitality && item.id === 'inventory' && _userTemplate !== 'inventory_manager') return false   // STOCK-ONE-1: hotels use Stock
     if (item.group === 'hospitality') return isHospitality && _userTemplate !== 'affiliate_partner' && _userTemplate !== 'inventory_manager'
     if (isHospitality && !['conversations', 'sales', 'accounts', 'hr', 'mywork', 'invoices', 'inventory', 'reports'].includes(item.id)) return false   // everything else is for other kinds of business
     // STOCK-4: the Inventory Manager sees Inventory and nothing else (the server answers 403 everywhere else)
@@ -1144,7 +1147,7 @@ function AppShell() {
   const openSetup = () => { setMoreOpen(false); window.dispatchEvent(new Event('opsra:open-setup')) }
   const goTo = (id) => { setMoreOpen(false); setActiveNav(id); setView(id); setSelectedLeadId(null) }
   useEffect(() => {          // WEBCHAT-RESULTS-1: other screens (Admin > Web chat) open a menu page without knowing about this component
-    const go = (e) => { const id = e?.detail; if (['webchat', 'conversations', 'hospitality', 'hosp-res', 'hosp-rb', 'hosp-hk', 'hosp-store', 'accounts'].includes(id)) goTo(id) }
+    const go = (e) => { const id = e?.detail; if (['webchat', 'conversations', 'hospitality', 'hosp-res', 'hosp-rb', 'hosp-hk', 'hosp-store', 'hosp-stock', 'accounts'].includes(id)) goTo(id) }
     window.addEventListener('opsra:goto', go)
     return () => window.removeEventListener('opsra:goto', go)
   }, [])
@@ -1210,7 +1213,7 @@ function AppShell() {
         </div>}
 
         <div style={{ marginLeft: isMobile ? 0 : 'auto', display: 'flex', alignItems: 'center', gap: isMobile ? 4 : 14 }}>
-          {isHospitality && ['hospitality', 'hosp-quick', 'hosp-res', 'hosp-hk', 'hosp-rb', 'hosp-games', 'hosp-store'].includes(view) && <BranchSwitcher userId={user?.id} compact={isMobile} canAll={hotelManager} onHome={view === 'hospitality'} />}
+          {isHospitality && ['hospitality', 'hosp-quick', 'hosp-res', 'hosp-hk', 'hosp-rb', 'hosp-games', 'hosp-store', 'hosp-stock'].includes(view) && <BranchSwitcher userId={user?.id} compact={isMobile} canAll={hotelManager} onHome={view === 'hospitality'} />}
           {!isMobile && (
             <>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -1444,6 +1447,9 @@ function AppShell() {
         {view === 'hosp-games' && isHospitality && _userTemplate !== 'affiliate_partner' && !hotelStaff && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><GamesModule key={branchId} /></div>
         )}
+        {view === 'hosp-stock' && isHospitality && _userTemplate !== 'affiliate_partner' && (
+          <div style={{ animation: 'fadeIn 0.25s ease' }}><StockHubModule key={branchId} /></div>
+        )}
         {view === 'hosp-store' && isHospitality && _userTemplate !== 'affiliate_partner' && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><StockRequestsModule key={branchId} /></div>
         )}
@@ -1506,7 +1512,7 @@ function AppShell() {
         {(view === 'superadmin' || view === 'superadmin_health' || view === 'superadmin_create_org') && isPlatformOrg && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><SuperadminShell initial={view === 'superadmin_create_org' ? 'create' : 'health'} /></div>
         )}
-        {!['leads', 'lead-profile', 'demo-queue', 'whatsapp', 'support', 'renewal', 'ops', 'tasks', 'admin', 'conversations', 'commissions', 'superadmin', 'superadmin_create_org', 'superadmin_health', 'reports', 'performance', 'project-planner', 'business-activities', 'event-funnels', 'sites', 'billing', 'knowledge', 'webchat', 'invoices', 'inventory', 'deliveries', 'sales', 'accounts', 'hr', 'mywork', 'hospitality', 'hosp-res', 'hosp-hk', 'hosp-rb', 'hosp-games', 'hosp-quick', 'hosp-store'].includes(view) && (
+        {!['leads', 'lead-profile', 'demo-queue', 'whatsapp', 'support', 'renewal', 'ops', 'tasks', 'admin', 'conversations', 'commissions', 'superadmin', 'superadmin_create_org', 'superadmin_health', 'reports', 'performance', 'project-planner', 'business-activities', 'event-funnels', 'sites', 'billing', 'knowledge', 'webchat', 'invoices', 'inventory', 'deliveries', 'sales', 'accounts', 'hr', 'mywork', 'hospitality', 'hosp-res', 'hosp-hk', 'hosp-rb', 'hosp-games', 'hosp-quick', 'hosp-store', 'hosp-stock'].includes(view) && (
           <ComingSoon navId={view} />
         )}
       </main>

@@ -174,7 +174,7 @@ export default function QuickActions() {
       {serving === 'setup' && <SetupServices property={property} properties={properties} onClose={() => setServing('')} onDone={() => setServing('new')} />}
       {adding === 'item' && <AddItemDialog property={property} onClose={() => setAdding('')} onDone={(t) => { setAdding(''); setSent(t) }}
         onUpload={() => setAdding('import')} onService={() => { setAdding(''); setServing('setup') }}
-        onChange={(out) => { setAdding(''); goHosp('hosp-rb', { tab: out.product_id && !out.price_kobo ? 'stock' : 'menu' }) }} />}
+        onChange={(out) => { setAdding(''); (out.product_id && !out.price_kobo ? goHosp('hosp-stock') : goHosp('hosp-rb', { tab: 'menu' })) }} />}
       {adding === 'import' && <StockImport property={property} phone={phone} onClose={() => setAdding('')} onDone={(t) => setSent(t)} />}
       {asking && <AskDialog property={property} place={has('kitchen') ? 'kitchen' : 'bar'} canBoth={has('kitchen')} onClose={() => setAsking(false)} onDone={(t) => { setAsking(false); setErr(''); setSent(t) }} />}
     </div>)

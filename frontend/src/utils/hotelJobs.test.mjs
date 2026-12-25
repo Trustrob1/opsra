@@ -12,7 +12,7 @@ test('each job gets its own bottom bar', () => {
   assert.deepEqual(bar(user({ kitchen: true })), ['hosp-store', 'hosp-rb', 'mywork'])
   assert.deepEqual(bar(user({ housekeeping: true })), ['hosp-hk', 'mywork'])
   assert.deepEqual(bar(user({ hk_supervisor: true }), { canHr: true }), ['hosp-hk', 'hr', 'mywork'])
-  assert.deepEqual(bar(user({ storekeeper: true })), ['hosp-store', 'hosp-rb', 'inventory', 'mywork'])
+  assert.deepEqual(bar(user({ storekeeper: true })), ['hosp-store', 'hosp-rb', 'hosp-stock', 'mywork'])
   assert.deepEqual(bar(user({}, 'inventory_manager')), ['inventory', 'mywork'])
   assert.deepEqual(bar(user({})), ['mywork'])
 })
