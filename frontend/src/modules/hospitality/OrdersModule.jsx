@@ -8,7 +8,7 @@
  */
 import Loading from '../../components/Loading'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { MapPin, Martini, CookingPot, Search, Plus, Send, Banknote, Gift, BedDouble, Printer, Check, ChevronDown, ChevronLeft, Ban, X, Trash2, Route } from 'lucide-react'
+import { MapPin, Martini, CookingPot, Search, Plus, Send, Banknote, Gift, BedDouble, Printer, Check, ChevronDown, ChevronLeft, Ban, X, Trash2, Route, Percent } from 'lucide-react'
 import { pill } from './tabPill'
 import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, btnG, btnDanger, disabled, errBox, naira } from '../inventory/stockUi'
@@ -22,13 +22,15 @@ import { NOTE_CHIPS, hasChip, toggleChip, sendLabel, rememberedPoint, rememberPo
 import { clip } from './listStyles'
 import {
   getOpenOrders, getOrder, addOrderLine, setOrderLineQty, voidOrderLine, sendOrder, settleOrder, deliverOrder, voidOrder, deleteOrder,
-  getOrderComp, setOrderLineNote, setLineStatus, getInHouse, getMenu, getSalesPoints, getPaymentAccounts, hospError, toNaira,
+  getOrderComp, setOrderDiscount, removeOrderDiscount, setOrderLineNote, setLineStatus, getInHouse, getMenu, getSalesPoints, getPaymentAccounts, hospError, toNaira,
 } from '../../services/hospitality.service'
 import { printBill, printSlip } from './printBill'
 import { autoPrint, printSlip as printReceipt } from '../invoices/printSlip'   // PRINT-AUTO-1
 import AutoPrintSwitch from '../invoices/AutoPrintSwitch'
 import GuestOrders from './GuestOrders'
 import { OrderComp, CompApprovals } from './Complimentary'
+import DiscountApprovals from './DiscountApprovals'
+import DiscountBox from './DiscountBox'
 import { Badge } from './PendingBadge'
 import OrderTrail from './OrderTrail'   // TRAIL-1
 
@@ -87,7 +89,7 @@ export function OrdersTab({ property, setErr, counts = {}, canManage, start, ope
   const pills = points.length > 1 || (points.length === 1 && !info?.restricted)
   const items = data?.items || []
   const detail = current && (
-    <OrderScreen key={opening.id === current ? `${current}-${opening.n}` : current} orderId={current} property={property} onMode={setAdding} onChanged={load} onDeleted={back} tick={data} startPay={opening.id === current && opening.pay} startFail={opening.id === current ? opening.error : ''} {...(phone ? { onBack: back } : {})} />)
+    <OrderScreen key={opening.id === current ? `${current}-${opening.n}` : current} orderId={current} property={property} onMode={setAdding} onChanged={load} onDeleted={back} tick={data} startPay={opening.id === current && opening.pay} startComp={opening.id === current && opening.comp} startFail={opening.id === current ? opening.error : ''} {...(phone ? { onBack: back } : {})} />)
   if (phone && current) return detail
   const list = (
     <ListFrame height={phone ? null : '100%'}>
@@ -116,6 +118,7 @@ export function OrdersTab({ property, setErr, counts = {}, canManage, start, ope
   return (
     <div style={{ display: 'grid', gap: 10 }}>
       {!full && <GuestOrders property={property} setErr={setErr} onChanged={load} signal={counts.guest_orders} />}
+      {!full && canManage && <DiscountApprovals property={property} signal={data} onChanged={load} />}
       {!full && canManage && <CompApprovals property={property} signal={data} kind="order" onChanged={load} />}
       {!full && (
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -152,7 +155,7 @@ const orderState = (order) => {
 }
 const sum = { display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 13, color: ds.gray }
 
-export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChanged, onDeleted, tick, startAdding, startCat = '', startPay, startFail = '', taker }) {
+export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChanged, onDeleted, tick, startAdding, startCat = '', startPay, startFail = '', startComp, taker }) {
   const phone = useIsMobile()
   const [order, setOrder] = useState(null)
   const [menu, setMenu] = useState([])
@@ -173,7 +176,8 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
   const [note, setNote] = useState('')
   const [side, setSide] = useState('menu')              // on a phone, while adding: the menu or the order
   const [comp, setComp] = useState({ waiting: [], manager: false })
-  const [freeing, setFreeing] = useState(false)         // the "Make complimentary" window
+  const [freeing, setFreeing] = useState(!!startComp)   // the "Make complimentary" window
+  const [discounting, setDiscounting] = useState(false)  // ORDER-DISC-1
   const [trail, setTrail] = useState(false)             // TRAIL-1: the "Where it went" panel
   const reload = useCallback(() => getOrder(orderId).then(setOrder).catch((e) => setFail(hospError(e))), [orderId])
   const sectionId = order ? order.section_id || '' : null
@@ -202,8 +206,10 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
   const canDeliver = open && order.outlet === 'room_service' && order.unsent === 0 && live.length > 0 && live.every((l) => l.status === 'ready' || l.status === 'served')
   const serveAll = () => act(async () => { for (const l of readyLines) await setLineStatus(l.id, 'served') })
   // one blue button: the next thing to do with this order
-  const next = !open ? null : order.unsent > 0 ? 'send' : canDeliver ? 'deliver' : readyLines.length > 0 ? 'serve' : live.length > 0 && !taker ? 'pay' : 'add'
+  const noScreen = order.kitchen_screen === false
+  const next = !open ? null : order.unsent > 0 && (!noScreen || taker) ? 'send' : canDeliver ? 'deliver' : readyLines.length > 0 ? 'serve' : live.length > 0 && !taker ? 'pay' : 'add'
   const allFree = live.length > 0 && live.every((l) => l.comp)
+  const discounted = order.discount_kobo > 0 || !!order.discount_waiting_kobo
   const canFree = open && live.some((l) => !l.comp && Number(l.price_kobo) > 0)
   const closeFree = () => act(() => settleOrder(order.id, { mode: 'pay', method: 'cash' }))
   const saveNote = (lid, text) => act(() => setOrderLineNote(lid, text))
@@ -219,6 +225,7 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
     ...(live.length > 0 ? [{ key: 'bill', label: 'Print bill', icon: <Printer size={15} />, run: () => printBill(order) }] : []),
     ...(!taker ? [{ key: 'trail', label: trail ? 'Hide where it went' : 'Where it went', icon: <Route size={15} />, run: () => setTrail((v) => !v) }] : []),
     ...(order.in_kitchen > 0 ? [{ key: 'slip', label: 'Print slip', icon: <Printer size={15} />, run: () => printSlip(order) }] : []),
+    ...(open && live.length > 0 && !allFree && !discounted ? [{ key: 'off', label: 'Add discount', icon: <Percent size={15} />, run: () => setDiscounting(true) }] : []),
     ...(canFree ? [{ key: 'free', label: 'Make complimentary', icon: <Gift size={15} />, run: () => setFreeing(true) }] : []),
     ...(!taker && open && order.outlet !== 'room_service' && live.length > 0 && !allFree ? [{ key: 'room', label: 'Charge to room', icon: <BedDouble size={15} />, run: openRoom }] : []),
     ...(!taker && open && voidable ? [{ key: 'void', label: voiding ? 'Stop voiding items' : 'Void an item', icon: <Ban size={15} />, run: () => { setVoiding((v) => !v); setVoidId('') } }] : []),
@@ -273,7 +280,10 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
 
   const totals = (
     <div style={{ marginTop: 12, marginLeft: 'auto', maxWidth: 280, display: 'grid', gap: 4 }}>
-      {order.charges.length > 0 && order.charges.some((c) => !c.inclusive) && <div style={sum}><span>Subtotal</span><span>{money(order.subtotal_kobo)}</span></div>}
+      {(discounted || (order.charges.length > 0 && order.charges.some((c) => !c.inclusive))) && <div style={sum}><span>Subtotal</span><span>{money(order.subtotal_kobo)}</span></div>}
+      {order.discount_kobo > 0 && <div style={{ ...sum, color: '#1E6B3A' }}><span>Discount{order.discount_percent ? ` ${order.discount_percent}%` : ''}{order.discount_reason ? ` · ${order.discount_reason}` : ''}</span><span>−{money(order.discount_kobo)}</span></div>}
+      {order.discount_waiting_kobo > 0 && <div style={{ ...sum, color: '#7A4E00', fontWeight: 700 }}><span>Discount waiting for a manager</span><span>{money(order.discount_waiting_kobo)}</span></div>}
+      {open && discounted && <button type="button" style={{ border: 0, background: 'none', padding: 0, justifySelf: 'end', font: 'inherit', fontSize: 13, fontWeight: 700, color: ds.teal, cursor: 'pointer', minHeight: 30 }} disabled={busy} onClick={() => act(() => removeOrderDiscount(order.id).then((r) => r.order))}>{order.discount_waiting_kobo ? 'Cancel the request' : 'Remove discount'}</button>}
       {order.charges.map((c) => <div key={c.name} style={sum}><span>{c.name} {c.percent}%{c.inclusive ? ' (included)' : ''}</span><span>{money(c.amount_kobo)}</span></div>)}
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, color: ds.dark, fontSize: 20, fontWeight: 800 }}><span>Total</span><span>{money(order.total_kobo)}</span></div>
     </div>)
@@ -363,6 +373,8 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
         {notes}
         {forms}
         {trail && !taker && <OrderTrail orderId={order.id} />}
+        {open && discounting && <div style={{ marginTop: 12 }}><DiscountBox subtotal={order.subtotal_kobo} limitPct={order.discount_limit_pct || 0} manager={comp.manager} busy={busy} onClose={() => setDiscounting(false)}
+          onApply={(body) => act(() => setOrderDiscount(order.id, body).then((r) => r.order), () => setDiscounting(false))} /></div>}
         {freeing && <OrderComp order={order} waiting={comp.waiting} manager={comp.manager} phone={phone} onClose={() => setFreeing(false)}
           onDone={(r) => { setFreeing(false); if (r?.order) setOrder((o) => ({ ...o, ...r.order })); getOrderComp(order.id).then(setComp).catch(() => {}); onChanged?.() }} />}
       </div>

@@ -16,6 +16,7 @@ from typing import Any, Optional
 
 from anthropic._types import Omit
 
+from app.services import orders_service as orders_svc
 from app.services import branch_access
 from app.services import folio_service as folio
 from app.services import hospitality_batch_service as hb
@@ -322,13 +323,13 @@ def sales(db, sc: _Scope, start: date, end: date) -> dict:
               if str(o.get("property_id")) in sc.ids and o.get("status") in ("paid", "charged")}
     ids, lines = list(orders), []
     for n in range(0, len(ids), 150):
-        lines += rs._rows(db.table("pos_order_lines").select("order_id, name, outlet, price_kobo, quantity, status, comp").eq("org_id", sc.org_id).in_("order_id", ids[n:n + 150]).execute())
+        lines += rs._rows(db.table("pos_order_lines").select("order_id, name, outlet, price_kobo, quantity, status, comp, discount_kobo").eq("org_id", sc.org_id).in_("order_id", ids[n:n + 150]).execute())
     names = {str(p["id"]): p.get("name") for p in sc.branches}
     items, points = defaultdict(lambda: [0, 0]), defaultdict(int)
     for x in lines:
         if x.get("status") == "void":
             continue
-        amt = 0 if x.get("comp") else int(x.get("price_kobo") or 0) * int(x.get("quantity") or 0)
+        amt = orders_svc.line_net(x)
         items[(x.get("name"), x.get("outlet"))][0] += int(x.get("quantity") or 0)
         items[(x.get("name"), x.get("outlet"))][1] += amt
         o = orders[str(x["order_id"])]

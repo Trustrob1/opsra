@@ -237,6 +237,13 @@ def requests_for(db, org_id: str, reservation_id: Any) -> list:
 
 def _describe(db, org_id: str, q: dict) -> dict:
     out = dict(q)
+    if q.get("order_id"):                                          # ORDER-DISC-1
+        from app.services import order_discount_service as od
+        out.update(od.describe(db, org_id, q))
+        out["requested_by_name"] = _user_name(db, org_id, q.get("requested_by"))
+        out["decided_by_name"] = _user_name(db, org_id, q.get("decided_by"))
+        out["limit_pct"] = discount_limit_pct(db, org_id, q["property_id"])
+        return out
     if q.get("group_id"):
         try:
             g = _group(db, org_id, q["group_id"])
@@ -264,7 +271,10 @@ def decide(db, org_id: str, manager_id: Optional[str], request_id: Any, approve:
     if q["status"] != "pending":
         raise hosp.HospError("INVALID_STATE", f"This request was already {q['status']}.", 409)
     why = hosp._text(note, "note", 200, required=False) or None
-    if approve:
+    if approve and q.get("order_id"):
+        from app.services import order_discount_service as od
+        od.approve(db, org_id, manager_id, q)
+    elif approve:
         res = _group_rows(db, org_id, q["group_id"]) if q.get("group_id") else [rs._reservation(db, org_id, q["reservation_id"])]
         res = [r for r in res if r.get("status") in BILLABLE]
         if not res:

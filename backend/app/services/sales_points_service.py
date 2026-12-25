@@ -385,8 +385,10 @@ def overview(db, org_ctx: dict, property_id: Any) -> dict:
     out = {"points": points, "stations": stations(db, org_id, prop["id"], acc), "chosen": acc.chosen, "rooms": acc.rooms,
            "restricted": acc.points is not None, "point_only": is_point_only(db, org_ctx),
            "places": place_names(db, org_id, prop["id"])}
+    s = hosp.get_settings(db, org_id, prop["id"])
+    out.update({"manager": manage, "kitchen_screen": s.get("kitchen_screen") is not False,
+                "discount_limit_pct": float(s.get("staff_discount_limit_pct") or 0)})
     if manage:
-        s = hosp.get_settings(db, org_id, prop["id"])
         out.update({"staff": staff(db, org_id), "room_food_point_id": s.get("room_food_section_id"),
                     "room_drinks_point_id": s.get("room_drinks_section_id")})
     return out

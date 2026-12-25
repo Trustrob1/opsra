@@ -368,8 +368,31 @@ class Period:
                     "who": (res.get(e.get("reservation_id")) or {}).get("guest_name") or "Guest"} for e in rows]
             out += [{"day": str(i.get("issue_date"))[:10], "kobo": kobo(i.get("discount")), "what": f"Invoice {i.get('number') or ''}".strip(),
                      "dept": "other", "who": i.get("customer_name") or "Customer"} for i in self.invoices() if inv._money(i.get("discount")) > 0]
+            out += self._order_discounts()
             return out
         return self.once("discounts", read)
+
+    def _order_discounts(self) -> list:
+        """ORDER-DISC-1: discounts on food and drink orders settled in the period, with who gave them and why."""
+        done = self.between("pos_orders", "settled_at", extra=lambda q: q.in_("status", ["paid", "charged"]))
+        done = {o["id"]: o for o in done if o.get("discount_percent") or o.get("discount_amount_kobo")}
+        if not done:
+            return []
+        by: dict = {}
+        for ln in self.by_ids("pos_order_lines", "order_id", list(done)):
+            if ln.get("status") != "void" and _int(ln.get("discount_kobo")):
+                key = (ln["order_id"], dept_of(self.as_shop(ln).get("outlet")))
+                by[key] = by.get(key, 0) + _int(ln.get("discount_kobo"))
+        names = self.names({o.get("discount_approved_by") or o.get("discount_by") for o in done.values()})
+        out = []
+        for (order_id, dept), amount in by.items():
+            o = done[order_id]
+            giver = names.get(o.get("discount_approved_by") or o.get("discount_by"))
+            where = o.get("table_name") or (f"Room {o['room_number']}" if o.get("room_number") else o.get("guest_name") or "Walk-in")
+            out.append({"day": self.day_of(o.get("settled_at")), "kobo": amount, "dept": dept, "property": o.get("property_id"),
+                        "what": f"{o.get('discount_reason') or 'Discount'}{f' (by {giver})' if giver else ''}",
+                        "who": f"{where} · order #{o.get('number')}", "point": o.get("section_id"), "staff": o.get("opened_by")})
+        return out
 
     def voids(self) -> list:
         def read():
@@ -427,7 +450,7 @@ class Period:
                 lines.setdefault(ln["order_id"], []).append(ln)
             for o in opened:
                 sent = [ln for ln in lines.get(o["id"], []) if ln.get("status") not in ("new", "void")]
-                total = orders.totals(sent, self.charge_lines(o.get("property_id")))["total_kobo"] if sent else 0
+                total = orders.totals(orders.apply_discount(sent, o), self.charge_lines(o.get("property_id")))["total_kobo"] if sent else 0
                 if total > 0:
                     parts = split_order({"lines": sent, "total_kobo": total}) if any(ln.get("outlet") == "games" for ln in sent) else {dept_of(o.get("outlet")): total}
                     for part, amount in parts.items():
@@ -481,7 +504,7 @@ def split_order(o: dict) -> dict:
     by = {"restaurant": 0, "bar": 0, "shop": 0, "games": 0}
     for ln in o.get("lines") or []:
         if not ln.get("comp"):
-            by[dept_of(ln.get("outlet"))] += _int(ln.get("price_kobo")) * _int(ln.get("quantity"))
+            by[dept_of(ln.get("outlet"))] += orders.line_net(ln)
     sub, total = sum(by.values()), _int(o.get("total_kobo"))
     if not sub:
         return {}

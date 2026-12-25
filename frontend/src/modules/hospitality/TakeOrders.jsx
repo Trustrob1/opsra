@@ -65,7 +65,7 @@ export default function TakeOrders({ property, setErr, start }) {
     setBusy(true); setErr('')
     try { await fn() } catch (e) { setErr(hospError(e)) } finally { await load(); setBusy(false) }
   }
-  if (current) return <OrderScreen key={current.id} orderId={current.id} property={property} taker startAdding={current.adding} startCat={startCat} startFail={current.error} onBack={back} onDeleted={back} onChanged={load} />
+  if (current) return <OrderScreen key={current.id} orderId={current.id} property={property} taker startAdding={current.adding} startCat={startCat} startFail={current.error} startComp={current.comp} onBack={back} onDeleted={back} onChanged={load} />
   if (!info) return <div style={{ color: ds.gray }}><Loading icon="sales" text="Getting the till ready…" /></div>
   const ready = (mine || []).filter((o) => o.state === 'ready').length
   return (

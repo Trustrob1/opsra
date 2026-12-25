@@ -1,7 +1,7 @@
 /**
  * frontend/src/modules/hospitality/DiscountApprovals.jsx
  * BOOKING-FLOW-1 (stage D) — the manager's "Needs you now" card on Today: discounts front desk asked for that are above
- * their limit. Approve (goes on the bill) or decline, from any phone or laptop. Shown to managers only.
+ * their limit, on rooms and on food and drink orders. Approve (goes on the bill) or decline, from any phone or laptop. Shown to managers only.
  */
 import { useCallback, useEffect, useState } from 'react'
 import { Percent } from 'lucide-react'
@@ -35,11 +35,11 @@ export default function DiscountApprovals({ property, signal, onChanged }) {
       {rows.map((q) => (
         <div key={q.id} style={{ background: '#fff', border: `1px solid ${ds.border}`, borderRadius: 10, padding: '12px 14px', display: 'grid', gap: 8 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', color: ds.dark }}>
-            <strong>{q.group_name ? `${q.group_name} · ${q.rooms} rooms` : q.guest_name}</strong>
+            <strong>{q.order_id ? `${q.guest_name} · order #${q.order_number}` : q.group_name ? `${q.group_name} · ${q.rooms} rooms` : q.guest_name}</strong>
             <strong>{money(q.amount_kobo)} off{q.percent ? ` (${q.percent}%)` : ''}</strong>
           </div>
           <div style={{ color: ds.gray, fontSize: 14 }}>
-            {q.requested_by_name || 'Front desk'} asks: “{q.reason}” · room total {money(q.room_total_kobo)}{q.check_in ? ` · from ${niceDay(q.check_in)}` : ''}{q.limit_pct ? ` · their limit is ${q.limit_pct}%` : ''}
+            {q.requested_by_name || 'Front desk'} asks: “{q.reason}” · {q.order_id ? `order total ${money(q.order_total_kobo)}` : `room total ${money(q.room_total_kobo)}`}{q.check_in ? ` · from ${niceDay(q.check_in)}` : ''}{q.limit_pct ? ` · their limit is ${q.limit_pct}%` : ''}
           </div>
           {declining === q.id ? (
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>

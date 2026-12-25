@@ -37,6 +37,7 @@ SETTING_DEFAULTS: dict = {
     "id_details_enabled": False, "id_photo_enabled": False, "id_photo_retention_days": 90,
     "hk_requires_inspection": True,
     "staff_discount_limit_pct": 0,
+    "kitchen_screen": True,
     "hk_stock_location_id": None, "hk_default_supplies": [],
     "kitchen_stock_location_id": None, "bar_stock_location_id": None,
     "store_stock_location_id": None,          # STOREREQ-1: the main store, where deliveries arrive first
@@ -293,6 +294,8 @@ def _clean_settings(body: dict) -> dict:
             out[key] = str(body[key]) if body[key] else None
     if body.get("hk_default_supplies") is not None:
         out["hk_default_supplies"] = _clean_supplies(body["hk_default_supplies"], "hk_default_supplies")
+    if body.get("kitchen_screen") is not None:
+        out["kitchen_screen"] = bool(body["kitchen_screen"])
     if body.get("staff_discount_limit_pct") is not None:
         try:
             pct = round(float(body["staff_discount_limit_pct"]), 2)

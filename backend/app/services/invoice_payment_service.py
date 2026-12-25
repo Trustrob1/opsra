@@ -298,6 +298,9 @@ def _order_items(db, org_id: str, order_id: str) -> list:
             qty = int(ln.get("quantity") or 0)
             out.append({"description": f"{ln.get('name')}{' (complimentary)' if ln.get('comp') else ''}", "quantity": qty,
                         "unit_price": price / 100, "line_total": price * qty / 100})
+        off = sum(int(ln.get("discount_kobo") or 0) for ln in lines) / 100
+        if off:                                                          # ORDER-DISC-1
+            out.append({"description": "Discount", "quantity": 1, "unit_price": -off, "line_total": -off})
         for c in (order[0].get("charges") if order else None) or []:
             if not c.get("inclusive"):                                   # inclusive tax is already inside the prices
                 amount = int(c.get("amount_kobo") or 0) / 100

@@ -354,6 +354,10 @@ export const releaseLateArrivals = (pid, reservation_ids, reason) => api.post(`$
 export const getReservedRooms     = (pid) => api.get(`${P(pid)}/reserved-rooms`).then(d)
 export const releaseReservedRooms = (pid, reservation_ids, reason) => api.post(`${P(pid)}/reserved-rooms/release`, { reservation_ids, reason }).then(d)
 
+// ORDER-DISC-1 — a discount on a food or drink order
+export const setOrderDiscount    = (oid, body) => api.post(`/api/v1/hospitality/orders/${oid}/discount`, body).then(d)
+export const removeOrderDiscount = (oid) => api.delete(`/api/v1/hospitality/orders/${oid}/discount`).then(d)
+
 // REPORTS-4a — complimentary food, drinks and room nights (routers/hospitality_comp.py)
 export const askOrderComp        = (oid, body) => api.post(`/api/v1/hospitality/orders/${oid}/complimentary`, body).then(d)
 export const getOrderComp        = (oid) => api.get(`/api/v1/hospitality/orders/${oid}/complimentary`).then(d)

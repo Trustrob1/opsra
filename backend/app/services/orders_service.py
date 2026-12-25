@@ -24,6 +24,7 @@ import logging
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any, Optional
 
+from app.services import booking_flow_service as bf
 from app.services import folio_service as folio
 from app.services import hospitality_service as hosp
 from app.services import hospitality_batch_service as hb
@@ -45,6 +46,10 @@ MAX_CLOSED_LIST = 60
 
 
 # ───────────────────────────── helpers ─────────────────────────────
+
+def discounts():
+    from app.services import order_discount_service       # it imports this module
+    return order_discount_service
 
 def _now() -> str:
     return rs._now()
@@ -103,11 +108,40 @@ def _half_up(x: Decimal) -> int:
     return int(x.quantize(Decimal(1), rounding=ROUND_HALF_UP))
 
 
+def line_net(ln: dict) -> int:
+    """What a line costs the guest: nothing if complimentary, else its price less its share of any discount."""
+    if ln.get("comp"):
+        return 0
+    return max(0, int(ln.get("price_kobo") or 0) * int(ln.get("quantity") or 0) - int(ln.get("discount_kobo") or 0))
+
+
+def gross(lines: list) -> int:
+    """The order before any discount, complimentary and voided lines left out."""
+    return sum(int(ln.get("price_kobo") or 0) * int(ln.get("quantity") or 0) for ln in lines
+               if ln.get("status") != "void" and not ln.get("comp"))
+
+
+def apply_discount(lines: list, order: dict) -> list:
+    """Share an OPEN order's discount over its lines (sets discount_kobo on each). Settled orders keep what was saved."""
+    pay = [ln for ln in lines if ln.get("status") != "void" and not ln.get("comp")]
+    weights = [int(ln.get("price_kobo") or 0) * int(ln.get("quantity") or 0) for ln in pay]
+    sub, total = sum(weights), 0
+    if order.get("discount_percent"):
+        total = int(round(sub * float(order["discount_percent"]) / 100))
+    elif order.get("discount_amount_kobo"):
+        total = min(int(order["discount_amount_kobo"]), sub)
+    for ln in lines:
+        ln["discount_kobo"] = 0
+    for ln, share in zip(pay, bf.split_amount(total, weights)):
+        ln["discount_kobo"] = share
+    return lines
+
+
 def totals(lines: list, charge_lines: list) -> dict:
     """{subtotal_kobo, charges: [{name, percent, amount_kobo, inclusive}], total_kobo}. Void lines are ignored. A charge line set to
     'room' never applies to food and drink. Inclusive lines show the tax already inside the prices and add nothing."""
     live = [ln for ln in lines if ln.get("status") != "void"]
-    amount = lambda ln: 0 if ln.get("comp") else int(ln.get("price_kobo") or 0) * int(ln.get("quantity") or 0)    # noqa: E731
+    amount = line_net
     sub = sum(amount(ln) for ln in live)
     food = sum(amount(ln) for ln in live if ln.get("outlet") not in ("bar", "games"))
     drinks = sum(amount(ln) for ln in live if ln.get("outlet") == "bar")
@@ -125,7 +159,8 @@ def totals(lines: list, charge_lines: list) -> dict:
             extra += amt
         if amt:
             out.append({"name": c.get("name"), "percent": float(pct), "amount_kobo": amt, "inclusive": bool(c.get("inclusive"))})
-    return {"subtotal_kobo": sub, "charges": out, "total_kobo": sub + extra}
+    discount = sum(int(ln.get("discount_kobo") or 0) for ln in live if not ln.get("comp"))
+    return {"subtotal_kobo": sub + discount, "discount_kobo": discount, "charges": out, "total_kobo": sub + extra}
 
 
 def _line_view(ln: dict) -> dict:
@@ -147,10 +182,12 @@ def _view(db, org_id: str, order: dict, lines: Optional[list] = None, settings: 
     lines = _lines(db, org_id, order["id"]) if lines is None else lines
     if order.get("status") == "open":
         s = settings if settings is not None else hosp.get_settings(db, org_id, order["property_id"])
+        apply_discount(lines, order)
         t = totals(lines, s.get("charge_lines") or [])
     else:                                                    # settled: the frozen figures, so the bill never changes
-        sub = totals(lines, [])["subtotal_kobo"]
-        t = {"subtotal_kobo": sub, "charges": order.get("charges") or [], "total_kobo": int(order.get("total_kobo") or 0)}
+        base = totals(lines, [])
+        t = {"subtotal_kobo": base["subtotal_kobo"], "discount_kobo": base["discount_kobo"],
+             "charges": order.get("charges") or [], "total_kobo": int(order.get("total_kobo") or 0)}
     live = [ln for ln in lines if ln.get("status") != "void"]
     where = made_at(db, org_id, order["property_id"], lines)
     return {"id": order["id"], "property_id": order["property_id"], "number": order["number"], "outlet": order["outlet"],
@@ -158,6 +195,8 @@ def _view(db, org_id: str, order: dict, lines: Optional[list] = None, settings: 
             "section_id": order.get("section_id"), "section_name": order.get("section_name"), "guest_name": order.get("guest_name"),
             "note": order.get("note"), "status": order["status"], "reservation_id": order.get("reservation_id"),
             "receipt_id": order.get("receipt_id"), "void_reason": order.get("void_reason"),
+            "discount_percent": float(order["discount_percent"]) if order.get("discount_percent") else None,
+            "discount_reason": order.get("discount_reason"),
             "room_number": order.get("room_number"), "delivered_at": order.get("delivered_at"),
             "opened_at": order.get("opened_at"), "settled_at": order.get("settled_at"),
             "lines": [_line_view(ln) | {"made_at": where[ln["id"]]} for ln in lines], "unsent": sum(1 for ln in live if ln["status"] == "new"),
@@ -306,6 +345,11 @@ def get_order(db, org_id: str, order_id: Any) -> dict:
     prop = hosp._property(db, org_id, order["property_id"])
     out["property_name"] = prop.get("name")
     out["taken_by"] = None
+    waiting = discounts().pending(db, org_id, order["id"]) if order.get("status") == "open" else []
+    out["discount_waiting_kobo"] = int(waiting[0]["amount_kobo"]) if waiting else None
+    s = hosp.get_settings(db, org_id, order["property_id"])
+    out["kitchen_screen"] = s.get("kitchen_screen") is not False
+    out["discount_limit_pct"] = float(s.get("staff_discount_limit_pct") or 0)
     if order.get("opened_by"):
         who = rs._rows(db.table("users").select("full_name, email").eq("org_id", org_id).eq("id", str(order["opened_by"])).limit(1).execute())
         if who:
@@ -442,8 +486,9 @@ def _send_new(db, org_id: str, user_id: Optional[str], order: dict) -> int:
     s = hosp.get_settings(db, org_id, order["property_id"])
     due = [ln for ln in new if _deduct_mode(s, ln["outlet"]) == "sent"]
     _take(db, org_id, user_id, order["property_id"], due, "other", f"Restaurant order #{order['number']}" + (f", {order['table_name']}" if order.get("table_name") else ""))
-    games = [ln for ln in new if ln.get("outlet") == "games"]         # GAMES-1: handed over at the counter, nothing to make or carry
-    ready, make = _split_by_prep(db, org_id, [ln for ln in new if ln.get("outlet") != "games"])
+    no_screen = s.get("kitchen_screen") is False                      # ORDER-DISC-1: nothing is sent to a screen here
+    games = [ln for ln in new if ln.get("outlet") == "games" or no_screen]   # GAMES-1: handed over at the counter, nothing to make or carry
+    ready, make = _split_by_prep(db, org_id, [ln for ln in new if ln not in games])
     now = _now()
     if games:
         _patch_lines(db, org_id, [ln["id"] for ln in games], {"status": "served", "sent_at": now, "ready_at": now, "served_at": now, "served_by": user_id, "needs_prep": False})
@@ -567,7 +612,15 @@ def settle(db, org_id: str, user_id: Optional[str], order_id: Any, body: dict) -
     if mode not in ("pay", "room"):
         raise _bad("Choose pay now or charge to a room.", "mode")
     s = hosp.get_settings(db, org_id, order["property_id"])
+    if discounts().pending(db, org_id, order["id"]):
+        raise _state("A discount on this order is waiting for a manager. Wait for the answer, or remove the request.")
+    apply_discount(lines, order)
     t = totals(lines, s.get("charge_lines") or [])
+    if order.get("discount_amount_kobo") or order.get("discount_percent"):
+        full = gross(lines)
+        if int(order.get("discount_amount_kobo") or 0) >= full > 0 or (
+                not order.get("discount_approved_by") and t["discount_kobo"] > bf.allowed_discount_kobo(full, bf.discount_limit_pct(db, org_id, order["property_id"]))):
+            raise _state("The order changed and the discount is now too big. Remove the discount and add it again.")
     if t["total_kobo"] <= 0:
         if all(ln.get("comp") for ln in lines if ln["status"] != "void"):       # REPORTS-4a: everything is complimentary
             return _close_free(db, org_id, user_id, order, s)
@@ -593,6 +646,9 @@ def settle(db, org_id: str, user_id: Optional[str], order_id: Any, body: dict) -
     _take(db, org_id, user_id, order["property_id"], due, "other", f"Restaurant order #{order['number']}" + (f", {order['table_name']}" if order.get("table_name") else ""))
     label = f"Restaurant order #{order['number']}" + (f", {order['table_name']}" if order.get("table_name") else "")
     patch = {"total_kobo": t["total_kobo"], "charges": t["charges"], "settled_by": user_id, "settled_at": _now()}
+    for ln in lines:                                                            # keep each line's share of the discount
+        if ln.get("discount_kobo"):
+            _patch_lines(db, org_id, [ln["id"]], {"discount_kobo": ln["discount_kobo"]})
     if mode == "pay":
         receipt = pay._insert_receipt(db, org_id, {
             "invoice_id": None, "lead_id": None, "customer_id": None, "customer_name": order.get("guest_name") or "Walk-in",
@@ -666,5 +722,8 @@ def void_order(db, org_id: str, user_id: Optional[str], order_id: Any, reason: A
     if sent:
         _waste(db, org_id, user_id, order, sent, why)
     db.table("pos_order_lines").delete().eq("org_id", org_id).eq("order_id", order["id"]).eq("status", "new").execute()
+    for q in discounts().pending(db, org_id, order["id"]):          # ORDER-DISC-1: nothing left to approve
+        db.table("discount_requests").update({"status": "declined", "decided_by": user_id, "decided_at": _now(),
+                                              "decision_note": "Order cancelled"}).eq("org_id", org_id).eq("id", q["id"]).execute()
     _patch_order(db, org_id, order["id"], {"status": "void", "void_reason": why, "settled_by": user_id, "settled_at": _now(), "total_kobo": 0, "charges": []})
     return get_order(db, org_id, order["id"])

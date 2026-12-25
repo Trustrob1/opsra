@@ -10,8 +10,10 @@ import { Search, Send, Banknote, X } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { inp, btnP, btnG, disabled, errBox, naira } from '../inventory/stockUi'
 import { QuietTabs, Segmented } from './toolbarUi'
+import DiscountBox from './DiscountBox'
+import { discountKobo } from './discountLogic'
 import { NOTE_CHIPS, hasChip, toggleChip, menuGroup, maxOf, cartTotal, nothingToMake } from './takeLogic'
-import { getMenu, getFloor, createOrder, addOrderLine, sendOrder, deleteOrder, hospError, toNaira } from '../../services/hospitality.service'
+import { getMenu, getFloor, createOrder, addOrderLine, sendOrder, deleteOrder, setOrderDiscount, settleOrder, hospError, toNaira } from '../../services/hospitality.service'
 
 const money = (kobo) => naira(toNaira(kobo))
 const centre = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, boxSizing: 'border-box' }
@@ -32,6 +34,8 @@ export default function NewSale({ property, info, point, points = [], onPoint, p
   const [review, setReview] = useState(false)             // phone: the order is shown over the menu
   const [busy, setBusy] = useState(false)
   const [fail, setFail] = useState('')
+  const [discount, setDiscount] = useState(null)          // { percent | amount_kobo, reason, ask }
+  const [discounting, setDiscounting] = useState(false)
   const pointId = String(point?.id || '')
 
   useEffect(() => {
@@ -58,7 +62,9 @@ export default function NewSale({ property, info, point, points = [], onPoint, p
   const existing = table?.order || guest?.order || null
   const missing = kind === 'table' && !table ? 'Choose the table' : kind === 'room' && !guest ? 'Choose the room' : ''
   const forWords = table ? table.name : guest ? `Room ${guest.room} · ${guest.guest_name}` : kind === 'walk' ? (name.trim() ? `Walk-in · ${name.trim()}` : 'Walk-in') : missing
-  const counter = !taker && nothingToMake(lines)          // toothbrush, game coins: take the money, nothing to send
+  const noScreen = info?.kitchen_screen === false        // ORDER-DISC-1: this branch has no kitchen screen
+  const counter = !taker && (noScreen || nothingToMake(lines))   // nothing to send: just take the money
+  const off$ = discount && !discount.ask ? discountKobo(discount, total) : 0
 
   const setQty = (id, qty) => setCart((c) => {
     if (qty <= 0) return c.filter((x) => x.id !== id)
@@ -87,8 +93,14 @@ export default function NewSale({ property, info, point, points = [], onPoint, p
         await addOrderLine(orderId, { menu_item_id: l.item.id, quantity: l.qty, ...(l.note.trim() ? { note: l.note.trim() } : {}) })
         added += 1
       }
-      if (then === 'send' || then === 'send-pay') await sendOrder(orderId)
-      onDone(orderId, { pay: then !== 'send' })
+      if (then === 'send' || then === 'send-pay' || then === 'later') await sendOrder(orderId)
+      let waiting = false
+      if (discount && then !== 'comp') {
+        const { ask: _ask, ...body } = discount
+        waiting = (await setOrderDiscount(orderId, body)).status === 'requested'
+      }
+      if (then === 'later' && guest && !waiting && !taker) await settleOrder(orderId, { mode: 'room' })
+      onDone(orderId, { pay: (then === 'pay' || then === 'send-pay') && !waiting, comp: then === 'comp' })
     } catch (e) {
       const why = hospError(e)
       if (added > 0) {                                     // part of it is saved: show the order, never add it twice
@@ -160,11 +172,30 @@ export default function NewSale({ property, info, point, points = [], onPoint, p
     </div>)
 
   const off = busy || lines.length === 0
+  const later = noScreen && !taker
   const primary = (
-    <button type="button" style={disabled({ ...btnP, ...centre, minHeight: 50, width: '100%', fontSize: 16 }, off)} disabled={off} onClick={() => commit(counter ? 'pay' : 'send')}>
-      {counter ? <Banknote size={17} aria-hidden="true" /> : <Send size={17} aria-hidden="true" />}{busy ? 'Saving…' : lines.length && missing ? missing : counter ? 'Take payment' : 'Send order'}</button>)
-  const second = !taker && !counter && (
-    <button type="button" style={disabled({ ...btnG, ...centre, minHeight: 46, width: '100%' }, off)} disabled={off} onClick={() => commit('send-pay')}><Banknote size={16} aria-hidden="true" />Send and take payment</button>)
+    <button type="button" style={disabled({ ...btnP, ...centre, minHeight: 50, width: '100%', fontSize: 16 }, off)} disabled={off} onClick={() => commit(counter ? 'pay' : noScreen ? 'later' : 'send')}>
+      {counter ? <Banknote size={17} aria-hidden="true" /> : <Send size={17} aria-hidden="true" />}{busy ? 'Saving…' : lines.length && missing ? missing : counter ? 'Take payment' : noScreen ? 'Save order' : 'Send order'}</button>)
+  const second = later ? (
+    <button type="button" style={disabled({ ...btnG, ...centre, minHeight: 46, width: '100%' }, off)} disabled={off} onClick={() => commit('later')}>{guest ? 'Put on room bill' : 'Pay later'}</button>)
+    : !taker && !counter && (
+      <button type="button" style={disabled({ ...btnG, ...centre, minHeight: 46, width: '100%' }, off)} disabled={off} onClick={() => commit('send-pay')}><Banknote size={16} aria-hidden="true" />Send and take payment</button>)
+  const small = { ...btnG, ...centre, minHeight: 42, borderStyle: 'dashed' }
+  const reductions = lines.length > 0 && (discounting
+    ? <DiscountBox subtotal={total} limitPct={info?.discount_limit_pct || 0} manager={!!info?.manager} busy={busy} onClose={() => setDiscounting(false)}
+        onApply={(body, state) => { setDiscount({ ...body, ask: state === 'ask' }); setDiscounting(false) }} />
+    : (
+      <>
+        {discount && (
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 14, color: discount.ask ? '#7A4E00' : '#1E6B3A' }}>
+            <span>{discount.percent ? `Discount ${discount.percent}%` : 'Discount'} · {discount.reason}{discount.ask ? ' (needs a manager)' : ''}</span>
+            <span>−{money(discountKobo(discount, total))}</span>
+          </div>)}
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          <button type="button" style={small} disabled={busy} onClick={() => (discount ? setDiscount(null) : setDiscounting(true))}>{discount ? 'Remove discount' : '+ Add discount'}</button>
+          <button type="button" style={small} disabled={off || total <= 0 || !!missing} onClick={() => commit('comp')}>Complimentary</button>
+        </div>
+      </>))
 
   const orderPanel = (
     <div style={{ background: '#fff', border: `1px solid ${ds.border}`, borderRadius: 14, padding: 14, display: 'flex', flexDirection: 'column', gap: 10, minHeight: 0 }}>
@@ -173,7 +204,8 @@ export default function NewSale({ property, info, point, points = [], onPoint, p
         {phone && <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => setReview(false)}>Back to menu</button>}
       </div>
       {cartList}
-      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 19, fontWeight: 800, color: ds.dark }}><span>Total</span><span>{money(total)}</span></div>
+      {reductions}
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 19, fontWeight: 800, color: ds.dark }}><span>Total</span><span>{money(total - off$)}</span></div>
       {whoBox}
       {primary}
       {second}

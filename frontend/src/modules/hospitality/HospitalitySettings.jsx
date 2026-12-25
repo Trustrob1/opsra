@@ -71,7 +71,7 @@ export default function HospitalitySettings({ property, canManage }) {
         deposit_required: f.deposit_required, deposit_type: f.deposit_type,
         deposit_value: f.deposit_type === 'fixed' ? toKobo(f.deposit_value) : Math.round(Number(f.deposit_value) || 0),
         cancel_cutoff_hours: Math.round(Number(f.cancel_cutoff_hours) || 0), refund_rule: f.refund_rule,
-        same_day_online: f.same_day_online, stock_deduct_on: f.stock_deduct_on,
+        same_day_online: f.same_day_online, stock_deduct_on: f.stock_deduct_on, kitchen_screen: f.kitchen_screen !== false,
         id_details_enabled: f.id_details_enabled, id_photo_enabled: f.id_details_enabled && f.id_photo_enabled,
         id_photo_retention_days: Math.round(Number(f.id_photo_retention_days) || 90),
         hk_requires_inspection: f.hk_requires_inspection !== false,
@@ -153,9 +153,18 @@ export default function HospitalitySettings({ property, canManage }) {
         </div>
       </section>
 
+      <section style={card} aria-label="Kitchen screen">
+        <h3 style={h}>Kitchen screen</h3>
+        <label style={{ display: 'flex', gap: 10, alignItems: 'center', minHeight: 44, fontWeight: 700, color: ds.dark }}>
+          <input type="checkbox" style={{ width: 22, height: 22, flex: 'none' }} disabled={off} checked={f.kitchen_screen !== false} onChange={(e) => set('kitchen_screen', e.target.checked)} />
+          Send orders to a kitchen screen
+        </label>
+        <p style={note}>Turn this off if nobody in the kitchen or bar watches a screen. The front desk then just takes payment, or chooses Pay later. Stock and reports work the same.</p>
+      </section>
+
       <section style={card} aria-label="Staff discounts">
         <h3 style={h}>Staff discounts</h3>
-        <p style={note}>The most front desk staff can take off a booking without asking, as a percentage of the room price. Anything bigger goes to a manager to approve. Managers are not limited. Set 0 so every discount needs approval.</p>
+        <p style={note}>The most front desk staff can take off a booking, or a food and drink order, without asking, as a percentage of the price. Anything bigger goes to a manager to approve. Managers are not limited. Set 0 so every discount needs approval.</p>
         <div style={{ maxWidth: 220 }}><label style={lab} htmlFor="hs-sd">Staff discount limit (%)</label>
           <input id="hs-sd" style={inp} type="number" min="0" max="100" step="0.5" disabled={off} value={f.staff_discount_limit_pct} onChange={(e) => set('staff_discount_limit_pct', e.target.value)} /></div>
       </section>

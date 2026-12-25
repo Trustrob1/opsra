@@ -29,6 +29,7 @@ from app.routers.hospitality_orders import _guard, can_money, can_order
 from app.routers.hospitality_reservations import _org_id, _user_id, can_front_desk
 from app.services import comp_service as comp
 from app.services import hospitality_service as hosp
+from app.services import order_discount_service as od
 from app.services import plan_gate_service as plan_gate
 
 router = APIRouter(dependencies=[Depends(plan_gate.require("hospitality"))])
@@ -43,6 +44,12 @@ class OrderCompIn(_Strict):
     line_ids: List[UUID] = Field(..., min_length=1, max_length=60)
     reason_type: Reason
     note: Optional[str] = Field(None, max_length=200)
+
+
+class OrderDiscountIn(_Strict):
+    percent: Optional[float] = Field(None, gt=0, lt=100)
+    amount_kobo: Optional[int] = Field(None, gt=0, le=100_000_000_000)
+    reason: str = Field(..., min_length=3, max_length=200)
 
 
 class RoomCompIn(_Strict):
@@ -83,6 +90,28 @@ def get_order_comp(order_id: UUID, db=Depends(get_supabase), org=Depends(get_cur
     def go():
         _guard(db, org, order_id)
         return {"waiting": comp.waiting_for_order(db, _org_id(org), order_id), "manager": hosp.can_manage(org)}
+    return _run(go)
+
+
+@router.post("/hospitality/orders/{order_id}/discount")
+def post_order_discount(order_id: UUID, body: OrderDiscountIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not (can_order(org) or can_money(org)):
+        return _deny()
+
+    def go():
+        _guard(db, org, order_id)
+        return od.set_discount(db, _org_id(org), _user_id(org), order_id, body.model_dump(), hosp.can_manage(org))
+    return _run(go)
+
+
+@router.delete("/hospitality/orders/{order_id}/discount")
+def delete_order_discount(order_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not (can_order(org) or can_money(org)):
+        return _deny()
+
+    def go():
+        _guard(db, org, order_id)
+        return od.remove_discount(db, _org_id(org), _user_id(org), order_id)
     return _run(go)
 
 
