@@ -6,6 +6,7 @@
  * shows when you point at the row, or on every row after Select) and released together; a guest's bank transfer is confirmed or
  * rejected on its row; a group header keeps the group's own actions (release unpaid rooms, remind guests, take payment, manage).
  */
+import { isOverdue, statusText, OVERDUE_LOOK } from './overdue'   // OVERDUE-1
 import { useEffect, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight } from 'lucide-react'
 import Loading from '../../components/Loading'
@@ -49,8 +50,8 @@ function statusOf(r, ended) {
 }
 function Pill({ r, st }) {
   if (st.chip) return <Chip tone={st.chip[0]}>{st.chip[1]}</Chip>
-  const [fg, bg] = LOOK[r.status] || LOOK.confirmed
-  return <span style={{ display: 'inline-block', fontSize: 12, fontWeight: 700, padding: '3px 10px', borderRadius: 999, background: bg, color: fg, whiteSpace: 'nowrap' }}>{STATUS[r.status] || r.status}</span>
+  const [fg, bg] = isOverdue(r) ? [OVERDUE_LOOK[1], OVERDUE_LOOK[0]] : LOOK[r.status] || LOOK.confirmed
+  return <span style={{ display: 'inline-block', fontSize: 12, fontWeight: 700, padding: '3px 10px', borderRadius: 999, background: bg, color: fg, whiteSpace: 'nowrap' }}>{statusText(r, STATUS[r.status] || r.status)}</span>
 }
 function Money({ r, bare }) {
   const b = balanceOf(r)

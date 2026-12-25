@@ -3,6 +3,7 @@
  * HOSP-2a / DASH-2 — Reservations has three tabs: Today (the desk's work), Rooms (now or calendar, with room blocks) and
  * Bookings (every list of bookings). New booking is the button at the top.
  */
+import { statusText } from './overdue'   // OVERDUE-1
 import { useBranch, useBranchStore } from './branchStore'
 import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
@@ -50,7 +51,7 @@ function Row({ r, onOpen, onOpenGroup }) {
   return (
     <button type="button" onClick={() => onOpen(r.id)} style={{ display: 'flex', width: '100%', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', textAlign: 'left', background: '#fff', border: `1px solid ${ds.border}`, borderRadius: 10, padding: '10px 14px', minHeight: 48, cursor: 'pointer', marginBottom: 8, fontFamily: ds.fontDm }}>
       <span style={{ color: ds.dark, fontWeight: 600 }}>{r.guest_name} <span style={{ color: ds.gray, fontWeight: 400 }}>· Room {r.unit_number} ({r.type_name})</span>{r.group_id && onOpenGroup && <GroupChip id={r.group_id} onOpenGroup={onOpenGroup} />}</span>
-      <span style={{ color: ds.gray, fontSize: 14 }}>{isHours(r) ? stayRange(r) : `${niceDay(r.check_in)} to ${niceDay(r.check_out)}`} · {STATUS[r.status] || r.status}</span>
+      <span style={{ color: ds.gray, fontSize: 14 }}>{isHours(r) ? stayRange(r) : `${niceDay(r.check_in)} to ${niceDay(r.check_out)}`} · {statusText(r, STATUS[r.status] || r.status)}</span>
     </button>
   )
 }

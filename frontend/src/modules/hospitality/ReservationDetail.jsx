@@ -6,6 +6,7 @@
  * ACTIONS-A: on wide screens every main action is a button in a bar under the money (More holds only cancel and no-show).
  * Phones: the main buttons sit at the bottom. Forms open in a box on top.
  */
+import { isOverdue, statusText, OVERDUE_LOOK } from './overdue'   // OVERDUE-1
 import IdTypeSelect from './IdTypeSelect'
 import Loading from '../../components/Loading'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -247,7 +248,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
   ] : []
 
   const sub = r && (isHours(r) ? `Room ${r.unit_number}${phone ? '' : ` · ${r.type_name}`} · ${stayRange(r)}${phone ? '' : ` · ${hoursText(r)}`}` : phone ? `Room ${r.unit_number} · ${niceDay(r.check_in)} to ${niceDay(r.check_out)}` : `Room ${r.unit_number} · ${r.type_name} · ${niceDay(r.check_in)} to ${niceDay(r.check_out)} · ${r.nights} night${r.nights === 1 ? '' : 's'}`)
-  const badge = r && ({ checked_in: ['#DDF3E6', '#136B3A'], cancelled: ['#FCEEEC', '#9B1C1C'], no_show: ['#FCEEEC', '#9B1C1C'], checked_out: ['#EEF0F4', '#5B6270'] }[r.status] || ['#E7EEFD', '#1F4FB0'])
+  const badge = r && (isOverdue(r) ? OVERDUE_LOOK : { checked_in: ['#DDF3E6', '#136B3A'], cancelled: ['#FCEEEC', '#9B1C1C'], no_show: ['#FCEEEC', '#9B1C1C'], checked_out: ['#EEF0F4', '#5B6270'] }[r.status] || ['#E7EEFD', '#1F4FB0'])
   const pill = (key, label) => <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
     style={{ flex: 1, minHeight: 44, background: 'none', border: 0, borderBottom: `3px solid ${tab === key ? ds.teal : 'transparent'}`, color: tab === key ? ds.dark : ds.gray, fontWeight: 700, fontSize: 14, fontFamily: 'inherit', cursor: 'pointer' }}>{label}</button>
 
@@ -280,7 +281,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
           <div style={{ flex: '1 1 200px', minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
               <h1 style={{ margin: 0, fontSize: phone ? 19 : 23, color: ds.dark }}>{r ? r.guest_name : 'Booking'}</h1>
-              {r && <span style={{ background: badge[0], color: badge[1], borderRadius: 999, padding: '3px 10px', fontSize: 12.5, fontWeight: 700 }}>{STATUS[r.status] || r.status}</span>}
+              {r && <span style={{ background: badge[0], color: badge[1], borderRadius: 999, padding: '3px 10px', fontSize: 12.5, fontWeight: 700 }}>{statusText(r, STATUS[r.status] || r.status)}</span>}
             </div>
             {sub && <div style={{ color: ds.gray, fontSize: phone ? 13 : 14, marginTop: 2 }}>{sub}</div>}
           </div>

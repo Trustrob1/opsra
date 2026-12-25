@@ -4,6 +4,7 @@
  * room number or the booking reference an online guest was sent (first 8 characters of the booking id), and puts the next action
  * (Check in or Open) beside each match. Enter opens the first match. The bookings are read once (90 days back, 9 months ahead) and filtered here.
  */
+import { isOverdue, statusText } from './overdue'   // OVERDUE-1
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Search } from 'lucide-react'
 import { ds } from '../../utils/ds'
@@ -77,7 +78,7 @@ export default function ReservationSearch({ property, canAct, refreshKey, onOpen
                     {found.length} BOOKING{found.length === 1 ? '' : 'S'} FOUND{found.length > MAX ? ` · SHOWING ${MAX}` : ''}
                   </div>
                   {shown.map((r, i) => {
-                    const [tone, label] = STATUS[r.status] || STATUS.confirmed
+                    const [tone, label] = isOverdue(r) ? ['bad', statusText(r)] : STATUS[r.status] || STATUS.confirmed
                     const act = action(r)
                     return (
                       <div key={r.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: 8, borderRadius: 10, background: i === 0 ? '#F2F5FD' : 'transparent' }}>

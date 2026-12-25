@@ -5,6 +5,7 @@
  * BOOKING-FLOW-2: when each guest pays their own room it also shows who has paid, the hold deadline, sends each guest their
  * payment details (WhatsApp, SMS or email opens with the message typed), extends the hold, and releases the rooms nobody paid for.
  */
+import { isOverdue, statusText, OVERDUE_LOOK } from './overdue'   // OVERDUE-1
 import Loading from '../../components/Loading'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { autoPrint } from '../invoices/printSlip'   // PRINT-AUTO-1
@@ -215,7 +216,7 @@ export default function BookingGroupPanel({ groupId, propertyId, canAct, onClose
                 <button key={r.id} type="button" onClick={() => onOpenBooking(r.id)} aria-label={`Open room ${r.unit_number}, ${r.guest_name}`}
                   style={{ ...card, textAlign: 'left', cursor: 'pointer', font: 'inherit', display: 'grid', gap: 4 }}>
                   <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8, color: ds.dark }}>
-                    <strong>Room {r.unit_number} · {r.guest_name}</strong><span style={{ color: ds.gray, fontSize: 13.5 }}>{STATUS[r.status] || r.status}</span></span>
+                    <strong>Room {r.unit_number} · {r.guest_name}</strong><span style={{ color: isOverdue(r) ? OVERDUE_LOOK[1] : ds.gray, fontSize: 13.5 }}>{statusText(r, STATUS[r.status] || r.status)}</span></span>
                   <span style={{ color: ds.gray, fontSize: 14 }}>{r.type_name} · {niceDay(r.check_in)} to {niceDay(r.check_out)} · {r.adults} adult{r.adults === 1 ? '' : 's'}{r.children ? `, ${r.children} child${r.children === 1 ? '' : 'ren'}` : ''}</span>
                   {r.folio && <span style={{ color: ds.dark, fontSize: 14 }}>Bill {money(r.folio.charges_kobo)}{r.folio.discounts_kobo > 0 ? ` (after ${money(r.folio.discounts_kobo)} discount)` : ''} · {r.folio.balance_kobo > 0 ? <b style={{ color: '#9B1C1C' }}>{money(r.folio.balance_kobo)} due</b> : 'paid'}</span>}
                 </button>))}
