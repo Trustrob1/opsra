@@ -376,13 +376,13 @@ def render_receipt(db, org_id: str, r: dict) -> tuple[bytes, str]:
     return data, name
 
 
-def render_slip(db, org_id: str, r: dict, copy: bool = False) -> str:
+def render_slip(db, org_id: str, r: dict, copy: bool = False, paper: int = 80) -> str:
     """RECEIPT-1: the 80 mm till slip as HTML for the browser's print dialog (same receipt, narrower layout)."""
     from app.services import invoice_pdf_service as pdf
     d = receipt_doc(db, org_id, r)
     settings = inv.get_settings(db, org_id) if not d.get("issuer") else {}
     d, settings = _with_branch(db, org_id, d, settings)
-    return pdf.build_slip_html(d, settings, copy)
+    return pdf.build_slip_html(d, settings, copy, paper)
 
 
 # ───────────────────────────── Paystack ─────────────────────────────

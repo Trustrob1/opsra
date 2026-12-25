@@ -555,7 +555,7 @@ def _rows_out(db, org_id: str, rows: list) -> list:
     for r in rows:
         pay = pays.get(r.get("pay_reference"))
         label, tone = _pay_label(r, pay)
-        out.append({"id": r["id"], "kind": r["kind"], "type": "housekeeping" if r["kind"] == "housekeeping" else kinds.get(str(r.get("service_id")), "other"),
+        out.append({"id": r["id"], "property_id": r.get("property_id"), "kind": r["kind"], "type": "housekeeping" if r["kind"] == "housekeeping" else kinds.get(str(r.get("service_id")), "other"),
                     "title": r["title"], "room": r.get("room_number"), "guest_name": r.get("guest_name"), "lines": r.get("lines") or [], "option": r.get("option"),
                     "plate": r.get("plate"), "pickup": PICKUPS.get(r.get("pickup") or ""), "note": r.get("note"), "total_kobo": int(r.get("total_kobo") or 0), "status": r["status"],
                     "on_request": bool(r["kind"] == "service" and int(r.get("total_kobo") or 0) == 0 and r.get("pay_to") != "provider"),
@@ -596,7 +596,8 @@ def decline(db, org_id: str, user_id: Optional[str], rid: Any, reason: Any = Non
     return {"declined": True, "kept_as_spending_kobo": pay["amount_kobo"] if pay and pay["state"] == "paid" else 0}   # money paid online stays on the guest's stay as spending money
 
 
-def finish(db, org_id: str, user_id: Optional[str], rid: Any, amount_kobo: Any = None, pay_method: Any = None, received_kobo: Any = None) -> dict:
+def finish(db, org_id: str, user_id: Optional[str], rid: Any, amount_kobo: Any = None, pay_method: Any = None, received_kobo: Any = None,
+           payment_account_id: Any = None) -> dict:
     """Done. The price goes on the guest's bill as a charge. Whatever the guest paid up front online counts against it; the rest is taken the way the
     desk says (room bill, cash, transfer or POS) and shows on the statement as a payment, so the guest owes nothing more for it. A service paid straight
     to an outside provider is only closed: the hotel records no money."""
@@ -620,6 +621,9 @@ def finish(db, org_id: str, user_id: Optional[str], rid: Any, amount_kobo: Any =
     got = 0
     if left > 0 and how != "room_bill":
         got = left if received_kobo in (None, "") else hosp._int(received_kobo, "received", 0, left)
+    if got > 0:                       # PAY-DONE-1: the terminal or account is checked before anything is saved
+        stay = rs._reservation(db, org_id, r["reservation_id"])
+        folio._pick_account(db, org_id, stay["property_id"], how, payment_account_id)
     entry = None
     if r["kind"] == "service" and amt > 0:                       # refused if the guest has left: nothing is marked done
         made = folio.add_entry(db, org_id, user_id, r["reservation_id"], "extra", f"{r['title']} (room {r.get('room_number')})", amt)
@@ -628,7 +632,8 @@ def finish(db, org_id: str, user_id: Optional[str], rid: Any, amount_kobo: Any =
     if got > 0:
         try:
             paid = folio.record_payment(db, org_id, user_id, r["reservation_id"], got, {"cash": "cash", "pos": "pos", "bank_transfer": "bank_transfer"}[how],
-                                 note=f"{PAY_WORDS[how].capitalize()} received: {r['title']} (room {r.get('room_number')})", advance=True)
+                                 note=f"{PAY_WORDS[how].capitalize()} received: {r['title']} (room {r.get('room_number')})", advance=True,
+                                        payment_account_id=payment_account_id)
         except Exception:
             problem = True
             logger.error("guest request: payment could not be recorded req=%s", r["id"], exc_info=True)

@@ -93,6 +93,7 @@ import MyWork from './modules/hr/MyWork'   // HR-2
 import { getHrMe } from './services/hr.service'   // HR-2
 import { setHotelPlan, useHotelPlan, planOpens } from './utils/hotelPlan'   // PLAN-HOTEL-1
 import LockedFeature from './modules/billing/LockedFeature'   // PLAN-HOTEL-1
+import PrintingSettings from './modules/invoices/PrintingSettings'     // PRINT-SET-1
 import { getWebchatSettings } from './services/webchat.service'          // WEBCHAT-RESULTS-1: is the chat switched on (the Web chat menu item)
 import BillingModule from './modules/billing/BillingModule'             // ACCOUNT-PLANS AP-3
 import BillingBanner from './modules/billing/BillingBanner'             // ACCOUNT-PLANS AP-3
@@ -1047,6 +1048,8 @@ function AppShell() {
   }
 
   const [loggingOut, setLoggingOut] = useState(false)
+  const [nameMenu, setNameMenu] = useState(false)       // PRINT-SET-1: the menu under the user's name
+  const [printingOpen, setPrintingOpen] = useState(false)
   const [isOOO, setIsOOO] = useState(user?.is_out_of_office ?? false)
   const [oooLoading, setOooLoading] = useState(false)
 
@@ -1200,14 +1203,25 @@ function AppShell() {
           {/* Desktop: user + availability toggle + sign out */}
           {!isMobile && (
             <>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+              <div style={{ position: 'relative' }}>
+              <button type="button" onClick={() => setNameMenu((v) => !v)} aria-haspopup="menu" aria-expanded={nameMenu} style={{ display: 'flex', alignItems: 'center', gap: 9, border: 0, background: 'none', padding: 0, cursor: 'pointer', fontFamily: ds.fontDm }}>
                 <div style={{ position: 'relative' }}>
                   <div style={{ width: 34, height: 34, borderRadius: '50%', background: isOOO ? '#6B7280' : ds.teal, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 14, fontWeight: 700, color: 'white' }}>
                     {userInitial}
                   </div>
                   <div style={{ position: 'absolute', bottom: 0, right: 0, width: 10, height: 10, borderRadius: '50%', background: isOOO ? '#F59E0B' : ds.green, border: '2px solid white' }} />
                 </div>
-                <span style={{ fontSize: 14, color: NAV_INK, fontWeight: 500 }}>{userName}</span>
+                <span style={{ fontSize: 14, color: NAV_INK, fontWeight: 500 }}>{userName} ▾</span>
+              </button>
+              {nameMenu && (
+                <>
+                  <div onClick={() => setNameMenu(false)} style={{ position: 'fixed', inset: 0, zIndex: 1 }} />
+                  <div role="menu" style={{ position: 'absolute', right: 0, top: 'calc(100% + 10px)', zIndex: 2, width: 230, background: 'white', border: `1px solid ${ds.border}`, borderRadius: 12, boxShadow: '0 12px 32px rgba(27,31,40,.14)', padding: 6 }}>
+                    <div style={{ padding: '8px 10px', borderBottom: `1px solid ${ds.border}`, marginBottom: 4, fontSize: 14, fontWeight: 700, color: ds.dark }}>{userName}
+                      {user?.roles?.name && <div style={{ fontSize: 12, fontWeight: 400, color: ds.gray }}>{user.roles.name}</div>}</div>
+                    <button type="button" role="menuitem" onClick={() => { setNameMenu(false); setPrintingOpen(true) }} style={{ display: 'flex', width: '100%', alignItems: 'center', gap: 10, minHeight: 40, padding: '0 10px', border: 0, borderRadius: 8, background: ds.mint, color: ds.tealDark, fontSize: 14, fontWeight: 700, fontFamily: ds.fontDm, cursor: 'pointer' }}>Printing</button>
+                  </div>
+                </>)}
               </div>
               <button
                 onClick={handleAvailabilityToggle}
@@ -1286,6 +1300,7 @@ function AppShell() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: 4, fontSize: 13, color: isOOO ? '#B45309' : '#176A3C', marginTop: 2 }}><Circle size={8} fill="currentColor" strokeWidth={0} />{isOOO ? 'Out of office' : 'Available'}</div>
                   </div>
                 </div>
+                <button type="button" onClick={() => { setMoreOpen(false); setPrintingOpen(true) }} style={{ width: '100%', minHeight: 46, marginTop: 12, border: `1px solid ${ds.border}`, borderRadius: 999, background: 'white', color: NAV_INK, fontFamily: ds.fontDm, fontSize: 14.5, fontWeight: 600, cursor: 'pointer' }}>Printing</button>
                 <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
                   <button type="button" onClick={handleAvailabilityToggle} disabled={oooLoading}
                     style={{ flex: 1, minHeight: 46, border: `1px solid ${isOOO ? '#F59E0B' : ds.border}`, borderRadius: 999, background: 'white', color: isOOO ? '#B45309' : NAV_INK, fontFamily: ds.fontDm, fontSize: 14.5, fontWeight: 600, cursor: 'pointer' }}>
@@ -1454,6 +1469,7 @@ function AppShell() {
 
       {/* Opsra AI (M01-10b, OPSRA-AI-1) */}
       {/* OPSRA-AI-1: opens from the Opsra AI button in the top bar, on every screen (and from a conversation's header). */}
+      {printingOpen && <PrintingSettings mobile={isMobile} onClose={() => setPrintingOpen(false)} />}
       {!isNoCrm && !hotelStaff && <AriaPanel open={ariaOpen} onClose={closeAria} hotel={isHospitality && _userTemplate !== 'affiliate_partner'} briefing={ariaBriefing} onBadgeClear={() => { setAriaBadge(false); setAriaBriefing(null) }} />}
 
       {/* Onboarding Checklist (ORG-ONBOARDING-B) */}

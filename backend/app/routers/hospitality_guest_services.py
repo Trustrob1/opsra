@@ -106,6 +106,7 @@ class DoneIn(_Strict):
     amount_kobo: Optional[int] = Field(None, ge=0, le=100_000_000)
     pay_method: Optional[Literal["room_bill", "cash", "bank_transfer", "pos"]] = None
     received_kobo: Optional[int] = Field(None, ge=0, le=100_000_000)
+    payment_account_id: Optional[UUID] = None
 
 
 def _body(m: BaseModel, patch: bool = False) -> dict:
@@ -217,7 +218,8 @@ def request_decline(request_id: UUID, body: DeclineIn, db=Depends(get_supabase),
 
 @router.post("/hospitality/guest-requests/{request_id}/done")
 def request_done(request_id: UUID, body: DoneIn, db=Depends(get_supabase), org=Depends(get_current_org)):
-    return _act(org, db, request_id, lambda: gs.finish(db, _org_id(org), _user_id(org), request_id, body.amount_kobo, body.pay_method, body.received_kobo))
+    return _act(org, db, request_id, lambda: gs.finish(db, _org_id(org), _user_id(org), request_id, body.amount_kobo, body.pay_method, body.received_kobo,
+                                             str(body.payment_account_id) if body.payment_account_id else None))
 
 
 @router.get("/hospitality/properties/{property_id}/guest-requests/log")

@@ -249,7 +249,7 @@ table.totals tr.grand th, table.totals tr.grand td {{ font-weight: bold; font-si
 </body></html>"""
 
 
-def build_slip_html(doc: dict, settings: dict, copy: bool = False) -> str:
+def build_slip_html(doc: dict, settings: dict, copy: bool = False, paper: int = 80) -> str:
     """RECEIPT-1: the receipt on 80 mm till paper. Printed from the browser (no PDF), every value escaped."""
     iss = _issuer(doc, settings)
     cur = doc.get("currency") or "NGN"
@@ -285,17 +285,18 @@ def build_slip_html(doc: dict, settings: dict, copy: bool = False) -> str:
     if doc.get("invoice_balance") is not None:
         tot += f'<div class="row"><span>Balance due</span><span>{money(doc.get("invoice_balance"), cur)}</span></div>'
     goods = f'<div class="sep"></div><div><b>Goods</b><br>{_br(doc.get("goods_note"))}</div>' if doc.get("goods_note") else ""
+    w, pad, size, big, grand = (58, "3mm 2mm 8mm", 11, 13, 12) if paper == 58 else (80, "4mm 4mm 8mm", 12, 15, 14)   # PRINT-SET-1
     mark = "VOID" if voided else ("COPY" if copy else "")
     mark_html = f'<div class="c big">*** {mark} ***</div>' if mark else ""
     return f"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>Receipt {_e(doc.get("number"))}</title><style>
-@page {{ size: 80mm auto; margin: 0; }}
+@page {{ size: {w}mm auto; margin: 0; }}
 * {{ box-sizing: border-box; }}
-body {{ margin: 0; width: 80mm; padding: 4mm 4mm 8mm; font-family: Arial, 'DejaVu Sans', sans-serif; font-size: 12px; color: #000; }}
-.c {{ text-align: center; }} .big {{ font-size: 15px; font-weight: bold; }}
+body {{ margin: 0; width: {w}mm; padding: {pad}; font-family: Arial, 'DejaVu Sans', sans-serif; font-size: {size}px; color: #000; overflow-wrap: anywhere; }}
+.c {{ text-align: center; }} .big {{ font-size: {big}px; font-weight: bold; }}
 .row {{ display: flex; justify-content: space-between; gap: 8px; }}
 .row span:last-child, .row b {{ text-align: right; }}
 .sep {{ border-top: 1px dashed #000; margin: 6px 0; }}
-.it {{ margin: 3px 0; }} .grand {{ font-weight: bold; font-size: 14px; margin-top: 3px; }}
+.it {{ margin: 3px 0; }} .grand {{ font-weight: bold; font-size: {grand}px; margin-top: 3px; }}
 </style></head><body>{''.join(head)}{mark_html}<div class="sep"></div>{meta_html}<div class="sep"></div>{items}<div class="sep"></div>{tot}{goods}
 <div class="sep"></div><div class="c">Thank you for your purchase.</div></body></html>"""
 

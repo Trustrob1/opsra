@@ -979,13 +979,13 @@ async def receipt_pdf(receipt_id: UUID, org: dict = Depends(get_current_org), db
 
 
 @router.get("/receipts/{receipt_id}/slip", dependencies=_OWN_RECEIPT)
-async def receipt_slip(receipt_id: UUID, copy: bool = Query(False), org: dict = Depends(get_current_org),
+async def receipt_slip(receipt_id: UUID, copy: bool = Query(False), paper: int = Query(80, ge=58, le=80), org: dict = Depends(get_current_org),
                        db=Depends(get_supabase)):
-    """RECEIPT-1: the 80 mm till slip (HTML) for the browser to print."""
+    """RECEIPT-1: the till slip (HTML, 80 mm or 58 mm) for the browser to print."""
     from app.services import invoice_payment_service as pay
     org_id = org["org_id"]
     try:
-        return ok({"html": pay.render_slip(db, org_id, pay.get_receipt(db, org_id, str(receipt_id)), copy)})
+        return ok({"html": pay.render_slip(db, org_id, pay.get_receipt(db, org_id, str(receipt_id)), copy, paper)})
     except inv.InvoiceError as e:
         return _fail(e)
 
