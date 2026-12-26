@@ -13,7 +13,7 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import { btnP, btnG, nairaShort } from '../inventory/stockUi'
 import { roomLinkNote, roomPinNote } from './bookingsLogic'
 import PinRequests from './PinRequests'
-import { checkInGuest, checkOutGuest, hospError, niceDay, toNaira } from '../../services/hospitality.service'
+import { checkInGuest, checkOutGuest, errorCode, hospError, niceDay, toNaira } from '../../services/hospitality.service'
 import { MinibarAsk } from './MinibarCheck'
 import { useHotelHas } from '../../utils/hotelPlan'   // PLAN-HOTEL-1
 import StatementSend from './StatementSend'
@@ -245,7 +245,10 @@ export default function TodayBoard({ board: b, propertyId, canAct, canManage, la
 
   const checkOut = async (r) => {
     setBusyId(r.id); setErrors((e) => ({ ...e, [r.id]: '' }))
-    try { await checkOutGuest(r.id); setOpenKey(''); onChanged() } catch (e) { setErrors((x) => ({ ...x, [r.id]: hospError(e) })) } finally { setBusyId('') }
+    try { await checkOutGuest(r.id); setOpenKey(''); onChanged() } catch (e) {
+      if (errorCode(e) === 'MONEY_HELD') onOpen(r.id, 'holding')       // REFUND-1: the hotel holds money, so take the refund details
+      else setErrors((x) => ({ ...x, [r.id]: hospError(e) }))
+    } finally { setBusyId('') }
   }
   const checkInGroup = async () => {
     setWorking(true); setNote(null)

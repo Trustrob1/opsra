@@ -37,7 +37,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
   const [err, setErr] = useState('')
   const [field, setField] = useState('')
   const [busy, setBusy] = useState(false)
-  const [mode, setModeRaw] = useState(['pay', 'charge', 'move'].includes(initialMode) ? '' : initialMode)  // '' | checkin | checkout | holding | dates | move | cancel | noshow (TODAY-DESK-1: the Today list can open it in checkin)
+  const [mode, setModeRaw] = useState(['pay', 'charge', 'move', 'checkout'].includes(initialMode) ? '' : initialMode)  // '' | checkin | checkout | holding | dates | move | cancel | noshow (TODAY-DESK-1: the Today list can open it in checkin)
   const [request, setRequest] = useState(null)      // asks the money part to open or close a form
   const [tab, setTab] = useState('bill')            // phones
   const [more, setMore] = useState(false)
