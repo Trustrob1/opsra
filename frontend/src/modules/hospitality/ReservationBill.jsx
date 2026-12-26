@@ -36,6 +36,7 @@ const hintStyle = { gridColumn: '1 / -1', margin: 0, fontSize: 13.5, color: ds.g
 
 const AHEAD = ['confirmed', 'held', 'checked_in']
 const small = { ...btnG, minHeight: 28, padding: '0 8px', fontSize: 12 }
+const PAID_TINT = ['#EAF7EF', '#136B3A']
 const boxLink = (color) => ({ border: 0, background: 'none', padding: '4px 0', color, font: 'inherit', fontWeight: 800, textDecoration: 'underline', cursor: 'pointer' })
 const OWES = '#9B1C1C'          // money owed is always red
 const TONE = { held: ['#FFF7E0', '#7A5300'], owing: ['#FBE4E4', '#9B1C1C'], left: ['#fff', ds.dark], paid: ['#DDF3E6', '#136B3A'] }
@@ -72,18 +73,22 @@ function MoneyStrip({ f, status, phone, stay, dep }) {
   if (h.tone === 'paid' && wallet) note = 'All settled'
   if (h.tone === 'left') note = f.set_aside_kobo > 0 ? `${money(Math.max(0, f.free_kobo))} free to spend · ${money(f.set_aside_kobo)} for nights to come` : 'Guest’s money left over'
   const deposit = f.deposit_due_kobo > 0 && !f.deposit_paid ? `Deposit still due: ${money(f.deposit_outstanding_kobo)}` : ''
-  const fig = (label, value, extra) => (
-    <div style={{ flex: 1, minWidth: 0, padding: phone ? '10px 14px' : '16px 20px' }}>
-      <div style={{ fontSize: 13, color: ds.gray, fontWeight: 600 }}>{label}</div>
-      <div style={{ fontSize: phone ? 18 : 28, fontWeight: 800, color: ds.dark }}>{value}</div>
-      {extra && <div style={{ fontSize: 12.5, color: ds.gray }}>{extra}</div>}
-    </div>)
+  // the Bill is the one box with no colour; Paid is soft green
+  const fig = (label, value, extra, tint) => {
+    const [back, ink] = tint || [undefined, undefined]
+    return (
+      <div style={{ flex: 1, minWidth: 0, padding: phone ? '10px 14px' : '16px 20px', background: back }}>
+        <div style={{ fontSize: 13, color: ink || ds.gray, fontWeight: tint ? 700 : 600 }}>{label}</div>
+        <div style={{ fontSize: phone ? 18 : 28, fontWeight: 800, color: ink || ds.dark }}>{value}</div>
+        {extra && <div style={{ fontSize: 12.5, color: ink || ds.gray }}>{extra}</div>}
+      </div>)
+  }
   return (
     <div style={{ ...(phone ? { ...card, padding: 0 } : { borderRadius: `${ds.radius.xl}px ${ds.radius.xl}px 0 0` }), overflow: 'hidden', display: 'flex', flexDirection: phone ? 'column' : 'row' }} aria-label="Money">
       <div style={{ display: 'flex', flex: 2, order: phone ? 2 : 0 }}>
         {fig(ended ? 'Bought' : 'Bill', money(ended ? f.used_kobo : f.charges_kobo))}
         <div style={{ width: 1, background: ds.border }} />
-        {fig('Paid', money(f.paid_kobo), f.refunded_kobo > 0 ? `Returned ${money(f.refunded_kobo)}` : '')}
+        {fig('Paid', money(f.paid_kobo), f.refunded_kobo > 0 ? `Returned ${money(f.refunded_kobo)}` : '', PAID_TINT)}
       </div>
       <div style={{ flex: 1.3, background: bg, padding: phone ? '12px 14px' : '16px 20px' }}>
         <div style={{ fontSize: 13, color: fg, fontWeight: 700 }}>{wallet ? 'Wallet' : h.label}</div>
