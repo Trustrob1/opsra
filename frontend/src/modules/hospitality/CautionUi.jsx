@@ -11,7 +11,7 @@ import {
 } from '../../services/hospitality.service'
 import { paperWidth, printSlipHtml } from '../invoices/printSlip'
 import { RefundForm, choice } from './RefundParts'
-import { EMPTY_WAY, split, wayBody, wayIssue } from './cautionLogic'
+import { EMPTY_WAY, depositBox, split, wayBody, wayIssue } from './cautionLogic'
 import { money } from './refundMoney'
 
 const note = { margin: 0, color: ds.gray, fontSize: 13.5 }
@@ -114,7 +114,7 @@ export function DepositPanel({ dep, propertyId, canAct, canManage, inHouse, onCh
   }
   const why = wayIssue(way, accts)
   return (
-    <section style={{ ...card, display: 'grid', gap: 10 }} aria-label="Caution deposit">
+    <section id="caution-panel" style={{ ...card, display: 'grid', gap: 10 }} aria-label="Caution deposit">
       <h3 style={{ margin: 0, fontSize: 16, color: ds.dark }}>Caution deposit</h3>
       {err && <div style={errBox} role="alert">{err}</div>}
       {!d ? (<>
@@ -163,5 +163,22 @@ export function CautionSettle({ dep, balanceKobo, value, onChange }) {
         </div>}
         {back > 0 && value.return_method === 'refund' && <RefundForm value={value.refund} onChange={(refund) => onChange({ ...value, refund })} />}
       </>}
+    </div>)
+}
+
+/** CAUTION-2: under the statement, apart from the balance. */
+export function CautionNote({ dep }) {
+  const d = dep?.deposit
+  const box = depositBox(dep, money)
+  if (!box) return null
+  const lines = !d ? ['Not part of the balance above.']
+    : d.status === 'held' ? ['Refundable. Not part of the balance above, and cannot be spent on food or drinks.']
+      : [`Paid ${money(d.received_kobo)}.`, d.status === 'to_return' ? `${money(d.left_kobo)} is waiting to be sent back.` : box.note]
+  const title = !d ? 'Caution deposit not paid' : d.status === 'held' ? 'Caution deposit held' : d.status === 'to_return' ? 'Caution deposit to return' : 'Caution deposit (finished)'
+  const [bg, fg] = box.tone === 'done' ? ['#F6F8FC', ds.dark] : ['#FEF3C7', '#92400E']
+  return (
+    <div style={{ margin: '0 12px 12px', background: bg, color: fg, borderRadius: 12, padding: '12px 14px', display: 'grid', gap: 4 }}>
+      <div style={{ ...row, fontWeight: 800 }}><span>{title}</span><span>{money(d && box.tone === 'done' ? d.received_kobo : box.kobo)}</span></div>
+      {lines.map((t) => <span key={t} style={{ fontSize: 13 }}>{t}</span>)}
     </div>)
 }

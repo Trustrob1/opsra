@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { dueFor, split, wayIssue, wayBody, readyToLeave, EMPTY_WAY } from './cautionLogic.js'
+import { dueFor, split, wayIssue, wayBody, readyToLeave, depositBox, EMPTY_WAY } from './cautionLogic.js'
 
 test('amount by rule', () => {
   assert.equal(dueFor({ enabled: false, night_kobo: 5 }, 'a'), 0)
@@ -27,4 +27,12 @@ test('room check before leaving', () => {
   assert.equal(readyToLeave(null), true)
   assert.equal(readyToLeave({ status: 'held', check_status: 'asked' }), false)
   assert.equal(readyToLeave({ status: 'held', check_status: 'approved' }), true)
+})
+
+test('the deposit box', () => {
+  const m = (k) => String(k)
+  assert.equal(depositBox({ needed: false, deposit: null }, m), null)
+  assert.equal(depositBox({ needed: true, due_kobo: 7, deposit: null }, m).note, 'Not paid yet')
+  assert.equal(depositBox({ deposit: { status: 'held', left_kobo: 5, check_status: 'none' } }, m).kobo, 5)
+  assert.equal(depositBox({ deposit: { status: 'settled', returned_kobo: 6, damage_used_kobo: 4, bill_kobo: 0 } }, m).note, '6 returned · 4 damage')
 })

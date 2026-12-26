@@ -8,6 +8,7 @@
  * discount needs a manager. The screens live in BookingSteps.jsx.
  * onBooked(result) gets { group, reservations, discount, payment, not_checked_in, totals }.
  */
+import { roomLabel } from './roomName'
 import { dueFor, wayIssue, wayBody, EMPTY_WAY } from './cautionLogic'   // CAUTION-1
 import { getCautionRules } from '../../services/hospitality.service'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -56,7 +57,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
   const [accts, setAccts] = useState([])
   const [disc, setDisc] = useState({ on: false, kind: 'percent', value: '', reason: '' })
   const [payMode, setPayModeState] = useState('booker')   // booker | rest | guests (several rooms only)
-  const [pay, setPay] = useState({ kind: 'later', other: '', method: '', account: '', reference: '' })   // PAY-CHOICE-1: no method pre-selected
+  const [pay, setPay] = useState({ kind: 'full', other: '', method: '', account: '', reference: '' })   // PAY-CHOICE-1: no method pre-selected
   const [payTouched, setPayTouched] = useState(false)
   const [hold, setHold] = useState({ kind: 'hours', hours: 24, at: '' })
   const [via, setVia] = useState('whatsapp')
@@ -173,7 +174,10 @@ export default function BookingForm({ property, prefill, onBooked }) {
   const discIssue = disc.on && !discOk ? 'Finish the discount or switch it off' : ''
   const cdTotal = rooms.reduce((s, x) => s + dueFor(cdRules, x.s.typeId), 0)
   const cdTake = cdTotal > 0 && (checkNow || cdNow)
-  const cdIssue = cdTake ? wayIssue(cdWay, accts) : ''
+  const [cdSep, setCdSep] = useState(false)                 // CAUTION-2: deposit paid a different way from the room
+  const cdShared = cdTake && !cdSep && !guestsPay
+  const cdUsed = cdShared ? { method: pay.method, account: acctId || '', reference: pay.reference } : cdWay
+  const cdIssue = !cdTake ? '' : !cdShared ? wayIssue(cdWay, accts) : !pay.method ? 'Choose how the guest is paying' : acctOpts.length && !acctId ? (acctKind === 'pos' ? 'Choose the POS terminal' : 'Choose the bank account') : ''
   const holdAt = hold.kind === 'at' && hold.at ? new Date(hold.at) : null
   const holdDate = hold.kind === 'hours' ? new Date(Date.now() + hold.hours * 3600000) : holdAt
   const holdText = holdDate && !Number.isNaN(holdDate.getTime()) ? whenText(holdDate) : 'Pick a time'
@@ -184,7 +188,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
     ? (holdIssue || (needContact >= 0 ? `Room ${rooms[needContact].u.number} needs a phone or email to send the details` : '') || (takingMoney && !pay.method ? 'Choose how the guest is paying' : '') || (takingMoney && acctOpts.length && !acctId ? (acctKind === 'pos' ? 'Choose the POS terminal' : 'Choose the bank account') : ''))
     : !takingMoney ? '' : payKobo <= 0 ? 'Enter the amount the guest is paying' : payKobo > effective && !extraKobo ? 'That is more than the guest owes' : !pay.method ? 'Choose how the guest is paying' : acctOpts.length && !acctId ? (acctKind === 'pos' ? 'Choose the POS terminal' : 'Choose the bank account') : ''
 
-  useEffect(() => { if (!payTouched && depositDue > 0 && pay.kind === 'later') setPay((x) => ({ ...x, kind: 'deposit' })) }, [depositDue]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!payTouched && depositDue > 0 && pay.kind === 'full') setPay((x) => ({ ...x, kind: 'deposit' })) }, [depositDue]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ---- what the Next button needs on each screen
   const free = av ? av.types.reduce((s, t) => s + t.units.length, 0) : 0
@@ -236,7 +240,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
         ...(disc.on ? { discount: { ...(disc.kind === 'percent' ? { percent: dv } : { amount_kobo: toKobo(dv) }), reason: disc.reason.trim() } } : {}),
         ...(arriveBy && !guestsPay && !checkNow ? { arrive_by: new Date(`${ci}T${arriveBy}:00`).toISOString() } : {}),
         payment,
-        ...(cdTake ? { caution: wayBody(cdWay, accts) } : {}),
+        ...(cdTake ? { caution: wayBody(cdUsed, accts) } : {}),
       })
       onBooked(r)
     } catch (e) { setErr(!e?.response ? 'No connection to Opsra. The booking may not have been saved. Check Today before you try again.' : (e.response.status >= 500 && !e.response.data?.error && !e.response.data?.detail) ? 'Opsra had a problem and the booking may not have been saved. Check Today before you try again. If it keeps happening, tell support.' : hospError(e, 'Could not save the booking.')); setField(hospErrorField(e) || ''); load(true); window.scrollTo({ top: 0, behavior: 'smooth' }) } finally { setBusy(false) }
@@ -254,7 +258,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
 
   const b = {
     accts,
-    cd: { total: cdTotal, take: cdTake, now: cdNow, setNow: setCdNow, way: cdWay, setWay: setCdWay },
+    cd: { total: cdTotal, take: cdTake, now: cdNow, setNow: setCdNow, way: cdWay, setWay: setCdWay, sep: cdSep, setSep: setCdSep, used: cdUsed },
     today, ci, co, nights, av, err, step, mobile, totalText, setDates, mode, setMode, count, setCount, guest, setG, field,
     slots, setSlot, rooms, typeOf, unitOf, taken, setType, pickUnit, suggest, openSlot, setOpenSlot, sameNames, tooMany, canCheckInNow, checkNow,
     bookerHasContact, contactOk, opts, limit, allowed, disc, setDisc, discOk, discKobo, needsApproval, appliedNow, total, effective, depositDue,
@@ -271,7 +275,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
           <div style={{ display: 'grid', gap: 8, borderTop: `1px solid ${ds.border}`, borderBottom: `1px solid ${ds.border}`, padding: '12px 0' }}>
             {rooms.map(({ s, t, u }) => (
               <div key={s.id} style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
-                <div><div style={{ fontWeight: 600, color: ds.dark }}>Room {u.number} · {t.name}</div>
+                <div><div style={{ fontWeight: 600, color: ds.dark }}>{roomLabel(u.number)} · {t.name}</div>
                   <div style={{ color: ds.gray, fontSize: 14 }}>{u.state === 'ready' ? 'Ready now' : 'Not ready yet'}</div></div>
                 <div style={{ fontWeight: 600, color: ds.dark }}>{money(t.total_kobo)}</div>
               </div>))}

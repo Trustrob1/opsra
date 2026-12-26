@@ -2,6 +2,7 @@
  * frontend/src/modules/hospitality/BookingScreenParts.jsx
  * LEDGER-4 — the pieces of the full-screen booking: the box a form opens in, the More menu, and the guest, stay and history cards.
  */
+import { roomLabel } from './roomName'
 import { isHours, hoursText, timeRange, dayText } from './shortStayLogic'
 import { useEffect, useRef } from 'react'
 import { X, ChevronRight, ArrowRight, Phone, Mail, MessageCircle, Users, BedDouble, CalendarPlus } from 'lucide-react'
@@ -139,7 +140,7 @@ export function StayCard({ r }) {
       </div>}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 12 }}>
         <span style={{ width: 36, height: 36, borderRadius: 9, background: '#E7EEFD', color: '#1F4FB0', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}><BedDouble size={18} aria-hidden="true" /></span>
-        <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 15, fontWeight: 800, color: ds.dark }}>Room {r.unit_number}</div><div style={{ fontSize: 12.5, color: ds.gray }}>{r.type_name}</div></div>
+        <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontSize: 15, fontWeight: 800, color: ds.dark }}>{roomLabel(r.unit_number)}</div><div style={{ fontSize: 12.5, color: ds.gray }}>{r.type_name}</div></div>
         <div style={{ textAlign: 'right' }}><div style={{ fontSize: 15, fontWeight: 800, color: ds.dark }}>{money(r.total_kobo)}</div><div style={{ fontSize: 12.5, color: ds.gray }}>room total</div></div>
       </div>
       {r.deposit_due_kobo > 0 && <div style={{ fontSize: 13, color: ds.gray, marginTop: 8 }}>Deposit due {money(r.deposit_due_kobo)}</div>}

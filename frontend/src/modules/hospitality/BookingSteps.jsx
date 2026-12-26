@@ -5,6 +5,7 @@
  *   1 Dates  2 Rooms needed (one or several)  3 Choose rooms (type, then the actual room number)  4 Guests
  *   5 Payment (who pays, discount, deposit)  6 Review and save
  */
+import { roomLabel } from './roomName'
 import { PayWay } from './CautionUi'   // CAUTION-1
 import { choice } from './RefundParts'
 import IdTypeSelect from './IdTypeSelect'
@@ -235,7 +236,7 @@ export function StepGuests({ b }) {
               return (
                 <div key={x.s.id} style={{ border: `1.5px solid ${over ? '#C53030' : ds.border}`, borderRadius: 12, padding: '14px 16px' }}>
                   <div style={{ display: 'flex', gap: 16, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-                    <div style={{ width: 170 }}><div style={{ fontWeight: 700, fontSize: 16, color: ds.dark }}>Room {x.u.number}</div><div style={{ color: ds.gray, fontSize: 14 }}>{x.t.name} · sleeps {x.t.max_guests}</div></div>
+                    <div style={{ width: 170 }}><div style={{ fontWeight: 700, fontSize: 16, color: ds.dark }}>{roomLabel(x.u.number)}</div><div style={{ color: ds.gray, fontSize: 14 }}>{x.t.name} · sleeps {x.t.max_guests}</div></div>
                     <div style={{ flex: '1 1 180px' }}><label style={lab} htmlFor={`rg-${x.s.id}`}>Guest name (optional)</label>
                       <input id={`rg-${x.s.id}`} style={inp} maxLength={120} placeholder="Same as the person booking" value={x.s.guest_name} onChange={(e) => b.setSlot(x.s.id, { guest_name: e.target.value })} /></div>
                     <div style={{ flex: '0 1 200px' }}><label style={lab} htmlFor={`rc-${x.s.id}`}>Phone or email</label>
@@ -328,7 +329,7 @@ function GuestsPay({ b }) {
             const need = !mine && !b.contactOk(x.s)
             return (
               <div key={x.s.id} style={{ border: `1.5px solid ${need ? '#E5C27A' : ds.border}`, borderRadius: 12, padding: '12px 14px', display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
-                <div style={{ flex: '1 1 170px' }}><div style={{ fontWeight: 700, color: ds.dark }}>Room {x.u.number} · {x.t.name}</div>
+                <div style={{ flex: '1 1 170px' }}><div style={{ fontWeight: 700, color: ds.dark }}>{roomLabel(x.u.number)} · {x.t.name}</div>
                   <div style={{ color: ds.gray, fontSize: 14 }}>{x.s.guest_name.trim() || `${b.guest.guest_name.trim() || 'Booker'} (booker)`}</div></div>
                 <div style={{ flex: '1 1 190px' }}><label style={{ ...lab, marginBottom: 4 }} htmlFor={`pc-${x.s.id}`}>Phone or email</label>
                   <input id={`pc-${x.s.id}`} style={{ ...inp, minHeight: 42, ...(need ? bad : {}) }} maxLength={200} placeholder={mine ? 'Not needed' : b.bookerHasContact ? 'Sent to the booker if blank' : 'Needed to send the details'} value={x.s.contact} onChange={(e) => b.setSlot(x.s.id, { contact: e.target.value })} />
@@ -363,9 +364,60 @@ function GuestsPay({ b }) {
     </div>)
 }
 
+// CAUTION-2: the deposit line of the payment step. `own` gives it its own way of paying (guests paying their own rooms).
+function DepositRow({ b, own = false }) {
+  if (!(b.cd.total > 0)) return null
+  return (
+    <div style={{ display: 'grid', gap: 10, borderTop: `1px solid ${ds.border}`, paddingTop: 14, marginTop: own ? 22 : 0 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
+        <div><strong style={{ color: ds.dark }}>Caution deposit</strong><div style={{ color: ds.gray, fontSize: 13.5 }}>Set for this room · refundable</div></div>
+        <strong style={{ color: ds.dark, fontSize: 19 }}>{money(b.cd.total)}</strong></div>
+      {b.checkNow
+        ? <div style={{ color: '#92400E', fontWeight: 700, fontSize: 13.5 }}>Needed now: the guest is checking in.</div>
+        : <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          {[[true, 'Collect now'], [false, 'Collect at check-in']].map(([v, text]) => <button key={text} type="button" aria-pressed={b.cd.now === v} style={choice(b.cd.now === v)} onClick={() => b.cd.setNow(v)}>{text}</button>)}</div>}
+      {own && b.cd.take && <PayWay value={b.cd.way} onChange={b.cd.setWay} accts={b.accts} id="bk-cd" />}
+    </div>)
+}
+
+// CAUTION-2: room and deposit on one bill; how the guest is paying is asked once
+function PayOnce({ b }) {
+  const p = b.pay
+  const many = b.mode === 'many'
+  const room = b.payKind !== 'later'
+  const shared = b.cd.take && !b.cd.sep
+  const due = b.payKobo + (b.cd.take ? b.cd.total : 0)
+  const kinds = [
+    ...(b.depositDue > 0 ? [['deposit', `Booking deposit ${money(Math.min(b.depositDue, b.effective))}`]] : []),
+    ...(b.payMode !== 'rest' ? [['full', 'Pay in full']] : []),
+    ['other', 'Part payment'],
+    ...(b.payMode !== 'rest' ? [['later', 'Pay later']] : []),
+  ]
+  const link = { border: 0, background: 'none', padding: 0, color: ds.tealDark, fontWeight: 700, fontSize: 14, textDecoration: 'underline', cursor: 'pointer', fontFamily: ds.fontDm, justifySelf: 'start' }
+  return (
+    <div style={{ display: 'grid', gap: 14, maxWidth: 560 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}>
+        <div><strong style={{ color: ds.dark }}>{many ? `${b.rooms.length} rooms` : 'Room'}</strong><div style={{ color: ds.gray, fontSize: 13.5 }}>{b.nights} night{b.nights === 1 ? '' : 's'}</div></div>
+        <strong style={{ color: ds.dark, fontSize: 19 }}>{money(b.effective)}</strong></div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }} role="group" aria-label="How much is paid now">
+        {kinds.map(([k, text]) => <button key={k} type="button" aria-pressed={b.payKind === k} style={choice(b.payKind === k)} onClick={() => b.setPayKind(k)}>{text}</button>)}</div>
+      {b.payKind === 'other' && <div style={{ width: 220 }}><label style={lab} htmlFor="pm-o">Amount (₦)</label>
+        <input id="pm-o" style={inp} inputMode="decimal" value={p.other} onChange={(e) => b.setPay((x) => ({ ...x, other: e.target.value.replace(/[^0-9.]/g, '') }))} /></div>}
+      {b.extraKobo > 0 && <p role="status" style={{ ...note('info'), margin: 0 }}>This is {money(b.extraKobo)} more than the total. It is saved as an advance{many ? ` on room ${b.advanceRoom}` : ''}: what the guest spends comes off it, and what is not used goes back to them.</p>}
+      {b.payMode === 'rest' && <p style={{ margin: 0, color: ds.gray, fontSize: 14 }}>The rest is collected before check-in.</p>}
+      <DepositRow b={b} />
+      {b.cd.total > 0 && <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, borderTop: `1px solid ${ds.border}`, paddingTop: 12, fontSize: 19, fontWeight: 800, color: ds.dark }}><span>To collect now</span><span>{money(due)}</span></div>}
+      {(room || shared) && <MethodFields b={b} />}
+      {many && room && b.payKobo > 0 && !b.extraKobo && <p style={{ ...note('info'), margin: 0 }}>One payment for all {b.rooms.length} rooms. It is shared between the rooms in proportion to what each one owes.</p>}
+      {b.cd.take && b.cd.sep && <div style={{ display: 'grid', gap: 8, borderTop: `1px solid ${ds.border}`, paddingTop: 12 }}>
+        <span style={lab}>How the {money(b.cd.total)} deposit is paid</span><PayWay value={b.cd.way} onChange={b.cd.setWay} accts={b.accts} id="bk-cd" /></div>}
+      {b.cd.take && (room || b.cd.sep) && <button type="button" style={link} onClick={() => b.cd.setSep(!b.cd.sep)}>{b.cd.sep ? 'Pay both the same way' : 'The guest pays the deposit a different way'}</button>}
+    </div>)
+}
+
 export function StepPayment({ b }) {
   const many = b.mode === 'many'
-  const d = b.disc, p = b.pay
+  const d = b.disc
   return (
     <StepCard label="Payment">
       <Guide n={5} title={many ? 'Who is paying?' : 'Discount and payment'}
@@ -401,36 +453,7 @@ export function StepPayment({ b }) {
       <hr style={{ border: 0, borderTop: `1px solid ${ds.border}`, margin: '22px 0' }} />
 
       {many && b.payNote && b.payMode !== 'guests' && <div role="status" style={{ ...note(), marginTop: -10, marginBottom: 18 }}>{b.payNote}</div>}
-      {b.payMode === 'guests' ? <GuestsPay b={b} /> : (
-        <>
-          <h3 style={sec}>{b.payMode === 'rest' ? 'How much is the booker paying now?' : 'How much is the guest paying now?'}</h3>
-          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-            {b.depositDue > 0 && <AmountChoice on={b.payKind === 'deposit'} tag="Recommended" title="Deposit" amount={money(Math.min(b.depositDue, b.effective))} text="Your deposit rule" onClick={() => b.setPayKind('deposit')} />}
-            {b.payMode !== 'rest' && <AmountChoice on={b.payKind === 'full'} title="Pay in full" amount={money(b.effective)} text="Nothing left to pay" onClick={() => b.setPayKind('full')} />}
-            <AmountChoice on={b.payKind === 'other'} title="Other amount" amount="₦ …" text={b.canAdvance ? `Part of it, or more than ${money(b.effective)} to spend during the stay` : `Any amount up to ${money(b.effective)}`} onClick={() => b.setPayKind('other')} />
-            {b.payMode !== 'rest' && <AmountChoice on={b.payKind === 'later'} title="Pay later" amount="₦0" text="Take payment from the booking" onClick={() => b.setPayKind('later')} />}
-          </div>
-          {b.payKind === 'other' && <div style={{ marginTop: 14, width: 220 }}><label style={lab} htmlFor="pm-o">Amount (₦)</label>
-            <input id="pm-o" style={inp} inputMode="decimal" value={p.other} onChange={(e) => b.setPay((x) => ({ ...x, other: e.target.value.replace(/[^0-9.]/g, '') }))} /></div>}
-          {b.extraKobo > 0 && <p role="status" style={note('info')}>This is {money(b.extraKobo)} more than the total. It is saved as an advance{many ? ` on room ${b.advanceRoom}` : ''}: what the guest spends comes off it, and what is not used goes back to them.</p>}
-          {b.payKind !== 'later' && <div style={{ marginTop: 18 }}><MethodFields b={b} />
-            {many && b.payKobo > 0 && !b.extraKobo && <p style={{ ...note('info'), margin: '12px 0 0' }}>One payment for all {b.rooms.length} rooms. It is shared between the rooms in proportion to what each one owes.</p>}</div>}
-          {b.payMode === 'rest' && <p style={{ margin: '12px 0 0', color: ds.gray, fontSize: 14 }}>The rest is collected before check-in. You can take it from the booking at any time.</p>}
-        </>)}
-      {b.cd.total > 0 && (
-        <div style={{ marginTop: 22, borderTop: `1px solid ${ds.border}`, paddingTop: 16, display: 'grid', gap: 12, maxWidth: 520 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-            <h3 style={{ ...sec, fontSize: 16, margin: 0 }}>Caution deposit <span style={{ fontWeight: 500, fontSize: 13.5, color: ds.gray }}>refundable, kept apart</span></h3>
-            <strong style={{ color: ds.dark, fontSize: 17 }}>{money(b.cd.total)}</strong></div>
-          {b.checkNow
-            ? <div style={{ background: '#FEF3C7', color: '#92400E', borderRadius: 8, padding: '8px 12px', fontWeight: 700, fontSize: 14 }}>Needed now: the guest is checking in.</div>
-            : <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              {[[true, 'Collect now'], [false, 'Collect at check-in']].map(([v, text]) => <button key={text} type="button" aria-pressed={b.cd.now === v} style={choice(b.cd.now === v)} onClick={() => b.cd.setNow(v)}>{text}</button>)}</div>}
-          {b.cd.take && <PayWay value={b.cd.way} onChange={b.cd.setWay} accts={b.accts} id="bk-cd" />}
-          {b.cd.take && <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, background: ds.light, borderRadius: 10, padding: '10px 12px' }}>
-            <span style={{ color: ds.dark, fontWeight: 700 }}>To collect now<br /><span style={{ fontWeight: 500, fontSize: 13, color: ds.gray }}>{b.payKobo > 0 ? `${money(b.payKobo)} room + ` : ''}{money(b.cd.total)} deposit · two receipts</span></span>
-            <strong style={{ fontSize: 20, color: ds.dark }}>{money(b.payKobo + b.cd.total)}</strong></div>}
-        </div>)}
+      {b.payMode === 'guests' ? <><GuestsPay b={b} /><DepositRow b={b} own /></> : <PayOnce b={b} />}
       {b.payMode !== 'guests' && !b.checkNow && (
         <div style={{ marginTop: 22, maxWidth: 320 }}>
           <label style={lab} htmlFor="ab-t">Guest will arrive by (optional)</label>
@@ -465,7 +488,7 @@ export function StepReview({ b }) {
             <KV k="Check-in" v={niceDay(b.ci)} /><KV k="Check-out" v={niceDay(b.co)} /><KV k="Nights" v={b.nights} />
             <KV k="Booking" v={many ? `${b.rooms.length} rooms${g.company.trim() ? ` · ${g.company.trim()}` : ''}` : 'One room'} /></Block>
           <Block title="Rooms and guests" onChange={() => b.go(3)}>
-            {b.rooms.map((x) => <KV key={x.s.id} k={`Room ${x.u.number} · ${x.t.name}`} v={x.s.guest_name.trim() || (many ? `${g.guest_name.trim()} (booker)` : g.guest_name.trim())} />)}
+            {b.rooms.map((x) => <KV key={x.s.id} k={`${roomLabel(x.u.number)} · ${x.t.name}`} v={x.s.guest_name.trim() || (many ? `${g.guest_name.trim()} (booker)` : g.guest_name.trim())} />)}
             <KV k="Guests" v={`${b.rooms.reduce((n, x) => n + x.s.adults + x.s.children, 0)} in ${b.rooms.length} room${b.rooms.length === 1 ? '' : 's'}`} /></Block>
         </div>
         <div style={{ display: 'grid', gap: 14 }}>
@@ -482,7 +505,7 @@ export function StepReview({ b }) {
               : (<><KV k="Paying now" v={b.payKobo > 0 ? `${money(b.payKobo)} by ${(METHODS.find(([k]) => k === b.pay.method) || [])[1]}` : '₦0'} />
                 <KV k="Left to pay" v={money(Math.max(0, b.effective - b.payKobo))} />
                 {b.extraKobo > 0 && <KV k="Extra to spend (advance)" v={money(b.extraKobo)} />}</>)}
-            {b.cd.total > 0 && <KV k="Caution deposit (refundable)" v={b.cd.take ? `${money(b.cd.total)} by ${(METHODS.find(([k]) => k === b.cd.way.method) || [])[1] || '—'}` : `${money(b.cd.total)} at check-in`} />}
+            {b.cd.total > 0 && <KV k="Caution deposit (refundable)" v={b.cd.take ? `${money(b.cd.total)} by ${(METHODS.find(([k]) => k === b.cd.used.method) || [])[1] || '—'}` : `${money(b.cd.total)} at check-in`} />}
             {b.cd.take && <KV k="To collect now" v={money((guestsPay ? nowShare : b.payKobo) + b.cd.total)} />}</Block>
         </div>
       </div>

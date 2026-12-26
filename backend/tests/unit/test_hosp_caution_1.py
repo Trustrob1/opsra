@@ -145,3 +145,14 @@ def test_booking_takes_the_deposit_and_checks_in_together(env):  # noqa: F811
     assert r["status"] == "checked_in" and cs.state(db, ORG, r["id"])["deposit"]["received_kobo"] == DEP
     moved = cs.movements(db, ORG, "2000-01-01", "2100-01-01", prop["id"])
     assert [(m["kind"], m["kobo"]) for m in moved] == [("received", DEP)]
+
+
+def test_the_ledger_shows_the_deposit_apart_from_the_balance(env):  # noqa: F811
+    from app.services import hosp_slip_service as slips
+    from app.services import hosp_statement_service as statements
+    assert statements.room_name("Room 3") == "Room 3" and statements.room_name("101") == "Room 101"
+    on(env)
+    r = stay(env)
+    note = statements.build(env[0], ORG, r["id"])["caution"]
+    assert note["title"] == "Caution deposit held" and note["kobo"] == DEP
+    assert "CAUTION DEPOSIT HELD" in slips.ledger_slip(env[0], ORG, r["id"])

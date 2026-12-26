@@ -6,6 +6,7 @@
  * ACTIONS-A: on wide screens every main action is a button in a bar under the money (More holds only cancel and no-show).
  * Phones: the main buttons sit at the bottom. Forms open in a box on top.
  */
+import { roomLabel } from './roomName'
 import { isOverdue, statusText, OVERDUE_LOOK } from './overdue'   // OVERDUE-1
 import IdTypeSelect from './IdTypeSelect'
 import Loading from '../../components/Loading'
@@ -130,7 +131,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
     try { await changeDates(r.id, dates); setMode(''); load(); onChanged() } catch (e) {
       if (errorCode(e) !== 'DATES_BLOCKED') setErr(hospError(e))
       else {
-        setTaken(`Room ${r.unit_number} is not free for those dates. Choose another room below, or pick different dates.`)
+        setTaken(`${roomLabel(r.unit_number)} is not free for those dates. Choose another room below, or pick different dates.`)
         readPaid()
         try { setOptions(await getRoomOptions(r.id, dates)) } catch (e2) { setErr(hospError(e2)) }
       }
@@ -180,7 +181,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
 
             {mode === 'confirmout' && (
               <div>
-                <p style={{ margin: 0, fontSize: 15 }}>Has {r.guest_name} left Room {r.unit_number}?</p>
+                <p style={{ margin: 0, fontSize: 15 }}>Has {r.guest_name} left {roomLabel(r.unit_number)}?</p>
                 {depBlocked && <p role="status" style={{ margin: '10px 0 0', fontSize: 14, color: '#92400E', fontWeight: 700 }}>{depBlocked}</p>}
                 {holds && !depBlocked && <div style={{ marginTop: 10 }}><CautionSettle dep={dep} balanceKobo={balance} value={settle} onChange={setSettle} /></div>}
                 {settleWhy && <p role="status" style={{ margin: '8px 0 0', color: ds.gray, fontSize: 13 }}>{settleWhy}</p>}
@@ -193,7 +194,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
 
             {mode === 'undoout' && (
               <div>
-                <p style={{ margin: 0, fontSize: 15 }}>{r.guest_name} goes back into Room {r.unit_number} as checked in. The bill and payments stay as they are, and a refund request from this check-out is removed.</p>
+                <p style={{ margin: 0, fontSize: 15 }}>{r.guest_name} goes back into {roomLabel(r.unit_number)} as checked in. The bill and payments stay as they are, and a refund request from this check-out is removed.</p>
                 <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
                   <button type="button" style={disabled(btnP, busy)} disabled={busy} onClick={() => run(async () => { const x = await undoCheckOut(r.id); setLinkNote(x?.note || ''); window.dispatchEvent(new Event('opsra:refunds-changed')) })}><Ic n="back" />Undo check-out</button>
                   <button type="button" style={btnG} onClick={() => setMode('')}>Leave as it is</button>
@@ -311,8 +312,8 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
     ...(!inHouse && r.check_in <= isoToday() ? [{ key: 'noshow', group: 'end', icon: 'noshow', title: 'No-show', sub: 'The guest did not arrive', danger: true, run: () => setMode('noshow') }] : []),
   ] : []
 
-  const sub = r && (isHours(r) ? `Room ${r.unit_number}${phone ? '' : ` · ${r.type_name}`} · ${stayRange(r)}${phone ? '' : ` · ${hoursText(r)}`}` : phone ? `Room ${r.unit_number} · ${niceDay(r.check_in)} to ${niceDay(r.check_out)}` : `Room ${r.unit_number} · ${r.type_name} · ${niceDay(r.check_in)} to ${niceDay(r.check_out)} · ${r.nights} night${r.nights === 1 ? '' : 's'}`)
-  const openSub = r?.open_ended && `Room ${r.unit_number}${phone ? '' : ` · ${r.type_name}`} · from ${niceDay(r.check_in)} · no end date`
+  const sub = r && (isHours(r) ? `${roomLabel(r.unit_number)}${phone ? '' : ` · ${r.type_name}`} · ${stayRange(r)}${phone ? '' : ` · ${hoursText(r)}`}` : phone ? `${roomLabel(r.unit_number)} · ${niceDay(r.check_in)} to ${niceDay(r.check_out)}` : `${roomLabel(r.unit_number)} · ${r.type_name} · ${niceDay(r.check_in)} to ${niceDay(r.check_out)} · ${r.nights} night${r.nights === 1 ? '' : 's'}`)
+  const openSub = r?.open_ended && `${roomLabel(r.unit_number)}${phone ? '' : ` · ${r.type_name}`} · from ${niceDay(r.check_in)} · no end date`
   const badge = r && (isOverdue(r) ? OVERDUE_LOOK : { checked_in: ['#DDF3E6', '#136B3A'], cancelled: ['#FCEEEC', '#9B1C1C'], no_show: ['#FCEEEC', '#9B1C1C'], checked_out: ['#EEF0F4', '#5B6270'] }[r.status] || ['#E7EEFD', '#1F4FB0'])
   const pill = (key, label) => <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
     style={{ flex: 1, minHeight: 44, background: 'none', border: 0, borderBottom: `3px solid ${tab === key ? ds.teal : 'transparent'}`, color: tab === key ? ds.dark : ds.gray, fontWeight: 700, fontSize: 14, fontFamily: 'inherit', cursor: 'pointer' }}>{label}</button>
@@ -390,7 +391,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
 
   return createPortal(r ? (
     <ReservationBill reservation={r} version={`${r.check_in}-${r.check_out}-${r.end_at || ''}-${r.status}-${r.unit_id}-${r.total_kobo}-${counted}`} request={request} phone={phone}
-      canAct={canAct} canManage={canManage} onChanged={() => { load(); setMoneyTick((n) => n + 1); onChanged() }} onOpenForm={() => setModeRaw('')}>
+      canAct={canAct} canManage={canManage} dep={dep} onChanged={() => { load(); setMoneyTick((n) => n + 1); setDepTick((n) => n + 1); onChanged() }} onOpenForm={() => setModeRaw('')}>
       {screen}
     </ReservationBill>) : screen(null), document.body)
 }

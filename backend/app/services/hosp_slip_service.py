@@ -190,7 +190,7 @@ def caution_slip(db, org_id: str, reservation_id: Any, paper: int = 80) -> str:
 def ledger_slip(db, org_id: str, reservation_id: Any, paper: int = 80) -> str:
     """The same rows as the guest's statement (voided lines are left off), laid out for a narrow roll."""
     s = statements.build(db, org_id, reservation_id)
-    body = [_head(s["hotel"], "GUEST LEDGER"), f'<div>{pdfs._e(s["guest_name"])} &middot; Room {pdfs._e(s["room"])}</div>',
+    body = [_head(s["hotel"], "GUEST LEDGER"), f'<div>{pdfs._e(s["guest_name"])} &middot; {pdfs._e(statements.room_name(s["room"]))}</div>',
             f'<div>{pdfs._e(s["stay"])}</div><div class="sep"></div>']
 
     def line(x, coming=False):
@@ -210,5 +210,9 @@ def ledger_slip(db, org_id: str, reservation_id: Any, paper: int = 80) -> str:
         end = everything[-1]["left_kobo"] if everything else 0
         label = "STILL TO PAY" if end < 0 else "CREDIT TO GUEST" if end > 0 else "SETTLED"
         body.append(_row(label, _money(abs(end)) if end else "", "row grand"))
+    cd = s.get("caution")                                  # CAUTION-2: apart from the balance
+    if cd:
+        body += ['<div class="sep"></div>', _row(cd["title"].upper(), _money(cd["kobo"]), "row grand")]
+        body += [f'<div class="d">{pdfs._e(t)}</div>' for t in cd["lines"]]
     body.append(f'<div class="sep"></div><div class="c">Printed {pdfs._e(s["made_at"])}</div>')
     return _page("Guest ledger", paper, "".join(body))

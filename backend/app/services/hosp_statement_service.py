@@ -124,6 +124,31 @@ def _order_details(db, org_id: str, entry_ids: list) -> dict:
     return out
 
 
+def room_name(number) -> str:
+    """Room numbers are sometimes saved as "Room 3" already."""
+    text = str(number or "").strip()
+    return text if text.lower().startswith("room") else f"Room {text}"
+
+
+def caution_note(db, org_id: str, reservation_id: Any) -> Optional[dict]:
+    """CAUTION-2: the deposit, shown apart from the balance. None when there is none."""
+    from app.services import hospitality_caution_service as caution
+    try:
+        st = caution.state(db, org_id, reservation_id)
+    except Exception:          # the statement must still print
+        return None
+    d = st.get("deposit")
+    if not d:
+        return {"title": "Caution deposit not paid", "kobo": st["due_kobo"], "lines": ["Not part of the balance."]} if st.get("needed") else None
+    if d["status"] == "held":
+        return {"title": "Caution deposit held", "kobo": d["left_kobo"], "lines": ["Refundable. Not part of the balance."]}
+    paid = f"Paid {_money(d['received_kobo'])}."
+    if d["status"] == "to_return":
+        return {"title": "Caution deposit to return", "kobo": d["left_kobo"], "lines": [paid, "Waiting to be sent back."]}
+    parts = [(d.get("returned_kobo"), "returned"), (d.get("damage_used_kobo"), "used for damage"), (d.get("bill_kobo"), "used for the bill")]
+    return {"title": "Caution deposit (finished)", "kobo": d["received_kobo"], "lines": [f"{_money(k)} {w}." for k, w in parts if k]}
+
+
 def _rows(r: dict, f: dict, room: str, tz, today: str, details: dict) -> tuple[list, list]:
     status = r.get("status")
     ended = status in ("cancelled", "no_show")
@@ -134,7 +159,7 @@ def _rows(r: dict, f: dict, room: str, tz, today: str, details: dict) -> tuple[l
         n = int(r.get("nights") or 0)
         label = f"Room, {n} night{'' if n == 1 else 's'}"
         if r.get("kind") == "hours":                          # SHORT-STAY-1
-            label = f"Room {room} · short stay ({(r.get('stay_plan') or {}).get('name') or 'by the hour'})"
+            label = f"{room_name(room)} · short stay ({(r.get('stay_plan') or {}).get('name') or 'by the hour'})"
         nights = [{"date": str(r["check_in"])[:10], "kobo": f["room_kobo"], "label": label}]
     for i, n in enumerate(nights):
         n["n"] = i + 1
@@ -149,7 +174,7 @@ def _rows(r: dict, f: dict, room: str, tz, today: str, details: dict) -> tuple[l
     rows = []
     for n in slept:
         at = night_date(n["date"]).replace(hour=23, minute=59, tzinfo=tz)
-        rows.append({"at": at, "date": _day(at), "title": n.get("label") or f"Room {room} · night {n['n']}", "details": [], "charge_kobo": n["kobo"], "paid_kobo": 0})
+        rows.append({"at": at, "date": _day(at), "title": n.get("label") or f"{room_name(room)} · night {n['n']}", "details": [], "charge_kobo": n["kobo"], "paid_kobo": 0})
     for e in f.get("entries") or []:
         if e.get("voided_at"):
             continue
@@ -224,6 +249,7 @@ def build(db, org_id: str, reservation_id: Any, now: Optional[datetime] = None) 
                    "paid_kobo": f["paid_kobo"], "refunded_kobo": f["refunded_kobo"], "used_kobo": f["used_kobo"],
                    "set_aside_kobo": f["set_aside_kobo"], "free_kobo": f["free_kobo"]},
         "rows": rows, "coming": coming,
+        "caution": caution_note(db, org_id, r["id"]),
     }
 
 
@@ -236,6 +262,9 @@ def _money(kobo: int) -> str:
 def build_html(s: dict) -> str:
     e = pdfs._e
     h, colour = s["hotel"], s["hotel"]["colour"]
+    c = s.get("caution")
+    caution = "" if not c else (f'<p style="border-top:1px solid #999;padding-top:6px"><b>{e(c["title"])}: {_money(c["kobo"])}</b><br>'
+                                f'{"<br>".join(e(t) for t in c["lines"])}</p>')
     logo = f'<img class="logo" src="{e(h["logo_url"])}">' if h.get("logo_url") else ""
     contact = " &middot; ".join(e(x) for x in (h.get("address"), h.get("city"), h.get("phone"), h.get("email")) if x)
 
@@ -280,11 +309,12 @@ table.totals tr.grand th, table.totals tr.grand td {{ font-weight: bold; color: 
 </style></head><body>
 {logo}<h1>{e(h.get("name"))}</h1><div class="m">{contact}</div>
 <h2>Statement</h2>
-<div><b>{e(s["guest_name"])}</b> &middot; Room {e(s["room"])} &middot; {e(s["stay"])}</div>
+<div><b>{e(s["guest_name"])}</b> &middot; {e(room_name(s["room"]))} &middot; {e(s["stay"])}</div>
 <div class="m">{e(s["number"])} &middot; made {e(s["made_at"])}</div>
 <table class="items"><thead><tr><th>Date</th><th>Item</th><th class="r">Charge</th><th class="r">Paid in</th><th class="r">Left</th></tr></thead>
 <tbody>{body}</tbody></table>
 <table class="totals">{tot}</table>
+{caution}
 </body></html>"""
 
 

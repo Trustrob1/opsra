@@ -4,6 +4,8 @@
  * keeping money, voiding (managers), the booking message and the statement. The booking screen decides where each part sits
  * (children is a function given those parts). Money is typed in naira, sent as kobo.
  */
+import { depositBox } from './cautionLogic'   // CAUTION-2
+import { CautionNote } from './CautionUi'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { autoPrint } from '../invoices/printSlip'   // PRINT-AUTO-1
 import AutoPrintSwitch from '../invoices/AutoPrintSwitch'
@@ -53,14 +55,21 @@ function TimeLeft({ stay }) {
 }
 
 /** Bill, paid, and where the money stands, across the top. On wide screens it is the top of the card that holds the action bar. */
-function MoneyStrip({ f, status, phone, stay }) {
+function MoneyStrip({ f, status, phone, stay, dep }) {
   const h = headline(f, status)
   const ended = ['cancelled', 'no_show'].includes(status)
   const overdue = h.tone === 'owing' && status === 'checked_out'
-  const [bg, fg] = h.tone === 'owing' ? TONE.owing : h.tone === 'held' ? TONE.held : TONE.paid
+  // CAUTION-2: the third box is the guest's own money (their wallet); the fourth is the caution deposit, never mixed with it
+  const credit = h.tone === 'left' || h.tone === 'held'
+  const wallet = h.tone !== 'owing' && !(ended && f.kept_kobo > 0)
+  const [bg, fg] = h.tone === 'owing' ? TONE.owing : credit ? TONE.held : TONE.paid
+  const box = depositBox(dep, money)
+  const [cbg, cfg] = !box ? [] : box.tone === 'wait' ? TONE.held : box.tone === 'done' ? TONE.paid : ['#EEF3FE', '#1D4FB8']
   let note = ''
   if (h.tone === 'owing') note = overdue ? 'The guest has left' : ['confirmed', 'held', 'checked_in'].includes(status) ? 'Due by check-out' : ''
-  if (h.tone === 'left') note = f.set_aside_kobo > 0 ? `${money(Math.max(0, f.free_kobo))} free to spend · ${money(f.set_aside_kobo)} for nights to come` : 'Free to spend'
+  if (h.tone === 'held') note = 'To be returned'
+  if (h.tone === 'paid' && wallet) note = 'All settled'
+  if (h.tone === 'left') note = f.set_aside_kobo > 0 ? `${money(Math.max(0, f.free_kobo))} free to spend · ${money(f.set_aside_kobo)} for nights to come` : 'Guest’s money left over'
   const deposit = f.deposit_due_kobo > 0 && !f.deposit_paid ? `Deposit still due: ${money(f.deposit_outstanding_kobo)}` : ''
   const fig = (label, value, extra) => (
     <div style={{ flex: 1, minWidth: 0, padding: phone ? '10px 14px' : '16px 20px' }}>
@@ -76,17 +85,24 @@ function MoneyStrip({ f, status, phone, stay }) {
         {fig('Paid', money(f.paid_kobo), f.refunded_kobo > 0 ? `Returned ${money(f.refunded_kobo)}` : '')}
       </div>
       <div style={{ flex: 1.3, background: bg, padding: phone ? '12px 14px' : '16px 20px' }}>
-        <div style={{ fontSize: 13, color: fg, fontWeight: 700 }}>{h.label}</div>
+        <div style={{ fontSize: 13, color: fg, fontWeight: 700 }}>{wallet ? 'Wallet' : h.label}</div>
         <div style={{ fontSize: 28, fontWeight: 800, color: fg }}>{money(h.kobo)}</div>
         {note && <div style={{ fontSize: 12.5, color: fg }}>{note}</div>}
         {deposit && <div style={{ fontSize: 12.5, color: fg }}>{deposit}</div>}
       </div>
+      {box && (
+        <button type="button" onClick={() => document.getElementById('caution-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
+          style={{ flex: 1.3, minWidth: 0, order: phone ? 3 : 0, background: cbg, padding: phone ? '12px 14px' : '16px 20px', border: 0, textAlign: 'left', cursor: 'pointer', fontFamily: ds.fontDm }}>
+          <div style={{ fontSize: 13, color: cfg, fontWeight: 700 }}>Caution deposit</div>
+          <div style={{ fontSize: 28, fontWeight: 800, color: cfg }}>{money(box.kobo)}</div>
+          <div style={{ fontSize: 12.5, color: cfg }}>{box.note}</div>
+        </button>)}
       {!phone && status === 'checked_in' && isHours(stay) && stay.end_at && <TimeLeft stay={stay} />}
     </div>
   )
 }
 
-export default function ReservationBill({ reservation, version, request, phone, canAct, canManage, onChanged, onOpenForm, children }) {
+export default function ReservationBill({ reservation, version, request, phone, canAct, canManage, onChanged, onOpenForm, dep = null, children }) {
   const wide = !phone
   const reservationId = reservation.id
   const propertyId = reservation.property_id
@@ -366,11 +382,12 @@ export default function ReservationBill({ reservation, version, request, phone, 
       {s.ahead.map((x) => line(x, true))}
       {s.rows.length + s.ahead.length === 0 && <div style={{ padding: '10px 16px', borderTop: `1px solid ${ds.border}`, color: ds.gray, fontSize: 14 }}>Nothing on this bill yet.</div>}
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, padding: '12px 16px', borderTop: `2px solid ${ds.dark}`, fontWeight: 800, color: ds.dark }}>
-        <span>{end < 0 ? 'Still to pay' : s.ahead.length ? 'Free after all nights' : 'Money left'}</span><span style={{ color: end < 0 ? OWES : end > 0 ? '#136B3A' : ds.dark }}>{money(Math.abs(end))}</span>
+        <span>{end < 0 ? 'Still to pay' : s.ahead.length ? 'Free after all nights' : 'Wallet'}</span><span style={{ color: end < 0 ? OWES : end > 0 ? '#136B3A' : ds.dark }}>{money(Math.abs(end))}</span>
       </div>
+      <CautionNote dep={dep} />
     </div>)
 
   const freeDialog = freeing && <RoomComp reservation={reservation} phone={phone} onClose={() => setFreeing(false)}
     onDone={() => { setFreeing(false); load(); loadFree(); onChanged() }} />
-  return children({ summary: <MoneyStrip f={f} status={status} phone={phone} stay={reservation} />, notices, pay, advance, ret, menu, dialog: <>{dialog}{freeDialog}</>, table })
+  return children({ summary: <MoneyStrip f={f} status={status} phone={phone} stay={reservation} dep={dep} />, notices, pay, advance, ret, menu, dialog: <>{dialog}{freeDialog}</>, table })
 }

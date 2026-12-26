@@ -1,3 +1,4 @@
+import { roomLabel } from './roomName.js'
 // LEDGER-1: the bill as a dated list with a running "money left", worked out from the booking and its folio (kept apart so it can be tested).
 const ENDED = ['cancelled', 'no_show']
 const day = (v) => String(v).slice(0, 10)
@@ -11,12 +12,12 @@ export function statement(r, f, today) {
   let nights = ENDED.includes(r.status) ? [] : (r.nightly_rates || []).map((n) => ({ date: day(n.date), kobo: Number(n.rate_kobo) || 0 }))
   const priced = nights.reduce((s, n) => s + n.kobo, 0)
   const whole = !ENDED.includes(r.status) && priced !== f.room_kobo        // prices that do not add up night by night: one line
-  if (whole) nights = [{ date: day(r.check_in), kobo: f.room_kobo, label: r.kind === 'hours' ? `Room ${r.unit_number}, short stay` : `Room, ${r.nights} night${r.nights === 1 ? '' : 's'}` }]
+  if (whole) nights = [{ date: day(r.check_in), kobo: f.room_kobo, label: r.kind === 'hours' ? `${roomLabel(r.unit_number)}, short stay` : `Room, ${r.nights} night${r.nights === 1 ? '' : 's'}` }]
   const slept = nights.filter((n) => !live || n.date < today || whole)
   const ahead = nights.filter((n) => !slept.includes(n))
 
   const rows = []
-  slept.forEach((n) => rows.push({ key: `n-${n.date}`, at: nightAt(n.date), date: n.date, title: n.label || `Room ${r.unit_number}, night of ${short(n.date)}`, charge: n.kobo, paid: 0 }))
+  slept.forEach((n) => rows.push({ key: `n-${n.date}`, at: nightAt(n.date), date: n.date, title: n.label || `${roomLabel(r.unit_number)}, night of ${short(n.date)}`, charge: n.kobo, paid: 0 }))
   for (const e of f.entries || []) {
     if (e.voided_at) continue
     const base = { key: `e-${e.id}`, at: new Date(e.created_at).getTime(), date: day(e.created_at), entry: e }
@@ -33,7 +34,7 @@ export function statement(r, f, today) {
   rows.sort((a, b) => a.at - b.at)
   let left = 0
   rows.forEach((x) => { left += x.paid - x.charge; x.left = left })
-  const coming = ahead.map((n) => { left -= n.kobo; return { key: `a-${n.date}`, date: n.date, title: `Room ${r.unit_number}, night of ${short(n.date)}`, sub: 'To come', charge: n.kobo, paid: 0, left } })
+  const coming = ahead.map((n) => { left -= n.kobo; return { key: `a-${n.date}`, date: n.date, title: `${roomLabel(r.unit_number)}, night of ${short(n.date)}`, sub: 'To come', charge: n.kobo, paid: 0, left } })
   return { rows, ahead: coming }
 }
 

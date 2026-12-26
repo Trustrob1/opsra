@@ -25,3 +25,16 @@ export function wayBody(way, accts) {
 
 export const EMPTY_WAY = { method: '', account: '', reference: '' }
 export const readyToLeave = (dep) => !dep || dep.status !== 'held' || dep.check_status === 'clean' || dep.check_status === 'approved'
+
+/** CAUTION-2: where the deposit is, for the box at the top of the booking and the note under the statement. null = no deposit here. */
+export function depositBox(dep, money) {
+  const d = dep?.deposit
+  if (!d) return dep?.needed ? { kobo: dep.due_kobo, note: 'Not paid yet', tone: 'wait' } : null
+  if (d.status === 'to_return') return { kobo: d.left_kobo, note: 'Waiting to be sent back', tone: 'wait' }
+  if (d.status === 'held') {
+    const note = d.check_status === 'asked' ? 'Held · waiting for room check' : d.check_status === 'damage' ? 'Held · damage to approve' : 'Held'
+    return { kobo: d.left_kobo, note, tone: 'held' }
+  }
+  const bits = [d.returned_kobo > 0 ? `${money(d.returned_kobo)} returned` : '', d.damage_used_kobo > 0 ? `${money(d.damage_used_kobo)} damage` : '', d.bill_kobo > 0 ? `${money(d.bill_kobo)} to the bill` : '']
+  return { kobo: 0, note: bits.filter(Boolean).join(' · ') || 'Finished', tone: 'done' }
+}
