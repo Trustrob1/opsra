@@ -19,7 +19,7 @@ import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { card, lab, inp, btnP, btnG, btnDanger, disabled, errBox, nairaShort } from '../inventory/stockUi'
 import {
-  getReservation, getFolio, checkInGuest, checkOutGuest, changeDates, moveReservation, cancelReservation, markNoShow, getRoomOptions,
+  getReservation, getFolio, checkInGuest, checkOutGuest, undoCheckOut, changeDates, moveReservation, cancelReservation, markNoShow, getRoomOptions,
   hospError, hospErrorField, errorCode, toNaira, isoToday, addDays, niceDay,
 } from '../../services/hospitality.service'
 import Ic from './BtnIcon'
@@ -141,6 +141,24 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
                 </div>
               </div>)}
 
+            {mode === 'confirmout' && (
+              <div>
+                <p style={{ margin: 0, fontSize: 15 }}>Has {r.guest_name} left Room {r.unit_number}?</p>
+                <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+                  <button type="button" style={disabled(btnP, busy)} disabled={busy} onClick={() => run(() => checkOutGuest(r.id))}><Ic n="checkout" />Yes, check out</button>
+                  <button type="button" style={btnG} onClick={() => setMode('')}><Ic n="back" />No, keep staying</button>
+                </div>
+              </div>)}
+
+            {mode === 'undoout' && (
+              <div>
+                <p style={{ margin: 0, fontSize: 15 }}>{r.guest_name} goes back into Room {r.unit_number} as checked in. The bill and payments stay as they are, and a refund request from this check-out is removed.</p>
+                <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
+                  <button type="button" style={disabled(btnP, busy)} disabled={busy} onClick={() => run(async () => { const x = await undoCheckOut(r.id); setLinkNote(x?.note || ''); window.dispatchEvent(new Event('opsra:refunds-changed')) })}><Ic n="back" />Undo check-out</button>
+                  <button type="button" style={btnG} onClick={() => setMode('')}>Leave as it is</button>
+                </div>
+              </div>)}
+
             {mode === 'checkout' && (
               <div>
                 <div role="alert" style={{ ...errBox, marginBottom: 10 }}>{owedNote}</div>
@@ -224,10 +242,11 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
 
   const live = r && ['confirmed', 'held', 'checked_in'].includes(r.status)
   const inHouse = r?.status === 'checked_in'
-  const title = { checkin: 'Check in', checkout: 'Money still owed', holding: 'The hotel holds money', dates: inHouse ? 'Change departure' : 'Change dates', addtime: 'Add time', move: 'Move room', cancel: 'Cancel booking', noshow: 'Mark as no-show' }[mode]
-  const stay = (style) => live && canAct && (inHouse
-    ? <button type="button" style={{ ...btnP, minHeight: 44, ...style }} disabled={busy} onClick={() => run(() => checkOutGuest(r.id))}><Ic n="checkout" />Check out</button>
-    : <button type="button" style={{ ...btnP, minHeight: 44, ...style }} onClick={() => setMode('checkin')}><Ic n="checkin" />Check in</button>)
+  const undoable = r?.status === 'checked_out' && canManage && Date.now() - new Date(r.checked_out_at || 0).getTime() < 86400000   // CHECKOUT-UNDO
+  const title = { confirmout: 'Check out?', undoout: 'Undo check-out?', checkin: 'Check in', checkout: 'Money still owed', holding: 'The hotel holds money', dates: inHouse ? 'Change departure' : 'Change dates', addtime: 'Add time', move: 'Move room', cancel: 'Cancel booking', noshow: 'Mark as no-show' }[mode]
+  const stay = (style) => (undoable ? <button type="button" style={{ ...btnG, minHeight: 44, ...style }} onClick={() => setMode('undoout')}><Ic n="back" />Undo check-out</button> : live && canAct && (inHouse
+    ? <button type="button" style={{ ...btnP, minHeight: 44, ...style }} disabled={busy} onClick={() => setMode('confirmout')}><Ic n="checkout" />Check out</button>
+    : <button type="button" style={{ ...btnP, minHeight: 44, ...style }} onClick={() => setMode('checkin')}><Ic n="checkin" />Check in</button>))
   const bookingItems = r && canAct && live ? [
     isHours(r) ? { key: 'addtime', group: 'change', icon: 'hold', title: 'Add time', sub: stayRange(r), run: () => { setExtra(1); setErr(''); setMode('addtime') } }
       : { key: 'dates', group: 'change', icon: 'dates', title: inHouse ? 'Change departure' : 'Change dates', sub: `Now ${niceDay(r.check_in)} to ${niceDay(r.check_out)}`, run: openDates },
@@ -250,7 +269,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
       <button type="button" aria-haspopup="dialog" aria-expanded={more} aria-label={phone ? 'More actions' : undefined} style={{ ...btnG, minHeight: 44, minWidth: phone ? 52 : 0 }} onClick={() => setMore((v) => !v)}>
         {phone ? <MoreHorizontal size={20} aria-hidden="true" /> : <>More<ChevronDown size={16} aria-hidden="true" /></>}</button>)
     const menu = more && <MoreMenu items={items} phone={phone} name={r.guest_name} onClose={() => setMore(false)} />
-    const bar = r && phone && (parts?.pay || parts?.ret || (live && canAct) || moreBtn)
+    const bar = r && phone && (parts?.pay || parts?.ret || (live && canAct) || undoable || moreBtn)
     const big = { minHeight: 54, padding: '0 24px', fontSize: 17, fontWeight: 800, whiteSpace: 'nowrap' }
     // Check in or out is the solid button unless there is money to take first
     const stayBtn = stay({ ...big, ...(parts?.pay ? { background: '#fff', color: ds.tealDark, border: `2px solid ${ds.teal}` } : {}) })

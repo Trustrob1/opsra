@@ -62,6 +62,7 @@ export const getPinRequests    = () => api.get('/api/v1/hospitality/room-pin-req
 export const approvePinRequest = (id, mode, checks) => api.post(`/api/v1/hospitality/room-pin-requests/${id}/approve`, { mode, checks }).then(d)
 export const declinePinRequest = (id) => api.post(`/api/v1/hospitality/room-pin-requests/${id}/decline`).then(d)
 export const checkInGuest      = (rid, body = {}) => api.post(`/api/v1/hospitality/reservations/${rid}/check-in`, body).then(d)
+export const undoCheckOut      = (rid) => api.post(`/api/v1/hospitality/reservations/${rid}/undo-check-out`).then(d)
 export const checkOutGuest     = (rid, override_reason, refund) => api.post(`/api/v1/hospitality/reservations/${rid}/check-out`, { ...(override_reason ? { override_reason } : {}), ...(refund ? { refund } : {}) }).then(d)
 // REFUND-1: money owed to guests
 export const getRefunds        = (pid) => api.get(`/api/v1/hospitality/properties/${pid}/refunds`).then(d)

@@ -73,7 +73,7 @@ function actionsFor(kind, r, ctx) {
   const go = (mode) => () => onOpen(r.id, mode)
   const A = {
     in: { label: 'Check in', Icon: LogIn, run: go('checkin') },
-    out: { label: 'Check out', Icon: LogOut, run: () => checkOut(r) },
+    out: { label: 'Check out', Icon: LogOut, run: () => ctx.askOut(r) },
     pay: { label: 'Take payment', short: 'Collect', Icon: Banknote, run: go('pay') },
     extra: { label: 'Add extra', Icon: Plus, run: go('charge') },
     dates: { label: kind === 'arriving' ? 'Change dates' : 'Extend stay', short: 'Extend', Icon: CalendarDays, run: go('dates') },
@@ -226,6 +226,7 @@ export default function TodayBoard({ board: b, propertyId, canAct, canManage, la
   const [list, setList] = useState('arriving')       // narrow screens show one list
   const [busyId, setBusyId] = useState('')
   const [errors, setErrors] = useState({})
+  const [outGuest, setOutGuest] = useState(null)     // CHECKOUT-UNDO: guest waiting for "yes, check out"
   const [group, setGroup] = useState(null)           // group waiting for "yes, check them in"
   const [working, setWorking] = useState(false)
   const [note, setNote] = useState(null)             // { ok, text }
@@ -250,6 +251,7 @@ export default function TodayBoard({ board: b, propertyId, canAct, canManage, la
       else setErrors((x) => ({ ...x, [r.id]: hospError(e) }))
     } finally { setBusyId('') }
   }
+  const confirmOut = () => { const g = outGuest; setOutGuest(null); checkOut(g) }   // CHECKOUT-UNDO: one tap no longer checks out
   const checkInGroup = async () => {
     setWorking(true); setNote(null)
     let done = 0
@@ -263,7 +265,7 @@ export default function TodayBoard({ board: b, propertyId, canAct, canManage, la
     setNote({ ok: failed.length === 0, text: `${plural(done, 'guest')} checked in.${failed.length ? ` Not checked in: ${failed.join(' ')}` : ''}${noLink.length ? ` No room link was emailed for room ${noLink.join(', ')}: hand over the QR card.` : ''}${noPin.length ? ` Room ${noPin.join(', ')} has no room PIN and no email: open the booking and make a PIN.` : ''}` })
     onChanged()
   }
-  const ctx = { phone, today: b.date, waiting, canAct, canManage, openKey, setOpenKey, busyId, errors, checkOut, onOpen, onOpenGroup, onChanged, askGroup: setGroup }
+  const ctx = { phone, today: b.date, waiting, canAct, canManage, openKey, setOpenKey, busyId, errors, askOut: setOutGuest, onOpen, onOpenGroup, onChanged, askGroup: setGroup }
   const lines = (kind, rows) => rows.map((r) => <GuestLine key={r.id} kind={kind} r={r} ctx={ctx} />)
   const setFilter = (col) => (id) => { setFilters((f) => ({ ...f, [col]: id })); setOpenKey('') }
   const lateCount = lateIds.length
@@ -314,6 +316,14 @@ export default function TodayBoard({ board: b, propertyId, canAct, canManage, la
         </div>
         <div style={{ ...surface, borderRadius: '0 0 13px 13px', overflow: 'hidden' }}>{columns[list]}</div>
       </>) : <div style={{ ...surface, display: 'flex', alignItems: 'flex-start', borderRadius: '0 0 13px 13px', overflow: 'hidden' }}>{columns.leaving}{columns.arriving}{columns.staying}</div>}
+      {outGuest && (
+        <Dialog title="Check out?" subtitle={outGuest.guest_name} phone={phone} width={460} onClose={() => setOutGuest(null)}>
+          <p style={{ margin: 0, fontSize: 15, color: ds.dark }}>Has {outGuest.guest_name} left Room {outGuest.unit_number}?</p>
+          <div style={{ display: 'flex', gap: 8, marginTop: 14, flexWrap: 'wrap' }}>
+            <button type="button" style={{ ...btnP, minHeight: 44 }} onClick={confirmOut}>Yes, check out</button>
+            <button type="button" style={{ ...btnG, minHeight: 44 }} onClick={() => setOutGuest(null)}>No, keep staying</button>
+          </div>
+        </Dialog>)}
       {group && (
         <Dialog title={`Check in ${plural(group.ready.length, 'room')}?`} subtitle={group.name} phone={phone} width={520} onClose={() => !working && setGroup(null)}>
           <p style={{ margin: '0 0 10px', color: ds.dark, fontSize: 14.5 }}>Only do this once these guests are here. Rooms: {group.ready.map((r) => r.unit_number).join(', ')}.</p>

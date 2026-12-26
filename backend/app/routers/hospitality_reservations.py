@@ -352,6 +352,16 @@ def check_out(reservation_id: UUID, background: BackgroundTasks, body: Optional[
         return _fail(e)
 
 
+@router.post("/hospitality/reservations/{reservation_id}/undo-check-out")
+def undo_check_out(reservation_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return _deny()
+    try:
+        return ok(data=rs.undo_check_out(db, _org_id(org), _user_id(org), reservation_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
 @router.get("/hospitality/properties/{property_id}/blocks")
 def list_blocks(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
     try:

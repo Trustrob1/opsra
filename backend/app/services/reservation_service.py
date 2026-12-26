@@ -910,8 +910,10 @@ def check_out(db, org_id: str, user_id: Optional[str], reservation_id: Any, toda
     today = today or today_for(prop)
     ci, co = _date(r["check_in"], "x"), _date(r["check_out"], "x")
     patch = {"status": "checked_out", "checked_out_at": _now(), "updated_at": _now()}
+    before = None                                                # CHECKOUT-UNDO: what an early leaver's booking said before
     if not hours and ci < today < co:        # leaving early: the stay ends today and the nights not used drop off the total
         rates = [x for x in (r.get("nightly_rates") or []) if _date(x["date"], "x") < today]
+        before = {k: r.get(k) for k in ("check_out", "nights", "nightly_rates", "total_kobo")}
         patch.update({"check_out": today.isoformat(), "nights": (today - ci).days, "nightly_rates": rates,
                       "total_kobo": sum(x["rate_kobo"] for x in rates)})
     # CHECKOUT-1: money still owed (on the bill as it will be after leaving) needs a manager and a reason
@@ -933,7 +935,7 @@ def check_out(db, org_id: str, user_id: Optional[str], reservation_id: Any, toda
         raise HospError("MONEY_HELD", f"The hotel still holds \u20a6{holding // 100:,} of this guest\u2019s money. A manager can return it, or check the guest out with a reason.", 409)
     db.table("reservations").update(patch).eq("org_id", org_id).eq("id", r["id"]).execute()
     db.table("units").update({"hk_status": "dirty", "updated_at": _now()}).eq("org_id", org_id).eq("id", r["unit_id"]).execute()
-    _event(db, org_id, r["id"], "checked_out", user_id, {"early": "check_out" in patch})
+    _event(db, org_id, r["id"], "checked_out", user_id, {"early": "check_out" in patch, **({"before": before} if before else {})})
     if owed > 0:      # its own kind, so the list of unpaid departures stays quick to read
         _event(db, org_id, r["id"], "left_owing", user_id, {"amount_kobo": owed, "reason": why})
     if holding > 0:
@@ -943,6 +945,55 @@ def check_out(db, org_id: str, user_id: Optional[str], reservation_id: Any, toda
     from app.services import housekeeping_service as hk      # HOSP-4a: the room gets its cleaning job (never undoes the check-out)
     hk.on_check_out(db, org_id, r["unit_id"], r["id"])
     return {**r, **patch}
+
+
+UNDO_HOURS = 24
+
+
+def undo_check_out(db, org_id: str, user_id: Optional[str], reservation_id: Any, now: Optional[datetime] = None) -> dict:
+    """CHECKOUT-UNDO: a manager puts a guest back who was checked out by mistake. Money already on the bill is not touched."""
+    r = _reservation(db, org_id, reservation_id)
+    _need_status(r, ("checked_out",), "brought back")
+    now = now or datetime.now(timezone.utc)
+    left = datetime.fromisoformat(str(r.get("checked_out_at") or r.get("updated_at")).replace("Z", "+00:00"))
+    if now - (left if left.tzinfo else left.replace(tzinfo=timezone.utc)) > timedelta(hours=UNDO_HOURS):
+        raise HospError("TOO_LATE", "This check-out is more than a day old. Make a new booking instead.", 409)
+    there = _in_house(db, org_id, r["property_id"]).get(str(r["unit_id"]))
+    if there:
+        raise HospError("ROOM_TAKEN", f"{there.get('guest_name') or 'Another guest'} is now in that room. Move them first, then undo.", 409)
+    patch = {"status": "checked_in", "checked_out_at": None, "updated_at": _now()}
+    note = None
+    events = _rows(db.table("reservation_events").select("*").eq("org_id", org_id).eq("reservation_id", r["id"]).eq("kind", "checked_out").execute())
+    events.sort(key=lambda e: str(e.get("created_at") or ""))
+    before = ((events[-1].get("detail") or {}) if events else {}).get("before")
+    if before:                                                   # the nights dropped for leaving early come back, if still free
+        others = _rows(db.table("reservations").select("*").eq("org_id", org_id).eq("unit_id", r["unit_id"])
+                       .in_("status", ["held", "confirmed"]).execute())
+        clash = any(str(o["check_in"]) < str(before["check_out"]) and str(o["check_out"]) > str(r["check_out"]) for o in others if o.get("kind") != "hours")
+        if clash:
+            note = "The room is now booked for the nights that were dropped, so the departure date stays as today."
+        else:
+            patch.update(before)
+    try:
+        db.table("reservations").update(patch).eq("org_id", org_id).eq("id", r["id"]).execute()
+    except Exception:
+        raise HospError("ROOM_TAKEN", "That room has been given to another booking, so this guest can't be put back in it.", 409)
+    # the cleaning job the check-out made goes, unless a cleaner has already started on it
+    tasks = _rows(db.table("hk_tasks").select("*").eq("org_id", org_id).eq("unit_id", r["unit_id"]).execute())
+    started = False
+    for t in tasks:
+        if t.get("source") == "checkout" and t.get("status") == "open" and not t.get("started_at"):
+            db.table("hk_tasks").delete().eq("org_id", org_id).eq("id", t["id"]).execute()
+        elif t.get("status") in ("cleaning", "inspect"):
+            started = True
+    if not started:
+        db.table("units").update({"hk_status": "clean", "updated_at": _now()}).eq("org_id", org_id).eq("id", r["unit_id"]).execute()
+    try:                                                         # a refund asked for at that check-out is no longer due
+        db.table("hotel_refund_requests").delete().eq("org_id", org_id).eq("reservation_id", r["id"]).eq("status", "open").execute()
+    except Exception:
+        logger.warning("undo check-out: could not remove the refund request reservation=%s", r["id"], exc_info=True)
+    _event(db, org_id, r["id"], "check_out_undone", user_id)
+    return {**r, **patch, "note": note}
 
 
 # ---------------------------------------------------------------- blocks
