@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 
 LEAVE_RULES = ("regular", "no_refund", "manager")
 PAYS = ("weekly", "monthly", "any")
+BACKDATE_DAYS = 365          # a manager can bring in a guest who was already staying before this was recorded
 KEPT_LABEL = "Long stay: unused payment kept"
 RULE_DEFAULTS = {"free_every": 30, "free_nights": 0, "leave_rule": "regular", "warn_days": 5}
 HORIZON_DAYS = 3650
@@ -215,8 +216,10 @@ def create(db, org_id: str, user_id: Optional[str], body: dict, is_manager: bool
     prop = rs._property(db, org_id, body.get("property_id"))
     today = today or rs.today_for(prop)
     ci = rs._date(body.get("check_in") or today.isoformat(), "check_in")
-    if ci < today:
-        raise rs._bad("The start date can't be in the past.", "check_in")
+    if ci < today and not is_manager:
+        raise rs._bad("Only a manager can add a guest who has already been staying.", "check_in")
+    if (today - ci).days > BACKDATE_DAYS:
+        raise rs._bad("The start date can be up to a year back.", "check_in")
     unit_id = body.get("unit_id")
     if not unit_id:
         raise rs._bad("Choose the room.", "unit_id")
@@ -243,13 +246,13 @@ def create(db, org_id: str, user_id: Optional[str], body: dict, is_manager: bool
         "check_in": ci.isoformat(), "check_out": (ci + timedelta(days=1)).isoformat(), "source": "walk_in" if ci == today else "staff",
         "adults": body.get("adults") or 1, "children": body.get("children") or 0, "notes": body.get("notes"),
         "guest_name": body.get("guest_name"), "guest_phone": body.get("guest_phone"), "guest_email": body.get("guest_email"),
-    }, today=today, is_manager=is_manager)
+    }, today=min(ci, today), is_manager=is_manager)
     regular = int(made["nightly_rates"][0]["rate_kobo"])
     rate = folio._kobo(body["rate_kobo"], "rate_kobo") if is_manager and body.get("rate_kobo") else regular
     mine = rules(db, org_id, prop["id"])
     terms = {"rate_kobo": rate, "free_every": mine["free_every"], "free_nights": mine["free_nights"], "pays": pays,
              "approval": "approved" if is_manager else "waiting", "asked_by": user_id, "approved_by": user_id if is_manager else None,
-             "id_type": body.get("id_type"), "id_number": body.get("id_number")}
+             "id_type": body.get("id_type"), "id_number": body.get("id_number"), "already_staying": ci < today}
     rates = [{"date": ci.isoformat(), "rate_kobo": rate}]
     patch = {"open_ended": True, "long_stay": terms, "nightly_rates": rates, "total_kobo": rate, "deposit_due_kobo": 0, "updated_at": rs._now()}
     try:
@@ -264,7 +267,8 @@ def create(db, org_id: str, user_id: Optional[str], body: dict, is_manager: bool
                              payment_account_id=body.get("payment_account_id"), advance=True)
     note = None
     if is_manager:
-        r, note = _check_in_if_due(db, org_id, user_id, r, today)
+        r, note = _check_in_if_due(db, org_id, user_id, r, min(ci, today))     # an earlier start date is kept
+        r = roll(db, org_id, r, today)                                          # and every night since is charged
     else:
         _notify(db, org_id, r, "hotel_long_stay_request", f"Approve a long stay for {r.get('guest_name')}",
                 f"No end date, {folio._money(rate)} a night. Open the booking to approve or decline.")

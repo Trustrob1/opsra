@@ -871,6 +871,8 @@ def check_in(db, org_id: str, user_id: Optional[str], reservation_id: Any, body:
     if r.get("open_ended"):                                      # LONG-STAY-1
         if (r.get("long_stay") or {}).get("approval") == "waiting":
             raise HospError("NEEDS_APPROVAL", "A manager must approve this long stay first.", 409)
+        if (r.get("long_stay") or {}).get("already_staying"):    # LONG-STAY-1b: a late check-in keeps the true start date
+            today = _date(r["check_in"], "x")
         if today >= _date(r["check_out"], "x"):                  # arrived later than planned: the stay starts today
             rate = int((r.get("long_stay") or {}).get("rate_kobo") or 0)
             moved = {"check_in": today.isoformat(), "check_out": (today + timedelta(days=1)).isoformat(), "nights": 1,

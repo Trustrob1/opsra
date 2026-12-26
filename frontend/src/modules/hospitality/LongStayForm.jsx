@@ -33,7 +33,8 @@ export default function LongStayForm({ property, canManage, prefill, onBooked })
   useEffect(() => { getPaymentAccounts(property.id, true).then(setAccts).catch(() => setAccts([])) }, [property.id])
   useEffect(() => {
     setAv(null); setErr('')
-    getAvailability(property.id, start, addDays(start, 90)).then(setAv).catch((e) => setErr(hospError(e)))
+    const from = start < isoToday() ? isoToday() : start       // an earlier start: the room must be free from today on
+    getAvailability(property.id, from, addDays(from, 90)).then(setAv).catch((e) => setErr(hospError(e)))
   }, [property.id, start])
 
   const rooms = (av?.types || []).flatMap((t) => t.units.map((u) => ({ ...u, type_id: t.unit_type_id, type_name: t.name, rate: t.avg_rate_kobo })))
@@ -41,6 +42,9 @@ export default function LongStayForm({ property, canManage, prefill, onBooked })
   const rate = room?.rate || 0
   const kobo = method === '' ? 0 : toKobo(amount) || 0
   const cov = coverage(kobo, rate, Number(rules?.free_every) || 0, Number(rules?.free_nights) || 0)
+  const earlier = start < isoToday()                          // already staying: the nights since then are charged now
+  const nightsIn = earlier ? Math.round((new Date(`${isoToday()}T00:00:00`) - new Date(`${start}T00:00:00`)) / 86400000) + 1 : 0
+  const owedNow = Math.max(0, nightsIn * rate - kobo)
   const kind = method === 'pos' ? 'pos' : method === 'bank_transfer' ? 'bank' : null
   const opts = kind ? accts.filter((a) => a.kind === kind) : []
   const acctId = opts.length === 1 ? opts[0].id : account
@@ -69,7 +73,9 @@ export default function LongStayForm({ property, canManage, prefill, onBooked })
       <div style={{ display: 'grid', gap: 14, minWidth: 0 }}>
         <section style={card} aria-label="Room">
           <div style={head}>1 · Start date and room</div>
-          <div style={{ maxWidth: 200, marginBottom: 12 }}><label style={lab} htmlFor="ls-d">Starts</label><input id="ls-d" type="date" style={inp} min={isoToday()} value={start} onChange={(e) => { if (e.target.value) { setStart(e.target.value); setUnitId('') } }} /></div>
+          <div style={{ maxWidth: 200, marginBottom: 12 }}><label style={lab} htmlFor="ls-d">Starts</label><input id="ls-d" type="date" style={inp} min={canManage ? addDays(isoToday(), -365) : isoToday()} value={start} onChange={(e) => { if (e.target.value) { setStart(e.target.value); setUnitId('') } }} /></div>
+          {canManage && !earlier && <p style={{ margin: '0 0 12px', color: ds.gray, fontSize: 13 }}>Guest already staying? Pick the date their unpaid nights began.</p>}
+          {earlier && <p role="status" style={{ margin: '0 0 12px', color: '#7A5300', fontSize: 13.5, fontWeight: 600 }}>Already staying: every night from {niceDay(start)} to tonight is charged. Enter only money paid for those nights.</p>}
           {!av && !err && <Loading list />}
           {av && !rooms.length && <p style={{ margin: 0, fontWeight: 600, color: ds.dark }}>No room is free from that date.</p>}
           {rooms.length > 0 && (
@@ -115,6 +121,7 @@ export default function LongStayForm({ property, canManage, prefill, onBooked })
         {row('Ends', 'No end date')}
         {row('Regular rate', rate ? `${money(rate)} a night` : '—')}
         {Number(rules?.free_nights) > 0 && row('Free nights', `${rules.free_nights} for every ${rules.free_every} paid`)}
+        {earlier && rate > 0 && row(`${nightsIn} night${nightsIn === 1 ? '' : 's'} to tonight`, owedNow ? `${money(owedNow)} owed` : 'Paid')}
         {cov.nights > 0 && (
           <div style={{ background: ds.mint, borderRadius: 12, padding: '10px 14px' }} aria-live="polite">
             <div style={{ fontWeight: 700, color: ds.dark }}>{money(kobo)} covers {cov.paid} night{cov.paid === 1 ? '' : 's'}{cov.free ? ` + ${cov.free} free` : ''}</div>

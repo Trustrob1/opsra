@@ -117,3 +117,15 @@ def test_leaving_date_gives_free_nights_still_to_come_and_undo_reopens(env):  # 
     assert now_of(db, r)["open_ended"] is True
     ls.set_leaving(db, ORG, USER, r["id"], (TODAY + timedelta(days=5)).isoformat())
     assert [n["rate_kobo"] for n in now_of(db, r)["nightly_rates"]] == [rate, rate, rate, 0, rate]
+
+
+def test_manager_adds_a_guest_already_staying(env):  # noqa: F811
+    db = env[0]
+    since = (TODAY - timedelta(days=4)).isoformat()
+    with pytest.raises(Exception):
+        start(env, manager=False, check_in=since)
+    r = start(env, check_in=since)
+    x = now_of(db, r)
+    rate = x["nightly_rates"][0]["rate_kobo"]
+    assert x["status"] == "checked_in" and x["check_in"] == since
+    assert x["nights"] == 5 and x["total_kobo"] == rate * 5
