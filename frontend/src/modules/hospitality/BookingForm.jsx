@@ -8,6 +8,8 @@
  * discount needs a manager. The screens live in BookingSteps.jsx.
  * onBooked(result) gets { group, reservations, discount, payment, not_checked_in, totals }.
  */
+import { dueFor, wayIssue, wayBody, EMPTY_WAY } from './cautionLogic'   // CAUTION-1
+import { getCautionRules } from '../../services/hospitality.service'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -140,6 +142,11 @@ export default function BookingForm({ property, prefill, onBooked }) {
 
   // ---- money
   const total = rooms.reduce((s, x) => s + Number(x.t.total_kobo || 0), 0)
+  // CAUTION-1: the refundable damage deposit, taken apart from the room payment
+  const [cdRules, setCdRules] = useState(null)
+  const [cdWay, setCdWay] = useState(EMPTY_WAY)
+  const [cdNow, setCdNow] = useState(false)
+  useEffect(() => { getCautionRules(property.id).then(setCdRules).catch(() => setCdRules(null)) }, [property.id])
   const depositDue = rooms.reduce((s, x) => s + Number(x.t.deposit_due_kobo || 0), 0)
   const limit = Number(opts.discount_limit_pct || 0)
   const dv = Number(disc.value)
@@ -164,6 +171,9 @@ export default function BookingForm({ property, prefill, onBooked }) {
   const acctOpts = acctKind ? accts.filter((a) => a.kind === acctKind) : []
   const acctId = acctOpts.length === 1 ? acctOpts[0].id : pay.account
   const discIssue = disc.on && !discOk ? 'Finish the discount or switch it off' : ''
+  const cdTotal = rooms.reduce((s, x) => s + dueFor(cdRules, x.s.typeId), 0)
+  const cdTake = cdTotal > 0 && (checkNow || cdNow)
+  const cdIssue = cdTake ? wayIssue(cdWay, accts) : ''
   const holdAt = hold.kind === 'at' && hold.at ? new Date(hold.at) : null
   const holdDate = hold.kind === 'hours' ? new Date(Date.now() + hold.hours * 3600000) : holdAt
   const holdText = holdDate && !Number.isNaN(holdDate.getTime()) ? whenText(holdDate) : 'Pick a time'
@@ -184,7 +194,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
     true,
     rooms.length === slots.length && slots.length > 0,
     named && !anyTooMany && badContact < 0,
-    !discIssue && !payIssue,
+    !discIssue && !payIssue && !cdIssue,
     true,
   ]
   const why = [
@@ -192,7 +202,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
     '',
     incomplete >= 0 ? (slots.length > 1 ? `Room ${incomplete + 1} still needs a room type and number.` : 'Choose a room type and a room number.') : '',
     !named ? 'Add the booker’s name to continue.' : anyTooMany ? 'A room has more guests than it sleeps.' : badContact >= 0 ? `Room ${badContact + 1}: ${contactProblem(slots[badContact].contact)}` : '',
-    discIssue || payIssue,
+    discIssue || payIssue || cdIssue,
     '',
   ]
   canNext[5] = canNext.slice(0, 5).every(Boolean) && !busy
@@ -223,6 +233,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
         ...(disc.on ? { discount: { ...(disc.kind === 'percent' ? { percent: dv } : { amount_kobo: toKobo(dv) }), reason: disc.reason.trim() } } : {}),
         ...(arriveBy && !guestsPay && !checkNow ? { arrive_by: new Date(`${ci}T${arriveBy}:00`).toISOString() } : {}),
         payment,
+        ...(cdTake ? { caution: wayBody(cdWay, accts) } : {}),
       })
       onBooked(r)
     } catch (e) { setErr(!e?.response ? 'No connection to Opsra. The booking may not have been saved. Check Today before you try again.' : (e.response.status >= 500 && !e.response.data?.error && !e.response.data?.detail) ? 'Opsra had a problem and the booking may not have been saved. Check Today before you try again. If it keeps happening, tell support.' : hospError(e, 'Could not save the booking.')); setField(hospErrorField(e) || ''); load(true); window.scrollTo({ top: 0, behavior: 'smooth' }) } finally { setBusy(false) }
@@ -239,6 +250,8 @@ export default function BookingForm({ property, prefill, onBooked }) {
   ]
 
   const b = {
+    accts,
+    cd: { total: cdTotal, take: cdTake, now: cdNow, setNow: setCdNow, way: cdWay, setWay: setCdWay },
     today, ci, co, nights, av, err, step, mobile, totalText, setDates, mode, setMode, count, setCount, guest, setG, field,
     slots, setSlot, rooms, typeOf, unitOf, taken, setType, pickUnit, suggest, openSlot, setOpenSlot, sameNames, tooMany, canCheckInNow, checkNow,
     bookerHasContact, contactOk, opts, limit, allowed, disc, setDisc, discOk, discKobo, needsApproval, appliedNow, total, effective, depositDue,

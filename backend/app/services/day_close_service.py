@@ -26,6 +26,7 @@ from app.services import expense_service as expenses
 from app.services import supplier_bill_service as supplier_bills
 from app.services import invoice_service as inv
 from app.services import inventory_service as stock
+from app.services import hospitality_caution_service as cautions
 
 logger = logging.getLogger(__name__)
 
@@ -197,15 +198,28 @@ def compute(db, org_id: str, d: date, region: str = "", till_ids: Optional[list]
     out_total = sum((inv._money(e["amount"]) for e in paid_out), Decimal("0"))
     moved_total = sum((inv._money(e["amount"]) for e in moved), Decimal("0"))
 
+    # CAUTION-1: deposit money is in the drawer but is not sales. Received adds to what should be there; money moved
+    # into a sale (already counted as a receipt) and money handed back take it out again.
+    held_in: dict = {}
+    totals = {"received": Decimal("0"), "used": Decimal("0"), "returned": Decimal("0")}
+    if not region:
+        for x in cautions.movements(db, org_id, start, end, pid or None):
+            amt = Decimal(x["kobo"]) / 100
+            m = x["method"] if x["method"] in by_m else "other"
+            held_in[m] = held_in.get(m, Decimal("0")) + (amt if x["kind"] == "received" else -amt)
+            totals[x["kind"]] += amt
+
     lines = []
     for m in METHODS:
         b = by_m[m]
         out = out_total if m == "cash" else Decimal("0")
         gone = moved_total if m == "cash" else Decimal("0")
-        if not (b["received"] or b["refunded"] or out or gone or (pid and m == "cash" and choices and (choices["paid_out"] or choices["moved"]))):
+        dep = held_in.get(m, Decimal("0"))
+        if not (dep or b["received"] or b["refunded"] or out or gone or (pid and m == "cash" and choices and (choices["paid_out"] or choices["moved"]))):
             continue
         lines.append({"method": m, "sales": len(b["_inv"]), "received": inv._f(b["received"]), "refunded": inv._f(b["refunded"]),
-                      "paid_out": inv._f(out), "moved": inv._f(gone), "expected": inv._f(b["received"] - b["refunded"] - out - gone)})
+                      "paid_out": inv._f(out), "moved": inv._f(gone), "caution": inv._f(dep),
+                      "expected": inv._f(b["received"] - b["refunded"] - out - gone + dep)})
 
     names = inv.staff_names(db, org_id, [r.get("recorded_by") for r in receipts])
     reps: dict = {}
@@ -221,7 +235,7 @@ def compute(db, org_id: str, d: date, region: str = "", till_ids: Optional[list]
         received = sum((inv._money(r.get("amount")) for r in receipts), Decimal("0"))
         refunded = sum((h["amount"] for h in hotel), Decimal("0"))
         return {"day": d.isoformat(), "region": BRANCH + pid, "lines": lines, "by_rep": by_rep, "paid_out": paid_out, "moved": moved,
-                "till_choices": choices, "untied": inv._f(untied),
+                "till_choices": choices, "untied": inv._f(untied), "caution": {k: inv._f(v) for k, v in totals.items()},
                 "summary": {"sales": len({r.get("invoice_id") or r["id"] for r in receipts}), "total_sold": inv._f(received),
                             "refunds": inv._f(refunded), "store_credit": 0, "unpaid": 0},
                 "waiting": {"count": 0, "amount": 0}}
@@ -238,6 +252,7 @@ def compute(db, org_id: str, d: date, region: str = "", till_ids: Optional[list]
     received = sum((inv._money(r.get("amount")) for r in receipts), Decimal("0"))
     refunded = sum((inv._money(r.get("amount")) for r in refunds), Decimal("0")) + sum((h["amount"] for h in hotel), Decimal("0"))
     return {"day": d.isoformat(), "region": region, "lines": lines, "by_rep": by_rep, "paid_out": paid_out, "moved": moved,
+            "caution": {k: inv._f(v) for k, v in totals.items()},
             "summary": {"sales": len({r.get("invoice_id") or r["id"] for r in receipts}), "total_sold": inv._f(received),
                         "refunds": inv._f(refunded), "store_credit": inv._f(credit), "unpaid": inv._f(unpaid)},
             "waiting": {"count": len(waiting), "amount": inv._f(sum((inv._money(w.get("amount")) for w in waiting), Decimal("0")))}}

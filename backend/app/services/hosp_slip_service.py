@@ -168,6 +168,25 @@ def bill_slip(db, org_id: str, request_id: Any, paper: int = 80, now: Optional[d
     return _page("Service bill", paper, "".join(body))
 
 
+def caution_slip(db, org_id: str, reservation_id: Any, paper: int = 80) -> str:
+    """CAUTION-1: the guest's proof of the deposit they are owed back."""
+    from app.services import hospitality_caution_service as caution
+    st = caution.state(db, org_id, reservation_id)
+    d = st["deposit"]
+    if not d:
+        raise hosp.HospError("INVALID_STATE", "No caution deposit has been taken on this booking.", 409)
+    r = rs._reservation(db, org_id, reservation_id)
+    prop = rs._property(db, org_id, r["property_id"])
+    unit = rs._rows(db.table("units").select("number").eq("org_id", org_id).eq("id", r["unit_id"]).limit(1).execute())
+    at = statements._moment(d.get("received_at"), statements._zone(prop))
+    method = {"bank_transfer": "Transfer", "pos": "POS", "cash": "Cash", "ussd": "USSD"}.get(d.get("method"), "Other")
+    body = [_head(prop, "CAUTION DEPOSIT"), _row("Guest", r.get("guest_name") or ""), _row("Room", str(unit[0]["number"] if unit else "")),
+            _row("Date", f"{statements._day(at)} {at.year}, {at.strftime('%H:%M')}"), _row("Paid by", method), '<div class="sep"></div>',
+            _row("DEPOSIT", _money(d["received_kobo"]), "row grand"), '<div class="sep"></div>',
+            '<div class="c">Refundable after the room is checked.</div>', '<div class="c">Thank you.</div>']
+    return _page("Caution deposit", paper, "".join(body))
+
+
 def ledger_slip(db, org_id: str, reservation_id: Any, paper: int = 80) -> str:
     """The same rows as the guest's statement (voided lines are left off), laid out for a narrow roll."""
     s = statements.build(db, org_id, reservation_id)

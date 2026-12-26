@@ -191,7 +191,9 @@ def overview(db, org_id: str, property_id: Any) -> dict:
 
 def waiting_count(db, org_id: str, property_ids: list) -> dict:
     """For the red number on the menu."""
-    out = [{"property_id": str(p), "waiting": len(folio.money_to_return(db, org_id, p))} for p in property_ids]
+    from app.services import hospitality_caution_service as caution       # CAUTION-1: deposits to send back count too
+    out = [{"property_id": str(p), "waiting": len(folio.money_to_return(db, org_id, p)) + len(caution.returns(db, org_id, p)["to_return"])}
+           for p in property_ids]
     return {"total": sum(x["waiting"] for x in out), "properties": out}
 
 

@@ -410,6 +410,14 @@ def create(db, org_id: str, user_id: Optional[str], property_id: Any, body: dict
     if not created:
         raise rs._conflict("The last vacant room was just taken.")
     rs._event(db, org_id, created["id"], "created", user_id, {"source": source, "unit_id": created["unit_id"], "short_stay": plan["name"]})
+    if body.get("caution"):                                      # CAUTION-1
+        from app.services import hospitality_caution_service as caution
+        try:
+            caution.receive(db, org_id, user_id, created["id"], body["caution"])
+        except hosp.HospError:
+            db.table("reservation_events").delete().eq("org_id", org_id).eq("reservation_id", created["id"]).execute()
+            db.table("reservations").delete().eq("org_id", org_id).eq("id", created["id"]).execute()
+            raise
     if check_in_now:
         try:
             return rs.check_in(db, org_id, user_id, created["id"],

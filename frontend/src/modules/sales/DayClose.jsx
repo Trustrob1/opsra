@@ -120,6 +120,10 @@ export default function DayClose() {
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start' }}>
         <div style={{ ...card, flex: '999 1 800px', minWidth: 0, display: 'grid', gap: 12 }}>
           <div style={{ ...lab, marginBottom: 0 }}>{niceDate(day)} by how customers paid</div>
+          {!closed && data.caution && (data.caution.received || data.caution.used || data.caution.returned) ? (
+            <div style={{ fontSize: 13.5, color: ds.gray, background: '#F6F8FC', borderRadius: 10, padding: '8px 12px' }}>
+              Caution deposits (guests’ money, not sales): taken {money(data.caution.received)}, returned {money(data.caution.returned)}, used for damage or bills {money(data.caution.used)}. “Expected” already allows for this.
+            </div>) : null}
           {view.length === 0 ? <div style={{ color: ds.gray }}>No money was recorded on this day.</div> : isMobile ? view.map((l) => (
             <div key={l.method} style={{ border: `1.5px solid ${ds.border}`, borderRadius: 12, padding: '10px 14px', display: 'grid', gap: 6 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}><b>{label(l.method)}</b><span style={{ color: ds.gray, fontSize: 13 }}>{l.sales} sale{l.sales === 1 ? '' : 's'}</span></div>
@@ -127,6 +131,7 @@ export default function DayClose() {
               {l.refunded > 0 && pair('Refunded', money(l.refunded))}
               {l.paid_out > 0 && pair('Paid out', <b style={{ background: '#FFF8EC', borderRadius: 6, padding: '2px 6px' }}>{money(l.paid_out)}</b>)}
               {!!l.moved && pair('Moved', <b style={{ background: '#FFF8EC', borderRadius: 6, padding: '2px 6px' }}>{movedText(l.moved)}</b>)}
+              {!!l.caution && pair('Caution deposits', <b>{signed(l.caution)}</b>)}
               {pair('Expected', <b>{signed(l.expected)}</b>)}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, fontSize: 14 }}><span style={{ color: ds.gray }}>Counted</span>{closed ? <span>{signed(l.counted)}</span> : countedBox(l, 150)}</div>
               {pair('Difference', l.diff == null ? <span style={{ color: ds.gray }}>—</span> : diffText(l.diff))}

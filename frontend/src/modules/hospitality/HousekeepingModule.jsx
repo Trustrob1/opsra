@@ -5,6 +5,7 @@
  * Cleaners start, tick and finish a room (on a phone: CleanerPhone.jsx); front desk marks rooms dirty; supervisors and managers approve, send back,
  * mark clean, take a room out of sale and resolve reports. The server decides; the buttons just follow it.
  */
+import RoomChecks from './RoomChecks'   // CAUTION-1
 import { pickBranch, useBranch } from './branchStore'
 import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
@@ -407,6 +408,8 @@ export default function HousekeepingModule() {
       <>
       {err && <div style={errBox} role="alert">{err}</div>}
       {perms.canClean && <div style={{ marginBottom: 16 }}><GuestRequests property={property} scope="housekeeping" setErr={setErr} onChanged={reload} signal={counts.hk_requests} /></div>}
+
+      {perms.canClean && <RoomChecks propertyId={property.id} />}
 
       {perms.canClean && hkOpen && <MinibarAsks key={`asks-${property.id}`} property={property} setErr={setErr} signal={counts.minibar_asks} />}
 

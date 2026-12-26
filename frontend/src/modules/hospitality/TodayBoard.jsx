@@ -15,6 +15,7 @@ import { roomLinkNote, roomPinNote } from './bookingsLogic'
 import PinRequests from './PinRequests'
 import { checkInGuest, checkOutGuest, errorCode, hospError, niceDay, toNaira } from '../../services/hospitality.service'
 import { MinibarAsk } from './MinibarCheck'
+import RoomChecks from './RoomChecks'   // CAUTION-1
 import { useHotelHas } from '../../utils/hotelPlan'   // PLAN-HOTEL-1
 import StatementSend from './StatementSend'
 import { Dialog } from './BookingScreenParts'
@@ -250,6 +251,7 @@ export default function TodayBoard({ board: b, propertyId, canAct, canManage, la
     setBusyId(r.id); setErrors((e) => ({ ...e, [r.id]: '' }))
     try { await checkOutGuest(r.id); setOpenKey(''); onChanged() } catch (e) {
       if (errorCode(e) === 'MONEY_HELD') onOpen(r.id, 'holding')       // REFUND-1: the hotel holds money, so take the refund details
+      else if (['ROOM_CHECK_NEEDED', 'CAUTION_CHOICE'].includes(errorCode(e))) onOpen(r.id, 'confirmout')   // CAUTION-1
       else setErrors((x) => ({ ...x, [r.id]: hospError(e) }))
     } finally { setBusyId('') }
   }
@@ -307,6 +309,7 @@ export default function TodayBoard({ board: b, propertyId, canAct, canManage, la
       {toolSlot && floors.length > 1 && createPortal(       // TOOLBAR-1: the floor choice sits in the toolbar with the search
         <select aria-label="Floor" value={pickedFloor} onChange={(e) => { setFloor(e.target.value); setOpenKey('') }} style={{ minHeight: 42, borderRadius: 10, border: `1px solid ${ds.border}`, padding: '0 10px', background: '#fff', color: ds.dark, fontSize: 14, fontWeight: 600, fontFamily: ds.fontDm, cursor: 'pointer' }}>
           <option value="">All floors</option>{floors.map((f) => <option key={f} value={f}>{f}</option>)}</select>, toolSlot)}
+      <RoomChecks propertyId={propertyId} onChanged={onChanged} />
       {note && <div role="status" style={{ display: 'flex', gap: 10, alignItems: 'center', background: note.ok ? '#DDF3E6' : '#FBE4E4', color: note.ok ? '#136B3A' : OWES, borderRadius: 10, padding: '8px 14px', margin: '8px 10px', fontSize: 14, fontWeight: 600 }}>
         <span style={{ flex: 1 }}>{note.text}</span><button type="button" style={{ ...btnG, minHeight: 34 }} onClick={() => setNote(null)}>OK</button></div>}
       {canAct && <div style={{ padding: '10px 10px 0' }}><MyDayStrip propertyId={propertyId} refresh={b} /></div>}

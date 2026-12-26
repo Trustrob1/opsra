@@ -81,6 +81,12 @@ class PricesIn(_Strict):
     prices: List[PriceRow] = Field(..., max_length=600)
 
 
+class CautionPayIn(_Strict):                                        # CAUTION-1
+    method: str = Field(..., max_length=20)
+    payment_account_id: Optional[UUID] = None
+    reference: Optional[str] = Field(None, max_length=200)
+
+
 class SellIn(_Strict):
     plan_id: UUID
     unit_id: Optional[UUID] = None
@@ -97,6 +103,7 @@ class SellIn(_Strict):
     id_type: Optional[str] = Field(None, max_length=40)
     id_number: Optional[str] = Field(None, max_length=60)
     override_reason: Optional[str] = Field(None, max_length=300)
+    caution: Optional[CautionPayIn] = None
 
 
 class CopyIn(_Strict):

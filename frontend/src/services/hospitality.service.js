@@ -66,6 +66,17 @@ export const undoCheckOut      = (rid) => api.post(`/api/v1/hospitality/reservat
 export const checkOutGuest     = (rid, override_reason, refund, extra) => api.post(`/api/v1/hospitality/reservations/${rid}/check-out`, { ...(override_reason ? { override_reason } : {}), ...(refund ? { refund } : {}), ...(extra || {}) }).then(d)
 // REFUND-1: money owed to guests
 // LONG-STAY-1
+export const getCautionRules   = (pid) => api.get(`${P(pid)}/caution-rules`).then(d)   // CAUTION-1
+export const saveCautionRules  = (pid, body) => api.put(`${P(pid)}/caution-rules`, body).then(d)
+export const getCaution        = (rid) => api.get(`/api/v1/hospitality/reservations/${rid}/caution`).then(d)
+export const takeCaution       = (rid, body) => api.post(`/api/v1/hospitality/reservations/${rid}/caution`, body).then(d)
+export const askRoomCheck      = (rid) => api.post(`/api/v1/hospitality/reservations/${rid}/room-check`).then(d)
+export const answerRoomCheck   = (rid, items) => api.post(`/api/v1/hospitality/reservations/${rid}/room-check/answer`, { items }).then(d)
+export const approveDamage     = (rid, items) => api.post(`/api/v1/hospitality/reservations/${rid}/room-check/approve`, { items }).then(d)
+export const getRoomChecks     = (pid) => api.get(`${P(pid)}/room-checks`).then(d)
+export const getCautionReturns = (pid) => api.get(`${P(pid)}/caution-returns`).then(d)
+export const cautionReturned   = (rid, body) => api.post(`/api/v1/hospitality/reservations/${rid}/caution-returned`, body).then(d)
+export const getCautionSlip    = (rid, paper) => api.get(`/api/v1/hospitality/reservations/${rid}/caution-slip`, { params: { paper } }).then(d)
 export const getMyDay            = (params) => api.get('/api/v1/hospitality/my-day', { params }).then(d)   // MY-DAY-1
 export const getLongStayRules    = (pid) => api.get(`/api/v1/hospitality/properties/${pid}/long-stay-rules`).then(d)
 export const saveLongStayRules   = (pid, body) => api.put(`/api/v1/hospitality/properties/${pid}/long-stay-rules`, body).then(d)

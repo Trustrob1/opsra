@@ -11,7 +11,7 @@ import { EMPTY_REFUND, refundBody, refundWhy } from './refundLogic'
 import Ic from './BtnIcon'
 import Loading from '../../components/Loading'
 
-export default function CheckOutRefund({ reservation, busy, run, canManage, onReturnNow, onBack }) {
+export default function CheckOutRefund({ reservation, busy, run, canManage, onReturnNow, onBack, caution = null, blocked = '' }) {
   const [d, setD] = useState(null)
   const [fail, setFail] = useState('')
   const [form, setForm] = useState(EMPTY_REFUND)
@@ -24,7 +24,7 @@ export default function CheckOutRefund({ reservation, busy, run, canManage, onRe
   const why = decide && !canManage ? 'A manager must decide the refund for this long stay.'
     : keepKobo > (d?.amount_kobo || 0) ? 'You can’t keep more than the unused money.'
       : keepKobo && keepWhy.trim().length < 3 ? 'Say why money is being kept.' : back > 0 ? refundWhy(form) : ''
-  const off = busy || !d || !!why
+  const off = busy || !d || !!why || !!blocked
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       {fail && <div style={errBox} role="alert">{fail}</div>}
@@ -37,7 +37,8 @@ export default function CheckOutRefund({ reservation, busy, run, canManage, onRe
         </div>)}
       {(!d || back > 0) && <RefundForm value={form} onChange={setForm} />}
       <button type="button" style={disabled({ ...btnP, minHeight: 46, justifyContent: 'center' }, off)} disabled={off}
-        onClick={() => run(async () => { await checkOutGuest(reservation.id, null, back > 0 ? refundBody(form) : null, keepKobo ? { keep_kobo: keepKobo, keep_reason: keepWhy.trim() } : null); window.dispatchEvent(new Event('opsra:refunds-changed')) })}><Ic n="checkout" />{d && back <= 0 ? 'Check out' : 'Check out and send refund request'}</button>
+        onClick={() => run(async () => { await checkOutGuest(reservation.id, null, back > 0 ? refundBody(form) : null, { ...(keepKobo ? { keep_kobo: keepKobo, keep_reason: keepWhy.trim() } : {}), ...(caution ? { caution } : {}) }); window.dispatchEvent(new Event('opsra:refunds-changed')) })}><Ic n="checkout" />{d && back <= 0 ? 'Check out' : 'Check out and send refund request'}</button>
+      {blocked && <p role="status" style={{ margin: 0, color: '#92400E', fontSize: 13, fontWeight: 700 }}>{blocked}</p>}
       {why && <p role="status" style={{ margin: 0, color: ds.gray, fontSize: 13 }}>{why}</p>}
       <p style={{ margin: 0, color: ds.gray, fontSize: 13 }}>The room is freed now. The owner and manager are told at once.</p>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>

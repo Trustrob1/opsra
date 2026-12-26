@@ -75,6 +75,12 @@ class PaymentIn(_Strict):
     pay_now_room: Optional[int] = Field(None, ge=0, le=bf.MAX_ROOMS - 1)   # the room the booker pays for now (0 = first room)
 
 
+class CautionPayIn(_Strict):                                        # CAUTION-1
+    method: str = Field(..., max_length=20)
+    payment_account_id: Optional[UUID] = None
+    reference: Optional[str] = Field(None, max_length=200)
+
+
 class BookingFlowIn(_Strict):
     arrive_by: Optional[str] = Field(None, max_length=40)            # hold the room until this time (ISO), single bookings and groups the booker pays for
     check_in: str = Field(..., max_length=10)
@@ -90,6 +96,7 @@ class BookingFlowIn(_Strict):
     id_type: Optional[str] = Field(None, max_length=40)
     id_number: Optional[str] = Field(None, max_length=60)
     override_reason: Optional[str] = Field(None, max_length=300)
+    caution: Optional[CautionPayIn] = None
     discount: Optional[DiscountIn] = None
     payment: Optional[PaymentIn] = None
 

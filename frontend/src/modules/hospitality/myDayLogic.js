@@ -34,6 +34,8 @@ export function myDaySlip(d, business, width = 80, now = new Date()) {
   d.by_method.forEach((m) => out.push(row(METHOD_NAME[m.method] || m.method, n(m.kobo))))
   out.push(row('COLLECTED (NGN)', n(d.collected_kobo), 'b'))
   if (d.given_back_kobo) out.push(row('Given back to guests', n(d.given_back_kobo)))
+  ;(d.caution_in || []).forEach((m) => out.push(row(`Deposits held (${METHOD_NAME[m.method] || m.method})`, n(m.kobo))))
+  if (d.caution_back_kobo) out.push(row('Deposits returned', n(d.caution_back_kobo)))
   if (d.on_room_bill_kobo) out.push(row('On room bills', n(d.on_room_bill_kobo)))
   if (d.rooms.length) {
     out.push('<hr>', row('ROOMS', n(d.rooms_total_kobo), 'b'))

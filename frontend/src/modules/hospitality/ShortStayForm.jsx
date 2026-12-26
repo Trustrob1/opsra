@@ -3,6 +3,9 @@
  * SHORT-STAY-2 — New booking › Short stay: plan, when, a vacant room, the guest (all optional) and payment, on one screen.
  * The server says which rooms are vacant for the whole time and why the others are not offered.
  */
+import { dueFor, wayIssue, wayBody, EMPTY_WAY } from './cautionLogic'   // CAUTION-1
+import { PayWay } from './CautionUi'
+import { getCautionRules } from '../../services/hospitality.service'
 import IdTypeSelect from './IdTypeSelect'
 import { useCallback, useEffect, useState } from 'react'
 import { autoPrint } from '../invoices/printSlip'   // PRINT-AUTO-1
@@ -50,6 +53,12 @@ export default function ShortStayForm({ property, plans, settings, onBooked, pre
   useEffect(() => { getPaymentAccounts(property.id, true).then(setAccts).catch(() => setAccts([])) }, [property.id])
 
   const room = av?.rooms.find((r) => r.unit_id === unitId)
+  // CAUTION-1: the refundable damage deposit
+  const [cdRules, setCdRules] = useState(null)
+  const [cdWay, setCdWay] = useState(EMPTY_WAY)
+  const [cdNow, setCdNow] = useState(false)
+  useEffect(() => { getCautionRules(property.id).then(setCdRules).catch(() => setCdRules(null)) }, [property.id])
+  const cdDue = room ? dueFor(cdRules, room.unit_type_id, true) : 0
   const total = room ? Number(room.total_kobo) : null
   const acctKind = method === 'pos' ? 'pos' : method === 'bank_transfer' ? 'bank' : null
   const acctOpts = acctKind ? accts.filter((a) => a.kind === acctKind) : []
@@ -58,7 +67,8 @@ export default function ShortStayForm({ property, plans, settings, onBooked, pre
   const end = av?.end_at ? new Date(av.end_at) : endsAt(n, later ? day : null, later ? time : null)
   const start = av?.start_at ? new Date(av.start_at) : (later && time ? new Date(`${day}T${time}:00`) : new Date())
   const why = !timeReady ? 'Choose the start time.' : !room ? 'Choose a room.' : total > 0 && method === null ? 'Choose how the guest is paying.' : acctOpts.length && !acctId ? (acctKind === 'pos' ? 'Choose the POS terminal.' : 'Choose the bank account.')
-    : checkIn && settings.ss_require_id && !(guest.id_type.trim() && guest.id_number.trim()) ? 'Enter the guest’s ID.' : ''
+    : checkIn && settings.ss_require_id && !(guest.id_type.trim() && guest.id_number.trim()) ? 'Enter the guest’s ID.'
+      : cdDue > 0 && (checkIn || cdNow) ? wayIssue(cdWay, accts) : ''
 
   const submit = async () => {
     if (why || busy) return
@@ -68,6 +78,7 @@ export default function ShortStayForm({ property, plans, settings, onBooked, pre
         plan_id: plan.id, unit_id: room.unit_id, ...(plan.mode === 'per_hour' ? { hours: n } : {}), ...(later ? { date: day, start_time: time } : {}),
         guest_name: guest.guest_name.trim() || null, guest_phone: guest.guest_phone.trim() || null,
         id_type: guest.id_type.trim() || null, id_number: guest.id_number.trim() || null, check_in_now: checkIn,
+        ...(cdDue > 0 && (checkIn || cdNow) ? { caution: wayBody(cdWay, accts) } : {}),
       })
       let warning = ''
       if (method && total > 0) {
@@ -161,6 +172,12 @@ export default function ShortStayForm({ property, plans, settings, onBooked, pre
         {acctOpts.length > 1 && <div><label style={lab} htmlFor="sf-a">{acctKind === 'pos' ? 'POS terminal' : 'Bank account'}</label>
           <select id="sf-a" style={inp} value={account} onChange={(e) => setAccount(e.target.value)}><option value="">Choose</option>{acctOpts.map((a) => <option key={a.id} value={a.id}>{a.label || a.name || a.bank_name}</option>)}</select></div>}
         {method && method !== 'cash' && <div><label style={lab} htmlFor="sf-ref">Reference (optional)</label><input id="sf-ref" style={inp} maxLength={120} value={reference} onChange={(e) => setReference(e.target.value)} /></div>}
+        {cdDue > 0 && (
+          <div style={{ display: 'grid', gap: 8, borderTop: `1px solid ${ds.border}`, paddingTop: 10 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ fontWeight: 700 }}>Caution deposit (refundable)</span><strong>{money(cdDue)}</strong></div>
+            {!checkIn && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{[[true, 'Collect now'], [false, 'Collect at check-in']].map(([v, text]) => <button key={text} type="button" aria-pressed={cdNow === v} style={pill(cdNow === v)} onClick={() => setCdNow(v)}>{text}</button>)}</div>}
+            {(checkIn || cdNow) && <PayWay value={cdWay} onChange={setCdWay} accts={accts} id="sf-cd" />}
+          </div>)}
         {err && <div style={errBox} role="alert">{err}</div>}
         {why && <div style={{ color: ds.gray, fontSize: 13.5 }}>{why}</div>}
         <button type="button" style={{ ...disabled(btnP, !!why || busy), minHeight: 50, justifyContent: 'center' }} disabled={!!why || busy} onClick={submit}>

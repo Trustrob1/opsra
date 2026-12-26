@@ -29,6 +29,10 @@ import { MinibarAsk } from './MinibarCheck'
 import RoomOptions from './RoomOptions'
 import CheckOutRefund from './CheckOutRefund'   // REFUND-1
 import LongStayPanel from './LongStayPanel'     // LONG-STAY-1
+import { CautionSettle, DepositPanel } from './CautionUi'     // CAUTION-1
+import { readyToLeave, split } from './cautionLogic'
+import { EMPTY_REFUND, refundBody, refundWhy } from './refundLogic'
+import { getCaution } from '../../services/hospitality.service'
 import { getLongStay, setLeavingDate, getRefundRequest } from '../../services/hospitality.service'
 import { Dialog, MoreMenu, GuestCard, StayCard, HistoryCard } from './BookingScreenParts'
 
@@ -61,6 +65,10 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
   const [kept, setKept] = useState(0)        // unused money the hotel's long stay rule would keep
   const [due, setDue] = useState(null)     // TODAY-DESK-1f: what is still owed, shown while checking in
 
+  const [dep, setDep] = useState(null)       // CAUTION-1: the damage deposit
+  const [depTick, setDepTick] = useState(0)
+  const [settle, setSettle] = useState({ use_for_bill: false, return_method: '', refund: EMPTY_REFUND })
+  const [balance, setBalance] = useState(0)
   const ask = useCallback((m) => setRequest((x) => ({ mode: m, n: (x?.n || 0) + 1 })), [])
   const setMode = useCallback((m) => { setModeRaw(m); if (m) ask('close') }, [ask])
 
@@ -68,6 +76,11 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
     getReservation(id).then((x) => { setR(x); setForm((f) => ({ ...f, check_in: x.check_in, check_out: x.check_out })) }).catch((e) => setErr(hospError(e)))
   }, [id])
   useEffect(() => { load() }, [load])
+  useEffect(() => { getCaution(id).then(setDep).catch(() => setDep(null)) }, [id, r, depTick])
+  useEffect(() => {
+    if (!['confirmout', 'checkout', 'holding'].includes(mode)) return
+    getFolio(id).then((f) => setBalance(f.balance_kobo)).catch(() => setBalance(0))
+  }, [mode, id, depTick])
   const [moneyTick, setMoneyTick] = useState(0)
   useEffect(() => {
     if (!r?.long_stay) { setLong(null); return }
@@ -94,6 +107,13 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
     } finally { setBusy(false) }
   }
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }))
+  // CAUTION-1: what goes with a check-out, and why it can't happen yet
+  const holds = dep?.deposit?.status === 'held'
+  const depBlocked = holds && !readyToLeave(dep.deposit) ? (dep.deposit.check_status === 'damage' ? 'A manager must approve the damage charge first.' : 'The room must be checked first. Ask for a room check.') : ''
+  const cautionOut = holds ? { use_for_bill: settle.use_for_bill, ...(settle.return_method ? { return_method: settle.return_method } : {}), ...(settle.return_method === 'refund' ? { refund: refundBody(settle.refund) } : {}) } : null
+  const goesBack = holds ? split(dep.deposit.left_kobo, Math.max(0, balance), settle.use_for_bill).back : 0
+  const settleWhy = goesBack > 0 && !settle.return_method ? 'Choose how the deposit goes back.' : holds && settle.return_method === 'refund' ? refundWhy(settle.refund) : ''
+  const outExtra = cautionOut ? { caution: cautionOut } : undefined
 
 
   const readPaid = () => getFolio(id).then((f) => setPaid(f.net_paid_kobo)).catch(() => setPaid(0))
@@ -150,8 +170,9 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
                     <label style={lab} htmlFor="ci-o">{canManage ? 'Reason for checking in a room that isn’t ready' : 'A manager must approve this'}</label>
                     <input id="ci-o" style={inp} maxLength={300} disabled={!canManage} value={form.override_reason} onChange={(e) => set('override_reason', e.target.value)} />
                   </div>)}
+                {dep?.needed && <div role="status" style={{ background: '#FEF3C7', color: '#92400E', borderRadius: 8, padding: '8px 12px', marginTop: 10, fontSize: 14, fontWeight: 700 }}>Take the {nairaShort(toNaira(dep.due_kobo))} caution deposit first (see Caution deposit).</div>}
                 <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-                  <button type="button" style={disabled(btnP, busy)} disabled={busy}
+                  <button type="button" style={disabled(btnP, busy || !!dep?.needed)} disabled={busy || !!dep?.needed}
                     onClick={() => run(async () => { const x = await checkInGuest(r.id, { id_type: form.id_type.trim() || null, id_number: form.id_number.trim() || null, override_reason: form.override_reason.trim() || null }); setLinkNote([roomLinkNote(x?.room_link), roomPinNote(x?.room_pin)].filter(Boolean).join(' ')) })}><Ic n="checkin" />Check in</button>
                   <button type="button" style={btnG} onClick={() => { setMode(''); setNeedOverride(false) }}><Ic n="back" />Back</button>
                 </div>
@@ -160,9 +181,12 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
             {mode === 'confirmout' && (
               <div>
                 <p style={{ margin: 0, fontSize: 15 }}>Has {r.guest_name} left Room {r.unit_number}?</p>
+                {depBlocked && <p role="status" style={{ margin: '10px 0 0', fontSize: 14, color: '#92400E', fontWeight: 700 }}>{depBlocked}</p>}
+                {holds && !depBlocked && <div style={{ marginTop: 10 }}><CautionSettle dep={dep} balanceKobo={balance} value={settle} onChange={setSettle} /></div>}
+                {settleWhy && <p role="status" style={{ margin: '8px 0 0', color: ds.gray, fontSize: 13 }}>{settleWhy}</p>}
                 {kept > 0 && <p role="alert" style={{ margin: '10px 0 0', fontSize: 14, color: '#9B1C1C', fontWeight: 700 }}>This hotel does not refund the paid period. {nairaShort(toNaira(kept))} unused will be kept.</p>}
                 <div style={{ display: 'flex', gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
-                  <button type="button" style={disabled(btnP, busy)} disabled={busy} onClick={() => run(() => checkOutGuest(r.id))}><Ic n="checkout" />Yes, check out</button>
+                  <button type="button" style={disabled(btnP, busy || !!depBlocked || !!settleWhy)} disabled={busy || !!depBlocked || !!settleWhy} onClick={() => run(() => checkOutGuest(r.id, null, null, outExtra))}><Ic n="checkout" />Yes, check out</button>
                   <button type="button" style={btnG} onClick={() => setMode('')}><Ic n="back" />No, keep staying</button>
                 </div>
               </div>)}
@@ -190,6 +214,8 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
             {mode === 'checkout' && (
               <div>
                 <div role="alert" style={{ ...errBox, marginBottom: 10 }}>{owedNote}</div>
+                {holds && !depBlocked && <div style={{ marginBottom: 10 }}><CautionSettle dep={dep} balanceKobo={balance} value={settle} onChange={setSettle} />
+                  {settle.use_for_bill && <button type="button" style={{ ...disabled(btnP, busy || !!settleWhy), marginTop: 8 }} disabled={busy || !!settleWhy} onClick={() => run(() => checkOutGuest(r.id, null, null, outExtra))}><Ic n="checkout" />Pay from deposit and check out</button>}</div>}
                 <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                   <button type="button" style={btnP} onClick={() => { setModeRaw(''); ask('pay') }}><Ic n="pay" />Take payment</button>
                   <button type="button" style={btnG} onClick={() => setMode('')}><Ic n="back" />Back</button>
@@ -199,13 +225,14 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
                     <label style={lab} htmlFor="co-r">Check out with money still owed: why?</label>
                     <input id="co-r" style={inp} maxLength={300} value={form.reason} onChange={(e) => set('reason', e.target.value)} placeholder="For example: company pays on invoice" />
                     <button type="button" style={{ ...disabled(btnDanger, busy || form.reason.trim().length < 3), marginTop: 8 }} disabled={busy || form.reason.trim().length < 3}
-                      onClick={() => run(() => checkOutGuest(r.id, form.reason.trim()))}><Ic n="checkout" />Check out anyway</button>
+                      onClick={() => run(() => checkOutGuest(r.id, form.reason.trim(), null, outExtra))}><Ic n="checkout" />Check out anyway</button>
                   </div>) : <p style={{ margin: '10px 0 0', color: ds.gray, fontSize: 14 }}>Only a manager can check a guest out while money is owed.</p>}
               </div>)}
 
             {mode === 'holding' && (
-              <CheckOutRefund reservation={r} busy={busy} run={run} canManage={canManage}
-                onReturnNow={() => { setModeRaw(''); ask('refund-out') }} onBack={() => setMode('')} />)}
+              <>{holds && !depBlocked && <div style={{ marginBottom: 12 }}><CautionSettle dep={dep} balanceKobo={balance} value={settle} onChange={setSettle} /></div>}
+              <CheckOutRefund reservation={r} busy={busy} run={run} canManage={canManage} caution={cautionOut} blocked={depBlocked || settleWhy}
+                onReturnNow={() => { setModeRaw(''); ask('refund-out') }} onBack={() => setMode('')} /></>)}
 
             {mode === 'dates' && (
               <div>
@@ -335,6 +362,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
               {r.long_stay && <LongStayPanel r={r} info={long} canAct={canAct} canManage={canManage} onPay={() => ask('pay')} onCharge={() => ask('charge')}
                 onLeaving={() => { setLeaving(''); setErr(''); setMode('leaving') }} onChanged={() => { load(); onChanged() }} />}
               {r && canAct && inHouse && <MinibarAsk key={r.unit_id} reservationId={r.id} onAnswered={onCounted} />}
+              {r && <DepositPanel dep={dep} propertyId={r.property_id} canAct={canAct} canManage={canManage} inHouse={inHouse} onChanged={() => { setDepTick((n) => n + 1); setCounted((n) => n + 1) }} />}
               {r && canAct && (inHouse || r.status === 'confirmed') && <RoomPinCard r={r} phone={phone} onChanged={() => { load(); onChanged() }} />}
               {wide ? (
                 <div style={{ display: 'flex', gap: 16, alignItems: 'flex-start' }}>

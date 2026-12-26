@@ -730,6 +730,8 @@ def create_booking(db, org_id: str, user_id: Optional[str], body: dict, is_manag
                    "adults": room.get("adults", 1), "children": room.get("children", 0),
                    "guest_name": (room.get("guest_name") or lead), "guest_phone": own_phone or body.get("guest_phone"),
                    "guest_email": own_email or body.get("guest_email"), "source": body.get("source") or "staff", "notes": body.get("notes")}
+            if body.get("caution"):                              # CAUTION-1: each room has its own deposit
+                one["caution"] = body["caution"]
             if not multi and body.get("check_in_now"):
                 one.update({"check_in_now": True, "id_type": body.get("id_type"), "id_number": body.get("id_number"),
                             "override_reason": body.get("override_reason")})

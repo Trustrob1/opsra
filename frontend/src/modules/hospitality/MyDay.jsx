@@ -74,6 +74,8 @@ export function MyDayPanel({ propertyId, userId, date, onClose }) {
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                 {d.by_method.map((m) => <div key={m.method} style={{ flex: '1 1 110px', background: '#F6F8FC', borderRadius: 10, padding: '8px 10px' }}><span style={{ fontSize: 12, color: ds.gray, display: 'block' }}>{METHOD_NAME[m.method] || m.method}</span><b style={{ fontSize: 16 }}>{nairaK(m.kobo)}</b></div>)}
               </div>
+              {d.caution_in?.length > 0 && <div style={{ fontSize: 13, color: ds.gray, marginTop: 8 }}>Caution deposits taken (not sales): {d.caution_in.map((m) => `${METHOD_NAME[m.method] || m.method} ${nairaK(m.kobo)}`).join(', ')}</div>}
+              {d.caution_back_kobo > 0 && <div style={{ fontSize: 13, color: '#9B1C1C', marginTop: 4 }}>Caution deposits returned: {nairaK(d.caution_back_kobo)}</div>}
               {d.given_back_kobo > 0 && <div style={{ fontSize: 13, color: '#9B1C1C', marginTop: 8 }}>Given back to guests: {nairaK(d.given_back_kobo)}</div>}
               {d.on_room_bill_kobo > 0 && <div style={{ fontSize: 13, color: ds.gray, marginTop: 8 }}>Also put on room bills, not collected: {nairaK(d.on_room_bill_kobo)}</div>}
             </div>

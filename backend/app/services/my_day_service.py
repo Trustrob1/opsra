@@ -18,6 +18,7 @@ from app.services import order_pages_service as pages
 from app.services import orders_service as orders
 from app.services import reservation_service as rs
 from app.services import hospitality_service as hosp
+from app.services import hospitality_caution_service as cautions
 
 _IDS = 200
 
@@ -79,6 +80,14 @@ def my_day(db, org_ctx: dict, property_id: Any = None, day: Any = None, user_id:
     start, end = dayclose._bounds(d, dayclose.day_ends_hour(db, org_id))
 
     mine = [r for r in _between(db, "receipts", org_id, "recorded_by", who, "paid_at", start, end) if not r.get("voided_at")]
+    mine = [r for r in mine if r.get("reference") != cautions.MARK]      # CAUTION-1: moved from a deposit, not collected
+    moves = []
+    if pids is None:
+        moves = cautions.movements(db, org_id, start, end)
+    else:
+        for p in sorted(pids):
+            moves += cautions.movements(db, org_id, start, end, p)
+    moves = [x for x in moves if str(x.get("by")) == who]
     stays = {str(r["id"]): r for r in _in(db, "reservations", org_id, "id", [r.get("reservation_id") for r in mine])}
     paid_orders = {str(o["id"]): o for o in _in(db, "pos_orders", org_id, "id", [r.get("pos_order_id") for r in mine])}
     if pids is not None:
@@ -193,6 +202,9 @@ def my_day(db, org_ctx: dict, property_id: Any = None, day: Any = None, user_id:
             "collected_kobo": sum(by_method.values()),
             "by_method": [{"method": m, "kobo": by_method[m]} for m in dayclose.METHODS if m in by_method],
             "given_back_kobo": sum(int(e.get("amount_kobo") or 0) for e in refunds), "on_room_bill_kobo": on_bill,
+            "caution_in": [{"method": m, "kobo": sum(x["kobo"] for x in moves if x["kind"] == "received" and x["method"] == m)}
+                           for m in dayclose.METHODS if any(x["kind"] == "received" and x["method"] == m for x in moves)],
+            "caution_back_kobo": sum(x["kobo"] for x in moves if x["kind"] == "returned"),
             "rooms": rooms, "rooms_total_kobo": live_total(rooms),
             "orders": listed, "orders_total_kobo": live_total(listed),
             "games": games, "services": services, "services_total_kobo": live_total(games) + live_total(services),

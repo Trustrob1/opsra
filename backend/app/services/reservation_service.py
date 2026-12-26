@@ -601,6 +601,14 @@ def create_reservation(db, org_id: str, user_id: Optional[str], body: dict, toda
     if not created:
         raise _conflict("The last room of this type was just taken.")
     _event(db, org_id, created["id"], "created", user_id, {"source": source, "unit_id": created["unit_id"]})
+    if body.get("caution"):                                      # CAUTION-1: taken at the same time as the booking
+        from app.services import hospitality_caution_service as caution     # lazy: it imports this module
+        try:
+            caution.receive(db, org_id, user_id, created["id"], body["caution"])
+        except HospError:
+            db.table("reservation_events").delete().eq("org_id", org_id).eq("reservation_id", created["id"]).execute()
+            db.table("reservations").delete().eq("org_id", org_id).eq("id", created["id"]).execute()
+            raise
     if body.get("check_in_now"):
         try:
             return check_in(db, org_id, user_id, created["id"], {"id_type": body.get("id_type"), "id_number": body.get("id_number"),
@@ -906,6 +914,8 @@ def check_in(db, org_id: str, user_id: Optional[str], reservation_id: Any, body:
     settings = {**hosp.SETTING_DEFAULTS, **hosp.ensure_settings(db, org_id, r["property_id"])}
     id_type = hosp._text(body.get("id_type"), "id_type", 40)
     id_number = hosp._text(body.get("id_number"), "id_number", 60)
+    from app.services import hospitality_caution_service as caution      # lazy: it imports this module
+    caution.gate_check_in(db, org_id, r)                        # CAUTION-1: no deposit, no check-in
     patch = {"status": "checked_in", "checked_in_at": _now(), "updated_at": _now()}
     wants_id = settings.get("ss_require_id") if hours else settings.get("id_details_enabled")
     if wants_id:
@@ -931,7 +941,8 @@ def check_in(db, org_id: str, user_id: Optional[str], reservation_id: Any, body:
 
 def check_out(db, org_id: str, user_id: Optional[str], reservation_id: Any, today: Optional[date] = None,
               is_manager: bool = False, override_reason: Any = None, now: Optional[datetime] = None,
-              refund: Any = None, preview: bool = False, keep_kobo: Any = None, keep_reason: Any = None) -> dict:
+              refund: Any = None, preview: bool = False, keep_kobo: Any = None, keep_reason: Any = None,
+              caution: Any = None) -> dict:
     r = _reservation(db, org_id, reservation_id)
     _need_status(r, ("checked_in",), "checked out")
     if r.get("open_ended"):                                      # LONG-STAY-1: every night up to today goes on first
@@ -969,6 +980,10 @@ def check_out(db, org_id: str, user_id: Optional[str], reservation_id: Any, toda
         asking = refunds.clean(refund)
         refunds.ready(db, org_id)
     why = hosp._text(override_reason, "override_reason", 300, required=False)
+    from app.services import hospitality_caution_service as cautions      # lazy: it imports this module
+    deposit = cautions.plan_check_out(db, org_id, {**r, **patch}, owed, caution)      # CAUTION-1: room checked first
+    if deposit:
+        owed -= deposit["to_bill"]
     if owed > 0 and not (is_manager and why and len(why) >= 3):
         raise HospError("BALANCE_DUE", f"\u20a6{owed // 100:,} is still owed on this bill. Take the payment, or a manager can check the guest out with a reason.", 409)
     # LEDGER-1: unused money is returned first, or a manager lets the guest go and it stays on "Money to return"
@@ -979,6 +994,8 @@ def check_out(db, org_id: str, user_id: Optional[str], reservation_id: Any, toda
         db.table("folio_entries").insert({"org_id": org_id, "reservation_id": r["id"], "kind": "extra", "amount_kobo": keep,
                                           "description": f"{longs.KEPT_LABEL}. {keep_why}"[:200], "created_by": user_id, "created_at": _now()}).execute()
     db.table("units").update({"hk_status": "dirty", "updated_at": _now()}).eq("org_id", org_id).eq("id", r["unit_id"]).execute()
+    if deposit:
+        cautions.settle(db, org_id, user_id, r, deposit)
     _event(db, org_id, r["id"], "checked_out", user_id, {"early": "check_out" in patch, **({"before": before} if before else {}),
                                                          **({"was_open": True} if r.get("open_ended") else {})})
     if owed > 0:      # its own kind, so the list of unpaid departures stays quick to read
@@ -1051,6 +1068,8 @@ def undo_check_out(db, org_id: str, user_id: Optional[str], reservation_id: Any,
         db.table("hotel_refund_requests").delete().eq("org_id", org_id).eq("reservation_id", r["id"]).eq("status", "open").execute()
     except Exception:
         logger.warning("undo check-out: could not remove the refund request reservation=%s", r["id"], exc_info=True)
+    from app.services import hospitality_caution_service as cautions      # CAUTION-1
+    note = " ".join(x for x in (note, cautions.on_undo_check_out(db, org_id, r)) if x) or None
     _event(db, org_id, r["id"], "check_out_undone", user_id)
     return {**r, **patch, "note": note}
 

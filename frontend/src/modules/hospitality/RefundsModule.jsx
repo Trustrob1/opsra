@@ -19,6 +19,7 @@ import { EMPTY_REFUND, refundBody, refundWhy } from './refundLogic'
 import { money } from './refundMoney'
 import { when } from './storeLogic'
 import useRefundsWaiting from './useRefundsWaiting'
+import CautionReturns from './CautionReturns'   // CAUTION-1
 
 const gray = { color: ds.gray, fontSize: 13.5 }
 const changed = () => window.dispatchEvent(new Event('opsra:refunds-changed'))
@@ -209,6 +210,7 @@ export default function RefundsModule() {
         <div role="tablist" aria-label="Refunds" style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           {tabs.map(([id, text, n]) => <button key={id} type="button" role="tab" aria-selected={tab === id} style={choice(tab === id)} onClick={() => setTab(id)}>{text}{n ? ` (${n})` : ''}</button>)}
         </div>
+        {tab === 'to' && <CautionReturns propertyId={property?.id} />}
         <Rows items={rows} empty={tab === 'to' ? 'No money to send back.' : tab === 'staying' ? 'No guest in the hotel has money left over.' : 'No refunds yet.'} />
       </>}
     </div>

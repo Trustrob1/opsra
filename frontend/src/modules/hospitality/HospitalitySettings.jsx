@@ -4,6 +4,7 @@
  * same-day online bookings, when kitchen and bar stock is deducted, and the optional guest-ID switches.
  * The business decides every one of these; defaults are filled in.
  */
+import CautionSettings from './CautionSettings'   // CAUTION-1
 import Loading from '../../components/Loading'
 import { useEffect, useState } from 'react'
 import { ds } from '../../utils/ds'
@@ -134,9 +135,11 @@ export default function HospitalitySettings({ property, canManage }) {
           <button type="button" style={btnG} onClick={() => set('charge_lines', [...f.charge_lines, { name: '', percent: '', applies_to: 'all', inclusive: false }])}>Add a charge</button>)}
       </section>
 
+      <CautionSettings property={property} />
+
       <section style={card} aria-label="Deposit and cancellation">
-        <h3 style={h}>Deposit and cancellation</h3>
-        <label style={check}><input type="checkbox" disabled={off} checked={f.deposit_required} onChange={(e) => set('deposit_required', e.target.checked)} />Ask for a deposit when a booking is made</label>
+        <h3 style={h}>Booking deposit (part payment) and cancellation</h3>
+        <label style={check}><input type="checkbox" disabled={off} checked={f.deposit_required} onChange={(e) => set('deposit_required', e.target.checked)} />Ask for a part payment when a booking is made</label>
         {f.deposit_required && (
           <div style={{ ...grid, marginTop: 8 }}>
             <div><label style={lab} htmlFor="hs-dt">Deposit is</label>

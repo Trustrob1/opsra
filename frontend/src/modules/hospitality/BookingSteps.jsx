@@ -5,6 +5,8 @@
  *   1 Dates  2 Rooms needed (one or several)  3 Choose rooms (type, then the actual room number)  4 Guests
  *   5 Payment (who pays, discount, deposit)  6 Review and save
  */
+import { PayWay } from './CautionUi'   // CAUTION-1
+import { choice } from './RefundParts'
 import IdTypeSelect from './IdTypeSelect'
 import Loading from '../../components/Loading'
 import { useState } from 'react'
@@ -415,6 +417,17 @@ export function StepPayment({ b }) {
             {many && b.payKobo > 0 && !b.extraKobo && <p style={{ ...note('info'), margin: '12px 0 0' }}>One payment for all {b.rooms.length} rooms. It is shared between the rooms in proportion to what each one owes.</p>}</div>}
           {b.payMode === 'rest' && <p style={{ margin: '12px 0 0', color: ds.gray, fontSize: 14 }}>The rest is collected before check-in. You can take it from the booking at any time.</p>}
         </>)}
+      {b.cd.total > 0 && (
+        <div style={{ marginTop: 22, borderTop: `1px solid ${ds.border}`, paddingTop: 16, display: 'grid', gap: 12, maxWidth: 520 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+            <h3 style={{ ...sec, fontSize: 16, margin: 0 }}>Caution deposit <span style={{ fontWeight: 500, fontSize: 13.5, color: ds.gray }}>refundable, kept apart</span></h3>
+            <strong style={{ color: ds.dark, fontSize: 17 }}>{money(b.cd.total)}</strong></div>
+          {b.checkNow
+            ? <div style={{ background: '#FEF3C7', color: '#92400E', borderRadius: 8, padding: '8px 12px', fontWeight: 700, fontSize: 14 }}>Needed now: the guest is checking in.</div>
+            : <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {[[true, 'Collect now'], [false, 'Collect at check-in']].map(([v, text]) => <button key={text} type="button" aria-pressed={b.cd.now === v} style={choice(b.cd.now === v)} onClick={() => b.cd.setNow(v)}>{text}</button>)}</div>}
+          {b.cd.take && <PayWay value={b.cd.way} onChange={b.cd.setWay} accts={b.accts} id="bk-cd" />}
+        </div>)}
       {b.payMode !== 'guests' && !b.checkNow && (
         <div style={{ marginTop: 22, maxWidth: 320 }}>
           <label style={lab} htmlFor="ab-t">Guest will arrive by (optional)</label>
@@ -458,7 +471,7 @@ export function StepReview({ b }) {
             <KV k="How" v={(SOURCES.find(([k]) => k === g.source) || [])[1]} />
             {b.checkNow && <KV k="Check-in" v={many ? 'Check in the ready rooms now' : 'Check in now'} />}</Block>
           <Block title="Money" onChange={() => b.go(4)}>
-            <KV k="Room total" v={money(b.total)} /><KV k="Discount" v={b.appliedNow > 0 ? `−${money(b.appliedNow)}` : b.needsApproval ? `${money(b.discKobo)} waits for a manager` : 'None'} />
+            <KV k="Room total" v={money(b.total)} />{b.cd.total > 0 && <KV k="Caution deposit" v={b.cd.take ? `${money(b.cd.total)} now` : `${money(b.cd.total)} at check-in`} />}<KV k="Discount" v={b.appliedNow > 0 ? `−${money(b.appliedNow)}` : b.needsApproval ? `${money(b.discKobo)} waits for a manager` : 'None'} />
             {guestsPay ? (<>
               <KV k="Paying now" v={b.payNow !== null ? `${money(nowShare)} for room ${b.rooms[b.payNow]?.u.number}` : '₦0'} />
               <KV k="Guests pay" v={`${money(Math.max(0, b.effective - nowShare))} by ${b.holdText}`} />
