@@ -129,3 +129,14 @@ def test_manager_adds_a_guest_already_staying(env):  # noqa: F811
     rate = x["nightly_rates"][0]["rate_kobo"]
     assert x["status"] == "checked_in" and x["check_in"] == since
     assert x["nights"] == 5 and x["total_kobo"] == rate * 5
+
+
+def test_rules_routes_answer_for_owner_and_front_desk(env):  # noqa: F811
+    from app.routers import hospitality_long_stay as route
+    db, prop = env[0], env[1]
+    owner = {"org_id": ORG, "id": USER, "roles": {"template": "owner", "permissions": {}}}
+    desk = {"org_id": ORG, "id": USER, "roles": {"template": "front_desk", "permissions": {"front_desk": True}}}
+    assert route.get_rules(prop["id"], db=db, org=owner).data["can_edit"] is True
+    assert route.get_rules(prop["id"], db=db, org=desk).data["can_edit"] is False
+    body = route.RulesIn(free_every=30, free_nights=2, leave_rule="regular", warn_days=3)
+    assert route.put_rules(prop["id"], body, db=db, org=owner).success is True

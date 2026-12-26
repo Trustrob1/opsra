@@ -11,7 +11,7 @@ from app.dependencies import get_current_org
 from app.models.common import ok
 from app.routers.hospitality import _deny, _fail
 from app.routers.hospitality_reservations import _org_id, _user_id, can_front_desk
-from app.services import day_close_service
+from app.services import branch_access
 from app.services import hospitality_service as hosp
 from app.services import long_stay_service as ls
 from app.services import plan_gate_service as plan_gate
@@ -74,12 +74,12 @@ def _run(allowed: bool, fn):
 
 @router.get("/hospitality/properties/{property_id}/long-stay-rules")
 def get_rules(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
-    return _run(can_front_desk(org), lambda: {**ls.rules(db, _org_id(org), property_id), "can_edit": day_close_service.is_owner(org)})
+    return _run(can_front_desk(org), lambda: {**ls.rules(db, _org_id(org), property_id), "can_edit": branch_access.is_owner(org)})
 
 
 @router.put("/hospitality/properties/{property_id}/long-stay-rules")
 def put_rules(property_id: UUID, body: RulesIn, db=Depends(get_supabase), org=Depends(get_current_org)):
-    return _run(day_close_service.is_owner(org), lambda: ls.save_rules(db, _org_id(org), property_id, body.model_dump()))
+    return _run(branch_access.is_owner(org), lambda: ls.save_rules(db, _org_id(org), property_id, body.model_dump()))
 
 
 @router.get("/hospitality/properties/{property_id}/long-stays")
