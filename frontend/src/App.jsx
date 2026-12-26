@@ -36,6 +36,9 @@ import { useBranchStore } from './modules/hospitality/branchStore'
 import { goHosp } from './modules/hospitality/hospNav'
 import { getApprovalBranch } from './services/hospitality.service'
 import useStockWaiting from './modules/hospitality/useStockWaiting'
+import useRefundsWaiting from './modules/hospitality/useRefundsWaiting'
+import { Undo2 } from 'lucide-react'
+import RefundsModule from './modules/hospitality/RefundsModule'   // REFUND-1
 import NavCount from './components/NavCount'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import axios from 'axios'
@@ -158,6 +161,7 @@ const NAV = [
   { id: 'hosp-games', label: 'Games', icon: 'hosp-games', module: '20', active: true, group: 'hospitality' },   // GAMES-1: managers (staff screens don't list it)
   { id: 'hosp-stock', label: 'Stock', icon: 'inventory', module: '20', active: true, group: 'hospitality' },   // STOCK-ONE-1
   { id: 'hosp-store', label: 'Stock requests', icon: 'hosp-store', module: '20', active: true, group: 'hospitality' },   // STORE-RECEIVE-1
+  { id: 'hosp-refunds', label: 'Refunds', icon: 'hosp-refunds', module: '20', active: true, group: 'hospitality' },   // REFUND-1: owner and managers
   { id: 'support',  label: 'Support Tickets',      icon: 'support', module: '04', active: true, group: 'operations' },
   { id: 'renewal',  label: 'Client Subscription',     icon: 'renewal', module: '05', active: true, group: 'operations' },
   { id: 'ops',      label: 'Operations Hub',     icon: 'ops', module: '06', active: true, group: 'operations' },
@@ -204,7 +208,7 @@ const NAV_ICONS = {
   sites: Globe,   // SITE-1A
   invoices: Receipt,   // INV-2
   inventory: Boxes,   // STOCK-1
-  hospitality: Hotel, 'hosp-res': CalendarDays, 'hosp-hk': Sparkles, 'hosp-rb': UtensilsCrossed, 'hosp-games': Dices, 'hosp-quick': Zap, 'hosp-store': PackagePlus, 'hosp-stock': Boxes,   // HOSP-1
+  hospitality: Hotel, 'hosp-res': CalendarDays, 'hosp-hk': Sparkles, 'hosp-rb': UtensilsCrossed, 'hosp-games': Dices, 'hosp-quick': Zap, 'hosp-store': PackagePlus, 'hosp-stock': Boxes, 'hosp-refunds': Undo2,   // HOSP-1
   deliveries: Truck,   // DELIVERY-1
   sales: ShoppingCart,   // SALE-1
   accounts: Wallet,   // ACCOUNTS-1
@@ -861,6 +865,7 @@ function AppShell() {
   const [pointOnly, setPointOnly] = useState(false)   // SALES-LOGIN-1: a cashier limited to their sales point's screens
   const hotelManager = ['owner', 'ops_manager'].includes(user?.roles?.template)
     || ['is_admin', 'manage_property_settings'].some((k) => user?.roles?.permissions?.[k] === true)     // same people the server calls managers
+  const refundsWaiting = useRefundsWaiting(isHospitality && hotelManager)   // REFUND-1
   const isWaOnly = productMode === 'wa_automation'
   const isChatOnly = productMode === 'web_chat'
   const isNoCrm = isWaOnly || isChatOnly
@@ -927,6 +932,7 @@ function AppShell() {
     if (hotelStaff) return staffScreens.has(item.id)
     // HOSP-1: the hotel menu belongs to hospitality businesses; they see it instead of the sales-and-marketing items
     if (item.id === 'hospitality' && !hotelManager) return false   // DASH-2: Home is the owner's and manager's dashboard
+    if (item.id === 'hosp-refunds' && !hotelManager) return false   // REFUND-1: guests' account details are for managers
     if (isHospitality && item.id === 'inventory' && _userTemplate !== 'inventory_manager') return false   // STOCK-ONE-1: hotels use Stock
     if (item.group === 'hospitality') return isHospitality && _userTemplate !== 'affiliate_partner' && _userTemplate !== 'inventory_manager'
     if (isHospitality && !['conversations', 'sales', 'accounts', 'hr', 'mywork', 'invoices', 'inventory', 'reports'].includes(item.id)) return false   // everything else is for other kinds of business
@@ -1147,7 +1153,7 @@ function AppShell() {
   const openSetup = () => { setMoreOpen(false); window.dispatchEvent(new Event('opsra:open-setup')) }
   const goTo = (id) => { setMoreOpen(false); setActiveNav(id); setView(id); setSelectedLeadId(null) }
   useEffect(() => {          // WEBCHAT-RESULTS-1: other screens (Admin > Web chat) open a menu page without knowing about this component
-    const go = (e) => { const id = e?.detail; if (['webchat', 'conversations', 'hospitality', 'hosp-res', 'hosp-rb', 'hosp-hk', 'hosp-store', 'hosp-stock', 'accounts'].includes(id)) goTo(id) }
+    const go = (e) => { const id = e?.detail; if (['webchat', 'conversations', 'hospitality', 'hosp-res', 'hosp-rb', 'hosp-hk', 'hosp-store', 'hosp-stock', 'hosp-refunds', 'accounts'].includes(id)) goTo(id) }
     window.addEventListener('opsra:goto', go)
     return () => window.removeEventListener('opsra:goto', go)
   }, [])
@@ -1161,7 +1167,7 @@ function AppShell() {
     goHosp('hosp-res', { tab: 'today' })
     setApprovalOpened((n) => n + 1)
   }
-  const badges = { 'hosp-store': stockWaiting.total }                    // NAV-BADGE-1
+  const badges = { 'hosp-store': stockWaiting.total, 'hosp-refunds': refundsWaiting.total }   // NAV-BADGE-1, REFUND-1
   const sideItems = [
     ...NAV_GROUPS.flatMap(g => visibleNav.filter(item => item.group === g.id)).map(item => ({
       id: item.id, label: item.label, group: item.group, icon: NAV_ICONS[item.id], locked: !!item.locked, disabled: !item.active,
@@ -1213,7 +1219,7 @@ function AppShell() {
         </div>}
 
         <div style={{ marginLeft: isMobile ? 0 : 'auto', display: 'flex', alignItems: 'center', gap: isMobile ? 4 : 14 }}>
-          {isHospitality && ['hospitality', 'hosp-quick', 'hosp-res', 'hosp-hk', 'hosp-rb', 'hosp-games', 'hosp-store', 'hosp-stock'].includes(view) && <BranchSwitcher userId={user?.id} compact={isMobile} canAll={hotelManager} onHome={view === 'hospitality'} />}
+          {isHospitality && ['hospitality', 'hosp-quick', 'hosp-res', 'hosp-hk', 'hosp-rb', 'hosp-games', 'hosp-store', 'hosp-stock', 'hosp-refunds'].includes(view) && <BranchSwitcher userId={user?.id} compact={isMobile} canAll={hotelManager} onHome={view === 'hospitality'} />}
           {!isMobile && (
             <>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -1317,7 +1323,7 @@ function AppShell() {
             })}
             <button type="button" onClick={() => setMoreOpen(true)} aria-label="More" aria-expanded={moreOpen}
               style={{ flex: 1, minWidth: 0, minHeight: 56, border: 'none', background: 'transparent', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 3, fontFamily: ds.fontDm, fontSize: 12, fontWeight: moreActive ? 700 : 600, color: moreActive ? ds.tealDark : ds.gray }}>
-              <span style={{ width: 56, height: 30, borderRadius: 999, display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', background: moreActive ? ds.mint : 'transparent' }}><Menu size={22} strokeWidth={moreActive ? 2.2 : 1.8} /><NavCount n={tabIds.includes('hosp-store') ? 0 : badges['hosp-store']} corner /></span>
+              <span style={{ width: 56, height: 30, borderRadius: 999, display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', background: moreActive ? ds.mint : 'transparent' }}><Menu size={22} strokeWidth={moreActive ? 2.2 : 1.8} /><NavCount n={(tabIds.includes('hosp-store') ? 0 : badges['hosp-store']) + (badges['hosp-refunds'] || 0)} corner /></span>
               More
             </button>
           </nav>
@@ -1453,6 +1459,9 @@ function AppShell() {
         {view === 'hosp-store' && isHospitality && _userTemplate !== 'affiliate_partner' && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><StockRequestsModule key={branchId} /></div>
         )}
+        {view === 'hosp-refunds' && isHospitality && hotelManager && (
+          <div style={{ animation: 'fadeIn 0.25s ease' }}><RefundsModule key={branchId} /></div>
+        )}
         {view === 'inventory' && _userTemplate !== 'affiliate_partner' && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><InventoryModule /></div>
         )}
@@ -1512,7 +1521,7 @@ function AppShell() {
         {(view === 'superadmin' || view === 'superadmin_health' || view === 'superadmin_create_org') && isPlatformOrg && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><SuperadminShell initial={view === 'superadmin_create_org' ? 'create' : 'health'} /></div>
         )}
-        {!['leads', 'lead-profile', 'demo-queue', 'whatsapp', 'support', 'renewal', 'ops', 'tasks', 'admin', 'conversations', 'commissions', 'superadmin', 'superadmin_create_org', 'superadmin_health', 'reports', 'performance', 'project-planner', 'business-activities', 'event-funnels', 'sites', 'billing', 'knowledge', 'webchat', 'invoices', 'inventory', 'deliveries', 'sales', 'accounts', 'hr', 'mywork', 'hospitality', 'hosp-res', 'hosp-hk', 'hosp-rb', 'hosp-games', 'hosp-quick', 'hosp-store', 'hosp-stock'].includes(view) && (
+        {!['leads', 'lead-profile', 'demo-queue', 'whatsapp', 'support', 'renewal', 'ops', 'tasks', 'admin', 'conversations', 'commissions', 'superadmin', 'superadmin_create_org', 'superadmin_health', 'reports', 'performance', 'project-planner', 'business-activities', 'event-funnels', 'sites', 'billing', 'knowledge', 'webchat', 'invoices', 'inventory', 'deliveries', 'sales', 'accounts', 'hr', 'mywork', 'hospitality', 'hosp-res', 'hosp-hk', 'hosp-rb', 'hosp-games', 'hosp-quick', 'hosp-store', 'hosp-stock', 'hosp-refunds'].includes(view) && (
           <ComingSoon navId={view} />
         )}
       </main>

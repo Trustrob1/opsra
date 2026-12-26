@@ -4,6 +4,7 @@ export const GROUPS = [['money', 'Money'], ['approvals', 'Approvals'], ['rooms',
 
 export const isHidden = (item, hidden, today) => {
   const h = hidden?.[item.key]
+  if (item.sticky) return false                       // REFUND-1: money owed to a guest cannot be hidden
   return !!h && h.day === today && (item.size || 0) <= h.size
 }
 

@@ -191,7 +191,15 @@ def _money_to_return(db, org_id: str, pid: str, with_money: bool) -> list:
     if not rows:
         return []
     units = {str(u["id"]): u["number"] for u in rs._rows(db.table("units").select("id, number").eq("org_id", org_id).execute())}
+    asked, names = {}, {}
+    try:                                                              # REFUND-1: who asked, when the front desk has
+        from app.services import refund_request_service as refunds
+        asked = refunds._open_rows(db, org_id, str(pid))
+        names = refunds._names(db, org_id, [q.get("requested_by") for q in asked.values()])
+    except Exception:
+        logger.warning("refund requests could not be read", exc_info=True)
     return [{**{k: v for k, v in x.items() if k != "unit_id"}, "room": units.get(str(x.get("unit_id"))),
+             "asked_by": names.get(str((asked.get(str(x["reservation_id"])) or {}).get("requested_by"))),
              "held_kobo": x["held_kobo"] if with_money else None} for x in rows]
 
 

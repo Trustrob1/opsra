@@ -39,13 +39,14 @@ export function attention(d, money, day) {
   const back = d.money_to_return || []                       // LEDGER-1: gone or cancelled, and the hotel still holds money
   for (const x of back.slice(0, 5)) {
     out.push({
-      key: `back-${x.reservation_id}`, group: 'money', size: x.held_kobo || 0, rank: 2.5, go: 'hosp-res', params: { tab: 'today', open: x.reservation_id }, action: 'Open bill',
-      text: `${x.held_kobo != null ? `${money(x.held_kobo)} to return to` : 'Money to return to'} ${x.guest_name}${x.room ? ` (room ${x.room})` : ''}.`,
-      sub: [x.status === 'checked_out' ? 'Checked out' : x.status === 'no_show' ? 'No-show' : 'Cancelled', x.ended && day(String(x.ended).slice(0, 10))].filter(Boolean).join(' · '),
+      // REFUND-1: stays until the refund is recorded (no hiding), and goes straight to it
+      key: `back-${x.reservation_id}`, group: 'money', size: x.held_kobo || 0, rank: -1, sticky: true, debt: true, go: 'hosp-refunds', params: { open: x.reservation_id }, action: 'Send refund',
+      text: x.held_kobo != null ? `Send ${money(x.held_kobo)} to ${x.guest_name}` : `Send a refund to ${x.guest_name}`,
+      sub: [x.room ? `Refund for room ${x.room}` : 'Refund', `${x.status === 'checked_out' ? 'checked out' : x.status === 'no_show' ? 'no-show' : 'cancelled'}${x.ended ? ` ${day(String(x.ended).slice(0, 10))}` : ''}`, x.asked_by && `asked by ${x.asked_by}`].filter(Boolean).join(' · '),
     })
   }
   if (back.length > 5) {
-    out.push({ key: 'back-more', group: 'money', size: back.length, rank: 2.6, go: 'hosp-res', params: { tab: 'bookings' }, action: 'Open bookings', text: `And ${back.length - 5} more booking${back.length - 5 === 1 ? '' : 's'} with money to return.` })
+    out.push({ key: 'back-more', group: 'money', size: back.length, rank: -0.9, sticky: true, go: 'hosp-refunds', params: null, action: 'Open refunds', text: `And ${back.length - 5} more refund${back.length - 5 === 1 ? '' : 's'} to send.` })
   }
   const items = d.stock?.items || []
   const total = (d.stock?.out || 0) + (d.stock?.expiring || 0)

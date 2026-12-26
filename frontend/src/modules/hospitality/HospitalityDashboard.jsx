@@ -67,8 +67,8 @@ function Attention({ items, storeKey }) {
             </div>
             <button type="button" style={{ ...btnG, minHeight: 40, minWidth: 130 }} onClick={() => goHosp(x.go, x.params)}>{x.action}</button>
           </div>
-          <button type="button" title="Hide until tomorrow" aria-label={`Hide until tomorrow: ${x.text}`} onClick={() => save(hide(hidden, x, today))}
-            style={{ width: 40, height: 40, flex: 'none', border: 0, borderRadius: 10, background: 'transparent', color: '#7A6A44', fontSize: 18, cursor: 'pointer' }}>✕</button>
+          {x.sticky ? <span style={{ width: 40, flex: 'none' }} /> : <button type="button" title="Hide until tomorrow" aria-label={`Hide until tomorrow: ${x.text}`} onClick={() => save(hide(hidden, x, today))}
+            style={{ width: 40, height: 40, flex: 'none', border: 0, borderRadius: 10, background: 'transparent', color: '#7A6A44', fontSize: 18, cursor: 'pointer' }}>✕</button>}
         </div>))}
       {(v.more > 0 || expanded) && (
         <div style={{ borderTop: '1px solid #F0DFB4', textAlign: 'center' }}>

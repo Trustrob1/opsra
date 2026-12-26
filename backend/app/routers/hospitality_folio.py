@@ -40,6 +40,7 @@ from app.services import hosp_slip_service as slips
 from app.services import hosp_statement_service as statements
 from app.services import hospitality_service as hosp
 from app.services import plan_gate_service as plan_gate
+from app.services import refund_request_service as refunds
 
 router = APIRouter(dependencies=[Depends(plan_gate.require("hospitality"))])
 
@@ -253,5 +254,70 @@ def update_account(account_id: UUID, body: AccountPatch, db=Depends(get_supabase
         return _deny()
     try:
         return ok(data=folio.update_account(db, _org_id(org), _user_id(org), account_id, body.model_dump(exclude_unset=True)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+# ---------------------------------------------------------------- REFUND-1: money owed to guests
+
+class RefundDetailsIn(_Strict):
+    method: Literal["transfer", "cash"]
+    bank_name: Optional[str] = Field(None, max_length=80)
+    account_number: Optional[str] = Field(None, max_length=30)
+    account_name: Optional[str] = Field(None, max_length=120)
+
+
+class RefundDoneIn(_Strict):
+    amount_kobo: int = Field(..., ge=1, le=1_000_000_000_000_000)
+    method: Literal["cash", "bank_transfer"]
+    payment_account_id: Optional[UUID] = None
+
+
+@router.get("/hospitality/properties/{property_id}/refunds")
+def refunds_overview(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return _deny()
+    try:
+        return ok(data=refunds.overview(db, _org_id(org), property_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.get("/hospitality/refunds/waiting")
+def refunds_waiting(db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return ok(data={"total": 0, "properties": []})
+    ids = [p["id"] for p in (db.table("properties").select("id").eq("org_id", _org_id(org)).execute().data or [])]
+    return ok(data=refunds.waiting_count(db, _org_id(org), ids))
+
+
+@router.get("/hospitality/reservations/{reservation_id}/refund-request")
+def refund_detail(reservation_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_front_desk(org):
+        return _deny()
+    try:
+        return ok(data=refunds.detail(db, _org_id(org), reservation_id, hosp.can_manage(org)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/reservations/{reservation_id}/refund-request")
+def refund_ask(reservation_id: UUID, body: RefundDetailsIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_front_desk(org):
+        return _deny()
+    try:
+        return ok(data=refunds.add_details(db, _org_id(org), _user_id(org), reservation_id, body.model_dump()))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/reservations/{reservation_id}/refund-done")
+def refund_done(reservation_id: UUID, body: RefundDoneIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return _deny()
+    try:
+        data = body.model_dump()
+        data["payment_account_id"] = str(data["payment_account_id"]) if data["payment_account_id"] else None
+        return ok(data=refunds.done(db, _org_id(org), _user_id(org), reservation_id, data))
     except hosp.HospError as e:
         return _fail(e)

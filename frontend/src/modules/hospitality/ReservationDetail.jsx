@@ -27,6 +27,7 @@ import { isHours, stayRange, hoursText } from './shortStayLogic'     // SHORT-ST
 import { addShortStayTime } from '../../services/hospitality.service'
 import { MinibarAsk } from './MinibarCheck'
 import RoomOptions from './RoomOptions'
+import CheckOutRefund from './CheckOutRefund'   // REFUND-1
 import { Dialog, MoreMenu, GuestCard, StayCard, HistoryCard } from './BookingScreenParts'
 
 const STATUS = { confirmed: 'Booked', held: 'Held', checked_in: 'In house', checked_out: 'Checked out', cancelled: 'Cancelled', no_show: 'No-show', enquiry: 'Enquiry' }
@@ -157,20 +158,8 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
               </div>)}
 
             {mode === 'holding' && (
-              <div>
-                <div role="alert" style={{ ...errBox, marginBottom: 10 }}>{owedNote}</div>
-                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                  {canManage && <button type="button" style={btnP} onClick={() => { setModeRaw(''); ask('refund-out') }}><Ic n="refund" />Return the money</button>}
-                  <button type="button" style={btnG} onClick={() => setMode('')}><Ic n="back" />Back</button>
-                </div>
-                {canManage ? (
-                  <div style={{ marginTop: 14, borderTop: `1px solid ${ds.border}`, paddingTop: 10 }}>
-                    <label style={lab} htmlFor="co-h">Check out and return it later: why?</label>
-                    <input id="co-h" style={inp} maxLength={300} value={form.reason} onChange={(e) => set('reason', e.target.value)} placeholder="For example: guest collects it tomorrow" />
-                    <button type="button" style={{ ...disabled(btnG, busy || form.reason.trim().length < 3), marginTop: 8 }} disabled={busy || form.reason.trim().length < 3}
-                      onClick={() => run(() => checkOutGuest(r.id, form.reason.trim()))}><Ic n="checkout" />Check out, keep on Money to return</button>
-                  </div>) : <p style={{ margin: '10px 0 0', color: ds.gray, fontSize: 14 }}>Only a manager can check a guest out while the hotel holds their money.</p>}
-              </div>)}
+              <CheckOutRefund reservation={r} busy={busy} run={run} canManage={canManage}
+                onReturnNow={() => { setModeRaw(''); ask('refund-out') }} onBack={() => setMode('')} />)}
 
             {mode === 'dates' && (
               <div>

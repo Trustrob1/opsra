@@ -898,11 +898,12 @@ def check_in(db, org_id: str, user_id: Optional[str], reservation_id: Any, body:
 
 
 def check_out(db, org_id: str, user_id: Optional[str], reservation_id: Any, today: Optional[date] = None,
-              is_manager: bool = False, override_reason: Any = None, now: Optional[datetime] = None) -> dict:
+              is_manager: bool = False, override_reason: Any = None, now: Optional[datetime] = None,
+              refund: Any = None, preview: bool = False) -> dict:
     r = _reservation(db, org_id, reservation_id)
     _need_status(r, ("checked_in",), "checked out")
     hours = short_rules.is_hours(r)
-    if hours:                                                    # SHORT-STAY-1: time over goes on the bill first
+    if hours and not preview:                                                    # SHORT-STAY-1: time over goes on the bill first
         from app.services import short_stay_service as ss        # lazy: it imports this module
         r = ss.charge_over_time(db, org_id, user_id, r, now)
     prop = _property(db, org_id, r["property_id"])
@@ -917,11 +918,18 @@ def check_out(db, org_id: str, user_id: Optional[str], reservation_id: Any, toda
     from app.services import folio_service as folio           # lazy: folio_service imports this module
     after = folio._view(db, org_id, {**r, **patch})
     owed, holding = after["balance_kobo"], after["held_kobo"]
+    if preview:                                                  # REFUND-1: what would be owed back, nothing written
+        return after
+    asking = None
+    if refund and holding > 0:                                   # REFUND-1: the guest's account is taken; a manager sends the money
+        from app.services import refund_request_service as refunds
+        asking = refunds.clean(refund)
+        refunds.ready(db, org_id)
     why = hosp._text(override_reason, "override_reason", 300, required=False)
     if owed > 0 and not (is_manager and why and len(why) >= 3):
         raise HospError("BALANCE_DUE", f"\u20a6{owed // 100:,} is still owed on this bill. Take the payment, or a manager can check the guest out with a reason.", 409)
     # LEDGER-1: unused money is returned first, or a manager lets the guest go and it stays on "Money to return"
-    if holding > 0 and not (is_manager and why and len(why) >= 3):
+    if holding > 0 and not asking and not (is_manager and why and len(why) >= 3):
         raise HospError("MONEY_HELD", f"The hotel still holds \u20a6{holding // 100:,} of this guest\u2019s money. A manager can return it, or check the guest out with a reason.", 409)
     db.table("reservations").update(patch).eq("org_id", org_id).eq("id", r["id"]).execute()
     db.table("units").update({"hk_status": "dirty", "updated_at": _now()}).eq("org_id", org_id).eq("id", r["unit_id"]).execute()
@@ -929,7 +937,9 @@ def check_out(db, org_id: str, user_id: Optional[str], reservation_id: Any, toda
     if owed > 0:      # its own kind, so the list of unpaid departures stays quick to read
         _event(db, org_id, r["id"], "left_owing", user_id, {"amount_kobo": owed, "reason": why})
     if holding > 0:
-        _event(db, org_id, r["id"], "left_holding", user_id, {"amount_kobo": holding, "reason": why})
+        _event(db, org_id, r["id"], "left_holding", user_id, {"amount_kobo": holding, "reason": why or ("Refund asked for" if asking else None)})
+    if asking:
+        refunds.save(db, org_id, user_id, r, holding, asking)
     from app.services import housekeeping_service as hk      # HOSP-4a: the room gets its cleaning job (never undoes the check-out)
     hk.on_check_out(db, org_id, r["unit_id"], r["id"])
     return {**r, **patch}
