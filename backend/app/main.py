@@ -215,6 +215,7 @@ from app.routers import hospitality_reservations as hospitality_reservations_rou
 from app.routers import hospitality_short_stay as hospitality_short_stay_router  # SHORT-STAY-1
 from app.routers import hospitality_folio as hospitality_folio_router  # HOSP-2b
 from app.routers import hospitality_long_stay as hospitality_long_stay_router  # LONG-STAY-1
+from app.routers import hospitality_my_day as hospitality_my_day_router  # MY-DAY-1
 from app.routers import hospitality_booking_flow as hospitality_booking_flow_router  # BOOKING-FLOW-1
 from app.routers import hospitality_housekeeping as hospitality_housekeeping_router  # HOSP-4a
 from app.routers import hospitality_restaurant as hospitality_restaurant_router  # HOSP-6a
@@ -352,6 +353,7 @@ app.include_router(invoices_router.router,                    prefix="/api/v1", 
 app.include_router(hospitality_reservations_router.router,        prefix="/api/v1",    tags=["hospitality_reservations"])  # HOSP-2a - reservations, availability, calendar, check-in/out, blocks; plan feature hospitality
 app.include_router(hospitality_short_stay_router.router,          prefix="/api/v1",    tags=["hospitality_short_stay"])  # SHORT-STAY-1 - rooms sold by the hour; plan feature hospitality
 app.include_router(hospitality_long_stay_router.router,           prefix="/api/v1",    tags=["hospitality_long_stay"])  # LONG-STAY-1
+app.include_router(hospitality_my_day_router.router,              prefix="/api/v1",    tags=["hospitality_my_day"])  # MY-DAY-1
 app.include_router(hospitality_folio_router.router,              prefix="/api/v1",    tags=["hospitality_folio"])  # HOSP-2b - the guest bill, payments (receipts), refunds, confirmation text; plan feature hospitality
 app.include_router(hospitality_booking_flow_router.router,       prefix="/api/v1",    tags=["hospitality_booking_flow"])  # BOOKING-FLOW-1 - several rooms, payment, discount limit and manager approval; plan feature hospitality
 app.include_router(hospitality_housekeeping_router.router,         prefix="/api/v1",    tags=["hospitality_housekeeping"])  # HOSP-4a - housekeeping board, cleaning jobs, room problem reports; plan feature hospitality

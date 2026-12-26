@@ -66,6 +66,7 @@ export const undoCheckOut      = (rid) => api.post(`/api/v1/hospitality/reservat
 export const checkOutGuest     = (rid, override_reason, refund, extra) => api.post(`/api/v1/hospitality/reservations/${rid}/check-out`, { ...(override_reason ? { override_reason } : {}), ...(refund ? { refund } : {}), ...(extra || {}) }).then(d)
 // REFUND-1: money owed to guests
 // LONG-STAY-1
+export const getMyDay            = (params) => api.get('/api/v1/hospitality/my-day', { params }).then(d)   // MY-DAY-1
 export const getLongStayRules    = (pid) => api.get(`/api/v1/hospitality/properties/${pid}/long-stay-rules`).then(d)
 export const saveLongStayRules   = (pid, body) => api.put(`/api/v1/hospitality/properties/${pid}/long-stay-rules`, body).then(d)
 export const createLongStay      = (body) => api.post('/api/v1/hospitality/long-stays', body).then(d)

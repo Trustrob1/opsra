@@ -19,6 +19,7 @@ import { useHotelHas } from '../../utils/hotelPlan'   // PLAN-HOTEL-1
 import StatementSend from './StatementSend'
 import { Dialog } from './BookingScreenParts'
 import ShortStayDesk from './ShortStayDesk'     // SHORT-STAY-2b
+import MyDayStrip from './MyDay'   // MY-DAY-1
 import { arriving, floorsOf, isBlocked, isOverdue, leaving, staying } from './todayLogic'
 import { isHours, clockText, timeRange, stayRange, minutesOver, overText } from './shortStayLogic'
 
@@ -308,6 +309,7 @@ export default function TodayBoard({ board: b, propertyId, canAct, canManage, la
           <option value="">All floors</option>{floors.map((f) => <option key={f} value={f}>{f}</option>)}</select>, toolSlot)}
       {note && <div role="status" style={{ display: 'flex', gap: 10, alignItems: 'center', background: note.ok ? '#DDF3E6' : '#FBE4E4', color: note.ok ? '#136B3A' : OWES, borderRadius: 10, padding: '8px 14px', margin: '8px 10px', fontSize: 14, fontWeight: 600 }}>
         <span style={{ flex: 1 }}>{note.text}</span><button type="button" style={{ ...btnG, minHeight: 34 }} onClick={() => setNote(null)}>OK</button></div>}
+      {canAct && <div style={{ padding: '10px 10px 0' }}><MyDayStrip propertyId={propertyId} refresh={b} /></div>}
       <PinRequests phone={phone} canAct={canAct} />
       <ShortStayDesk propertyId={propertyId} floor={pickedFloor} canAct={canAct} refreshKey={b} onOpen={onOpen} onChanged={onChanged} />
       {phone ? (<>

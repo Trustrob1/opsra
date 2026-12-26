@@ -211,10 +211,10 @@ def compute(db, org_id: str, d: date, region: str = "", till_ids: Optional[list]
     reps: dict = {}
     for r in receipts:
         who = names.get(r.get("recorded_by")) or "Unknown"
-        e = reps.setdefault(who, {"name": who, "amount": Decimal("0"), "_inv": set()})
+        e = reps.setdefault(who, {"name": who, "user_id": r.get("recorded_by"), "amount": Decimal("0"), "_inv": set()})
         e["amount"] += inv._money(r.get("amount"))
         e["_inv"].add(r.get("invoice_id") or r["id"])
-    by_rep = sorted(({"name": e["name"], "sales": len(e["_inv"]), "amount": inv._f(e["amount"])} for e in reps.values()),
+    by_rep = sorted(({"name": e["name"], "user_id": e["user_id"], "sales": len(e["_inv"]), "amount": inv._f(e["amount"])} for e in reps.values()),
                     key=lambda x: -x["amount"])
 
     if pid:   # money waiting and unpaid invoices are not recorded by branch: they stay with the whole-business close

@@ -12,6 +12,9 @@ import { naira, niceDate, todayYmd, METHOD_LABEL, card, lab, inp, btnP, btnG, di
 import { useRegions } from '../invoices/useRegions'
 import { money } from '../accounts/accountsMoney'
 import { useIsMobile } from '../../hooks/useIsMobile'
+import { MyDayPanel } from '../hospitality/MyDay'   // MY-DAY-1
+
+const hotel = () => { try { return localStorage.getItem('opsra_vertical') === 'hospitality' } catch { return false } }
 
 const row = { display: 'flex', gap: 10, alignItems: 'center', padding: '12px 14px', borderBottom: `1px solid ${ds.border}`, minWidth: 740, fontSize: 14 }
 const head = { ...row, background: ds.light, color: ds.gray, fontSize: 12, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.5px' }
@@ -33,6 +36,7 @@ export default function DayClose() {
   const [history, setHistory] = useState([])
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
+  const [person, setPerson] = useState('')       // MY-DAY-1: whose day is open
 
   const load = useCallback(() => {
     getDayClose(day, region).then((r) => { setData(r); setErr(''); setCounts({}); setReasons({}); setTicked({}) }).catch((e) => { setData(null); setErr(apiError(e)) })
@@ -46,6 +50,7 @@ export default function DayClose() {
   const branches = data.branches || []
   const chosen = data.region                 // the server moves a limited manager to their own branch
   const isBranch = String(chosen || '').startsWith('branch:')
+  const isHotel = hotel()
   const choices = !closed && data.till_choices ? data.till_choices : null
   const sumOf = (rows) => (rows || []).filter((x) => ticked[x.id]).reduce((t, x) => t + x.amount, 0)
   const spent = choices ? sumOf(choices.paid_out) : 0
@@ -177,7 +182,14 @@ export default function DayClose() {
             ['Invoices raised, not yet paid', naira(s.unpaid)]].map(([k, v]) => (
             <div key={k} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 15 }}><span style={{ color: ds.gray }}>{k}</span><b>{v}</b></div>))}
           {byRep.length > 0 && <><div style={{ borderTop: `1px solid ${ds.border}` }} /><div style={{ ...lab, marginBottom: 0 }}>By rep</div>
-            {byRep.map((r) => <div key={r.name} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14.5, gap: 8 }}><span>{r.name}</span><span>{r.sales} sale{r.sales === 1 ? '' : 's'} · {naira(r.amount)}</span></div>)}</>}
+            {byRep.map((r) => {
+              const line = <><span>{r.name}{isHotel && r.user_id ? ' ›' : ''}</span><span>{r.sales} sale{r.sales === 1 ? '' : 's'} · {naira(r.amount)}</span></>
+              const look = { display: 'flex', justifyContent: 'space-between', fontSize: 14.5, gap: 8 }
+              return isHotel && r.user_id                                   // MY-DAY-1: open that person's day
+                ? <button key={r.name} type="button" onClick={() => setPerson(r.user_id)} style={{ ...look, width: '100%', minHeight: 40, alignItems: 'center', background: 'none', border: 0, padding: 0, color: ds.teal, fontFamily: 'inherit', cursor: 'pointer', textAlign: 'left' }}>{line}</button>
+                : <div key={r.name} style={look}>{line}</div>
+            })}</>}
+          {person && <MyDayPanel userId={person} date={day} propertyId={chosen?.startsWith('branch:') ? chosen.slice(7) : undefined} onClose={() => setPerson('')} />}
           {waiting?.count > 0 && <div style={{ background: '#FFF3E0', color: '#9A4A00', borderRadius: 10, padding: '10px 14px', fontSize: 13.5, fontWeight: 600 }}>
             {waiting.count} payment{waiting.count === 1 ? '' : 's'} of {naira(waiting.amount)} {waiting.count === 1 ? 'is' : 'are'} still waiting for confirmation. {waiting.count === 1 ? 'It' : 'They'} count on the day confirmed.</div>}
           {!closed && <button type="button" style={disabled({ ...btnP, minHeight: 52, fontSize: 16 }, busy || missing || needReason || view.length === 0)}
