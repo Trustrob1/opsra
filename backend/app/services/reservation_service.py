@@ -130,12 +130,23 @@ def _as_nights(db, org_id: str, property_id: str, rows: list) -> list:
     return out
 
 
+def _with_open(db, org_id: str, property_id: str, rows: list) -> list:
+    """LONG-STAY-1: a stay with no end date is in the way of every later date."""
+    from app.services import long_stay_service as ls           # lazy: it imports this module
+    stays = {str(r["id"]): r for r in ls.open_stays(db, org_id, property_id)}
+    if not stays:
+        return rows
+    far = (date.today() + timedelta(days=ls.HORIZON_DAYS * 2)).isoformat()
+    return [r for r in rows if str(r["id"]) not in stays] + [{**r, "check_out": far} for r in stays.values()]
+
+
 def _load_busy(db, org_id: str, property_id: str, start: date, end: date, exclude_id: Optional[str] = None) -> tuple:
     """Active reservations and blocks that touch [start, end). A short stay comes back with the dates it blocks for night
     bookings (see _as_nights), not the day it is on: read the table directly to show or list short stays."""
     rows = [r for r in _rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", property_id)
                              .in_("status", list(ACTIVE)).gte("check_out", start.isoformat()).lt("check_in", (end + timedelta(days=1)).isoformat()).execute())
             if str(r["id"]) != str(exclude_id)]
+    rows = [r for r in _with_open(db, org_id, property_id, rows) if str(r["id"]) != str(exclude_id)]
     res = [r for r in _as_nights(db, org_id, property_id, rows)
            if _overlap(start, end, _date(r["check_in"], "x"), _date(r["check_out"], "x"))]
     blocks = _rows(db.table("unit_blocks").select("*").eq("org_id", org_id)
@@ -318,6 +329,9 @@ def _all_units(db, org_id: str, property_id: str) -> list:
 
 def get_reservation(db, org_id: str, reservation_id: Any, can_view_id: bool = False) -> dict:
     r = _reservation(db, org_id, reservation_id)
+    if r.get("open_ended"):
+        from app.services import long_stay_service as _ls
+        r = _ls.roll(db, org_id, r)
     types = hosp.list_unit_types(db, org_id, r["property_id"])
     units = _all_units(db, org_id, r["property_id"])
     out = _decorate([r], units, types, can_view_id)[0]
@@ -405,6 +419,7 @@ def calendar(db, org_id: str, property_id: Any, start: Any, days: int = 14) -> d
     res = [r for r in _rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", prop["id"])
                             .in_("status", list(ACTIVE)).gte("check_out", s.isoformat()).lt("check_in", e.isoformat()).execute())
            if short_rules.is_hours(r) or _date(r["check_out"], "x") > s]
+    res = [r for r in _with_open(db, org_id, prop["id"], res) if str(r.get("check_in")) < e.isoformat()]
     types = {str(t["id"]): t for t in hosp.list_unit_types(db, org_id, prop["id"])}
     units = [u for u in hosp.list_units(db, org_id, prop["id"])]
     return {"start": s.isoformat(), "days": [(s + timedelta(days=i)).isoformat() for i in range(days)],
@@ -487,6 +502,8 @@ def _group_names(db, org_id: str, rows: list) -> dict:
 
 
 def today_board(db, org_id: str, property_id: Any, today: Optional[date] = None, can_view_id: bool = False) -> dict:
+    from app.services import long_stay_service as _ls
+    _ls.roll_all(db, org_id, property_id)                        # LONG-STAY-1: today's night goes on the bill
     prop = _property(db, org_id, property_id)
     today = today or today_for(prop)
     got = _side_by_side({                                       # RES-SPEED-1: these four do not depend on each other
@@ -767,6 +784,10 @@ def change_dates(db, org_id: str, user_id: Optional[str], reservation_id: Any, c
     _need_status(r, ACTIVE, "changed")
     prop = _property(db, org_id, r["property_id"])
     today = today or today_for(prop)
+    if r.get("open_ended"):                                      # LONG-STAY-1
+        if (check_in and str(check_in) != str(r["check_in"])) or (check_out and str(check_out) != str(r["check_out"])):
+            raise _bad("This stay has no end date. Use “Set leaving date” on the booking.", "check_out")
+        keep_price = True
     old_ci, old_co = _date(r["check_in"], "x"), _date(r["check_out"], "x")
     ci, co = _new_dates(r, check_in, check_out, today)
     if r["status"] == "checked_in" and co <= today:
@@ -847,6 +868,15 @@ def check_in(db, org_id: str, user_id: Optional[str], reservation_id: Any, body:
     _need_status(r, ("held", "confirmed"), "checked in")
     prop = _property(db, org_id, r["property_id"])
     today = today or today_for(prop)
+    if r.get("open_ended"):                                      # LONG-STAY-1
+        if (r.get("long_stay") or {}).get("approval") == "waiting":
+            raise HospError("NEEDS_APPROVAL", "A manager must approve this long stay first.", 409)
+        if today >= _date(r["check_out"], "x"):                  # arrived later than planned: the stay starts today
+            rate = int((r.get("long_stay") or {}).get("rate_kobo") or 0)
+            moved = {"check_in": today.isoformat(), "check_out": (today + timedelta(days=1)).isoformat(), "nights": 1,
+                     "nightly_rates": [{"date": today.isoformat(), "rate_kobo": rate}], "total_kobo": rate, "updated_at": _now()}
+            db.table("reservations").update(moved).eq("org_id", org_id).eq("id", r["id"]).execute()
+            r = {**r, **moved}
     ci, co = _date(r["check_in"], "x"), _date(r["check_out"], "x")
     hours = short_rules.is_hours(r)
     if hours:                                                    # SHORT-STAY-1: by the clock, not by the date
@@ -899,9 +929,12 @@ def check_in(db, org_id: str, user_id: Optional[str], reservation_id: Any, body:
 
 def check_out(db, org_id: str, user_id: Optional[str], reservation_id: Any, today: Optional[date] = None,
               is_manager: bool = False, override_reason: Any = None, now: Optional[datetime] = None,
-              refund: Any = None, preview: bool = False) -> dict:
+              refund: Any = None, preview: bool = False, keep_kobo: Any = None, keep_reason: Any = None) -> dict:
     r = _reservation(db, org_id, reservation_id)
     _need_status(r, ("checked_in",), "checked out")
+    if r.get("open_ended"):                                      # LONG-STAY-1: every night up to today goes on first
+        from app.services import long_stay_service as _ls
+        r = _ls.roll(db, org_id, r, today)
     hours = short_rules.is_hours(r)
     if hours and not preview:                                                    # SHORT-STAY-1: time over goes on the bill first
         from app.services import short_stay_service as ss        # lazy: it imports this module
@@ -916,12 +949,18 @@ def check_out(db, org_id: str, user_id: Optional[str], reservation_id: Any, toda
         before = {k: r.get(k) for k in ("check_out", "nights", "nightly_rates", "total_kobo")}
         patch.update({"check_out": today.isoformat(), "nights": (today - ci).days, "nightly_rates": rates,
                       "total_kobo": sum(x["rate_kobo"] for x in rates)})
+    if r.get("open_ended"):                                      # LONG-STAY-1: a stay that is over has an end date
+        patch["open_ended"] = False
     # CHECKOUT-1: money still owed (on the bill as it will be after leaving) needs a manager and a reason
     from app.services import folio_service as folio           # lazy: folio_service imports this module
     after = folio._view(db, org_id, {**r, **patch})
     owed, holding = after["balance_kobo"], after["held_kobo"]
+    from app.services import long_stay_service as longs       # lazy: it imports this module
     if preview:                                                  # REFUND-1: what would be owed back, nothing written
-        return after
+        keep = holding if r.get("long_stay") and holding > 0 and longs.rules(db, org_id, r["property_id"])["leave_rule"] == "no_refund" else 0
+        return {**after, "held_kobo": holding - keep, "long_kept_kobo": keep}
+    keep, keep_why = (0, None) if preview else longs.leaving_keep(db, org_id, {**r, **patch}, holding, is_manager, keep_kobo, keep_reason)
+    holding -= keep                                              # LONG-STAY-1: what the hotel's rule keeps is not owed back
     asking = None
     if refund and holding > 0:                                   # REFUND-1: the guest's account is taken; a manager sends the money
         from app.services import refund_request_service as refunds
@@ -934,8 +973,12 @@ def check_out(db, org_id: str, user_id: Optional[str], reservation_id: Any, toda
     if holding > 0 and not asking and not (is_manager and why and len(why) >= 3):
         raise HospError("MONEY_HELD", f"The hotel still holds \u20a6{holding // 100:,} of this guest\u2019s money. A manager can return it, or check the guest out with a reason.", 409)
     db.table("reservations").update(patch).eq("org_id", org_id).eq("id", r["id"]).execute()
+    if keep:
+        db.table("folio_entries").insert({"org_id": org_id, "reservation_id": r["id"], "kind": "extra", "amount_kobo": keep,
+                                          "description": f"{longs.KEPT_LABEL}. {keep_why}"[:200], "created_by": user_id, "created_at": _now()}).execute()
     db.table("units").update({"hk_status": "dirty", "updated_at": _now()}).eq("org_id", org_id).eq("id", r["unit_id"]).execute()
-    _event(db, org_id, r["id"], "checked_out", user_id, {"early": "check_out" in patch, **({"before": before} if before else {})})
+    _event(db, org_id, r["id"], "checked_out", user_id, {"early": "check_out" in patch, **({"before": before} if before else {}),
+                                                         **({"was_open": True} if r.get("open_ended") else {})})
     if owed > 0:      # its own kind, so the list of unpaid departures stays quick to read
         _event(db, org_id, r["id"], "left_owing", user_id, {"amount_kobo": owed, "reason": why})
     if holding > 0:
@@ -965,7 +1008,16 @@ def undo_check_out(db, org_id: str, user_id: Optional[str], reservation_id: Any,
     note = None
     events = _rows(db.table("reservation_events").select("*").eq("org_id", org_id).eq("reservation_id", r["id"]).eq("kind", "checked_out").execute())
     events.sort(key=lambda e: str(e.get("created_at") or ""))
-    before = ((events[-1].get("detail") or {}) if events else {}).get("before")
+    said = (events[-1].get("detail") or {}) if events else {}
+    before = said.get("before")
+    was_open = bool(said.get("was_open"))                        # LONG-STAY-1: it goes back to having no end date
+    if was_open:
+        later = _rows(db.table("reservations").select("*").eq("org_id", org_id).eq("unit_id", r["unit_id"])
+                      .in_("status", ["held", "confirmed"]).execute())
+        if any(str(o["check_out"]) > str(r["check_in"]) for o in later if o.get("kind") != "hours"):
+            note = "The room has a later booking, so this stay now has an end date. Set the right one on the booking."
+        else:
+            patch["open_ended"] = True
     if before:                                                   # the nights dropped for leaving early come back, if still free
         others = _rows(db.table("reservations").select("*").eq("org_id", org_id).eq("unit_id", r["unit_id"])
                        .in_("status", ["held", "confirmed"]).execute())
@@ -988,6 +1040,11 @@ def undo_check_out(db, org_id: str, user_id: Optional[str], reservation_id: Any,
             started = True
     if not started:
         db.table("units").update({"hk_status": "clean", "updated_at": _now()}).eq("org_id", org_id).eq("id", r["unit_id"]).execute()
+    if r.get("long_stay"):                                       # LONG-STAY-1: money kept at that check-out is unused again
+        from app.services import long_stay_service as longs
+        for x in _rows(db.table("folio_entries").select("*").eq("org_id", org_id).eq("reservation_id", r["id"]).eq("kind", "extra").execute()):
+            if str(x.get("description") or "").startswith(longs.KEPT_LABEL) and not x.get("voided_at"):
+                db.table("folio_entries").update({"voided_at": _now(), "voided_by": user_id, "void_reason": "Check-out undone"}).eq("org_id", org_id).eq("id", x["id"]).execute()
     try:                                                         # a refund asked for at that check-out is no longer due
         db.table("hotel_refund_requests").delete().eq("org_id", org_id).eq("reservation_id", r["id"]).eq("status", "open").execute()
     except Exception:

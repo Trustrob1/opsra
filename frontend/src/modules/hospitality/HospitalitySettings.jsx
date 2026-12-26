@@ -11,6 +11,7 @@ import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stock
 import { getHospSettings, saveHospSettings, getHousekeeping, hospError, toKobo, toNaira } from '../../services/hospitality.service'
 import { getLocations } from '../../services/inventory.service'
 import SupplyLines from './SupplyLines'
+import LongStaySettings from './LongStaySettings'       // LONG-STAY-1
 import ShortStaySettings from './ShortStaySettings'     // SHORT-STAY-2
 
 const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 12, alignItems: 'end' }
@@ -110,6 +111,8 @@ export default function HospitalitySettings({ property, canManage }) {
       </section>
 
       <ShortStaySettings property={property} canManage={canManage} />
+
+      <LongStaySettings property={property} />
 
       <section style={card} aria-label="Taxes and service charges">
         <h3 style={h}>Tax and service charge</h3>

@@ -121,16 +121,20 @@ def detail(db, org_id: str, reservation_id: Any, manager: bool) -> dict:
     s = statements.build(db, org_id, reservation_id)
     f = folio._view(db, org_id, r)
     amount = f["held_kobo"]
+    long = {}
     if r.get("status") not in folio.ENDED:          # before check-out: what would be left once the guest goes
         preview = rs.check_out(db, org_id, None, reservation_id, preview=True)
         amount = preview["held_kobo"]
+        if r.get("long_stay"):                                   # LONG-STAY-1: the hotel's rule for leaving early
+            from app.services import long_stay_service as longs
+            long = {"leave_rule": longs.rules(db, org_id, r["property_id"])["leave_rule"], "long_kept_kobo": preview.get("long_kept_kobo", 0)}
     req = None
     if manager:
         rows = rs._rows(db.table(TABLE).select("*").eq("org_id", org_id).eq("reservation_id", str(r["id"])).eq("status", "open").execute())
         if rows:
             req = {**rows[0], "requested_by_name": _names(db, org_id, [rows[0].get("requested_by")]).get(str(rows[0].get("requested_by")))}
     return {"reservation_id": r["id"], "property_id": r["property_id"], "guest_name": r.get("guest_name"), "guest_phone": r.get("guest_phone"),
-            "room": s["room"], "status": r.get("status"), "amount_kobo": amount, "ledger": s["rows"], "request": req}
+            "room": s["room"], "status": r.get("status"), "amount_kobo": amount, "ledger": s["rows"], "request": req, **long}
 
 
 def overview(db, org_id: str, property_id: Any) -> dict:

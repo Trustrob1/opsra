@@ -134,7 +134,8 @@ export function StayCard({ r }) {
       {isHours(r) ? <ShortStayTimes r={r} /> : <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
         <DateBox label="CHECK IN" iso={r.check_in} tint={['#E8F6EE', '#C4E6D2', '#136B3A']} />
         <span style={{ fontSize: 12, fontWeight: 700, color: ds.gray, border: `1px solid ${ds.border}`, borderRadius: 999, padding: '3px 8px', whiteSpace: 'nowrap' }}>{r.nights} night{r.nights === 1 ? '' : 's'}</span>
-        <DateBox label="CHECK OUT" iso={r.check_out} tint={['#FCEEEC', '#F3D0CB', '#9B2C1F']} />
+        {r.open_ended ? <div style={{ flex: 1, minWidth: 0, background: '#E7EEFD', border: '1px solid #C7D6F8', borderRadius: 10, padding: '10px 12px' }}><div style={{ fontSize: 12, color: '#1F4FB0', fontWeight: 800 }}>CHECK OUT</div><div style={{ fontSize: 16, fontWeight: 800, color: ds.dark }}>No end date</div><div style={{ fontSize: 12.5, color: ds.gray }}>Long stay</div></div>
+          : <DateBox label="CHECK OUT" iso={r.check_out} tint={['#FCEEEC', '#F3D0CB', '#9B2C1F']} />}
       </div>}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 12 }}>
         <span style={{ width: 36, height: 36, borderRadius: 9, background: '#E7EEFD', color: '#1F4FB0', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}><BedDouble size={18} aria-hidden="true" /></span>

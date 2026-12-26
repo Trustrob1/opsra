@@ -291,7 +291,7 @@ def _around(db, org_id: str, prop: dict, start: datetime, busy_until: datetime) 
                     .in_("status", list(rs.ACTIVE)).gte("check_out", first.isoformat()).lt("check_in", (last + timedelta(days=1)).isoformat()).execute())
     blocks = rs._rows(db.table("unit_blocks").select("*").eq("org_id", org_id)
                       .gt("end_date", first.isoformat()).lt("start_date", (last + timedelta(days=1)).isoformat()).execute())
-    return rows, blocks
+    return rs._with_open(db, org_id, str(prop["id"]), rows), blocks      # LONG-STAY-1
 
 
 def _sellable(db, org_id: str, property_id: Any, plan_id: Any, hours: Any, day: Any, start_time: Any, now: datetime) -> tuple:

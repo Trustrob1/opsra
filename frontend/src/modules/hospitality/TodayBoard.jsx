@@ -64,6 +64,7 @@ function statusOf(kind, r, ctx) {
       r.arrive_by && r.check_in >= ctx.today && `by ${timeOf(r.arrive_by)}`, r.source === 'online' && 'Website', r.group_id && 'Group']
     return [bits.filter(Boolean).join(' · '), r.check_in < ctx.today ? 'warn' : 'plain']
   }
+  if (r.open_ended) return [r.balance_kobo > 0 ? 'Long stay · owes money' : 'Long stay · no end date', r.balance_kobo > 0 ? 'warn' : 'plain']
   return [isHours(r) ? `Short stay · ends ${clockText(r.end_at)}` : `Leaves ${niceDay(r.check_out)}`, 'plain']
 }
 
@@ -73,7 +74,7 @@ function actionsFor(kind, r, ctx) {
   const go = (mode) => () => onOpen(r.id, mode)
   const A = {
     in: { label: 'Check in', Icon: LogIn, run: go('checkin') },
-    out: { label: 'Check out', Icon: LogOut, run: () => ctx.askOut(r) },
+    out: { label: 'Check out', Icon: LogOut, run: () => (r.open_ended ? onOpen(r.id, 'confirmout') : ctx.askOut(r)) },
     pay: { label: 'Take payment', short: 'Collect', Icon: Banknote, run: go('pay') },
     extra: { label: 'Add extra', Icon: Plus, run: go('charge') },
     dates: { label: kind === 'arriving' ? 'Change dates' : 'Extend stay', short: 'Extend', Icon: CalendarDays, run: go('dates') },

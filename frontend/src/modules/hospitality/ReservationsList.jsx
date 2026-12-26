@@ -125,7 +125,7 @@ export default function ReservationsList({ sections, rows, loading, dir = 0, onS
         <div style={{ position: 'relative' }}>{box(r)}</div>
         <div style={{ minWidth: 0 }}><div style={{ fontSize: 17, fontWeight: 800, letterSpacing: '-0.01em' }}>{r.unit_number ? `Room ${r.unit_number}` : 'No room'}</div><div style={{ fontSize: 13, color: ds.gray, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.type_name || ''}</div></div>
         <div style={{ minWidth: 0 }}><div style={{ fontSize: 15, fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.guest_name}</div><div style={{ fontSize: 13, color: ds.gray }}>{r.guest_phone || ''}</div></div>
-        <div><div style={{ fontSize: 14.5, fontWeight: 600 }}>{isHours(r) ? dayText(r.start_at) : `${niceDay(r.check_in)} → ${niceDay(r.check_out)}`}</div><div style={{ fontSize: 13, color: ds.gray }}>{isHours(r) ? timeRange(r) : `${nightsOf(r)} night${nightsOf(r) === 1 ? '' : 's'}`}</div></div>
+        <div><div style={{ fontSize: 14.5, fontWeight: 600 }}>{r.open_ended ? `${niceDay(r.check_in)} → no end date` : isHours(r) ? dayText(r.start_at) : `${niceDay(r.check_in)} → ${niceDay(r.check_out)}`}</div><div style={{ fontSize: 13, color: ds.gray }}>{r.open_ended ? 'Long stay' : isHours(r) ? timeRange(r) : `${nightsOf(r)} night${nightsOf(r) === 1 ? '' : 's'}`}</div></div>
         <div style={{ fontSize: 14 }}>{sourceLabel(r.source)}{r.group_id && onOpenGroup && <div style={{ position: 'relative', marginTop: 3 }}><GroupChip id={r.group_id} onOpenGroup={onOpenGroup} /></div>}</div>
         <div><Pill r={r} st={st} />{st.sub && <div style={{ fontSize: 12.5, color: ds.gray, marginTop: 3 }}>{st.sub}</div>}</div>
         <Money r={r} />
@@ -143,7 +143,7 @@ export default function ReservationsList({ sections, rows, loading, dir = 0, onS
           <button type="button" onClick={() => onOpen(r.id)} aria-label={`Open booking for ${r.guest_name}`} style={{ all: 'unset', cursor: 'pointer', display: 'grid', gap: 3, flex: 1, minWidth: 0, fontFamily: ds.fontDm }}>
             <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'baseline' }}><b style={{ fontSize: 17 }}>{r.unit_number ? `Room ${r.unit_number}` : 'No room'}</b><Pill r={r} st={st} /></span>
             <span style={{ fontSize: 13, color: ds.gray }}>{[r.type_name, r.guest_name].filter(Boolean).join(' · ')}</span>
-            <span style={{ fontSize: 13.5 }}>{isHours(r) ? stayRange(r) : `${niceDay(r.check_in)} → ${niceDay(r.check_out)} · ${nightsOf(r)} night${nightsOf(r) === 1 ? '' : 's'}`}</span>
+            <span style={{ fontSize: 13.5 }}>{r.open_ended ? `${niceDay(r.check_in)} → no end date · long stay` : isHours(r) ? stayRange(r) : `${niceDay(r.check_in)} → ${niceDay(r.check_out)} · ${nightsOf(r)} night${nightsOf(r) === 1 ? '' : 's'}`}</span>
             {st.sub && <span style={{ fontSize: 12.5, color: ds.gray }}>{st.sub}</span>}
             <span style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 13.5 }}><b>{r.total_kobo != null ? money(r.total_kobo) : '—'}</b><Money r={r} bare /></span>
           </button>

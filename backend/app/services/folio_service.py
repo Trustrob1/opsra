@@ -164,6 +164,10 @@ def views(db, org_id: str, reservations: list) -> dict:
 
 
 def get_folio(db, org_id: str, reservation_id: Any) -> dict:
+    from app.services import long_stay_service as longs          # lazy: it imports this module
+    held_open = rs._reservation(db, org_id, reservation_id)
+    if held_open.get("open_ended"):                              # LONG-STAY-1: today's night is on the bill
+        longs.roll(db, org_id, held_open)
     r = rs._reservation(db, org_id, reservation_id)
     return _view(db, org_id, r)
 
@@ -338,6 +342,8 @@ def record_payment(db, org_id: str, user_id: Optional[str], reservation_id: Any,
     amt = _kobo(amount_kobo, "amount")
     acct = _pick_account(db, org_id, r["property_id"], method, payment_account_id)
     f = _view(db, org_id, r)
+    if r.get("open_ended") and r.get("status") in AHEAD and amt > max(0, f["balance_kobo"]):
+        advance = True                                           # LONG-STAY-1: paying ahead is how a long stay is paid
     if not advance and amt > max(0, f["balance_kobo"]):
         left = max(0, f["balance_kobo"])
         raise rs._bad(f"That is more than the balance due ({_money(left)})." if left else "Nothing is owed on this booking.", "amount")

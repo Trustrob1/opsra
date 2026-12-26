@@ -63,8 +63,17 @@ export const approvePinRequest = (id, mode, checks) => api.post(`/api/v1/hospita
 export const declinePinRequest = (id) => api.post(`/api/v1/hospitality/room-pin-requests/${id}/decline`).then(d)
 export const checkInGuest      = (rid, body = {}) => api.post(`/api/v1/hospitality/reservations/${rid}/check-in`, body).then(d)
 export const undoCheckOut      = (rid) => api.post(`/api/v1/hospitality/reservations/${rid}/undo-check-out`).then(d)
-export const checkOutGuest     = (rid, override_reason, refund) => api.post(`/api/v1/hospitality/reservations/${rid}/check-out`, { ...(override_reason ? { override_reason } : {}), ...(refund ? { refund } : {}) }).then(d)
+export const checkOutGuest     = (rid, override_reason, refund, extra) => api.post(`/api/v1/hospitality/reservations/${rid}/check-out`, { ...(override_reason ? { override_reason } : {}), ...(refund ? { refund } : {}), ...(extra || {}) }).then(d)
 // REFUND-1: money owed to guests
+// LONG-STAY-1
+export const getLongStayRules    = (pid) => api.get(`/api/v1/hospitality/properties/${pid}/long-stay-rules`).then(d)
+export const saveLongStayRules   = (pid, body) => api.put(`/api/v1/hospitality/properties/${pid}/long-stay-rules`, body).then(d)
+export const createLongStay      = (body) => api.post('/api/v1/hospitality/long-stays', body).then(d)
+export const getLongStay         = (rid) => api.get(`/api/v1/hospitality/reservations/${rid}/long-stay`).then(d)
+export const approveLongStay     = (rid, body) => api.post(`/api/v1/hospitality/reservations/${rid}/long-stay/approve`, body).then(d)
+export const declineLongStay     = (rid, reason) => api.post(`/api/v1/hospitality/reservations/${rid}/long-stay/decline`, { reason }).then(d)
+export const setLeavingDate      = (rid, date) => api.post(`/api/v1/hospitality/reservations/${rid}/long-stay/leaving-date`, { date }).then(d)
+
 export const getRefunds        = (pid) => api.get(`/api/v1/hospitality/properties/${pid}/refunds`).then(d)
 export const getRefundsWaiting = () => api.get('/api/v1/hospitality/refunds/waiting').then(d)
 export const getRefundRequest  = (rid) => api.get(`/api/v1/hospitality/reservations/${rid}/refund-request`).then(d)

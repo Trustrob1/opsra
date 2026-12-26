@@ -190,6 +190,7 @@ celery_app = Celery(
         "app.workers.demo_reminder_worker",   # ← M01-7
         "app.workers.booking_payment_worker", # ← BOOKING-3A
         "app.workers.hotel_online_worker",    # ← HOSP-3
+        "app.workers.long_stay_worker",       # ← LONG-STAY-1
         "app.workers.stayover_worker",        # ← STAYOVER-1
         "app.workers.bill_reminder_worker",   # ← ACCOUNTS-2
         "app.workers.recurring_expense_worker",   # ← ACCOUNTS-3
@@ -465,6 +466,10 @@ celery_app.conf.beat_schedule = {
     },
 
     # HOSP-3: online hotel payments + hold expiry + waitlist - every 2 minutes
+    "long_stays": {                                                     # LONG-STAY-1
+        "task": "app.workers.long_stay_worker.run_long_stays",
+        "schedule": crontab(minute=10),
+    },
     "hotel_online_sweep": {
         "task": "app.workers.hotel_online_worker.run_hotel_online_sweep",
         "schedule": crontab(minute="*/2"),

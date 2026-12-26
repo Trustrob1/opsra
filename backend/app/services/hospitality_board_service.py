@@ -70,7 +70,7 @@ def _guest(db, org_id: str, r: dict, day: date) -> dict:
     night = max(1, min(_int(r.get("nights")), (day - cin).days + 1)) if cin else 1
     g = {"reservation_id": r["id"], "name": r.get("guest_name"), "phone": r.get("guest_phone"), "email": r.get("guest_email"),
          "adults": _int(r.get("adults")) or 1, "children": _int(r.get("children")), "check_in": r.get("check_in"), "check_out": r.get("check_out"),
-         "nights": _int(r.get("nights")), "night_no": night, "rate_kobo": _rate(r), "source": r.get("source"), "status": r.get("status"),
+         "open_ended": bool(r.get("open_ended")), "nights": _int(r.get("nights")), "night_no": night, "rate_kobo": _rate(r), "source": r.get("source"), "status": r.get("status"),
          "kind": r.get("kind") or "night", "start_at": r.get("start_at"), "end_at": r.get("end_at"),
          "notes": r.get("notes"), "id_checked": bool(r.get("guest_id_number")), "leaving_today": bool(cout and cout == day),
          "overdue": _overdue(r, cout, day)}
@@ -79,6 +79,8 @@ def _guest(db, org_id: str, r: dict, day: date) -> dict:
 
 
 def board(db, org_id: str, property_id: Any, day: Optional[date] = None) -> dict:
+    from app.services import long_stay_service as longs       # LONG-STAY-1: today's night is on the bill
+    longs.roll_all(db, org_id, property_id)
     prop = hosp._property(db, org_id, property_id)
     pid = str(prop["id"])
     day = day or recon.today()

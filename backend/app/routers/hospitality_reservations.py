@@ -99,6 +99,8 @@ class RefundAskIn(_Strict):                                             # REFUND
 
 class CheckOutIn(_Strict):
     refund: Optional[RefundAskIn] = None
+    keep_kobo: Optional[int] = None
+    keep_reason: Optional[str] = None
     override_reason: Optional[str] = Field(None, max_length=300)      # CHECKOUT-1: a manager letting a guest leave owing money
 
 
@@ -343,7 +345,8 @@ def check_out(reservation_id: UUID, background: BackgroundTasks, body: Optional[
     try:
         done = rs.check_out(db, _org_id(org), _user_id(org), reservation_id, is_manager=hosp.can_manage(org),
                             override_reason=body.override_reason if body else None,
-                            refund=body.refund.model_dump() if body and body.refund else None)
+                            refund=body.refund.model_dump() if body and body.refund else None,
+                            keep_kobo=body.keep_kobo if body else None, keep_reason=body.keep_reason if body else None)
         # LEDGER-2: the final statement goes to the guest's email after the reply, and never blocks the check-out
         if done.get("guest_email"):
             background.add_task(statements.check_out_copy, _org_id(org), _user_id(org), reservation_id)

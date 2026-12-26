@@ -139,7 +139,7 @@ def _forecast(db, org_id: str, pid: str, day: date, units: list, days: int = 14)
     rows = [r for r in rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", pid).in_("status", ["held", "confirmed", "checked_in"]).execute())
             if r.get("kind") != "hours"]                # SHORT-STAY-1: short stays are not room nights
     # a guest still checked in after their departure date takes the room tonight
-    rows = [{**r, "check_out": (day + timedelta(days=1)).isoformat()} if r.get("status") == "checked_in" and str(r["check_out"])[:10] < day.isoformat() else r for r in rows]
+    rows = [{**r, "check_out": (day + timedelta(days=1)).isoformat()} if r.get("status") == "checked_in" and str(r["check_out"])[:10] < day.isoformat() else {**r, "check_out": "9999-12-31"} if r.get("open_ended") else r for r in rows]
     out = []
     for i in range(days):
         d = day + timedelta(days=i)
@@ -229,8 +229,13 @@ def dashboard(db, org_id: str, property_id: Any, day: Optional[date] = None, wit
         })
         return {**base, **rest}
 
+    def longs():                                               # LONG-STAY-1: waiting for approval, or money running out
+        from app.services import long_stay_service as ls
+        return ls.listing(db, org_id, pid)
+
     first = _par({
         "core": core,
+        "long_stays": lambda: _safe("long stays", longs, {"waiting": [], "running_out": []}),
         "approvals": lambda: _safe("approvals", lambda: _approvals(db, org_id, pid), []),
         "left_owing": lambda: _safe("left owing", lambda: _left_owing(db, org_id, pid, with_money), []),
         "money_to_return": lambda: _safe("money to return", lambda: _money_to_return(db, org_id, pid, with_money), []),
@@ -265,6 +270,7 @@ def dashboard(db, org_id: str, property_id: Any, day: Optional[date] = None, wit
     out["needs_decision"] = [{**a, "day": day.isoformat()} for a in first["approvals"]] + out["needs_decision"]
     out["left_owing"] = first["left_owing"]
     out["money_to_return"] = first["money_to_return"]
+    out["long_stays"] = first["long_stays"]
     b = first["board"]
     if b:
         out["room_tiles"] = [{"unit_id": r["unit_id"], "number": r["number"], "status": r["status"], "guest_name": (r["guest"] or {}).get("name")} for r in b["rooms"]]
