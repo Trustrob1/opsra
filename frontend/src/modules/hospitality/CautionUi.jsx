@@ -11,7 +11,7 @@ import {
 } from '../../services/hospitality.service'
 import { paperWidth, printSlipHtml } from '../invoices/printSlip'
 import { RefundForm, choice } from './RefundParts'
-import { EMPTY_WAY, depositBox, split, wayBody, wayIssue } from './cautionLogic'
+import { EMPTY_WAY, depositBox, panelNeeded, split, wayBody, wayIssue } from './cautionLogic'
 import { money } from './refundMoney'
 
 const note = { margin: 0, color: ds.gray, fontSize: 13.5 }
@@ -107,7 +107,7 @@ export function DepositPanel({ dep, propertyId, canAct, canManage, inHouse, onCh
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const d = dep?.deposit
-  if (!dep || (!d && !dep.needed)) return null
+  if (!panelNeeded(dep)) return null
   const run = async (fn) => {
     setBusy(true); setErr('')
     try { await fn(); onChanged() } catch (e) { setErr(hospError(e)) } finally { setBusy(false) }

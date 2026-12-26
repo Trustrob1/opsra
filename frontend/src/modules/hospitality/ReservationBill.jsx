@@ -4,8 +4,8 @@
  * keeping money, voiding (managers), the booking message and the statement. The booking screen decides where each part sits
  * (children is a function given those parts). Money is typed in naira, sent as kobo.
  */
-import { depositBox } from './cautionLogic'   // CAUTION-2
-import { CautionNote } from './CautionUi'
+import { depositBox, panelNeeded } from './cautionLogic'   // CAUTION-2
+import { CautionNote, printCaution } from './CautionUi'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { autoPrint } from '../invoices/printSlip'   // PRINT-AUTO-1
 import AutoPrintSwitch from '../invoices/AutoPrintSwitch'
@@ -36,6 +36,7 @@ const hintStyle = { gridColumn: '1 / -1', margin: 0, fontSize: 13.5, color: ds.g
 
 const AHEAD = ['confirmed', 'held', 'checked_in']
 const small = { ...btnG, minHeight: 28, padding: '0 8px', fontSize: 12 }
+const boxLink = (color) => ({ border: 0, background: 'none', padding: '4px 0', color, font: 'inherit', fontWeight: 800, textDecoration: 'underline', cursor: 'pointer' })
 const OWES = '#9B1C1C'          // money owed is always red
 const TONE = { held: ['#FFF7E0', '#7A5300'], owing: ['#FBE4E4', '#9B1C1C'], left: ['#fff', ds.dark], paid: ['#DDF3E6', '#136B3A'] }
 const shortDay = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
@@ -91,12 +92,15 @@ function MoneyStrip({ f, status, phone, stay, dep }) {
         {deposit && <div style={{ fontSize: 12.5, color: fg }}>{deposit}</div>}
       </div>
       {box && (
-        <button type="button" onClick={() => document.getElementById('caution-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
-          style={{ flex: 1.3, minWidth: 0, order: phone ? 3 : 0, background: cbg, padding: phone ? '12px 14px' : '16px 20px', border: 0, textAlign: 'left', cursor: 'pointer', fontFamily: ds.fontDm }}>
+        <div style={{ flex: 1.3, minWidth: 0, order: phone ? 3 : 0, background: cbg, padding: phone ? '12px 14px' : '16px 20px' }}>
           <div style={{ fontSize: 13, color: cfg, fontWeight: 700 }}>Caution deposit</div>
           <div style={{ fontSize: 28, fontWeight: 800, color: cfg }}>{money(box.kobo)}</div>
-          <div style={{ fontSize: 12.5, color: cfg }}>{box.note}</div>
-        </button>)}
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'baseline', fontSize: 12.5, color: cfg }}>
+            <span>{box.note}</span>
+            {dep.deposit && <button type="button" style={boxLink(cfg)} onClick={() => printCaution(dep.reservation_id).catch(() => window.alert('The slip could not be printed. Please try again.'))}>Print slip</button>}
+            {panelNeeded(dep) && <button type="button" style={boxLink(cfg)} onClick={() => document.getElementById('caution-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>Open</button>}
+          </div>
+        </div>)}
       {!phone && status === 'checked_in' && isHours(stay) && stay.end_at && <TimeLeft stay={stay} />}
     </div>
   )

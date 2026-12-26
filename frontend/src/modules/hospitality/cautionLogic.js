@@ -26,6 +26,13 @@ export function wayBody(way, accts) {
 export const EMPTY_WAY = { method: '', account: '', reference: '' }
 export const readyToLeave = (dep) => !dep || dep.status !== 'held' || dep.check_status === 'clean' || dep.check_status === 'approved'
 
+/** CAUTION-3: the deposit card shows only when someone has to act: take it, record the room check or approve damage. */
+export function panelNeeded(dep) {
+  const d = dep?.deposit
+  if (!d) return !!dep?.needed
+  return d.status === 'held' && (d.check_status === 'asked' || d.check_status === 'damage')
+}
+
 /** CAUTION-2: where the deposit is, for the box at the top of the booking and the note under the statement. null = no deposit here. */
 export function depositBox(dep, money) {
   const d = dep?.deposit

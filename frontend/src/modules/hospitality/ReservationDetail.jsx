@@ -33,7 +33,7 @@ import LongStayPanel from './LongStayPanel'     // LONG-STAY-1
 import { CautionSettle, DepositPanel } from './CautionUi'     // CAUTION-1
 import { readyToLeave, split } from './cautionLogic'
 import { EMPTY_REFUND, refundBody, refundWhy } from './refundLogic'
-import { getCaution } from '../../services/hospitality.service'
+import { askRoomCheck, getCaution } from '../../services/hospitality.service'
 import { getLongStay, setLeavingDate, getRefundRequest } from '../../services/hospitality.service'
 import { Dialog, MoreMenu, GuestCard, StayCard, HistoryCard } from './BookingScreenParts'
 
@@ -110,7 +110,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
   const set = (k, v) => setForm((f) => ({ ...f, [k]: v }))
   // CAUTION-1: what goes with a check-out, and why it can't happen yet
   const holds = dep?.deposit?.status === 'held'
-  const depBlocked = holds && !readyToLeave(dep.deposit) ? (dep.deposit.check_status === 'damage' ? 'A manager must approve the damage charge first.' : 'The room must be checked first. Ask for a room check.') : ''
+  const depBlocked = holds && !readyToLeave(dep.deposit) ? (dep.deposit.check_status === 'damage' ? 'A manager must approve the damage charge first.' : 'The room must be checked first.') : ''
   const cautionOut = holds ? { use_for_bill: settle.use_for_bill, ...(settle.return_method ? { return_method: settle.return_method } : {}), ...(settle.return_method === 'refund' ? { refund: refundBody(settle.refund) } : {}) } : null
   const goesBack = holds ? split(dep.deposit.left_kobo, Math.max(0, balance), settle.use_for_bill).back : 0
   const settleWhy = goesBack > 0 && !settle.return_method ? 'Choose how the deposit goes back.' : holds && settle.return_method === 'refund' ? refundWhy(settle.refund) : ''
@@ -177,6 +177,16 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
                     onClick={() => run(async () => { const x = await checkInGuest(r.id, { id_type: form.id_type.trim() || null, id_number: form.id_number.trim() || null, override_reason: form.override_reason.trim() || null }); setLinkNote([roomLinkNote(x?.room_link), roomPinNote(x?.room_pin)].filter(Boolean).join(' ')) })}><Ic n="checkin" />Check in</button>
                   <button type="button" style={btnG} onClick={() => { setMode(''); setNeedOverride(false) }}><Ic n="back" />Back</button>
                 </div>
+              </div>)}
+
+            {holds && ['confirmout', 'checkout', 'holding'].includes(mode) && ['none', 'asked'].includes(dep.deposit.check_status) && (
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 10 }}>
+                {dep.deposit.check_status === 'none'
+                  ? <button type="button" style={disabled(btnP, busy)} disabled={busy} onClick={async () => {
+                    setBusy(true); setErr('')
+                    try { await askRoomCheck(r.id); setDepTick((n) => n + 1); setCounted((n) => n + 1) } catch (e) { setErr(hospError(e)) } finally { setBusy(false) }
+                  }}>Ask for a room check</button>
+                  : <span role="status" style={{ fontSize: 14, color: '#92400E', fontWeight: 700 }}>Room check asked. Record the result on the deposit card.</span>}
               </div>)}
 
             {mode === 'confirmout' && (

@@ -36,3 +36,15 @@ test('the deposit box', () => {
   assert.equal(depositBox({ deposit: { status: 'held', left_kobo: 5, check_status: 'none' } }, m).kobo, 5)
   assert.equal(depositBox({ deposit: { status: 'settled', returned_kobo: 6, damage_used_kobo: 4, bill_kobo: 0 } }, m).note, '6 returned · 4 damage')
 })
+
+test('the deposit card only shows when there is something to do', async () => {
+  const { panelNeeded } = await import('./cautionLogic.js')
+  const held = (check_status) => ({ deposit: { status: 'held', check_status } })
+  assert.equal(panelNeeded({ needed: true }), true)
+  assert.equal(panelNeeded(held('none')), false)
+  assert.equal(panelNeeded(held('asked')), true)
+  assert.equal(panelNeeded(held('damage')), true)
+  assert.equal(panelNeeded(held('clean')), false)
+  assert.equal(panelNeeded({ deposit: { status: 'settled', check_status: 'clean' } }), false)
+  assert.equal(panelNeeded(null), false)
+})
