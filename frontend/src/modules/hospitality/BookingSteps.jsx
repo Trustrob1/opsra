@@ -427,6 +427,9 @@ export function StepPayment({ b }) {
             : <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               {[[true, 'Collect now'], [false, 'Collect at check-in']].map(([v, text]) => <button key={text} type="button" aria-pressed={b.cd.now === v} style={choice(b.cd.now === v)} onClick={() => b.cd.setNow(v)}>{text}</button>)}</div>}
           {b.cd.take && <PayWay value={b.cd.way} onChange={b.cd.setWay} accts={b.accts} id="bk-cd" />}
+          {b.cd.take && <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10, background: ds.light, borderRadius: 10, padding: '10px 12px' }}>
+            <span style={{ color: ds.dark, fontWeight: 700 }}>To collect now<br /><span style={{ fontWeight: 500, fontSize: 13, color: ds.gray }}>{b.payKobo > 0 ? `${money(b.payKobo)} room + ` : ''}{money(b.cd.total)} deposit · two receipts</span></span>
+            <strong style={{ fontSize: 20, color: ds.dark }}>{money(b.payKobo + b.cd.total)}</strong></div>}
         </div>)}
       {b.payMode !== 'guests' && !b.checkNow && (
         <div style={{ marginTop: 22, maxWidth: 320 }}>
@@ -471,14 +474,16 @@ export function StepReview({ b }) {
             <KV k="How" v={(SOURCES.find(([k]) => k === g.source) || [])[1]} />
             {b.checkNow && <KV k="Check-in" v={many ? 'Check in the ready rooms now' : 'Check in now'} />}</Block>
           <Block title="Money" onChange={() => b.go(4)}>
-            <KV k="Room total" v={money(b.total)} />{b.cd.total > 0 && <KV k="Caution deposit" v={b.cd.take ? `${money(b.cd.total)} now` : `${money(b.cd.total)} at check-in`} />}<KV k="Discount" v={b.appliedNow > 0 ? `−${money(b.appliedNow)}` : b.needsApproval ? `${money(b.discKobo)} waits for a manager` : 'None'} />
+            <KV k="Room total" v={money(b.total)} /><KV k="Discount" v={b.appliedNow > 0 ? `−${money(b.appliedNow)}` : b.needsApproval ? `${money(b.discKobo)} waits for a manager` : 'None'} />
             {guestsPay ? (<>
               <KV k="Paying now" v={b.payNow !== null ? `${money(nowShare)} for room ${b.rooms[b.payNow]?.u.number}` : '₦0'} />
               <KV k="Guests pay" v={`${money(Math.max(0, b.effective - nowShare))} by ${b.holdText}`} />
               <KV k="Details sent by" v={(VIA.find(([k]) => k === b.via) || [])[1]} /></>)
               : (<><KV k="Paying now" v={b.payKobo > 0 ? `${money(b.payKobo)} by ${(METHODS.find(([k]) => k === b.pay.method) || [])[1]}` : '₦0'} />
                 <KV k="Left to pay" v={money(Math.max(0, b.effective - b.payKobo))} />
-                {b.extraKobo > 0 && <KV k="Extra to spend (advance)" v={money(b.extraKobo)} />}</>)}</Block>
+                {b.extraKobo > 0 && <KV k="Extra to spend (advance)" v={money(b.extraKobo)} />}</>)}
+            {b.cd.total > 0 && <KV k="Caution deposit (refundable)" v={b.cd.take ? `${money(b.cd.total)} by ${(METHODS.find(([k]) => k === b.cd.way.method) || [])[1] || '—'}` : `${money(b.cd.total)} at check-in`} />}
+            {b.cd.take && <KV k="To collect now" v={money((guestsPay ? nowShare : b.payKobo) + b.cd.total)} />}</Block>
         </div>
       </div>
       {b.checkNow && (

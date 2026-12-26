@@ -212,7 +212,10 @@ export default function BookingForm({ property, prefill, onBooked }) {
   const go = (i) => { if (i <= step) { setStep(i); setErr('') } }
   useEffect(() => { if (topRef.current) topRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' }) }, [step])
 
-  const saveLabel = busy ? 'Saving…' : checkNow ? 'Book and check in' : guestsPay ? (payKobo > 0 ? `Save, hold the rooms and take ${money(payKobo)}` : 'Save and hold the rooms') : payKobo > 0 ? `Save booking and take ${money(payKobo)}` : 'Save booking'
+  // CAUTION-1: what the desk collects now is the room payment plus the deposit
+  const takeNow = payKobo + (cdTake ? cdTotal : 0)
+  const takeText = takeNow > 0 ? ` and take ${money(takeNow)}` : ''
+  const saveLabel = busy ? 'Saving…' : checkNow ? `Book, check in${takeText}` : guestsPay ? `Save, hold the rooms${takeText}` : `Save booking${takeText}`
 
   const submit = async () => {
     if (!canNext[5]) return
@@ -277,6 +280,8 @@ export default function BookingForm({ property, prefill, onBooked }) {
           {needsApproval && <div style={{ padding: '10px 12px', borderRadius: 10, fontSize: 14, background: '#FFF7E0', border: '1px solid #F0D78A', color: '#7A5300' }}>Discount of {money(discKobo)} waits for a manager.</div>}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}><span style={{ color: ds.gray }}>Total</span><strong style={{ fontSize: 20, color: ds.dark }}>{money(effective)}</strong></div>
           {step >= 4 && payKobo > 0 && <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: ds.gray }}>Paying now</span><strong style={{ color: ds.dark }}>{money(payKobo)}</strong></div>}
+          {step >= 4 && cdTotal > 0 && <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: ds.gray }}>Caution deposit{cdTake ? '' : ' (at check-in)'}</span><strong style={{ color: ds.dark }}>{money(cdTotal)}</strong></div>}
+          {step >= 4 && cdTake && <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', borderTop: `1px solid ${ds.border}`, paddingTop: 8 }}><span style={{ fontWeight: 700, color: ds.dark }}>To collect now</span><strong style={{ fontSize: 20, color: ds.dark }}>{money(takeNow)}</strong></div>}
           {step >= 4 && <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: ds.gray }}>{guestsPay ? 'To be paid by guests' : 'Left to pay'}</span><strong style={{ color: ds.dark }}>{money(Math.max(0, effective - payKobo))}</strong></div>}
           {step >= 4 && extraKobo > 0 && <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: ds.gray }}>Extra to spend</span><strong style={{ color: '#136B3A' }}>{money(extraKobo)}</strong></div>}
           {step >= 4 && guestsPay && <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ color: ds.gray }}>Held until</span><strong style={{ color: ds.dark }}>{holdText}</strong></div>}

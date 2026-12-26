@@ -177,11 +177,12 @@ export default function ShortStayForm({ property, plans, settings, onBooked, pre
             <div style={{ display: 'flex', justifyContent: 'space-between' }}><span style={{ fontWeight: 700 }}>Caution deposit (refundable)</span><strong>{money(cdDue)}</strong></div>
             {!checkIn && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{[[true, 'Collect now'], [false, 'Collect at check-in']].map(([v, text]) => <button key={text} type="button" aria-pressed={cdNow === v} style={pill(cdNow === v)} onClick={() => setCdNow(v)}>{text}</button>)}</div>}
             {(checkIn || cdNow) && <PayWay value={cdWay} onChange={setCdWay} accts={accts} id="sf-cd" />}
+            {(checkIn || cdNow) && total !== null && <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}><span style={{ fontWeight: 700 }}>To collect now</span><strong style={{ fontSize: 20, color: ds.dark }}>{money((method ? total : 0) + cdDue)}</strong></div>}
           </div>)}
         {err && <div style={errBox} role="alert">{err}</div>}
         {why && <div style={{ color: ds.gray, fontSize: 13.5 }}>{why}</div>}
         <button type="button" style={{ ...disabled(btnP, !!why || busy), minHeight: 50, justifyContent: 'center' }} disabled={!!why || busy} onClick={submit}>
-          {busy ? 'Saving…' : `${checkIn ? 'Start short stay' : 'Book short stay'}${total === null ? '' : ` · ${money(total)}`}`}</button>
+          {busy ? 'Saving…' : `${checkIn ? 'Start short stay' : 'Book short stay'}${total !== null && (method ? total : 0) + (cdDue > 0 && (checkIn || cdNow) ? cdDue : 0) > 0 ? ` · take ${money((method ? total : 0) + (cdDue > 0 && (checkIn || cdNow) ? cdDue : 0))}` : ''}`}</button>
         {room && !checkIn && !later && <div style={{ color: '#8A5A00', fontSize: 13 }}>The room is still being cleaned. This books it; check the guest in once it is ready.</div>}
       </aside>
     </div>
