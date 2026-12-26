@@ -336,7 +336,7 @@ def availability(db, org_id: str, property_id: Any, plan_id: Any, hours: Any = N
         total = price * n if plan["mode"] == "per_hour" else price
         out.append({"unit_id": u["id"], "number": u.get("number"), "floor": u.get("floor"), "unit_type_id": u["unit_type_id"],
                     "type_name": type_name, "price_kobo": price, "total_kobo": total,
-                    "state": "ready" if not soon or u.get("hk_status") in rs.READY_STATES else "cleaning",
+                    "state": "ready" if not soon or u.get("hk_status") in rs.ready_states(settings) else "cleaning",
                     "free_until": state["free_until"]})
     out.sort(key=lambda x: x["state"] != "ready")
     return {"plan_id": plan["id"], "plan_name": plan["name"], "hours": n, "start_at": rules.stamp(start), "end_at": rules.stamp(end),

@@ -36,6 +36,11 @@ NEXT_AVAILABLE_DAYS = 14
 READY_STATES = ("clean", "inspect")
 
 
+def ready_states(settings: dict) -> tuple:
+    """ROOM-CLEAN-1: a branch that does not use housekeeping (hk_block_checkin off) takes a guest into a room still marked dirty."""
+    return READY_STATES + ("dirty", "cleaning") if (settings or {}).get("hk_block_checkin") is False else READY_STATES
+
+
 def _bad(message: str, field: Optional[str] = None) -> HospError:
     return HospError("VALIDATION_ERROR", message, 422, field)
 
@@ -467,6 +472,12 @@ def _desk_extras(db, org_id: str, property_id: Any, rows: list, units: list, occ
     both = _side_by_side({"bills": lambda: folio.views(db, org_id, rows),   # TODAY-3: every booking, read in batches
                           "minibar": _minibar})
     bills = both["bills"]
+    ready = READY_STATES
+    if any(u.get("hk_status") not in READY_STATES for u in units):
+        try:
+            ready = ready_states(hosp.ensure_settings(db, org_id, str(property_id)))
+        except Exception:
+            logger.warning("today: could not read the room cleaning setting", exc_info=True)
     for r in rows:
         extra = {"balance_kobo": None, "net_paid_kobo": None, "room_state": None}
         f = bills.get(str(r["id"]))
@@ -481,7 +492,7 @@ def _desk_extras(db, org_id: str, property_id: Any, rows: list, units: list, occ
             elif str(u["id"]) in occupied:
                 extra["room_state"] = "occupied"
             else:
-                extra["room_state"] = "ready" if u.get("hk_status") in READY_STATES else "cleaning"
+                extra["room_state"] = "ready" if u.get("hk_status") in ready else "cleaning"
         out[str(r["id"])] = extra
     for rid, state in both["minibar"].items():
         if rid in out:
@@ -908,10 +919,10 @@ def check_in(db, org_id: str, user_id: Optional[str], reservation_id: Any, body:
     if unit.get("hk_status") == "out_of_service" or not unit.get("is_active", True):
         raise _conflict("This room is out of service. Move the guest to another room.", "UNIT_UNAVAILABLE")
     override = hosp._text(body.get("override_reason"), "override_reason", 300)
-    if unit.get("hk_status") not in READY_STATES:
-        if not (is_manager and override):
-            raise HospError("NEEDS_OVERRIDE", f"Room {unit['number']} isn't ready yet. A manager can check the guest in anyway with a reason.", 409)
     settings = {**hosp.SETTING_DEFAULTS, **hosp.ensure_settings(db, org_id, r["property_id"])}
+    if unit.get("hk_status") not in ready_states(settings):
+        if not (is_manager and override):
+            raise HospError("NEEDS_OVERRIDE", f"{'' if str(unit['number']).strip().lower().startswith('room') else 'Room '}{unit['number']} isn't ready yet. Mark it clean in Housekeeping, or a manager can check the guest in anyway with a reason.", 409)
     id_type = hosp._text(body.get("id_type"), "id_type", 40)
     id_number = hosp._text(body.get("id_number"), "id_number", 60)
     from app.services import hospitality_caution_service as caution      # lazy: it imports this module

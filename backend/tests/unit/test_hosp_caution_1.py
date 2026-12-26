@@ -156,3 +156,10 @@ def test_the_ledger_shows_the_deposit_apart_from_the_balance(env):  # noqa: F811
     note = statements.build(env[0], ORG, r["id"])["caution"]
     assert note["title"] == "Caution deposit held" and note["kobo"] == DEP
     assert "CAUTION DEPOSIT HELD" in slips.ledger_slip(env[0], ORG, r["id"])
+
+
+def test_a_branch_without_housekeeping_takes_a_guest_into_a_dirty_room(env):  # noqa: F811
+    from app.services import reservation_service as rsv
+    assert "dirty" not in rsv.ready_states({}) and "dirty" not in rsv.ready_states({"hk_block_checkin": True})
+    off = rsv.ready_states({"hk_block_checkin": False})
+    assert "dirty" in off and "out_of_service" not in off

@@ -73,7 +73,7 @@ export default function HospitalitySettings({ property, canManage }) {
         deposit_required: f.deposit_required, deposit_type: f.deposit_type,
         deposit_value: f.deposit_type === 'fixed' ? toKobo(f.deposit_value) : Math.round(Number(f.deposit_value) || 0),
         cancel_cutoff_hours: Math.round(Number(f.cancel_cutoff_hours) || 0), refund_rule: f.refund_rule,
-        same_day_online: f.same_day_online, stock_deduct_on: f.stock_deduct_on, kitchen_screen: f.kitchen_screen !== false,
+        same_day_online: f.same_day_online, stock_deduct_on: f.stock_deduct_on, kitchen_screen: f.kitchen_screen !== false, hk_block_checkin: f.hk_block_checkin !== false,
         id_details_enabled: f.id_details_enabled, id_photo_enabled: f.id_details_enabled && f.id_photo_enabled,
         id_photo_retention_days: Math.round(Number(f.id_photo_retention_days) || 90),
         hk_requires_inspection: f.hk_requires_inspection !== false,
@@ -157,6 +157,15 @@ export default function HospitalitySettings({ property, canManage }) {
             <select id="hs-rf" style={inp} disabled={off} value={f.refund_rule} onChange={(e) => set('refund_rule', e.target.value)}>
               <option value="full_before_cutoff">Full refund before the cut-off</option><option value="deposit_kept">We keep the deposit</option><option value="no_refund">No refund</option></select></div>
         </div>
+      </section>
+
+      <section style={card} aria-label="Room cleaning">
+        <h3 style={h}>Room cleaning</h3>
+        <label style={{ display: 'flex', gap: 10, alignItems: 'center', minHeight: 44, fontWeight: 700, color: ds.dark }}>
+          <input type="checkbox" style={{ width: 22, height: 22, flex: 'none' }} disabled={off} checked={f.hk_block_checkin !== false} onChange={(e) => set('hk_block_checkin', e.target.checked)} />
+          A room must be marked clean before check-in
+        </label>
+        <p style={note}>Turn this off if you don’t use housekeeping. A guest can then be checked into a room still marked dirty.</p>
       </section>
 
       <section style={card} aria-label="Kitchen screen">

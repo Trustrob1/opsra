@@ -294,6 +294,8 @@ def _clean_settings(body: dict) -> dict:
             out[key] = str(body[key]) if body[key] else None
     if body.get("hk_default_supplies") is not None:
         out["hk_default_supplies"] = _clean_supplies(body["hk_default_supplies"], "hk_default_supplies")
+    if body.get("hk_block_checkin") is not None:
+        out["hk_block_checkin"] = bool(body["hk_block_checkin"])
     if body.get("kitchen_screen") is not None:
         out["kitchen_screen"] = bool(body["kitchen_screen"])
     if body.get("staff_discount_limit_pct") is not None:
