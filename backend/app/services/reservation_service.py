@@ -233,7 +233,7 @@ def _readiness(unit: dict, in_house: dict, today: date, settings: dict, now: dat
             return {"state": "soon", "ready_at": ready.isoformat(), "why": "Guest due out today; estimate"}
         return {"state": "none"}
     hk = unit.get("hk_status")
-    if hk == "clean":
+    if hk == "clean" or (settings.get("hk_block_checkin") is False and hk in ready_states(settings)):   # ROOM-CLEAN-1b
         return {"state": "ready"}
     if hk == "inspect":
         return {"state": "soon", "ready_at": (now + timedelta(minutes=INSPECT_MINUTES)).isoformat(), "why": "Waiting for inspection; estimate"}
@@ -880,6 +880,15 @@ def _scrub_pin(r: dict) -> dict:
     return {k: v for k, v in r.items() if k not in ("room_pin_hash", "room_pin_failed", "room_pin_locked_until")}
 
 
+def past_check_out(db, org_id: str, property_id: Any, prop: dict, now: Optional[datetime] = None) -> bool:
+    """NOON-1: a stay ends at the branch's check-out time on its last day, not when that day starts."""
+    settings = {**hosp.SETTING_DEFAULTS, **hosp.ensure_settings(db, org_id, property_id)}
+    h, m = (int(x) for x in str(settings.get("check_out_time") or "12:00").split(":")[:2])
+    zone = short_rules.zone(prop)
+    local = (now or datetime.now(timezone.utc)).astimezone(zone)
+    return (local.hour, local.minute) >= (h, m)
+
+
 def check_in(db, org_id: str, user_id: Optional[str], reservation_id: Any, body: Optional[dict] = None,
              today: Optional[date] = None, is_manager: bool = False, now: Optional[datetime] = None) -> dict:
     body = body or {}
@@ -910,7 +919,7 @@ def check_in(db, org_id: str, user_id: Optional[str], reservation_id: Any, body:
     else:
         if today < ci:
             raise _bad(f"This guest arrives on {ci.isoformat()}.")
-        if today >= co:
+        if today > co or (today == co and past_check_out(db, org_id, r["property_id"], prop, now)):     # NOON-1
             raise _bad("The stay has already ended. Change the dates first.")
     there = _in_house(db, org_id, r["property_id"]).get(str(r["unit_id"]))
     if there is not None and (hours or short_rules.is_hours(there)):
