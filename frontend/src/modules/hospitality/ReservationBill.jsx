@@ -5,6 +5,8 @@
  * (children is a function given those parts). Money is typed in naira, sent as kobo.
  */
 import { depositBox, panelNeeded } from './cautionLogic'   // CAUTION-2
+import StaffTip from './StaffTip'   // STAFF-TIPS-1
+import { looksLikeDeposit } from './tipLogic'
 import { CautionNote, printCaution } from './CautionUi'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { autoPrint } from '../invoices/printSlip'   // PRINT-AUTO-1
@@ -274,8 +276,19 @@ export default function ReservationBill({ reservation, version, request, phone, 
           <div><label style={lab} htmlFor="ch-k">Type</label><select id="ch-k" style={inp} value={form.kind} onChange={(e) => set('kind', e.target.value)}><option value="extra">Extra (adds to bill)</option><option value="discount">Discount (reduces bill)</option></select></div>
           <div><label style={lab} htmlFor="ch-d">What for</label><input id="ch-d" style={{ ...inp, ...(field === 'description' ? { borderColor: '#C53030' } : {}) }} maxLength={200} placeholder="Laundry, minibar, airport pickup…" value={form.description} onChange={(e) => set('description', e.target.value)} /></div>
           <div><label style={lab} htmlFor="ch-a">Amount (₦)</label><input id="ch-a" style={{ ...inp, ...(field === 'amount' ? { borderColor: '#C53030' } : {}) }} inputMode="decimal" value={fmtAmt(form.amount)} onChange={(e) => set('amount', cleanAmt(e.target.value))} /></div>
+          {/* STAFF-TIPS-1: a deposit entered as an extra is counted as earnings */}
+          {looksLikeDeposit(form.kind, form.description) && (
+            <div style={{ gridColumn: '1 / -1', display: 'grid', gap: 8 }}>
+              <StaffTip title={dep?.deposit ? 'The caution deposit is already recorded.' : 'This looks like a deposit.'}>
+                {dep?.deposit ? 'If this is the same deposit, adding it here would charge the guest again.'
+                  : dep?.needed ? 'Caution deposits are recorded under Caution deposit, so they aren’t counted as earnings.'
+                    : 'Extras are counted as earnings. A caution deposit shouldn’t be added here; this booking has no deposit amount set.'}
+              </StaffTip>
+              {!dep?.deposit && dep?.needed && canAct && (
+                <div><button type="button" style={{ ...btnP, minHeight: 44 }} onClick={() => { close(); setForm((x) => ({ ...x, amount: '', description: '' })); setTimeout(() => document.getElementById('caution-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60) }}><Ic n="save" />Record as deposit</button></div>)}
+            </div>)}
           <div style={{ gridColumn: '1 / -1', display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" style={disabled(btnP, busy || amountKobo < 1 || !form.description.trim())} disabled={busy || amountKobo < 1 || !form.description.trim()} onClick={() => run(() => addCharge(reservationId, { kind: form.kind, description: form.description.trim(), amount_kobo: amountKobo }))}><Ic n="add" />Add to bill</button>
+            <button type="button" style={disabled(looksLikeDeposit(form.kind, form.description) ? btnG : btnP, busy || amountKobo < 1 || !form.description.trim())} disabled={busy || amountKobo < 1 || !form.description.trim()} onClick={() => run(() => addCharge(reservationId, { kind: form.kind, description: form.description.trim(), amount_kobo: amountKobo }))}><Ic n="add" />{looksLikeDeposit(form.kind, form.description) ? 'Add as extra anyway' : 'Add to bill'}</button>
             <button type="button" style={btnG} onClick={close}><Ic n="back" />Back</button>
           </div>
           {chargeWhy && <p role="status" style={hintStyle}>{chargeWhy}</p>}

@@ -16,6 +16,8 @@ import RoomPinCard from './RoomPinCard'
 import { createPortal } from 'react-dom'
 import { ArrowLeft, ChevronDown, MoreHorizontal } from 'lucide-react'
 import ReservationBill from './ReservationBill'
+import StaffTip from './StaffTip'   // STAFF-TIPS-1
+import { bookedPast, dayText } from './tipLogic'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { card, lab, inp, btnP, btnG, btnDanger, disabled, errBox, nairaShort } from '../inventory/stockUi'
@@ -196,6 +198,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
             {mode === 'confirmout' && (
               <div>
                 <p style={{ margin: 0, fontSize: 15 }}>Has {r.guest_name} left {roomLabel(r.unit_number)}?</p>
+                {bookedPast(r, isoToday()) && <div style={{ marginTop: 10 }}><StaffTip title={`Booked until ${dayText(bookedPast(r, isoToday()))}.`}>Check that this is the right room before checking out.</StaffTip></div>}
                 {depBlocked && <p role="status" style={{ margin: '10px 0 0', fontSize: 14, color: '#92400E', fontWeight: 700 }}>{depBlocked}</p>}
                 {holds && !depBlocked && <div style={{ marginTop: 10 }}><CautionSettle dep={dep} balanceKobo={balance} value={settle} onChange={setSettle} /></div>}
                 {settleWhy && <p role="status" style={{ margin: '8px 0 0', color: ds.gray, fontSize: 13 }}>{settleWhy}</p>}
