@@ -33,6 +33,7 @@ _SETUP = [re.compile(p) for p in (
     rf"^/hospitality/unit-types/{_ID}(/rates)?$",
     rf"^/hospitality/(rates|units|tables|sections|services)/{_ID}$",
     r"^/hospitality/onboarding(/apply)?$", r"^/hospitality/setup-plan(/apply|/read)?$",   # HOTEL-SETUP-PLAN-1
+    r"^/hospitality/checks/practice$",                                                    # HOTEL-CHECKS-1: saves only that it was done
     rf"^/hospitality/stock-items/(low-level|{_ID}(/(archive|restore))?)$",
     rf"^/hospitality/menu/{_ID}(/(photo|section-prices))?$",
     rf"^/hospitality/sales-points/{_ID}/people$",

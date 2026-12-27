@@ -26,6 +26,11 @@ export const getOpening          = () => api.get('/api/v1/hospitality/opening').
 export const addOpeningGuests    = (body) => api.post('/api/v1/hospitality/opening/guests', body).then(d)
 export const removeOpeningGuest  = (rid) => api.delete(`/api/v1/hospitality/opening/guests/${rid}`).then(d)
 export const closeOpening        = () => api.post('/api/v1/hospitality/opening/close').then(d)
+// HOTEL-CHECKS-1: what is checked before approval, and the practice booking and order
+export const getHotelChecks      = () => api.get('/api/v1/hospitality/checks').then(d)
+export const getPracticeData     = (propertyId) => api.get('/api/v1/hospitality/checks/practice', { params: propertyId ? { property_id: propertyId } : {} }).then(d)
+export const getPracticeQuote    = (params) => api.get('/api/v1/hospitality/checks/quote', { params }).then(d)
+export const savePractice        = (done) => api.post('/api/v1/hospitality/checks/practice', { done }).then(d)
 export const getBranchesOverview = () => api.get('/api/v1/hospitality/branches/overview').then(d)   // BRANCHES-4a
 export const getStaffBranches  = () => api.get('/api/v1/hospitality/staff-branches').then(d)                                   // BRANCHES-3a
 export const setStaffBranches  = (userId, property_ids) => api.put(`/api/v1/hospitality/staff-branches/${userId}`, { property_ids }).then(d)

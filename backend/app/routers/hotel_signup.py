@@ -9,6 +9,8 @@ Superadmin:        GET/PUT /superadmin/hotel-signup/settings, GET /superadmin/ho
 """
 from __future__ import annotations
 
+import logging
+
 from typing import Optional
 from uuid import UUID
 
@@ -20,8 +22,10 @@ from app.dependencies import get_current_org
 from app.models.common import ok
 from app.routers.chat_signup import _ip, _limited
 from app.routers.superadmin_health import require_superadmin
+from app.services import hotel_checks_service as hotel_checks
 from app.services import hotel_signup_service as svc
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -100,11 +104,26 @@ def put_signup_settings(payload: SettingsIn, _: None = Depends(require_superadmi
 
 @router.get("/superadmin/hotel-signup/waiting")
 def waiting_hotels(_: None = Depends(require_superadmin), db=Depends(get_supabase)):
-    return ok(data=svc.waiting(db))
+    return ok(data=[{**h, "checks": _checks(db, h["org_id"])} for h in svc.waiting(db)])
+
+
+def _checks(db, org_id: str):
+    """HOTEL-CHECKS-1: None when the checks could not be run."""
+    try:
+        return hotel_checks.checks(db, str(org_id))
+    except Exception:
+        logger.warning("hotel checks failed org=%s", org_id, exc_info=True)
+        return None
 
 
 @router.post("/superadmin/hotel-signup/{org_id}/approve")
 def approve_hotel(org_id: UUID, _: None = Depends(require_superadmin), db=Depends(get_supabase)):
+    found = _checks(db, str(org_id))          # HOTEL-CHECKS-1: the required checks must pass first
+    if found is None:
+        raise HTTPException(503, detail={"code": "SERVICE_UNAVAILABLE", "message": "The hotel checks couldn't run. Please try again."})
+    if not found["ok"]:
+        wrong = "; ".join(f"{c['title']} ({c['detail']})" for c in found["required"] if not c["ok"])
+        raise HTTPException(409, detail={"code": "CHECKS_FAILED", "message": f"Not approved yet. {wrong}"})
     try:
         return ok(data=svc.approve(db, str(org_id)), message="Approved. The free trial has started.")
     except svc.SignupError as exc:

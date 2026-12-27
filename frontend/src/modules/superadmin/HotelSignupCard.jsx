@@ -16,6 +16,32 @@ const errText = (e) => {
 const PLAN = { hotel_starter: "Starter", hotel_operations: "Operations", hotel_complete: "Complete" };
 const COUNTS = [["properties", "properties"], ["rooms", "rooms"], ["menu_items", "menu items"], ["stock_items", "stock items"], ["staff", "staff"]];
 
+const MARK = { ok: ["#E5F4EA", "#1B7A43", "Passed"], fix: ["#FDE7E7", "#9B1C1C", "Must fix"], warn: ["#FFF1D6", "#8A5300", "Check this"], todo: ["#EEF0F4", "#5B6270", "Not done"] };
+
+// HOTEL-CHECKS-1: the required checks, what is worth checking, and whether practice was done.
+function Checks({ checks }) {
+  if (!checks) return <div style={{ flex: "1 1 100%", fontSize: 12.5, color: "#9B1C1C" }}>The checks couldn't run. Press Check again.</div>;
+  const rows = [
+    ...checks.required.map((c) => [c.ok ? "ok" : "fix", c.title, c.detail]),
+    ...checks.advice.filter((c) => !c.ok).map((c) => ["warn", c.title, c.detail]),
+    [checks.practice.booking && checks.practice.order ? "ok" : "todo", "Practice booking and order",
+      `Booking ${checks.practice.booking ? "done" : "not done"}, order ${checks.practice.order ? "done" : "not done"}`],
+  ];
+  return (
+    <details style={{ flex: "1 1 100%" }} open={!checks.ok}>
+      <summary style={{ cursor: "pointer", fontSize: 13, color: "#1B1F28", minHeight: 32 }}>
+        {checks.ok ? "All required checks passed" : `${checks.must_fix} required check${checks.must_fix === 1 ? "" : "s"} failed. Approve opens when they pass.`}
+      </summary>
+      {rows.map(([kind, title, detail]) => (
+        <div key={title} style={{ display: "flex", gap: 10, justifyContent: "space-between", alignItems: "center", padding: "7px 0", borderTop: "1px solid #EEF0F4" }}>
+          <div style={{ minWidth: 0, fontSize: 13, color: "#1B1F28" }}><strong>{title}</strong>
+            {detail && <div style={{ color: "#5B6270", fontSize: 12.5, overflowWrap: "anywhere" }}>{detail}</div>}</div>
+          <span style={{ background: MARK[kind][0], color: MARK[kind][1], borderRadius: 999, padding: "3px 10px", fontSize: 12, fontWeight: 700, whiteSpace: "nowrap" }}>{MARK[kind][2]}</span>
+        </div>))}
+    </details>
+  );
+}
+
 export default function HotelSignupCard() {
   const [s, setS] = useState(null);
   const [list, setList] = useState(null);
@@ -50,7 +76,10 @@ export default function HotelSignupCard() {
         <button type="button" disabled={!!busy} onClick={save} style={btn}>{busy === "save" ? "Saving…" : "Save"}</button>
         {msg && <span role="status" style={{ color: "#1B1F28", fontSize: 13 }}>{msg}</span>}
       </div>
-      <div style={{ color: '#1B1F28', fontWeight: 600, fontSize: 13.5, margin: "18px 0 6px" }}>Waiting for approval{list ? ` (${list.length})` : ""}</div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, margin: "18px 0 6px" }}>
+        <div style={{ color: '#1B1F28', fontWeight: 600, fontSize: 13.5 }}>Waiting for approval{list ? ` (${list.length})` : ""}</div>
+        <button type="button" disabled={!!busy} onClick={loadList} style={{ ...btn, background: "#FFFFFF", color: ds.teal, border: "1px solid #E1E5EC" }}>Check again</button>
+      </div>
       {list && !list.length && <div style={{ color: "#5B6270", fontSize: 13 }}>No hotels are waiting.</div>}
       {(list || []).map((h) => (
         <div key={h.org_id} style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center", borderTop: "1px solid #E1E5EC", padding: "10px 0" }}>
@@ -59,7 +88,8 @@ export default function HotelSignupCard() {
             <div style={{ color: "#5B6270" }}>{[h.owner, h.phone, h.email].filter(Boolean).join(" · ")}</div>
             <div style={{ color: "#5B6270" }}>Set up: {COUNTS.map(([k, w]) => `${h.setup?.[k] ?? "?"} ${w}`).join(", ")}</div>
           </div>
-          <button type="button" disabled={!!busy} onClick={() => approve(h)} style={btn}>{busy === h.org_id ? "Approving…" : "Approve"}</button>
+          <button type="button" disabled={!!busy || !h.checks?.ok} onClick={() => approve(h)} style={{ ...btn, ...(h.checks?.ok ? {} : { background: "#A9BEEA", cursor: "default" }) }}>{busy === h.org_id ? "Approving…" : "Approve"}</button>
+          <Checks checks={h.checks} />
         </div>
       ))}
     </div>

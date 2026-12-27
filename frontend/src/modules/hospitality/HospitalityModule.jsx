@@ -23,6 +23,8 @@ import { useHotelHas } from '../../utils/hotelPlan'
 import { readScreen, writeScreen } from '../../utils/screenCache'   // DASH-SPEED-1
 
 import OpeningGuests from './OpeningGuests'   // HOTEL-OPENING-1
+import HotelChecks from './HotelChecks'   // HOTEL-CHECKS-1
+import { goHosp } from './hospNav'
 
 // UI-REDESIGN-3: everything that is set up once lives behind one Setup button.
 const SETUP_GROUPS = [
@@ -93,6 +95,12 @@ export default function HospitalityModule({ signup, onSetup }) {
     )
   }
 
+  const fix = (where) => {
+    if (where === 'create') return onSetup()
+    if (where === 'rooms' || where === 'accounts') { setSetupTab(where); setSetup(true); return }
+    goHosp(where === 'menu' ? 'hosp-rb' : where === 'stock' ? 'hosp-stock' : 'admin')
+  }
+
   if (showOpening && opening?.available) {
     const back = () => { setShowOpening(false); setOpening((o) => ({ ...o, banner: false })); load() }
     return (
@@ -148,7 +156,9 @@ export default function HospitalityModule({ signup, onSetup }) {
         <>
           {!property && <div style={card}>No property yet. {canManage ? 'Use “Add a property” to start.' : ''}</div>}
 
-          {property && <HospitalityDashboard key={property.id} property={property} />}
+          {/* HOTEL-CHECKS-1: a waiting hotel has no daily work to show yet: it sees its checks instead */}
+          {property && canManage && signup?.approval === 'pending' && <HotelChecks phone={isMobile} onFix={fix} />}
+          {property && !(canManage && signup?.approval === 'pending') && <HospitalityDashboard key={property.id} property={property} />}
         </>
       )}
     </div>
