@@ -6,6 +6,10 @@ HOTEL-SETUP-PLAN-1: one saved setup plan per hotel. The owner fills it on the re
 Rules: the plan writes nothing by itself; the create step only calls the same services the screens use, only ADDS what is
 missing (an existing record is left as it is, so pressing Create again makes nothing twice), never fills in a price, never
 records a stock quantity, and staff set their own passwords.
+
+HOTEL-SETUP-PLAN-3: up to 10 branches (each with its rooms, rules, times and bank account), a shared or own main store,
+the branch each person works at, the plan's room limit checked for all branches before anything is made, and one reminder
+email for a draft left unfinished.
 """
 from __future__ import annotations
 
@@ -26,6 +30,11 @@ TABLE = "hotel_setup_plans"
 MAX_MENU, MAX_STOCK, MAX_STAFF = 300, 300, 30
 MAX_PRICE = 1_000_000_000
 STALE = timedelta(minutes=5)
+MAX_BRANCHES = 10
+REMIND_AFTER = timedelta(days=2)
+ACCT_NO = re.compile(r"^\d{6,20}$")
+TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+UPGRADE_EMAIL = "info@opsra.com.ng"
 OUTLETS = ("restaurant", "bar", "room_service")
 KINDS = ("ingredient", "drink", "shop", "consumable")
 UNITS = ("pcs", "g", "ml")
@@ -43,7 +52,7 @@ JOBS = {
     "Storekeeper": ("support_agent", ("storekeeper",)),
 }
 
-SECTIONS = (("hotel", "Hotel and branches"), ("rooms", "Rooms"), ("prices", "Prices and deposits"),
+SECTIONS = (("hotel", "Hotel and branches"), ("rooms", "Rooms"), ("prices", "Prices and deposits"), ("rules", "Rules"),
             ("menu", "Menu"), ("stock", "Stock"), ("staff", "Staff"))
 
 
@@ -76,9 +85,7 @@ def _rows_in(value: Any, limit: int, field: str) -> list:
 
 def clean_hotel(value: Any) -> dict:
     v = value if isinstance(value, dict) else {}
-    return {"name": _s(v.get("name"), 120), "kind": "shortlet" if v.get("kind") == "shortlet" else "hotel",
-            "address": _s(v.get("address"), 300), "city": _s(v.get("city"), 80), "phone": _s(v.get("phone"), 30),
-            "kitchen": bool(v.get("kitchen")), "bar": bool(v.get("bar")), "minibars": bool(v.get("minibars"))}
+    return {"name": _s(v.get("name"), 120), "kind": "shortlet" if v.get("kind") == "shortlet" else "hotel"}
 
 
 def clean_room_types(value: Any) -> list:
@@ -86,6 +93,43 @@ def clean_room_types(value: Any) -> list:
              "start": _n(t.get("start"), 99999), "floor": _s(t.get("floor"), 20), "max_guests": _n(t.get("max_guests"), 50),
              "price_kobo": _n(t.get("price_kobo"), MAX_PRICE), "deposit_kobo": _n(t.get("deposit_kobo"), MAX_PRICE)}
             for t in _rows_in(value, hosp.MAX_TYPES, "room_types")]
+
+
+def _pct(value: Any) -> Optional[float]:
+    """0 to 100, or None when the owner has not answered."""
+    if value in (None, "") or isinstance(value, bool):
+        return None
+    try:
+        n = round(float(value), 2)
+    except (TypeError, ValueError):
+        return None
+    return n if 0 <= n <= 100 else None
+
+
+def _time(value: Any, default: str) -> str:
+    text = str(value or "")[:5]
+    return text if TIME.match(text) else default
+
+
+def clean_branches(value: Any) -> list:
+    rows = _rows_in(value, MAX_BRANCHES, "branches") or [{}]
+    out, used = [], set()
+    for b in rows:
+        key = _s(b.get("id"), 12)
+        n = 1
+        while not key or key in used:
+            key, n = f"b{n}", n + 1
+        used.add(key)
+        # property_id: the branch already made from this line, so a new name never makes it a second time
+        out.append({"id": key, "property_id": _s(b.get("property_id"), 40), "name": _s(b.get("name"), 120), "city": _s(b.get("city"), 80), "phone": _s(b.get("phone"), 30),
+                    "address": _s(b.get("address"), 300), "kitchen": bool(b.get("kitchen")), "bar": bool(b.get("bar")),
+                    "minibars": bool(b.get("minibars")), "check_in_time": _time(b.get("check_in_time"), "14:00"),
+                    "check_out_time": _time(b.get("check_out_time"), "12:00"), "bank_name": _s(b.get("bank_name"), 100),
+                    "account_number": re.sub(r"\s+", "", str(b.get("account_number") or ""))[:20],
+                    "account_name": _s(b.get("account_name"), 200), "discount_limit_pct": _pct(b.get("discount_limit_pct")),
+                    "require_clean": b.get("require_clean") is not False, "inspect": b.get("inspect") is not False,
+                    "room_types": clean_room_types(b.get("room_types"))})
+    return out
 
 
 def clean_menu(value: Any) -> list:
@@ -101,15 +145,31 @@ def clean_stock(value: Any) -> list:
 
 def clean_staff(value: Any) -> list:
     return [{"name": _s(p.get("name"), 80), "email": _s(p.get("email"), 255).lower(),
-             "job": p.get("job") if p.get("job") in JOBS else ""} for p in _rows_in(value, MAX_STAFF, "staff")]
+             "job": p.get("job") if p.get("job") in JOBS else "", "branch": _s(p.get("branch"), 12)} for p in _rows_in(value, MAX_STAFF, "staff")]
 
 
-CLEANERS = {"hotel": clean_hotel, "room_types": clean_room_types, "menu": clean_menu, "stock": clean_stock, "staff": clean_staff}
+CLEANERS = {"hotel": clean_hotel, "main_store": lambda v: "shared" if v == "shared" else "own", "branches": clean_branches,
+            "menu": clean_menu, "stock": clean_stock, "staff": clean_staff}
 
 
 def clean_plan(plan: Any) -> dict:
-    p = plan if isinstance(plan, dict) else {}
-    return {key: fn(p.get(key)) for key, fn in CLEANERS.items()}
+    p = dict(plan) if isinstance(plan, dict) else {}
+    if p.get("branches") is None:        # a draft saved before branches: one branch, named after the hotel
+        old = p.get("hotel") if isinstance(p.get("hotel"), dict) else {}
+        p["branches"] = [{**{k: old.get(k) for k in ("city", "phone", "address", "kitchen", "bar", "minibars")},
+                          "name": "", "room_types": p.get("room_types")}]
+    out = {key: fn(p.get(key)) for key, fn in CLEANERS.items()}
+    ids = {b["id"] for b in out["branches"]}
+    for person in out["staff"]:
+        if person["branch"] not in ids:
+            person["branch"] = ""        # "" = every branch
+    return out
+
+
+def branch_name(plan: dict, i: int) -> str:
+    """A hotel with one branch needs no branch name of its own."""
+    own = plan["branches"][i]["name"]
+    return own or (plan["hotel"]["name"] if len(plan["branches"]) == 1 else "")
 
 
 # ───────────────────────────── what is still missing ─────────────────────────────
@@ -125,28 +185,46 @@ def _twice(rows: list, key: str) -> list:
 
 
 def check(plan: dict) -> dict:
-    """{sections:[{key,title,count,missing,problems:[{index,text}],status}], can_create}. The only place these rules live."""
-    hotel, types = plan["hotel"], plan["room_types"]
+    """{sections:[{key,title,count,missing,problems:[{branch,index,text}],status}], can_create}. The only place these rules live."""
+    hotel, branches = plan["hotel"], plan["branches"]
+    many = len(branches) > 1
     found: dict = {k: [] for k, _ in SECTIONS}
 
-    def need(section: str, index: int, text: str) -> None:
-        found[section].append({"index": index, "text": text})
+    def need(section: str, index: int, text: str, branch: str = "") -> None:
+        found[section].append({"branch": branch, "index": index, "text": text})
 
     if not hotel["name"]:
         need("hotel", 0, "Add your hotel's name.")
-    if not types:
-        need("rooms", 0, "Add at least one room type.")
-        need("prices", 0, "Prices are added for each room type.")
-    for i, t in enumerate(types):
-        label = t["name"] or f"Room type {i + 1}"
-        if not t["name"]:
-            need("rooms", i, f"{label} needs a name.")
-        if not t["count"]:
-            need("rooms", i, f"{label}: how many rooms?")
-        if not t["price_kobo"]:
-            need("prices", i, f"{label} needs a price per night.")
-    for i in _twice(types, "name"):
-        need("rooms", i, f"{types[i]['name']} is listed twice.")
+    named = [branch_name(plan, i).lower() for i in range(len(branches))]
+    for i, b in enumerate(branches):
+        name = branch_name(plan, i)
+        title = name or f"Branch {i + 1}"
+        at = f"{title}: " if many else ""
+        if many and not name:
+            need("hotel", i, f"Branch {i + 1} needs a name.", b["id"])
+        elif name and named.index(name.lower()) != i:
+            need("hotel", i, f"{name} is listed twice.", b["id"])
+        if b["bank_name"] or b["account_number"] or b["account_name"]:
+            if not b["bank_name"]:
+                need("hotel", i, f"{at}add the bank's name.", b["id"])
+            if not ACCT_NO.match(b["account_number"]):
+                need("hotel", i, f"{at}the account number must be 6 to 20 digits.", b["id"])
+        types = b["room_types"]
+        if not types:
+            need("rooms", 0, f"{at}add at least one room type.", b["id"])
+            need("prices", 0, f"{at}prices are added for each room type.", b["id"])
+        for n, t in enumerate(types):
+            label = at + (t["name"] or f"Room type {n + 1}")
+            if not t["name"]:
+                need("rooms", n, f"{label} needs a name.", b["id"])
+            if not t["count"]:
+                need("rooms", n, f"{label}: how many rooms?", b["id"])
+            if not t["price_kobo"]:
+                need("prices", n, f"{label} needs a price per night.", b["id"])
+        for n in _twice(types, "name"):
+            need("rooms", n, f"{at}{types[n]['name']} is listed twice.", b["id"])
+        if b["discount_limit_pct"] is None:
+            need("rules", i, f"{at}enter the front desk discount limit (0 for none).", b["id"])
     for i, m in enumerate(plan["menu"]):
         if not m["name"]:
             need("menu", i, f"Menu line {i + 1} needs a name.")
@@ -172,16 +250,73 @@ def check(plan: dict) -> dict:
     for i in _twice(plan["staff"], "email"):
         need("staff", i, f"{plan['staff'][i]['email']} is listed twice.")
 
-    counts = {"hotel": 1 if hotel["name"] else 0, "rooms": sum(t["count"] or 0 for t in types), "prices": len(types),
+    room_types = sum(len(b["room_types"]) for b in branches)
+    rooms = sum(t["count"] or 0 for b in branches for t in b["room_types"])
+    counts = {"hotel": 1 if hotel["name"] else 0, "rooms": rooms, "prices": room_types, "rules": len(branches),
               "menu": len(plan["menu"]), "stock": len(plan["stock"]), "staff": len(plan["staff"])}
     sections = []
     for key, title in SECTIONS:
         problems = found[key]
         status = "missing" if problems else ("ready" if counts[key] else "empty")
         sections.append({"key": key, "title": title, "count": counts[key], "missing": len(problems), "problems": problems, "status": status})
-    return {"sections": sections, "can_create": not any(s["missing"] for s in sections),
-            "totals": {"branches": counts["hotel"], "room_types": len(types), "rooms": counts["rooms"], "menu": counts["menu"],
-                       "stock": counts["stock"], "staff": counts["staff"]}}
+    return {"sections": sections, "can_create": not any(s["missing"] for s in sections), "room_limit": None,
+            "totals": {"branches": len(branches) if hotel["name"] else 0, "room_types": room_types, "rooms": rooms,
+                       "menu": counts["menu"], "stock": counts["stock"], "staff": counts["staff"]}}
+
+
+# ───────────────────────────── the plan's room limit ─────────────────────────────
+
+def _find_property(db, org_id: str, name: str) -> Optional[dict]:
+    return next((p for p in hosp.list_properties(db, org_id, include_inactive=True)
+                 if str(p["name"]).lower() == name.lower()), None)
+
+
+def _branch_property(db, org_id: str, plan: dict, i: int) -> Optional[dict]:
+    """The existing branch for a line: the one it was made as, else the one with its name. Only ever this hotel's own."""
+    made_as = plan["branches"][i].get("property_id")
+    if made_as:
+        for p in hosp.list_properties(db, org_id, include_inactive=True):
+            if str(p["id"]) == made_as:
+                return p
+    return _find_property(db, org_id, branch_name(plan, i))
+
+
+def _rooms_to_add(db, org_id: str, plan: dict) -> int:
+    """Rooms Create would make, over all branches: a type that already has its rooms adds none."""
+    total = 0
+    for i, b in enumerate(plan["branches"]):
+        prop = _branch_property(db, org_id, plan, i)
+        have: dict = {}
+        if prop:
+            names = {str(t["id"]): str(t["name"]).lower() for t in hosp.list_unit_types(db, org_id, prop["id"])}
+            for u in rs._rows(db.table("units").select("unit_type_id").eq("org_id", org_id).eq("property_id", prop["id"]).execute()):
+                key = names.get(str(u.get("unit_type_id")))
+                have[key] = have.get(key, 0) + 1
+        total += sum(t["count"] or 0 for t in b["room_types"] if have.get(t["name"].lower(), 0) < (t["count"] or 0))
+    return total
+
+
+def room_limit(db, org_id: str, plan: dict) -> Optional[dict]:
+    """{limit, listed, rooms} when the plan's rooms don't fit what the hotel pays for, else None."""
+    from app.services import hotel_plan_service as hotel_plan
+    try:
+        st = hotel_plan.state(db, org_id)
+        if not st or st["mode"] != "live":
+            return None
+        limit = int(st["caps"].get("rooms") or 0)
+        adding = _rooms_to_add(db, org_id, plan)
+        if limit <= 0 or not adding:
+            return None
+        have = sum(1 for u in rs._rows(db.table("units").select("id, is_active").eq("org_id", org_id).limit(5000).execute())
+                   if u.get("is_active") is not False)
+        if have + adding <= limit:
+            return None
+        per = [{"name": branch_name(plan, i) or f"Branch {i + 1}", "rooms": sum(t["count"] or 0 for t in b["room_types"])}
+               for i, b in enumerate(plan["branches"])]
+        return {"limit": limit, "listed": have + adding, "branches": per, "email": UPGRADE_EMAIL}
+    except Exception:
+        logger.warning("setup plan: room limit not read org=%s", org_id, exc_info=True)
+        return None          # the create step still asks the plan before it makes a room
 
 
 # ───────────────────────────── the saved plan ─────────────────────────────
@@ -192,23 +327,41 @@ def _row(db, org_id: str) -> Optional[dict]:
 
 
 def _first_draft(db, org_id: str) -> dict:
-    """Start from what is already known: an existing branch, else the set-up wizard's answers, else the business itself."""
-    hotel: dict = {}
+    """Start from what is already known: existing branches, else the set-up wizard's answers, else the business itself."""
     props = hosp.list_properties(db, org_id)
     if props:
-        hotel = {k: props[0].get(k) for k in ("name", "kind", "address", "city", "phone")}
-    else:
-        hotel = dict((hosp.get_onboarding(db, org_id)["answers"].get("property")) or {})
-        if not hotel.get("name"):
-            rows = rs._rows(db.table("organisations").select("name").eq("id", org_id).limit(1).execute())
-            hotel["name"] = (rows[0] if rows else {}).get("name")
-    return clean_plan({"hotel": hotel})
+        branches = []
+        for p in props[:MAX_BRANCHES]:
+            st = hosp.get_settings(db, org_id, p["id"])
+            branches.append({**{k: p.get(k) for k in ("name", "address", "city", "phone")}, "property_id": str(p["id"]),
+                             "discount_limit_pct": st.get("staff_discount_limit_pct"),
+                             "check_in_time": st.get("check_in_time"), "check_out_time": st.get("check_out_time"),
+                             "require_clean": st.get("hk_block_checkin") is not False,
+                             "inspect": st.get("hk_requires_inspection") is not False})
+        hotel = {"name": props[0].get("name"), "kind": props[0].get("kind")}
+        rows = rs._rows(db.table("organisations").select("name").eq("id", org_id).limit(1).execute())
+        if len(props) > 1 and rows and rows[0].get("name"):
+            hotel["name"] = rows[0]["name"]
+        return clean_plan({"hotel": hotel, "branches": branches})
+    old = dict((hosp.get_onboarding(db, org_id)["answers"].get("property")) or {})
+    if not old.get("name"):
+        rows = rs._rows(db.table("organisations").select("name").eq("id", org_id).limit(1).execute())
+        old["name"] = (rows[0] if rows else {}).get("name")
+    return clean_plan({"hotel": old})
 
 
 def get_plan(db, org_id: str) -> dict:
     row = _row(db, org_id)
     plan = clean_plan(row["plan"]) if row and row.get("plan") else _first_draft(db, org_id)
-    return {"plan": plan, "check": check(plan), "result": (row or {}).get("result"), "jobs": list(JOBS)}
+    for i, b in enumerate(plan["branches"]):
+        if not b["property_id"]:
+            made = _find_property(db, org_id, branch_name(plan, i))
+            b["property_id"] = str(made["id"]) if made else ""
+    found = check(plan)
+    found["room_limit"] = room_limit(db, org_id, plan)
+    if found["room_limit"]:
+        found["can_create"] = False
+    return {"plan": plan, "check": found, "result": (row or {}).get("result"), "jobs": list(JOBS)}
 
 
 def _store(db, org_id: str, values: dict) -> None:
@@ -273,16 +426,15 @@ def _claim(db, org_id: str) -> None:
     db.table(TABLE).update({"applying": True, "applying_at": now.isoformat()}).eq("org_id", org_id).execute()
 
 
-def _room_answers(db, org_id: str, plan: dict, report: _Report) -> list:
+def _room_answers(db, org_id: str, name: str, types: list, report: _Report) -> list:
     """The wizard's room_types. Start numbers are fixed here, and a type that already has its rooms is asked for none,
     so a second run can't add rooms (even if the owner has renamed some since)."""
-    name = plan["hotel"]["name"].lower()
-    prop = next((p for p in hosp.list_properties(db, org_id, include_inactive=True) if str(p["name"]).lower() == name), None)
+    prop = _find_property(db, org_id, name)
     have_types = {str(t["name"]).lower(): t for t in hosp.list_unit_types(db, org_id, prop["id"])} if prop else {}
     units = rs._rows(db.table("units").select("unit_type_id").eq("org_id", org_id).eq("property_id", prop["id"]).execute()) if prop else []
     next_no: dict = {}
     out = []
-    for t in plan["room_types"]:
+    for t in types:
         key = t["prefix"].lower()
         start = max(t["start"] if t["start"] is not None else 1, next_no.get(key, 0))
         next_no[key] = start + t["count"]
@@ -296,27 +448,38 @@ def _room_answers(db, org_id: str, plan: dict, report: _Report) -> list:
     return out
 
 
-def _make_hotel(db, org_id: str, plan: dict, report: _Report) -> str:
-    """Branch, room types, rooms and stock places, through the set-up wizard's own service."""
-    hotel = plan["hotel"]
-    before_props = hosp.list_properties(db, org_id, include_inactive=True)
-    existing = next((p for p in before_props if str(p["name"]).lower() == hotel["name"].lower()), None)
-    had = len(hosp.list_unit_types(db, org_id, existing["id"])) if existing else 0
+def _has(plan: dict, branch: dict) -> tuple:
+    """(kitchen, bar) for a branch. What the owner ticked; if no branch ticked one that the lists need, every branch gets it."""
     kinds = {s["kind"] for s in plan["stock"]}
     outlets = {m["outlet"] for m in plan["menu"]}
-    floors = list(dict.fromkeys(t["floor"] for t in plan["room_types"] if t["floor"]))
+    any_kitchen = any(b["kitchen"] for b in plan["branches"])
+    any_bar = any(b["bar"] for b in plan["branches"])
+    kitchen = branch["kitchen"] or (not any_kitchen and ("ingredient" in kinds or "restaurant" in outlets))
+    bar = branch["bar"] or (not any_bar and (bool(kinds & {"drink", "shop"}) or "bar" in outlets))
+    return kitchen, bar
+
+
+def _make_branch(db, org_id: str, plan: dict, i: int, report: _Report) -> str:
+    """One branch with its room types, rooms and stock places, through the set-up wizard's own service."""
+    branch, name = plan["branches"][i], branch_name(plan, i)
+    existing = _branch_property(db, org_id, plan, i)
+    if existing and str(existing["name"]).lower() != name.lower():
+        report.notes.append(f"{existing['name']} is already set up and keeps its name. To rename it, use the hotel settings.")
+        name = str(existing["name"])
+    had = len(hosp.list_unit_types(db, org_id, existing["id"])) if existing else 0
+    kitchen, bar = _has(plan, branch)
+    floors = list(dict.fromkeys(t["floor"] for t in branch["room_types"] if t["floor"]))
     answers = {
-        "property": {**{k: hotel[k] for k in ("name", "kind", "address", "city", "phone")}, "floors": floors},
-        "room_types": _room_answers(db, org_id, plan, report),
-        "has_kitchen": hotel["kitchen"] or "ingredient" in kinds or "restaurant" in outlets,
-        "has_bar": hotel["bar"] or bool(kinds & {"drink", "shop"}) or "bar" in outlets,
-        "has_minibars": hotel["minibars"], "settings": {}, "stock_source": "own",
+        "property": {"name": name, "kind": plan["hotel"]["kind"], **{k: branch[k] for k in ("address", "city", "phone")}, "floors": floors},
+        "room_types": _room_answers(db, org_id, name, branch["room_types"], report),
+        "has_kitchen": kitchen, "has_bar": bar, "has_minibars": branch["minibars"], "settings": {},
+        "stock_source": plan["main_store"] if len(plan["branches"]) > 1 else "own",
     }
     hosp.save_onboarding(db, org_id, 1, answers)
     done = hosp.apply_onboarding(db, org_id)
     pid = str(done["property_id"])
     if existing:
-        report.existing.append(f"Branch {hotel['name']}")
+        report.existing.append(f"Branch {name}")
     else:
         report.made("Branches")
     report.made("Room types", len(hosp.list_unit_types(db, org_id, pid)) - had)
@@ -324,17 +487,53 @@ def _make_hotel(db, org_id: str, plan: dict, report: _Report) -> str:
     return pid
 
 
-def _make_deposits(db, org_id: str, user: dict, pid: str, plan: dict, report: _Report) -> None:
-    wanted = {t["name"].lower(): t["deposit_kobo"] for t in plan["room_types"] if t["deposit_kobo"]}
+def _make_rules(db, org_id: str, pid: str, branch: dict, at: str, report: _Report) -> None:
+    """Times and rules go in only where the branch still has the standard value, so later changes are never undone."""
+    try:
+        cur = hosp.get_settings(db, org_id, pid)
+        patch: dict = {}
+        for key, standard in (("check_in_time", "14:00"), ("check_out_time", "12:00")):
+            if str(cur.get(key) or standard)[:5] == standard and branch[key] != standard:
+                patch[key] = branch[key]
+        if branch["discount_limit_pct"] and not float(cur.get("staff_discount_limit_pct") or 0):
+            patch["staff_discount_limit_pct"] = branch["discount_limit_pct"]
+        for key, field in (("hk_block_checkin", "require_clean"), ("hk_requires_inspection", "inspect")):
+            if not branch[field] and cur.get(key) is not False:
+                patch[key] = False
+        if patch:
+            hosp.update_settings(db, org_id, pid, patch)
+    except Exception as exc:
+        logger.warning("setup plan: rules failed org=%s", org_id, exc_info=True)
+        report.failed.append({"item": f"{at}rules and times", "why": _message(exc)})
+
+
+def _make_bank(db, org_id: str, user_id: str, pid: str, branch: dict, at: str, report: _Report) -> None:
+    if not (branch["bank_name"] and branch["account_number"]):
+        return
+    from app.services import folio_service as folio
+    try:
+        if any(str(a.get("account_number")) == branch["account_number"] for a in folio.list_accounts(db, org_id, pid)):
+            report.existing.append(f"{at}bank account")
+            return
+        folio.create_account(db, org_id, user_id, pid, {"kind": "bank", "bank_name": branch["bank_name"],
+                                                       "account_number": branch["account_number"], "account_name": branch["account_name"]})
+        report.made("Bank accounts")
+    except Exception as exc:
+        logger.warning("setup plan: bank account failed org=%s", org_id, exc_info=True)
+        report.failed.append({"item": f"{at}bank account", "why": _message(exc)})
+
+
+def _make_deposits(db, org_id: str, user: dict, pid: str, types: list, at: str, report: _Report) -> None:
+    wanted = {t["name"].lower(): t["deposit_kobo"] for t in types if t["deposit_kobo"]}
     if not wanted:
         return
     from app.services import branch_access, hospitality_caution_service as caution
     if not branch_access.is_owner(user):
-        report.failed.append({"item": "Caution deposits", "why": "Only the owner can set caution deposits."})
+        report.failed.append({"item": f"{at}caution deposits", "why": "Only the owner can set caution deposits."})
         return
     try:
         if caution.rules(db, org_id, pid).get("enabled"):
-            report.existing.append("Caution deposits (already set)")
+            report.existing.append(f"{at}caution deposits (already set)")
             return
         by_type = {str(t["id"]): {"night_kobo": wanted[str(t["name"]).lower()], "hours_kobo": 0}
                    for t in hosp.list_unit_types(db, org_id, pid) if str(t["name"]).lower() in wanted}
@@ -342,16 +541,20 @@ def _make_deposits(db, org_id: str, user: dict, pid: str, plan: dict, report: _R
         report.made("Caution deposits", len(by_type))
     except Exception as exc:
         logger.warning("setup plan: deposits failed org=%s", org_id, exc_info=True)
-        report.failed.append({"item": "Caution deposits", "why": _message(exc)})
+        report.failed.append({"item": f"{at}caution deposits", "why": _message(exc)})
 
 
-def _make_menu(db, org_id: str, pid: str, plan: dict, report: _Report) -> None:
+def _make_menu(db, org_id: str, pid: str, plan: dict, branch: dict, at: str, report: _Report) -> None:
+    """The same menu at every branch, less what a branch has no kitchen or bar for."""
     from app.services import restaurant_service as menu
+    kitchen, bar = _has(plan, branch)
     have = {str(r.get("name") or "").lower() for r in
             rs._rows(db.table("menu_items").select("name").eq("org_id", org_id).eq("property_id", pid).execute())}
     for m in plan["menu"]:
+        if not {"restaurant": kitchen, "bar": bar, "room_service": kitchen or bar or len(plan["branches"]) == 1}[m["outlet"]]:
+            continue
         if m["name"].lower() in have:
-            report.existing.append(f"Menu: {m['name']}")
+            report.existing.append(f"{at}menu: {m['name']}")
             continue
         try:
             menu.create_item(db, org_id, pid, {"name": m["name"], "category": m["category"], "outlet": m["outlet"], "price_kobo": m["price_kobo"]})
@@ -359,16 +562,20 @@ def _make_menu(db, org_id: str, pid: str, plan: dict, report: _Report) -> None:
             report.made("Menu items")
         except Exception as exc:
             logger.warning("setup plan: menu item failed org=%s", org_id, exc_info=True)
-            report.failed.append({"item": m["name"], "why": _message(exc)})
+            report.failed.append({"item": f"{at}{m['name']}", "why": _message(exc)})
 
 
-def _make_stock(db, org_id: str, user_id: str, pid: str, plan: dict, report: _Report) -> None:
+def _make_stock(db, org_id: str, user_id: str, pids: list, plan: dict, report: _Report) -> None:
     from app.services import hospitality_stock_service as hs
     have = {str(r.get("title") or "").lower() for r in hs._rows_all(db, org_id)}
+    has = [_has(plan, b) for b in plan["branches"]]
     for s in plan["stock"]:
         if s["name"].lower() in have:
             report.existing.append(f"Stock: {s['name']}")
             continue
+        # the item is shared; it is added from the first branch that has the place it is kept in
+        at = 0 if s["kind"] == "ingredient" else 1 if s["kind"] in ("drink", "shop") else None
+        pid = next((p for p, h in zip(pids, has) if at is None or h[at]), pids[0])
         try:    # no quantity, ever: counts are entered after approval
             hs.create_item(db, org_id, user_id, pid, {"name": s["name"], "kind": s["kind"], "unit": s["unit"]})
             have.add(s["name"].lower())
@@ -423,7 +630,7 @@ def _send_invite(email: str, name: str, hotel: str, job: str) -> bool:
                        "We'll send you a link to choose your own password.\n")
 
 
-def _make_staff(db, org_id: str, user: dict, plan: dict, report: _Report) -> None:
+def _make_staff(db, org_id: str, user: dict, plan: dict, branch_ids: dict, report: _Report) -> None:
     if not plan["staff"]:
         return
     from app.services import plan_gate_service as gate
@@ -448,6 +655,8 @@ def _make_staff(db, org_id: str, user: dict, plan: dict, report: _Report) -> Non
                 raise
             have.add(p["email"])
             report.made("Staff")
+            if len(plan["branches"]) > 1 and p["branch"] in branch_ids:
+                _place_staff(db, org_id, user, new_id, p["name"], branch_ids[p["branch"]], report)
             if not _send_invite(p["email"], p["name"], plan["hotel"]["name"], p["job"]):
                 report.notes.append(f"The email to {p['name']} didn't send. Ask them to use Forgot password on the sign-in page.")
         except Exception as exc:
@@ -455,25 +664,96 @@ def _make_staff(db, org_id: str, user: dict, plan: dict, report: _Report) -> Non
             report.failed.append({"item": p["name"], "why": _message(exc)})
 
 
+def _place_staff(db, org_id: str, user: dict, new_id: str, name: str, pid: str, report: _Report) -> None:
+    """Limits a new person to one branch (no row = every branch)."""
+    from app.services import branch_access
+    try:
+        perms = (user.get("roles") or {}).get("permissions") or {}
+        if not (branch_access.is_owner(user) or perms.get("manage_users") is True) or branch_access.allowed(db, user) is not None:
+            raise PermissionError
+        db.table("user_properties").insert({"org_id": org_id, "user_id": new_id, "property_id": pid, "created_by": user["id"]}).execute()
+        branch_access.clear(new_id)
+    except Exception:
+        logger.warning("setup plan: branch not set org=%s", org_id, exc_info=True)
+        report.notes.append(f"{name} can see every branch for now. Set their branch in Admin, Users.")
+
+
 def apply_plan(db, org_id: str, user: dict) -> dict:
     current = get_plan(db, org_id)
     plan = current["plan"]
-    if not current["check"]["can_create"]:
+    if any(sec["missing"] for sec in current["check"]["sections"]):
         raise hosp._bad("Some sections still need something.", "plan")
+    from app.services import hotel_plan_service as hotel_plan
+    hotel_plan.check_room_limit(db, org_id, _rooms_to_add(db, org_id, plan))     # all branches, before anything is made
     _store(db, org_id, {"plan": plan, "updated_at": rs._now()})
     _claim(db, org_id)
     report = _Report()
     result = None
     try:
-        pid = _make_hotel(db, org_id, plan, report)     # a refusal here (for example the plan's room limit) stops everything
-        _make_deposits(db, org_id, user, pid, plan, report)
-        _make_menu(db, org_id, pid, plan, report)
-        _make_stock(db, org_id, user["id"], pid, plan, report)
-        _make_staff(db, org_id, user, plan, report)
+        pids = []
+        for i, branch in enumerate(plan["branches"]):
+            pid = _make_branch(db, org_id, plan, i, report)     # a refusal here stops everything after it
+            branch["property_id"] = pid
+            pids.append(pid)
+            at = f"{branch_name(plan, i)}: " if len(plan["branches"]) > 1 else ""
+            _make_rules(db, org_id, pid, branch, at, report)
+            _make_bank(db, org_id, user["id"], pid, branch, at, report)
+            _make_deposits(db, org_id, user, pid, branch["room_types"], at, report)
+            _make_menu(db, org_id, pid, plan, branch, at, report)
+        _make_stock(db, org_id, user["id"], pids, plan, report)
+        _make_staff(db, org_id, user, plan, {b["id"]: p for b, p in zip(plan["branches"], pids)}, report)
         result = report.data()
         return result
     finally:
-        values = {"applying": False}
+        values = {"applying": False, "plan": plan}
         if result is not None:
             values["result"] = result
         db.table(TABLE).update(values).eq("org_id", org_id).execute()
+
+
+# ───────────────────────────── one reminder for a draft left unfinished ─────────────────────────────
+
+def _reminder_text(first: str, hotel: str, problems: list) -> str:
+    if problems:
+        lines = "\n".join(f"- {p}" for p in problems[:6]) + (f"\n- and {len(problems) - 6} more" if len(problems) > 6 else "")
+        middle = f"Your setup for {hotel} is saved, but {'something is' if len(problems) == 1 else 'some things are'} still missing:\n{lines}"
+    else:
+        middle = f"Your setup for {hotel} is saved and complete. All that is left is to press Create my hotel."
+    return (f"Hello {first},\n\n{middle}\n\nFinish my setup: https://opsra.com.ng\n\n"
+            "Nothing is created until you press Create my hotel.\n")
+
+
+def send_reminders(db, now: Optional[datetime] = None) -> int:
+    """One email per hotel, when a draft that was never created has not changed for two days."""
+    from app.services.hotel_signup_service import _send_email
+    now = now or datetime.now(timezone.utc)
+    rows = rs._rows(db.table(TABLE).select("*").is_("reminder_sent_at", "null").is_("result", "null")
+                    .lt("updated_at", (now - REMIND_AFTER).isoformat()).limit(200).execute())
+    sent = 0
+    for row in rows:
+        try:
+            org_id = str(row["org_id"])
+            org = rs._rows(db.table("organisations").select("approval_status").eq("id", org_id).limit(1).execute())
+            if not org or org[0].get("approval_status") == "rejected":
+                continue
+            if org[0].get("approval_status") != "pending" and hosp.list_properties(db, org_id):
+                continue          # already working: set up another way
+            who = rs._rows(db.table("users").select("email, full_name, is_active").eq("org_id", org_id)
+                           .eq("id", str(row.get("updated_by"))).limit(1).execute())
+            if not who or who[0].get("is_active") is False or not who[0].get("email"):
+                continue
+            # claim it first, so two runs can't send two
+            if not rs._rows(db.table(TABLE).update({"reminder_sent_at": now.isoformat()})
+                            .eq("org_id", org_id).is_("reminder_sent_at", "null").execute()):
+                continue
+            plan = clean_plan(row.get("plan"))
+            problems = [p["text"] for s in check(plan)["sections"] for p in s["problems"]]
+            first = (str(who[0].get("full_name") or "").split() or ["there"])[0]
+            if _send_email(who[0]["email"], "Your hotel setup is almost done",
+                           _reminder_text(first, plan["hotel"]["name"] or "your hotel", problems)):
+                sent += 1
+            else:
+                db.table(TABLE).update({"reminder_sent_at": None}).eq("org_id", org_id).execute()
+        except Exception:
+            logger.warning("setup plan: reminder failed org=%s", row.get("org_id"), exc_info=True)
+    return sent

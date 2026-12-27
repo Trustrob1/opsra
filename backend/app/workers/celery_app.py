@@ -192,6 +192,7 @@ celery_app = Celery(
         "app.workers.hotel_online_worker",    # ← HOSP-3
         "app.workers.long_stay_worker",       # ← LONG-STAY-1
         "app.workers.stayover_worker",        # ← STAYOVER-1
+        "app.workers.hotel_setup_worker",     # ← HOTEL-SETUP-PLAN-3
         "app.workers.bill_reminder_worker",   # ← ACCOUNTS-2
         "app.workers.recurring_expense_worker",   # ← ACCOUNTS-3
         "app.workers.hr_worker",              # ← HR-1 (leavers whose last day has passed)
@@ -457,6 +458,12 @@ celery_app.conf.beat_schedule = {
     "hr_leavers": {
         "task": "app.workers.hr_worker.run_hr_leavers",
         "schedule": crontab(minute=20, hour=23),
+    },
+
+    # HOTEL-SETUP-PLAN-3: one "finish your setup" email - daily 07:30 UTC = 08:30 WAT
+    "hotel_setup_reminders": {
+        "task": "app.workers.hotel_setup_worker.run_setup_reminders",
+        "schedule": crontab(minute=30, hour=7),
     },
 
     # STAYOVER-1: rooms with a guest staying turn dirty at each hotel's chosen time - checked every 10 minutes

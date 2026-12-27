@@ -2,6 +2,8 @@
  * frontend/src/modules/hotelsignup/SetupPlan.jsx
  * HOTEL-SETUP-PLAN-1 - "Review your hotel setup": the owner checks each section of a saved draft, then creates it all at
  * once. What is missing is decided by the server. Opsra never fills in a price.
+ * HOTEL-SETUP-PLAN-3 - branches (each with its rooms, rules, times and bank account), the main store, the branch each
+ * person works at, and the plan's room limit.
  */
 import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight, Download, Plus, Trash2, Upload, X } from 'lucide-react'
@@ -11,7 +13,7 @@ import Loading from '../../components/Loading'
 import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
 import { hospError } from '../../services/hospitality.service'
 import { getSetupPlan, saveSetupPlan, createFromSetupPlan, getSetupTemplate, readSetupFile } from '../../services/hotelSetupPlan.service'
-import { toDraft, fromDraft, badMoney, nairaText, mergeRows } from '../../utils/setupPlan'
+import { toDraft, fromDraft, badMoney, nairaText, mergeRows, toBranchDraft, fromBranchDraft, badPercent, newBranch, branchTitle, MAX_BRANCHES } from '../../utils/setupPlan'
 
 const OUTLETS = [['restaurant', 'Restaurant'], ['bar', 'Bar'], ['room_service', 'Room service']]
 const KINDS = [['', 'Choose…'], ['ingredient', 'Kitchen ingredient'], ['drink', 'Drink'], ['shop', 'Shop item'], ['consumable', 'Room supply']]
@@ -35,6 +37,33 @@ const NOTES = {
   prices: 'Opsra never fills in a price for you. Check each figure.',
   stock: 'List what you keep. Counts are entered after Opsra approves your hotel.',
   staff: 'Each person gets an email and sets their own password.',
+  hotel: 'Rooms, prices, deposits and rules are set for each branch. Menu and stock items are shared by all branches. The bank account can be added later.',
+}
+const PER_BRANCH = ['rooms', 'prices', 'rules']
+const STORES = [['own', 'Each branch has its own main store', 'Deliveries go to that branch’s store.'], ['shared', 'One shared main store supplies every branch', 'Branches request stock from it.']]
+const time = (t) => {
+  const [h, m] = String(t || '').split(':').map(Number)
+  if (Number.isNaN(h)) return '—'
+  return h === 12 && !m ? '12:00 noon' : `${h % 12 || 12}:${String(m || 0).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`
+}
+const fieldsFor = (sectionKey, plan) => (sectionKey === 'staff' && plan.branches.length > 1
+  ? [...LISTS.staff.fields, ['branch', 'Works at', [['', 'All branches'], ...plan.branches.map((b, i) => [b.id, branchTitle(plan, i)])]]]
+  : LISTS[sectionKey].fields)
+
+function BranchTabs({ plan, value, onChange, problems = [] }) {
+  if (plan.branches.length < 2) return null
+  return (
+    <div role="group" aria-label="Branch" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+      {plan.branches.map((b, i) => {
+        const on = b.id === value
+        return (
+          <button key={b.id} type="button" aria-pressed={on} onClick={() => onChange(b.id)}
+            style={{ minHeight: 44, padding: '0 16px', borderRadius: 999, cursor: 'pointer', fontFamily: ds.fontDm, fontSize: 15, fontWeight: 700, border: `1px solid ${on ? ds.teal : ds.border}`, background: on ? ds.teal : '#fff', color: on ? '#fff' : ds.tealDark }}>
+            {branchTitle(plan, i)}{problems.some((p) => p.branch === b.id) && <span aria-label="needs something" style={{ color: on ? '#fff' : '#8A5300' }}> •</span>}
+          </button>)
+      })}
+    </div>
+  )
 }
 
 function Tag({ section }) {
@@ -45,36 +74,59 @@ function Tag({ section }) {
 
 // ───────────── reading a section ─────────────
 
-function table(key, plan) {
-  const types = plan.room_types
+function table(key, plan, branch) {
+  const types = branch.room_types
+  const many = plan.branches.length > 1
   if (key === 'hotel') {
-    const h = plan.hotel
-    return { cols: ['', ''], rows: [['Name', h.name || null], ['Kind', h.kind === 'shortlet' ? 'Shortlet' : 'Hotel'], ['Address', h.address || '—'], ['City', h.city || '—'], ['Phone', h.phone || '—'],
-      ['Stock places', ['Main store', 'Linen room', h.kitchen && 'Kitchen', h.bar && 'Bar', h.minibars && 'Mini-bars'].filter(Boolean).join(', ')]], missing: ['Add a name'] }
+    const rows = [['Name', plan.hotel.name || null], ['Kind', plan.hotel.kind === 'shortlet' ? 'Shortlet' : 'Hotel']]
+    const flagged = new Set()
+    plan.branches.forEach((b, i) => {
+      const from = rows.length
+      if (many) rows.push(['Branch', branchTitle(plan, i)])
+      rows.push(['Address', [b.address, b.city].filter(Boolean).join(', ') || '—'], ['Phone', b.phone || '—'],
+        ['Check-in / check-out', `${time(b.check_in_time)} / ${time(b.check_out_time)}`],
+        ['Bank account', b.bank_name || b.account_number ? [b.bank_name, b.account_number, b.account_name].filter(Boolean).join(' · ') : 'Can be added later'],
+        ['Stock places', [plan.main_store === 'shared' && many ? 'Shared main store' : 'Main store', 'Linen room', b.kitchen && 'Kitchen', b.bar && 'Bar', b.minibars && 'Mini-bars'].filter(Boolean).join(', ')])
+      flagged.add(from)
+    })
+    return { cols: ['', ''], rows, missing: ['Add a name'], flagged: null }
   }
   if (key === 'rooms') return { cols: ['Room type', 'Rooms', 'Guests', 'Floor'], rows: types.map((t) => [t.name || null, t.count || null, t.max_guests || 2, t.floor || '—']), missing: ['Add a name', 'How many?'] }
   if (key === 'prices') return { cols: ['Room type', 'Price per night', 'Caution deposit'], rows: types.map((t) => [`${t.name || 'Room type'} · ${t.count || 0} rooms`, t.price_kobo ? `₦${nairaText(t.price_kobo)}` : null, t.deposit_kobo ? `₦${nairaText(t.deposit_kobo)}` : 'None']), missing: ['', 'Add a price'] }
+  if (key === 'rules') {
+    const rows = [['Front desk discount without approval', branch.discount_limit_pct === null ? null : `${branch.discount_limit_pct}%`],
+      ['Rooms must be clean before check-in', branch.require_clean ? 'Yes' : 'No'], ['A supervisor inspects each cleaned room', branch.inspect ? 'Yes' : 'No']]
+    if (many) rows.push(['Main store, for all branches', STORES.find(([k]) => k === plan.main_store)[1]])
+    return { cols: ['', ''], rows, missing: ['', 'Enter a number, or 0 for none'] }
+  }
   if (key === 'menu') return { cols: ['Item', 'Price', 'Sold in'], rows: plan.menu.map((m) => [m.name || null, m.price_kobo ? `₦${nairaText(m.price_kobo)}` : null, label(OUTLETS, m.outlet)]), missing: ['Add a name', 'Add a price'] }
   if (key === 'stock') return { cols: ['Item', 'Kind', 'Counted in'], rows: plan.stock.map((s) => [s.name || null, s.kind ? label(KINDS, s.kind) : null, label(UNITS, s.unit)]), missing: ['Add a name', 'Choose a kind'] }
-  return { cols: ['Name', 'Email', 'Job'], rows: plan.staff.map((p) => [p.name || null, p.email || null, p.job || null]), missing: ['Add a name', 'Add an email', 'Choose a job'] }
+  const at = (id) => { const i = plan.branches.findIndex((b) => b.id === id); return i < 0 ? 'All branches' : branchTitle(plan, i) }
+  return { cols: ['Name', 'Email', 'Job', ...(many ? ['Works at'] : [])], rows: plan.staff.map((p) => [p.name || null, p.email || null, p.job || null, ...(many ? [at(p.branch)] : [])]), missing: ['Add a name', 'Add an email', 'Choose a job'] }
 }
 
-function Reading({ section, plan, phone }) {
-  const t = table(section.key, plan)
-  if (!t.rows.length) return <div style={{ padding: 20, color: ds.gray }}>Nothing added yet. This section is optional{section.key === 'prices' ? ' once you have a room type' : ''}.</div>
-  const flagged = new Set(section.problems.map((p) => p.index))
-  const cols = section.key === 'hotel' ? '1fr 2fr' : `1.4fr repeat(${t.cols.length - 1}, 1fr)`
+function Reading({ section, plan, phone, tab, onTab }) {
+  const perBranch = PER_BRANCH.includes(section.key)
+  const branch = plan.branches.find((b) => b.id === tab) || plan.branches[0]
+  const t = table(section.key, plan, branch)
+  const tabs = perBranch && plan.branches.length > 1 && <div style={{ padding: '14px 20px 0' }}><BranchTabs plan={plan} value={branch.id} onChange={onTab} problems={section.problems} /></div>
+  if (!t.rows.length) return <div>{tabs}<div style={{ padding: 20, color: ds.gray }}>Nothing added yet.{section.key === 'menu' || section.key === 'stock' || section.key === 'staff' ? ' This section is optional.' : ''}</div></div>
+  const mine = perBranch ? section.problems.filter((p) => p.branch === branch.id) : section.problems
+  const flagged = new Set(['hotel', 'rules'].includes(section.key) ? [] : mine.map((p) => p.index))
+  const pairs = section.key === 'hotel' || section.key === 'rules'
+  const cols = pairs ? (phone ? '1fr' : '1fr 2fr') : `1.4fr repeat(${t.cols.length - 1}, 1fr)`
   return (
     <div>
-      {!phone && section.key !== 'hotel' && (
+      {tabs}
+      {!phone && !pairs && (
         <div style={{ display: 'grid', gridTemplateColumns: cols, gap: 12, padding: '12px 20px', borderBottom: `1px solid ${ds.border}`, fontSize: 13, color: ds.gray, fontWeight: 700 }}>
           {t.cols.map((c) => <span key={c}>{c}</span>)}
         </div>)}
       {t.rows.map((r, i) => (
-        <div key={i} style={{ display: 'grid', gridTemplateColumns: phone && section.key !== 'hotel' ? '1fr' : cols, gap: phone ? 4 : 12, padding: '12px 20px', borderBottom: `1px solid ${ds.border}`, fontSize: 15, color: ds.dark, background: flagged.has(i) && section.key !== 'hotel' ? '#FFF9EC' : 'transparent', overflowWrap: 'anywhere' }}>
+        <div key={i} style={{ display: 'grid', gridTemplateColumns: phone && !pairs ? '1fr' : cols, gap: phone ? 4 : 12, padding: '12px 20px', borderBottom: `1px solid ${ds.border}`, fontSize: 15, color: ds.dark, background: flagged.has(i) ? '#FFF9EC' : 'transparent', overflowWrap: 'anywhere' }}>
           {r.map((cell, c) => (
             <span key={c} style={{ fontWeight: c === 0 ? 700 : 400, minWidth: 0 }}>
-              {phone && c > 0 && section.key !== 'hotel' && <span style={{ color: ds.gray, fontSize: 13 }}>{t.cols[c]}: </span>}
+              {phone && c > 0 && !pairs && <span style={{ color: ds.gray, fontSize: 13 }}>{t.cols[c]}: </span>}
               {cell ?? <b style={{ color: '#8A5300' }}>{t.missing[c] || t.missing[0]}</b>}
             </span>))}
         </div>))}
@@ -84,7 +136,16 @@ function Reading({ section, plan, phone }) {
 
 // ───────────── editing a section ─────────────
 
-function Field({ id, title, type, value, onChange, jobs, warn, bare }) {
+function Check({ checked, onChange, title, sub, radio }) {
+  return (
+    <label style={{ display: 'flex', gap: 12, alignItems: 'flex-start', border: `1px solid ${ds.border}`, borderRadius: 12, padding: '12px 14px', marginBottom: 10, cursor: 'pointer', background: radio && checked ? ds.mint : '#fff' }}>
+      <input type={radio ? 'radio' : 'checkbox'} name={radio || undefined} checked={checked} onChange={(e) => onChange(e.target.checked)} style={{ width: 20, height: 20, marginTop: 2, flex: '0 0 auto' }} />
+      <span><b style={{ fontSize: 15, color: ds.dark }}>{title}</b><span style={{ display: 'block', fontSize: 14, color: ds.gray, marginTop: 2 }}>{sub}</span></span>
+    </label>
+  )
+}
+
+function Field({ id, title, type, value, onChange, jobs, warn, bare, placeholder }) {
   const style = { ...inp, minHeight: 46, width: '100%', boxSizing: 'border-box', fontSize: 16, ...(warn ? { border: '2px solid #8A5300' } : {}) }
   const options = type === 'jobs' ? [['', 'Choose…'], ...jobs.map((j) => [j, j])] : Array.isArray(type) ? type : null
   return (
@@ -92,8 +153,8 @@ function Field({ id, title, type, value, onChange, jobs, warn, bare }) {
       {!bare && <label style={lab} htmlFor={id}>{title}</label>}
       {options
         ? <select id={id} aria-label={bare ? title : undefined} style={style} value={value || ''} onChange={(e) => onChange(e.target.value)}>{options.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
-        : <input id={id} aria-label={bare ? title : undefined} style={style} type={type === 'email' ? 'email' : 'text'} inputMode={type === 'number' ? 'numeric' : type === 'money' ? 'decimal' : undefined}
-            placeholder={type === 'money' ? (title.includes('optional') ? 'None' : 'Add a price') : undefined} value={value || ''} onChange={(e) => onChange(e.target.value)} />}
+        : <input id={id} aria-label={bare ? title : undefined} style={style} type={type === 'email' || type === 'time' ? type : 'text'} inputMode={type === 'number' ? 'numeric' : type === 'money' ? 'decimal' : undefined}
+            placeholder={placeholder || (type === 'money' ? (title.includes('optional') ? 'None' : 'Add a price') : undefined)} value={value || ''} onChange={(e) => onChange(e.target.value)} />}
     </div>
   )
 }
@@ -124,10 +185,22 @@ function UploadBar({ section, busy, onFile, onError }) {
   )
 }
 
-function Editor({ sectionKey, plan, jobs, phone, busy, firstFile, onSave, onCancel }) {
+function Editor({ sectionKey, plan, jobs, phone, busy, firstFile, tab, onTab, onSave, onCancel }) {
   const list = LISTS[sectionKey]
+  const roomly = sectionKey === 'rooms' || sectionKey === 'prices'
   const [hotel, setHotel] = useState(plan.hotel)
-  const [rows, setRows] = useState(() => (list ? plan[list.key].map(toDraft) : []))
+  const [branches, setBranches] = useState(() => plan.branches.map(toBranchDraft))
+  const [store, setStore] = useState(plan.main_store)
+  const [flat, setFlat] = useState(() => (list && !roomly ? plan[list.key].map(toDraft) : []))
+  const draft = { hotel, branches }
+  const at = Math.max(0, branches.findIndex((b) => b.id === tab))
+  const branch = branches[at]
+  const patch = (i, changes) => setBranches((all) => all.map((b, n) => (n === i ? { ...b, ...changes } : b)))
+  // room types live inside the branch being looked at; the other lists are the hotel's
+  const rows = roomly ? branch.room_types : flat
+  const setRows = roomly
+    ? (next) => setBranches((all) => all.map((b, n) => (n === at ? { ...b, room_types: typeof next === 'function' ? next(b.room_types) : next } : b)))
+    : setFlat
   const [err, setErr] = useState('')
   const [reading, setReading] = useState(false)
   const [read, setRead] = useState(null)        // what the last file held
@@ -146,17 +219,23 @@ function Editor({ sectionKey, plan, jobs, phone, busy, firstFile, onSave, onCanc
   }, [])   // eslint-disable-line react-hooks/exhaustive-deps
   const needs = (r) => (sectionKey === 'menu' ? !String(r.price_kobo).trim() : sectionKey === 'stock' ? !r.kind : false)
   const lacking = sheet ? rows.filter(needs).length : 0
-  const compact = sheet && !phone            // one line per item on a wide screen
-  const columns = sectionKey === 'menu' ? '2fr 1fr 1.35fr 1fr 40px' : '2fr 1.2fr 1.2fr 40px'
+  const compact = (sheet || sectionKey === 'staff') && !phone      // one line per item on a wide screen
+  const fields = list ? fieldsFor(sectionKey, plan) : []
+  const columns = sectionKey === 'menu' ? '2fr 1fr 1.35fr 1fr 40px' : sectionKey === 'staff' ? (plan.branches.length > 1 ? '1.3fr 1.6fr 1fr 1fr 40px' : '1.3fr 1.6fr 1fr 40px') : '2fr 1.2fr 1.2fr 40px'
   const grid = { display: 'grid', gridTemplateColumns: phone ? '1fr' : 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }
   const set = (i, k, v) => setRows((all) => all.map((r, n) => (n === i ? { ...r, [k]: v } : r)))
+  // a line nobody typed anything into is dropped rather than reported as missing
+  const typed = (lines) => lines.filter((r) => !list?.blank || Object.keys(list.blank).some((k) => String(r[k] ?? '') !== String(list.blank[k])))
   const save = () => {
-    if (sectionKey === 'hotel') return onSave({ hotel })
+    if (roomly && branches.some((b) => b.room_types.some(badMoney))) return setErr('Write amounts as numbers, for example 35000.')
+    if (sectionKey === 'rules' && branches.some(badPercent)) return setErr('Write the discount as a number from 0 to 100.')
+    if (sectionKey === 'hotel') return onSave({ hotel, branches: branches.map(fromBranchDraft) })
+    if (sectionKey === 'rules') return onSave({ main_store: store, branches: branches.map(fromBranchDraft) })
+    if (roomly) return onSave({ branches: branches.map((b) => fromBranchDraft({ ...b, room_types: sectionKey === 'rooms' ? typed(b.room_types) : b.room_types })) })
     if (rows.some(badMoney)) return setErr('Write amounts as numbers, for example 35000.')
-    // a line nobody typed anything into is dropped rather than reported as missing
-    const typed = rows.filter((r) => !list.blank || Object.keys(list.blank).some((k) => String(r[k] ?? '') !== String(list.blank[k])))
-    return onSave({ [list.key]: typed.map(fromDraft) })
+    return onSave({ [list.key]: typed(rows).map(fromDraft) })
   }
+  const addBranch = () => setBranches((all) => [...all, newBranch(all)])
   return (
     <div style={{ padding: phone ? 0 : 20 }}>
       {sheet && <UploadBar section={sectionKey} busy={reading} onFile={takeFile} onError={setErr} />}
@@ -168,25 +247,77 @@ function Editor({ sectionKey, plan, jobs, phone, busy, firstFile, onSave, onCanc
           {read.notes.length > 0 && <ul style={{ margin: '6px 0 0', paddingLeft: 18, color: '#8A5300' }}>{read.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
         </div>)}
       {sectionKey === 'hotel' && (
-        <div style={card}>
-          <div style={grid}>
-            {[['name', 'Hotel name'], ['kind', 'Kind', [['hotel', 'Hotel'], ['shortlet', 'Shortlet']]], ['address', 'Address'], ['city', 'City'], ['phone', 'Phone']].map(([k, title, type]) => (
-              <Field key={k} id={`sp-h-${k}`} title={title} type={type} value={hotel[k]} warn={k === 'name' && !hotel[k]} onChange={(v) => setHotel((h) => ({ ...h, [k]: v }))} />))}
+        <div>
+          <div style={{ ...card, marginBottom: 12 }}>
+            <div style={grid}>
+              <Field id="sp-h-name" title="Hotel name" value={hotel.name} warn={!hotel.name} onChange={(v) => setHotel((h) => ({ ...h, name: v }))} />
+              <Field id="sp-h-kind" title="Kind" type={[['hotel', 'Hotel'], ['shortlet', 'Shortlet']]} value={hotel.kind} onChange={(v) => setHotel((h) => ({ ...h, kind: v }))} />
+            </div>
           </div>
-          <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', marginTop: 14 }}>
-            {[['kitchen', 'We have a kitchen'], ['bar', 'We have a bar'], ['minibars', 'Rooms have mini-bars']].map(([k, title]) => (
-              <label key={k} style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 44, color: ds.dark, fontSize: 15 }}>
-                <input type="checkbox" checked={!!hotel[k]} onChange={(e) => setHotel((h) => ({ ...h, [k]: e.target.checked }))} />{title}</label>))}
+          {branches.map((b, i) => {
+            const many = branches.length > 1
+            const put = (k) => (v) => patch(i, { [k]: v })
+            const f = (k, title, type, extra) => <Field id={`sp-b-${b.id}-${k}`} title={title} type={type} value={b[k]} onChange={put(k)} {...extra} />
+            return (
+              <fieldset key={b.id} style={{ ...card, margin: '0 0 12px', minWidth: 0 }}>
+                <legend style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden' }}>{branchTitle(draft, i)}</legend>
+                {many && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+                    <b style={{ color: ds.dark }}>{branchTitle(draft, i)} branch</b>
+                    <button type="button" style={{ border: 0, background: 'none', color: ds.tealDark, fontWeight: 700, cursor: 'pointer', minHeight: 44 }}
+                      onClick={() => setBranches((all) => all.filter((_, n) => n !== i))} aria-label={`Remove ${branchTitle(draft, i)}`}>Remove</button>
+                  </div>)}
+                <div style={grid}>
+                  {f('name', many ? 'Branch name' : 'Branch name (optional)', undefined, { warn: many && !b.name })}
+                  {f('city', 'City')}
+                  {f('phone', 'Phone')}
+                </div>
+                <div style={{ marginTop: 12 }}>{f('address', 'Address')}</div>
+                <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', marginTop: 10 }}>
+                  {[['kitchen', 'Kitchen'], ['bar', 'Bar'], ['minibars', 'Mini-bars']].map(([k, title]) => (
+                    <label key={k} style={{ display: 'flex', gap: 8, alignItems: 'center', minHeight: 44, color: ds.dark, fontSize: 15 }}>
+                      <input type="checkbox" checked={!!b[k]} onChange={(e) => patch(i, { [k]: e.target.checked })} />{title}</label>))}
+                </div>
+                <div style={{ ...grid, gridTemplateColumns: phone ? '1fr 1fr' : grid.gridTemplateColumns }}>
+                  {f('check_in_time', 'Check-in time', 'time')}
+                  {f('check_out_time', 'Check-out time', 'time')}
+                </div>
+                <div style={{ fontWeight: 700, fontSize: 14, color: ds.dark, margin: '14px 0 8px' }}>Account guests pay transfers into</div>
+                <div style={grid}>
+                  {f('bank_name', 'Bank')}
+                  {f('account_number', 'Account number', 'number')}
+                  {f('account_name', 'Account name')}
+                </div>
+              </fieldset>)
+          })}
+          {branches.length < MAX_BRANCHES && <button type="button" style={{ ...btnG, minHeight: 44, marginBottom: 14 }} onClick={addBranch}><Plus size={16} aria-hidden="true" />Add a branch</button>}
+        </div>)}
+      {(roomly || sectionKey === 'rules') && <BranchTabs plan={draft} value={branch.id} onChange={onTab} />}
+      {sectionKey === 'rules' && (
+        <div style={{ marginBottom: 14 }}>
+          <h3 style={{ margin: '0 0 8px', fontSize: 16, color: ds.dark }}>Discounts</h3>
+          <div style={{ maxWidth: phone ? 'none' : 360, marginBottom: 14 }}>
+            <Field id="sp-rules-discount" title="Biggest discount the front desk can give without approval (%)" type="number" placeholder="Enter a number, or 0 for none"
+              value={branch.discount_limit_pct} warn={!String(branch.discount_limit_pct).trim()} onChange={(v) => patch(at, { discount_limit_pct: v })} />
           </div>
+          <h3 style={{ margin: '0 0 8px', fontSize: 16, color: ds.dark }}>Housekeeping</h3>
+          <Check checked={branch.require_clean} onChange={(v) => patch(at, { require_clean: v })} title="Rooms must be clean before check-in" sub="A room marked dirty cannot be given to a guest." />
+          <Check checked={branch.inspect} onChange={(v) => patch(at, { inspect: v })} title="A supervisor inspects each cleaned room" sub="The room is ready only after the inspection." />
+          {branches.length > 1 && (
+            <div role="radiogroup" aria-label="Main store, for all branches" style={{ borderTop: `1px solid ${ds.border}`, paddingTop: 12 }}>
+              <h3 style={{ margin: '0 0 8px', fontSize: 16, color: ds.dark }}>Main store, for all branches</h3>
+              {STORES.map(([k, title, sub]) => <Check key={k} radio="sp-store" checked={store === k} onChange={() => setStore(k)} title={title} sub={sub} />)}
+              <p style={{ fontSize: 14, color: ds.gray, margin: 0 }}>Each delivery can still go straight to the kitchen or bar.</p>
+            </div>)}
         </div>)}
       {list && rows.length === 0 && <div style={{ color: ds.gray, marginBottom: 12 }}>{sectionKey === 'prices' ? 'Add your room types under Rooms first.' : 'Nothing added yet.'}</div>}
       {compact && rows.length > 0 && (
         <div style={{ display: 'grid', gridTemplateColumns: columns, gap: 10, padding: '0 8px 6px', fontSize: 13, color: ds.gray, fontWeight: 700 }}>
-          {list.fields.map(([k, title]) => <span key={k}>{title}</span>)}<span />
+          {fields.map(([k, title]) => <span key={k}>{title}</span>)}<span />
         </div>)}
       {compact && rows.map((r, i) => (
         <div key={i} style={{ display: 'grid', gridTemplateColumns: columns, gap: 10, alignItems: 'center', padding: '6px 8px', borderRadius: 10, background: needs(r) ? '#FFF9EC' : 'transparent' }}>
-          {list.fields.map(([k, title, type]) => (
+          {fields.map(([k, title, type]) => (
             <Field key={k} id={`sp-${sectionKey}-${i}-${k}`} title={title} type={type} jobs={jobs} value={r[k]} bare
               warn={(k === 'price_kobo' && !String(r[k]).trim()) || (k === 'kind' && !r[k])} onChange={(v) => set(i, k, v)} />))}
           <button type="button" style={{ border: 0, background: 'none', color: ds.tealDark, cursor: 'pointer', minHeight: 44, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
@@ -196,13 +327,13 @@ function Editor({ sectionKey, plan, jobs, phone, busy, firstFile, onSave, onCanc
         <div key={i} style={{ ...card, marginBottom: 12 }}>
           {sectionKey === 'prices' && <div style={{ marginBottom: 10 }}><b style={{ color: ds.dark }}>{r.name || `Room type ${i + 1}`}</b><div style={{ fontSize: 13, color: ds.gray }}>{r.count || 0} rooms</div></div>}
           <div style={grid}>
-            {list.fields.map(([k, title, type]) => (
+            {fields.map(([k, title, type]) => (
               <Field key={k} id={`sp-${sectionKey}-${i}-${k}`} title={title} type={type} jobs={jobs} value={r[k]} warn={(k === 'price_kobo' && !String(r[k]).trim()) || (k === 'kind' && !r[k])} onChange={(v) => set(i, k, v)} />))}
           </div>
           {list.add && <button type="button" style={{ ...btnG, minHeight: 40, marginTop: 10 }} onClick={() => setRows((all) => all.filter((_, n) => n !== i))} aria-label={`Remove ${r.name || `line ${i + 1}`}`}><Trash2 size={15} aria-hidden="true" />Remove</button>}
         </div>))}
       {list?.add && <button type="button" style={{ ...btnG, minHeight: 44, marginBottom: 14 }} onClick={() => setRows((all) => [...all, { ...list.blank }])}><Plus size={16} aria-hidden="true" />{list.add}</button>}
-      {NOTES[sectionKey] && <p style={{ fontSize: 14, color: ds.gray, margin: '0 0 12px' }}>{NOTES[sectionKey]}</p>}
+      {NOTES[sectionKey] && <p style={{ fontSize: 14, color: ds.gray, margin: '0 0 12px' }}>{NOTES[sectionKey]}{sectionKey === 'staff' && plan.branches.length > 1 ? ' Staff only see the branch they work at.' : ''}</p>}
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
         <button type="button" style={{ ...disabled(btnP, busy), minHeight: phone ? 52 : 44, width: phone ? '100%' : 'auto', justifyContent: 'center' }} disabled={busy || reading} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
         {onCancel && <button type="button" style={{ ...btnG, minHeight: 44 }} disabled={busy} onClick={onCancel}>Cancel</button>}
@@ -227,6 +358,7 @@ export default function SetupPlan({ awaiting, onDone }) {
   const [result, setResult] = useState(null)
   const [busy, setBusy] = useState(false)
   const [file, setFile] = useState(null)        // chosen on the read view, handed to the editor
+  const [tab, setTab] = useState(null)          // the branch being looked at
 
   useEffect(() => { getSetupPlan().then(setData).catch((e) => setErr(hospError(e))) }, [])
 
@@ -236,7 +368,27 @@ export default function SetupPlan({ awaiting, onDone }) {
   const waiting = check.sections.filter((s) => s.status === 'missing').length
   const current = check.sections.find((s) => s.key === open) || (phone ? null : check.sections.find((s) => s.status === 'missing') || check.sections[0])
 
-  const pick = (key) => { setOpen(key); setEditing(false); setFile(null); setErr('') }
+  // open a section on the first branch that still needs something there
+  const pick = (key) => {
+    const first = check.sections.find((s) => s.key === key)?.problems[0]?.branch
+    if (first) setTab(first)
+    setOpen(key); setEditing(false); setFile(null); setErr('')
+  }
+  const limit = check.room_limit
+  const limitBox = limit && (
+    <div role="alert" style={{ background: '#FFF1D6', color: '#8A5300', borderRadius: 12, padding: 16, marginBottom: 16 }}>
+      <b>Your plan includes {limit.limit} rooms. You have listed {limit.listed}{limit.branches.length > 1 ? ` across ${limit.branches.length} branches` : ''}.</b>
+      <div>Nothing will be created until the rooms fit your plan.</div>
+      {limit.branches.length > 1 && (
+        <div style={{ ...card, margin: '12px 0 0', color: ds.dark }}>
+          {limit.branches.map((b) => <div key={b.name} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, padding: '4px 0' }}><span>{b.name}</span><b>{b.rooms} rooms</b></div>)}
+        </div>)}
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
+        <button type="button" style={{ ...btnG, minHeight: 44, width: phone ? '100%' : 'auto', justifyContent: 'center' }} onClick={() => pick('rooms')}>Change rooms</button>
+        <a style={{ ...btnG, minHeight: 44, width: phone ? '100%' : 'auto', justifyContent: 'center', boxSizing: 'border-box', display: 'inline-flex', alignItems: 'center', textDecoration: 'none' }}
+          href={`mailto:${limit.email}?subject=${encodeURIComponent(`More rooms for ${plan.hotel.name}`)}&body=${encodeURIComponent(`Hello Opsra, our setup lists ${limit.listed} rooms and our plan includes ${limit.limit}. Please upgrade our plan.`)}`}>Ask Opsra to upgrade</a>
+      </div>
+    </div>)
   const save = (changes) => {
     setBusy(true); setErr('')
     saveSetupPlan(changes).then((d) => { setData(d); setOpen(phone ? null : current.key); setEditing(false); setFile(null) }).catch((e) => setErr(hospError(e))).finally(() => setBusy(false))
@@ -315,7 +467,7 @@ export default function SetupPlan({ awaiting, onDone }) {
     </ul>)
 
   if (phone) {
-    if (!current) return <div>{heading}{sectionList}{footer}</div>
+    if (!current) return <div>{heading}{limitBox}{sectionList}{footer}</div>
     return (
       <div>
         <button type="button" onClick={() => pick(null)} style={{ border: 0, background: 'none', padding: 0, minHeight: 44, fontSize: 15, color: ds.tealDark, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}><ChevronLeft size={16} aria-hidden="true" />All sections</button>
@@ -323,7 +475,7 @@ export default function SetupPlan({ awaiting, onDone }) {
         {err && <div style={errBox} role="alert">{err}</div>}
         {problems}
         {/* On a phone a section opens ready to type into */}
-        <Editor key={current.key} sectionKey={current.key} plan={plan} jobs={jobs} phone busy={busy} onSave={save} />
+        <Editor key={current.key} sectionKey={current.key} plan={plan} jobs={jobs} phone busy={busy} tab={tab} onTab={setTab} onSave={save} />
       </div>
     )
   }
@@ -331,6 +483,7 @@ export default function SetupPlan({ awaiting, onDone }) {
   return (
     <div>
       {heading}
+      {limitBox}
       <div style={{ display: 'flex', gap: 20, alignItems: 'flex-start' }}>
         {sectionList}
         <div style={{ ...card, padding: 0, flex: 1, minWidth: 0 }}>
@@ -341,10 +494,10 @@ export default function SetupPlan({ awaiting, onDone }) {
           {err && <div style={{ ...errBox, margin: '12px 20px 0' }} role="alert">{err}</div>}
           {problems}
           {editing
-            ? <Editor key={current.key} sectionKey={current.key} plan={plan} jobs={jobs} phone={false} busy={busy} firstFile={file} onSave={save} onCancel={() => { setEditing(false); setFile(null) }} />
+            ? <Editor key={current.key} sectionKey={current.key} plan={plan} jobs={jobs} phone={false} busy={busy} firstFile={file} tab={tab} onTab={setTab} onSave={save} onCancel={() => { setEditing(false); setFile(null) }} />
             : <>
                 {SHEETS[current.key] && <div style={{ padding: '16px 20px 0' }}><UploadBar section={current.key} onError={setErr} onFile={(f) => { setOpen(current.key); setFile(f); setEditing(true) }} /></div>}
-                <Reading section={current} plan={plan} phone={false} />{NOTES[current.key] && <div style={{ padding: '16px 20px', fontSize: 14, color: ds.gray }}>{NOTES[current.key]}</div>}</>}
+                <Reading section={current} plan={plan} phone={false} tab={tab} onTab={setTab} />{NOTES[current.key] && <div style={{ padding: '16px 20px', fontSize: 14, color: ds.gray }}>{NOTES[current.key]}</div>}</>}
         </div>
       </div>
       {footer}

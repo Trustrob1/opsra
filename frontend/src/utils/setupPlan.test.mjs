@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { toKoboOrNull, nairaText, toDraft, fromDraft, badMoney, mergeRows } from './setupPlan.js'
+import { toKoboOrNull, nairaText, toDraft, fromDraft, badMoney, mergeRows, toBranchDraft, fromBranchDraft, badPercent, newBranch, branchTitle } from './setupPlan.js'
 
 test('money is read as typed, and never invented', () => {
   assert.equal(toKoboOrNull('35,000'), 3500000)
@@ -25,4 +25,21 @@ test('a file adds lines, updates same names and never wipes a typed price', () =
   assert.equal(out.length, 2)
   assert.deepEqual([out[0].price_kobo, out[0].outlet], ['500', 'bar'])
   assert.equal(out[1].price_kobo, '4,500')
+})
+
+test('a branch goes to the inputs and back, and an empty discount stays unanswered', () => {
+  const branch = { ...newBranch([]), name: 'Wuse', room_types: [{ name: 'Studio', count: 3, start: null, max_guests: 2, price_kobo: null, deposit_kobo: null }] }
+  const saved = fromBranchDraft(toBranchDraft({ ...branch, discount_limit_pct: null }))
+  assert.equal(saved.discount_limit_pct, null)
+  assert.equal(fromBranchDraft(toBranchDraft({ ...branch, discount_limit_pct: 0 })).discount_limit_pct, 0)
+  assert.deepEqual(saved.room_types, branch.room_types)
+  assert.equal(badPercent({ discount_limit_pct: 'ten' }), true)
+  assert.equal(badPercent({ discount_limit_pct: '101' }), true)
+  assert.equal(badPercent({ discount_limit_pct: '' }), false)
+})
+
+test('a new branch gets a free id, and one branch is named after the hotel', () => {
+  assert.equal(newBranch([{ id: 'b1' }, { id: 'b3' }]).id, 'b2')
+  assert.equal(branchTitle({ hotel: { name: 'Palm Court' }, branches: [{ name: '' }] }, 0), 'Palm Court')
+  assert.equal(branchTitle({ hotel: { name: 'Palm Court' }, branches: [{ name: 'A' }, { name: '' }] }, 1), 'Branch 2')
 })

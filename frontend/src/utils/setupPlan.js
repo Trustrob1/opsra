@@ -42,3 +42,29 @@ export function mergeRows(current, incoming, blank) {
   }
   return out
 }
+
+// ── HOTEL-SETUP-PLAN-3: branches ──
+
+export const MAX_BRANCHES = 10
+
+export const toBranchDraft = (b) => ({ ...b, discount_limit_pct: (b.discount_limit_pct ?? '').toString(), room_types: (b.room_types || []).map(toDraft) })
+
+const percent = (text) => {
+  const s = String(text ?? '').replace(/[%\s]/g, '')
+  return /^\d+(\.\d{1,2})?$/.test(s) && Number(s) <= 100 ? Number(s) : null
+}
+
+export const fromBranchDraft = (b) => ({ ...b, discount_limit_pct: percent(b.discount_limit_pct), room_types: b.room_types.map(fromDraft) })
+
+/** A discount that was typed but can't be read. */
+export const badPercent = (b) => String(b.discount_limit_pct ?? '').trim() !== '' && percent(b.discount_limit_pct) === null
+
+export function newBranch(all) {
+  let n = 1
+  while (all.some((b) => b.id === `b${n}`)) n += 1
+  return { id: `b${n}`, name: '', city: '', phone: '', address: '', kitchen: false, bar: false, minibars: false, check_in_time: '14:00',
+    check_out_time: '12:00', bank_name: '', account_number: '', account_name: '', discount_limit_pct: '', require_clean: true, inspect: true, room_types: [] }
+}
+
+/** A hotel with one branch needs no branch name of its own. */
+export const branchTitle = (plan, i) => plan.branches[i].name || (plan.branches.length === 1 && plan.hotel.name) || `Branch ${i + 1}`

@@ -743,7 +743,9 @@ def apply_onboarding(db, org_id: str) -> dict:
         if shared and kind == "Main store":
             continue
         name = f"{kind} - {prop['name']}"[:100] if others else kind
-        loc = have.get(name.lower())
+        # HOTEL-SETUP-PLAN-3: a first branch's place keeps its plain name after a second branch is added; don't make it twice
+        loc = have.get(name.lower()) or next((l for l in rows if str(l.get("name") or "").lower() == kind.lower()
+                                              and str(l.get("property_id")) == str(prop["id"])), None)
         if not loc:
             # STOCK-IMPORT-3: each place says what it is for (so the kitchen, bar and housekeeping settings fill in by themselves)
             # and keeps the old behaviour: no owner-approval tick.

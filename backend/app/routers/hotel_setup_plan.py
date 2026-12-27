@@ -28,7 +28,8 @@ class PlanIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     hotel: Optional[dict] = None
-    room_types: Optional[list] = None
+    main_store: Optional[str] = None
+    branches: Optional[list] = None
     menu: Optional[list] = None
     stock: Optional[list] = None
     staff: Optional[list] = None
