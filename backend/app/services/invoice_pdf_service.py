@@ -46,6 +46,16 @@ def money(value: Any, currency: str = "NGN") -> str:
     return f"₦{amount}" if (currency or "NGN") == "NGN" else f"{_e(currency)} {amount}"
 
 
+def _paid_rows(doc: dict, cur: str) -> str:
+    """The foot of a plain receipt. CAUTION-4: a deposit handed over with the payment is shown and added to the total."""
+    extra = float(doc.get("caution_amount") or 0)
+    if not extra:
+        return f'<tr class="grand"><th>Amount paid</th><td>{money(doc.get("amount"), cur)}</td></tr>'
+    return (f'<tr><th>Payment</th><td>{money(doc.get("amount"), cur)}</td></tr>'
+            f'<tr><th>Caution deposit (refundable at check-out)</th><td>{money(extra, cur)}</td></tr>'
+            f'<tr class="grand"><th>Total paid</th><td>{money(float(doc.get("amount") or 0) + extra, cur)}</td></tr>')
+
+
 def _qty(value: Any) -> str:
     try:
         f = float(value)
@@ -170,7 +180,7 @@ def build_html(doc: dict, settings: dict, kind: str) -> str:
         body = (f'<table class="items"><thead><tr><th>Description</th><th class="r">Amount</th></tr></thead><tbody>'
                 f'<tr><td>{_e(doc.get("description") or "Payment received")}</td>'
                 f'<td class="r">{money(doc.get("amount"), cur)}</td></tr></tbody></table>'
-                f'<table class="totals"><tr class="grand"><th>Amount paid</th><td>{money(doc.get("amount"), cur)}</td></tr>')
+                f'<table class="totals">{_paid_rows(doc, cur)}')
         if doc.get("invoice_balance") is not None:
             body += f'<tr><th>Balance still due</th><td>{money(doc.get("invoice_balance"), cur)}</td></tr>'
         body += "</table>"
@@ -281,7 +291,13 @@ def build_slip_html(doc: dict, settings: dict, copy: bool = False, paper: int = 
         tot += f'<div class="row"><span>VAT</span><span>{money(doc.get("invoice_vat_amount"), cur)}</span></div>'
     if doc.get("invoice_total") is not None:
         tot += f'<div class="row"><span>Invoice total</span><span>{money(doc.get("invoice_total"), cur)}</span></div>'
-    tot += f'<div class="row grand"><span>PAID</span><span>{money(doc.get("amount"), cur)}</span></div>'
+    if doc.get("caution_amount"):     # CAUTION-4
+        tot += (f'<div class="row"><span>Payment</span><span>{money(doc.get("amount"), cur)}</span></div>'
+                f'<div class="row"><span>Caution deposit</span><span>{money(doc.get("caution_amount"), cur)}</span></div>'
+                f'<div>(refundable at check-out)</div>'
+                f'<div class="row grand"><span>TOTAL PAID</span><span>{money(float(doc.get("amount") or 0) + float(doc["caution_amount"]), cur)}</span></div>')
+    else:
+        tot += f'<div class="row grand"><span>PAID</span><span>{money(doc.get("amount"), cur)}</span></div>'
     if doc.get("invoice_balance") is not None:
         tot += f'<div class="row"><span>Balance due</span><span>{money(doc.get("invoice_balance"), cur)}</span></div>'
     goods = f'<div class="sep"></div><div><b>Goods</b><br>{_br(doc.get("goods_note"))}</div>' if doc.get("goods_note") else ""

@@ -149,7 +149,17 @@ def caution_note(db, org_id: str, reservation_id: Any) -> Optional[dict]:
     return {"title": "Caution deposit (finished)", "kobo": d["received_kobo"], "lines": [f"{_money(k)} {w}." for k, w in parts if k]}
 
 
-def _rows(r: dict, f: dict, room: str, tz, today: str, details: dict) -> tuple[list, list]:
+def _deposit(db, org_id: str, reservation_id: Any) -> Optional[dict]:
+    """CAUTION-4: the deposit as money on the ledger: paid in, then set aside."""
+    from app.services import hospitality_caution_service as caution
+    try:
+        d = caution.state(db, org_id, reservation_id).get("deposit")
+    except Exception:          # the statement must still print
+        return None
+    return d if d and d.get("ledger_kobo") else None
+
+
+def _rows(r: dict, f: dict, room: str, tz, today: str, details: dict, deposit: Optional[dict] = None) -> tuple[list, list]:
     status = r.get("status")
     ended = status in ("cancelled", "no_show")
     live = status in folio.AHEAD
@@ -195,9 +205,23 @@ def _rows(r: dict, f: dict, room: str, tz, today: str, details: dict) -> tuple[l
             continue
         at = _moment(p.get("paid_at"), tz)
         kind = "Advance" if str(p.get("description") or "").lower().startswith("advance") else "Payment"
+        paid = int(round(float(p.get("amount") or 0) * 100))
+        note = [f"Receipt {p['number']}"] if p.get("number") else []
+        if deposit and str(deposit.get("receipt_id")) == str(p.get("id")):
+            note.append(f"Bill {_money(paid)} + caution deposit {_money(deposit['ledger_kobo'])}")
+            paid += deposit["ledger_kobo"]
+            deposit = {**deposit, "at": at}
         rows.append({"at": at, "date": f"{_day(at)} {at.strftime('%H:%M')}", "title": f"{kind} · {str(p.get('method') or '').replace('_', ' ')}",
-                     "details": [f"Receipt {p['number']}"] if p.get("number") else [], "charge_kobo": 0,
-                     "paid_kobo": int(round(float(p.get("amount") or 0) * 100))})
+                     "details": note, "charge_kobo": 0, "paid_kobo": paid})
+    if deposit:
+        took = deposit.get("at")
+        if not took:                                            # handed over on its own: its own payment line
+            took = _moment(deposit.get("received_at"), tz)
+            rows.append({"at": took, "date": f"{_day(took)} {took.strftime('%H:%M')}",
+                         "title": f"Caution deposit paid · {str(deposit.get('method') or '').replace('_', ' ')}",
+                         "details": [], "charge_kobo": 0, "paid_kobo": deposit["ledger_kobo"]})
+        rows.append({"at": took.replace(hour=23, minute=59, second=59), "date": _day(took), "title": "Caution deposit (refundable)",
+                     "details": [], "charge_kobo": deposit["ledger_kobo"], "paid_kobo": 0, "caution": True})
     rows.sort(key=lambda x: x["at"])
     left = 0
     for x in rows:
@@ -236,7 +260,9 @@ def build(db, org_id: str, reservation_id: Any, now: Optional[datetime] = None) 
     unit = rs._rows(db.table("units").select("number").eq("org_id", org_id).eq("id", str(r.get("unit_id"))).limit(1).execute())
     room = unit[0]["number"] if unit else ""
     extra_ids = [str(e["id"]) for e in f["entries"] if e["kind"] == "extra" and not e.get("voided_at")]
-    rows, coming = _rows(r, f, room, tz, rs.today_for(prop).isoformat(), _order_details(db, org_id, extra_ids))
+    deposit = _deposit(db, org_id, r["id"])
+    held = deposit["ledger_kobo"] if deposit else 0
+    rows, coming = _rows(r, f, room, tz, rs.today_for(prop).isoformat(), _order_details(db, org_id, extra_ids), deposit)
     ci, co = datetime.fromisoformat(str(r["check_in"])[:10]), datetime.fromisoformat(str(r["check_out"])[:10])
     return {
         "number": f"ST-{str(r['id']).replace('-', '')[:8].upper()}",
@@ -249,7 +275,7 @@ def build(db, org_id: str, reservation_id: Any, now: Optional[datetime] = None) 
         "headline": _headline(f, r.get("status")),
         "totals": {"charges_kobo": f["used_kobo"] if r.get("status") in ("cancelled", "no_show") else f["charges_kobo"],
                    "paid_kobo": f["paid_kobo"], "refunded_kobo": f["refunded_kobo"], "used_kobo": f["used_kobo"],
-                   "set_aside_kobo": f["set_aside_kobo"], "free_kobo": f["free_kobo"]},
+                   "set_aside_kobo": f["set_aside_kobo"], "free_kobo": f["free_kobo"], "deposit_kobo": held},
         "rows": rows, "coming": coming,
         "caution": caution_note(db, org_id, r["id"]),
     }
@@ -281,7 +307,9 @@ def build_html(s: dict) -> str:
     if s["coming"]:
         body += '<tr><th colspan="5" class="sub">Nights still to come</th></tr>' + "".join(line(x, True) for x in s["coming"])
     t, top = s["totals"], s["headline"]
-    totals = [("Bill", t["charges_kobo"]), ("Paid in", t["paid_kobo"])]
+    totals = [("Bill", t["charges_kobo"]), ("Paid in", t["paid_kobo"] + t.get("deposit_kobo", 0))]
+    if t.get("deposit_kobo"):
+        totals.append(("Caution deposit (refundable)", t["deposit_kobo"]))
     if t["refunded_kobo"]:
         totals.append(("Returned to you", t["refunded_kobo"]))
     if top["tone"] == "left" and t["set_aside_kobo"]:

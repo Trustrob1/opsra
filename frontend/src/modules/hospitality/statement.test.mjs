@@ -20,6 +20,14 @@ test('before check-in tonight is still to come', () => {
   const s = statement({ ...r, status: 'confirmed' }, f, '2026-12-11')
   assert.equal(s.ahead.length, 2)
 })
+test('the caution deposit shows as paid in with its payment, then set aside', () => {
+  const s = statement(r, f, '2026-12-11', { ledger_kobo: 1000000, receipt_id: 'p', method: 'bank_transfer' })
+  assert.equal(s.rows[0].paid, 21000000)
+  assert.equal(s.rows.find((x) => x.key === 'dep-held').charge, 1000000)
+  assert.equal(s.rows[s.rows.length - 1].left, 8200000)          // the money left is unchanged
+  const own = statement(r, f, '2026-12-11', { ledger_kobo: 1000000, method: 'cash', received_at: '2026-12-10T18:00:00' })
+  assert.equal(own.rows.find((x) => x.key === 'dep-in').paid, 1000000)
+})
 test('a refund lowers what is left; a cancelled booking charges no nights', () => {
   const s = statement({ ...r, status: 'cancelled' }, { ...f, entries: [{ id: 'x', kind: 'refund', description: 'back', amount_kobo: 500000, created_at: '2026-12-11T09:00:00' }] }, '2026-12-11')
   assert.deepEqual(s.rows.map((x) => x.left), [20000000, 19500000])

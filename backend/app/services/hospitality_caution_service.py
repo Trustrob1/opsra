@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from datetime import datetime, timezone
 from typing import Any, Optional
 
 from app.services import hospitality_service as hosp
@@ -102,6 +103,53 @@ def _patch(db, org_id: str, row: dict, patch: dict) -> dict:
     return {**row, **patch}
 
 
+PAID_TOGETHER_SECONDS = 30 * 60
+
+
+def paid_with(row: dict, receipts: list) -> Optional[dict]:
+    """CAUTION-4: the payment the deposit was handed over with: same way and account, within half an hour. None if on its own."""
+    def when(v: Any) -> Optional[datetime]:
+        try:
+            d = datetime.fromisoformat(str(v).replace("Z", "+00:00"))
+            return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+        except ValueError:
+            return None
+    took = when(row.get("received_at"))
+    near = []
+    for x in receipts or []:
+        at = when(x.get("paid_at"))
+        if (took and at and not x.get("voided_at") and x.get("reference") != MARK and x.get("method") == row.get("method")
+                and x.get("payment_account_label") == row.get("payment_account_label")):
+            gap = abs((took - at).total_seconds())
+            if gap <= PAID_TOGETHER_SECONDS:
+                near.append((gap, str(x.get("paid_at")), x))
+    return min(near, key=lambda n: n[:2])[2] if near else None
+
+
+def receipts_of(db, org_id: str, reservation_id: Any) -> list:
+    return rs._rows(db.table("receipts").select("id, paid_at, method, payment_account_label, reference, voided_at")
+                    .eq("org_id", org_id).eq("reservation_id", str(reservation_id)).execute())
+
+
+def shown_on_ledger(row: dict) -> int:
+    """What the guest handed over, less any part already moved to the bill (that part has a receipt of its own)."""
+    return max(0, int(row.get("received_kobo") or 0) - int(row.get("damage_used_kobo") or 0) - int(row.get("bill_kobo") or 0))
+
+
+def on_receipt(db, org_id: str, receipt: dict) -> int:
+    """The deposit paid together with this receipt, 0 if none. A failed look-up never stops a receipt."""
+    try:
+        rid = receipt.get("reservation_id")
+        if not rid or receipt.get("reference") == MARK:
+            return 0
+        others = receipts_of(db, org_id, rid)
+        return sum(int(row.get("received_kobo") or 0) for row in _rows_for(db, org_id, rid)
+                   if str((paid_with(row, others) or {}).get("id")) == str(receipt.get("id")))
+    except Exception:
+        logger.warning("caution deposit not read for receipt %s", receipt.get("id"), exc_info=True)
+        return 0
+
+
 def state(db, org_id: str, reservation_id: Any) -> dict:
     r = rs._reservation(db, org_id, reservation_id)
     found = rules(db, org_id, r["property_id"])
@@ -111,7 +159,9 @@ def state(db, org_id: str, reservation_id: Any) -> dict:
     due = due_for(found, r)
     ahead = r.get("status") in ("held", "confirmed", "checked_in")
     return {"reservation_id": r["id"], "property_id": r["property_id"], "enabled": bool(found["enabled"]), "due_kobo": due,
-            "needed": bool(due and not row and ahead), "deposit": {**row, "left_kobo": left_of(row)} if row else None}
+            "needed": bool(due and not row and ahead),
+            "deposit": {**row, "left_kobo": left_of(row), "ledger_kobo": shown_on_ledger(row),
+                        "receipt_id": (paid_with(row, receipts_of(db, org_id, r["id"])) or {}).get("id")} if row else None}
 
 
 def payment_in(db, org_id: str, property_id: Any, body: Any) -> dict:

@@ -201,7 +201,7 @@ def ledger_slip(db, org_id: str, reservation_id: Any, paper: int = 80) -> str:
 
     body += [line(x) for x in s["rows"]] + [line(x, True) for x in s["coming"]]
     everything = s["rows"] + s["coming"]
-    body += ['<div class="sep"></div>', _row("Total charges", _money(sum(x["charge_kobo"] for x in everything))),
+    body += ['<div class="sep"></div>', _row("Total charges", _money(sum(x["charge_kobo"] for x in everything if not x.get("caution")))),
              _row("Total paid", _money(sum(x["paid_kobo"] for x in everything)))]
     if s["status"] in ("cancelled", "no_show"):
         top = s["headline"]

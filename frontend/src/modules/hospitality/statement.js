@@ -4,10 +4,11 @@ const ENDED = ['cancelled', 'no_show']
 const day = (v) => String(v).slice(0, 10)
 const short = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 const nightAt = (d) => new Date(`${d}T23:59:00`).getTime()
+const ngn = (kobo) => `₦${(kobo / 100).toLocaleString('en-NG')}`
 const naira = (p) => Math.round(Number(p.amount) * 100)
 
 /** r: the booking, f: its folio, today: 'YYYY-MM-DD'. Returns { rows, ahead } (money in kobo). */
-export function statement(r, f, today) {
+export function statement(r, f, today, deposit) {
   const live = !ENDED.includes(r.status) && r.status !== 'checked_out'
   let nights = ENDED.includes(r.status) ? [] : (r.nightly_rates || []).map((n) => ({ date: day(n.date), kobo: Number(n.rate_kobo) || 0 }))
   const priced = nights.reduce((s, n) => s + n.kobo, 0)
@@ -26,11 +27,25 @@ export function statement(r, f, today) {
     else if (e.kind === 'discount') rows.push({ ...base, title: `Discount: ${e.description}`, charge: -e.amount_kobo, paid: 0 })
     else rows.push({ ...base, title: 'Money returned', sub: [e.description, e.payment_account_label].filter(Boolean).join(' · '), charge: 0, paid: -e.amount_kobo })
   }
+  // CAUTION-4: the deposit is money the guest handed over, shown as paid in and then set aside
+  let held = deposit?.ledger_kobo || 0
+  let took = null
   for (const p of f.payments || []) {
     if (p.voided_at) continue
     const advance = /^advance/i.test(p.description || '')
-    rows.push({ key: `p-${p.id}`, at: new Date(p.paid_at).getTime(), date: day(p.paid_at), payment: p, charge: 0, paid: naira(p),
-      title: `${advance ? 'Advance' : 'Payment'} · ${String(p.method).replace('_', ' ')}`, sub: [p.number, p.payment_account_label].filter(Boolean).join(' · ') })
+    const withIt = held > 0 && deposit.receipt_id === p.id
+    if (withIt) took = day(p.paid_at)
+    rows.push({ key: `p-${p.id}`, at: new Date(p.paid_at).getTime(), date: day(p.paid_at), payment: p, charge: 0, paid: naira(p) + (withIt ? held : 0),
+      title: `${advance ? 'Advance' : 'Payment'} · ${String(p.method).replace('_', ' ')}`,
+      sub: [p.number, p.payment_account_label, withIt ? `bill ${ngn(naira(p))} + caution deposit ${ngn(held)}` : ''].filter(Boolean).join(' · ') })
+  }
+  if (held > 0) {
+    if (!took) {                                                             // handed over on its own: its own line
+      took = day(deposit.received_at)
+      rows.push({ key: 'dep-in', at: new Date(deposit.received_at).getTime(), date: took, charge: 0, paid: held,
+        title: `Caution deposit paid · ${String(deposit.method).replace('_', ' ')}`, sub: deposit.payment_account_label || undefined })
+    }
+    rows.push({ key: 'dep-held', at: nightAt(took) + 59000, date: took, title: 'Caution deposit (refundable)', charge: held, paid: 0 })
   }
   rows.sort((a, b) => a.at - b.at)
   let left = 0

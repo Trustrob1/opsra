@@ -340,7 +340,7 @@ export default function ReservationBill({ reservation, version, request, phone, 
     <Dialog title={mode ? titles[mode] : 'Booking message'} subtitle={<>{reservation.guest_name}{stands}</>} phone={phone} width={mode === 'charge' ? 640 : 520} onClose={() => { close(); setMsg(null) }}>{body}</Dialog>)
 
   // ---- the statement
-  const s = statement(reservation, f, isoToday())
+  const s = statement(reservation, f, isoToday(), dep?.deposit)
   const actions = (x) => (
     <>
       {x.payment && <button type="button" style={small} aria-expanded={openRcpt === x.payment.id} onClick={() => setOpenRcpt(openRcpt === x.payment.id ? '' : x.payment.id)}><Ic n={openRcpt === x.payment.id ? 'hide' : 'receipt'} />Receipt</button>}

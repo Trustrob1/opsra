@@ -336,6 +336,13 @@ def receipt_doc(db, org_id: str, r: dict) -> dict:
                 out.setdefault(k, doc.get(k))
     elif r.get("pos_order_id"):
         out["items"] = _order_items(db, org_id, r["pos_order_id"])   # PRINT-AUTO-1: a restaurant or shop receipt lists what was bought
+    elif r.get("reservation_id"):
+        from app.services import hospitality_caution_service as caution
+        kobo = caution.on_receipt(db, org_id, r)          # CAUTION-4: the deposit handed over with this payment
+        if kobo:
+            out["caution_amount"] = kobo / 100
+            text = re.sub(r"\s*\([^()]*caution deposit\)", "", str(r.get("description") or ""))
+            out["description"] = re.sub(r"^Deposit for room (Room )?", "Payment for room ", text)
     return out
 
 
