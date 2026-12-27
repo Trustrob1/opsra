@@ -255,14 +255,16 @@ export function StepGuests({ b }) {
       <div style={{ marginTop: 16 }}><label style={lab} htmlFor="gs-t">Notes (optional)</label>
         <input id="gs-t" style={inp} maxLength={2000} value={g.notes} onChange={(e) => b.setG('notes', e.target.value)} /></div>
 
-      {b.canCheckInNow && (
-        <div style={{ marginTop: 18, background: '#F2F5FD', border: '1px solid #C9D6F7', borderRadius: 12, padding: '14px 16px' }}>
-          <label style={{ display: 'flex', alignItems: 'flex-start', gap: 12, cursor: 'pointer' }}>
-            <input type="checkbox" style={{ width: 20, height: 20, marginTop: 2, flex: 'none' }} checked={g.check_in_now} onChange={(e) => b.setG('check_in_now', e.target.checked)} />
-            <span><strong style={{ color: ds.dark }}>{many ? 'Check in the ready rooms now' : 'Check them in now'}</strong>
-              <span style={{ display: 'block', color: ds.gray, fontSize: 14 }}>{many ? 'Rooms that are not ready stay booked, and you will be told which. You will be asked for ID details on the review step.' : 'The guest is here and the room is ready. You will be asked for ID details on the review step.'}</span></span>
-          </label>
-        </div>)}
+      {b.canCheckInNow && (   /* CHECKIN-ASK-1: must be answered, nothing is picked for the desk */
+        <fieldset style={{ margin: '18px 0 0', background: '#F2F5FD', border: '1px solid #C9D6F7', borderRadius: 12, padding: '12px 16px' }}>
+          <legend style={{ fontWeight: 700, color: ds.dark, padding: '0 6px' }}>Is the guest here now? (required)</legend>
+          {[[true, many ? 'Yes, check in the ready rooms' : 'Yes, check them in', many ? 'Rooms that are not ready stay booked, and you will be told which.' : 'One press books and checks them in.'],
+            [false, 'No, they are arriving later', 'Home will keep reminding you until they are checked in.']].map(([v, title, sub]) => (
+            <label key={title} style={{ display: 'flex', alignItems: 'flex-start', gap: 12, cursor: 'pointer', padding: '8px 0', minHeight: 44 }}>
+              <input type="radio" name="gs-here" style={{ width: 20, height: 20, marginTop: 2, flex: 'none' }} checked={g.check_in_now === v} onChange={() => b.setG('check_in_now', v)} />
+              <span><strong style={{ color: ds.dark }}>{title}</strong><span style={{ display: 'block', color: ds.gray, fontSize: 14 }}>{sub}</span></span>
+            </label>))}
+        </fieldset>)}
       <NavBar sticky={b.mobile} totalText={b.totalText} onBack={b.back} backLabel="Back to rooms" canNext={b.canNext[3]} why={b.why[3]} nextLabel="Next: Payment" onNext={b.next} />
     </StepCard>)
 }

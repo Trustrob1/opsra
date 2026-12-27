@@ -52,7 +52,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
   const [count, setCountState] = useState(2)
   const [slots, setSlots] = useState(() => [{ ...mkSlot(), adults: old?.adults || 1, children: old?.children || 0 }])    // one per room: { id, typeId, unitId, guest_name, contact, adults, children }
   const [openSlot, setOpenSlot] = useState(null)
-  const [guest, setGuest] = useState({ guest_name: old?.guest_name || '', guest_phone: old?.guest_phone || '', guest_email: old?.guest_email || '', company: '', notes: '', source: 'walk_in', check_in_now: false, id_type: old?.id_type || '', id_number: old?.id_number || '' })
+  const [guest, setGuest] = useState({ guest_name: old?.guest_name || '', guest_phone: old?.guest_phone || '', guest_email: old?.guest_email || '', company: '', notes: '', source: 'walk_in', check_in_now: null, id_type: old?.id_type || '', id_number: old?.id_number || '' })
   const [opts, setOpts] = useState({ discount_limit_pct: 0, is_manager: false })
   const [accts, setAccts] = useState([])
   const [disc, setDisc] = useState({ on: false, kind: 'percent', value: '', reason: '' })
@@ -136,6 +136,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
   const anyTooMany = rooms.some(tooMany)
   const canCheckInNow = ci === today && !guestsPay && rooms.length > 0 && rooms.some((x) => x.u.state === 'ready')
   const checkNow = !!(guest.check_in_now && canCheckInNow)
+  const mustSay = canCheckInNow && guest.check_in_now === null     // CHECKIN-ASK-1: nobody books for today without saying if the guest is here
   const named = !!guest.guest_name.trim()
   const bookerHasContact = validContact(guest.guest_phone) || validContact(guest.guest_email)
   const contactOk = (s) => !contactProblem(s.contact) && (validContact(s.contact) || bookerHasContact)
@@ -197,7 +198,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
     !!av && free > 0 && co > ci,
     true,
     rooms.length === slots.length && slots.length > 0,
-    named && !anyTooMany && badContact < 0,
+    named && !anyTooMany && badContact < 0 && !mustSay,
     !discIssue && !payIssue && !cdIssue,
     true,
   ]
@@ -205,7 +206,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
     !av ? 'Checking which rooms are free' : free === 0 ? 'No rooms are free on these dates. Try other dates' : '',
     '',
     incomplete >= 0 ? (slots.length > 1 ? `Room ${incomplete + 1} still needs a room type and number.` : 'Choose a room type and a room number.') : '',
-    !named ? 'Add the booker’s name to continue.' : anyTooMany ? 'A room has more guests than it sleeps.' : badContact >= 0 ? `Room ${badContact + 1}: ${contactProblem(slots[badContact].contact)}` : '',
+    !named ? 'Add the booker’s name to continue.' : anyTooMany ? 'A room has more guests than it sleeps.' : badContact >= 0 ? `Room ${badContact + 1}: ${contactProblem(slots[badContact].contact)}` : mustSay ? 'Say whether the guest is here now.' : '',
     discIssue || payIssue || cdIssue,
     '',
   ]
@@ -219,7 +220,7 @@ export default function BookingForm({ property, prefill, onBooked }) {
   // CAUTION-1: what the desk collects now is the room payment plus the deposit
   const takeNow = payKobo + (cdTake ? cdTotal : 0)
   const takeText = takeNow > 0 ? ` and take ${money(takeNow)}` : ''
-  const saveLabel = busy ? 'Saving…' : checkNow ? `Book, check in${takeText}` : guestsPay ? `Save, hold the rooms${takeText}` : `Save booking${takeText}`
+  const saveLabel = busy ? 'Saving…' : checkNow ? `Book and check in${takeText}` : guestsPay ? `Save, hold the rooms${takeText}` : `Confirm booking${takeText}`
 
   const submit = async () => {
     if (!canNext[5]) return

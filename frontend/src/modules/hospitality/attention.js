@@ -36,6 +36,13 @@ export function attention(d, money, day) {
       sub: [x.allowed_by && `Allowed by ${x.allowed_by}`, x.at && day(String(x.at).slice(0, 10)), x.reason].filter(Boolean).join(' · '),
     })
   }
+  for (const x of (d.arrivals || []).filter((a) => a.status === 'confirmed' || a.status === 'held')) {   // CHECKIN-ASK-1
+    out.push({
+      key: `arrive-${x.reservation_id}`, group: 'rooms', size: 1, rank: 0.2, sticky: true, go: 'hosp-res', params: { tab: 'today', open: x.reservation_id }, action: 'Check in',
+      text: `${x.guest_name} is booked for today, not checked in.`,
+      sub: x.room ? `Room ${String(x.room).replace(/^room\s+/i, '')}` : '',
+    })
+  }
   const long = d.long_stays || {}                            // LONG-STAY-1
   const open = (x) => ({ go: 'hosp-res', params: { tab: 'today', open: x.reservation_id } })
   for (const x of long.waiting || []) {

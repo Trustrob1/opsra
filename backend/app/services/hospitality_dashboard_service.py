@@ -80,7 +80,7 @@ def _arrival_rows(db, org_id: str, arrivals: list) -> list:
     types = {str(t["id"]): t.get("name") for t in rs._rows(db.table("unit_types").select("id, name").eq("org_id", org_id).execute())}
     units = {str(u["id"]): u["number"] for u in rs._rows(db.table("units").select("id, number").eq("org_id", org_id).execute())}
     out = []
-    shown = sorted(arrivals, key=lambda r: str(r.get("guest_name") or ""))[:8]
+    shown = sorted(arrivals, key=lambda r: (r.get("status") == "checked_in", str(r.get("guest_name") or "")))[:8]   # CHECKIN-ASK-1: still to come first
 
     def _paid(rid: Any) -> str:
         try:
