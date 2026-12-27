@@ -27,6 +27,7 @@ import HotelChecks from './HotelChecks'   // HOTEL-CHECKS-1
 import { goHosp } from './hospNav'
 import BankWarning from './BankWarning'   // HOTEL-BANK-1
 import OpeningStock from './OpeningStock'   // HOTEL-OPENING-STOCK-1
+import FinishSetup from './FinishSetup'     // HOTEL-OPENING-STOCK-2
 import { wantAccounts, accountsWanted, clearWanted } from './bankLogic'
 
 // UI-REDESIGN-3: everything that is set up once lives behind one Setup button.
@@ -58,6 +59,8 @@ export default function HospitalityModule({ signup, onSetup }) {
   const [showOpening, setShowOpening] = useState(false)
   const [stockStart, setStockStart] = useState(null)     // HOTEL-OPENING-STOCK-1: shown after the guests screen
   const [showStock, setShowStock] = useState(false)
+  const [stockAt, setStockAt] = useState(null)           // HOTEL-OPENING-STOCK-2: which step and branch to open at
+  const [done, setDone] = useState('')                   // what was just saved, said on Home
   const isMobile = useIsMobile()
   const onlineOpen = useHotelHas('hotel_online_booking')   // PLAN-HOTEL-1
   const qrOpen = useHotelHas('hotel_guest_qr')
@@ -114,6 +117,17 @@ export default function HospitalityModule({ signup, onSetup }) {
     wantAccounts(); setShowOpening(false); setShowStock(false); setSetupTab('accounts'); setSetup(true)
     useBranchStore.getState().setBranch(id)
   }
+  // HOTEL-OPENING-STOCK-2: the "Finish setting up" list
+  const openStock = (at) => getOpeningStock().then((s) => { setStockStart(s); setStockAt(at || null); setDone(''); setShowStock(true) }).catch((e) => setErr(hospError(e)))
+  const openGuests = () => getOpening().then((o) => { setOpening(o); setShowOpening(true) }).catch((e) => setErr(hospError(e)))
+  const doNext = (t) => {
+    if (t.target === 'prices') return openStock({ step: 1 })
+    if (t.target === 'count') return openStock({ step: 0, branch: t.branch })
+    if (t.target === 'guests') return openGuests()
+    if (t.target === 'accounts') return addBank(t.branch)
+    if (t.target === 'settings') { useBranchStore.getState().setBranch(t.branch); setSetupTab('settings'); setSetup(true); return }
+    fix(t.target)
+  }
   const bankWarning = canManage && signup !== null && signup?.approval !== 'pending' && properties.length > 0
     ? <BankWarning properties={properties} phone={isMobile} onAdd={addBank} /> : null
 
@@ -129,12 +143,15 @@ export default function HospitalityModule({ signup, onSetup }) {
   }
 
   if (showStock && stockStart?.available) {
-    const back = () => { setShowStock(false); setStockStart((s) => ({ ...s, banner: false })); load() }
+    const back = (message) => {
+      setShowStock(false); setStockStart((s) => ({ ...s, banner: false })); setDone(typeof message === 'string' ? message : ''); load()
+      getOpeningStock().then(setStockStart).catch(() => {})
+    }
     return (
       <div style={pad}>
-        <button type="button" onClick={back} style={{ ...btnG, minHeight: 40, marginBottom: 12 }}><ChevronLeft size={16} aria-hidden="true" />Home</button>
+        <button type="button" onClick={() => back('')} style={{ ...btnG, minHeight: 40, marginBottom: 12 }}><ChevronLeft size={16} aria-hidden="true" />Home</button>
         {bankWarning}
-        <OpeningStock data={stockStart} phone={isMobile} onData={setStockStart} onDone={back} />
+        <OpeningStock data={stockStart} phone={isMobile} start={stockAt} onData={setStockStart} onDone={back} />
       </div>
     )
   }
@@ -147,14 +164,16 @@ export default function HospitalityModule({ signup, onSetup }) {
           {property && <div style={{ color: ds.gray, fontSize: 14, marginTop: 2 }}>{niceDay(isoToday())}{!showAll && property.city ? ` · ${property.city}` : ''}</div>}
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-          {opening?.available && !setup && <button type="button" style={btnG} onClick={() => getOpening().then((o) => { setOpening(o); setShowOpening(true) }).catch((e) => setErr(hospError(e)))}><BedDouble size={16} aria-hidden="true" />Guests already staying</button>}
-          {stockStart?.available && !setup && <button type="button" style={btnG} onClick={() => getOpeningStock().then((s) => { setStockStart(s); setShowStock(true) }).catch((e) => setErr(hospError(e)))}><Boxes size={16} aria-hidden="true" />Opening stock</button>}
+          {opening?.available && !setup && <button type="button" style={btnG} onClick={openGuests}><BedDouble size={16} aria-hidden="true" />Guests already staying</button>}
+          {stockStart?.waiting && !setup && <button type="button" style={btnG} onClick={() => openStock()}><Boxes size={16} aria-hidden="true" />Opening stock</button>}
           {canManage && !setup && !showAll && <button type="button" style={btnG} onClick={() => setSetup(true)}><Settings size={16} aria-hidden="true" />Setup</button>}
           {canManage && !overview.limited && <button type="button" style={btnG} onClick={() => setWizard(true)}><Plus size={16} aria-hidden="true" />Add a property</button>}
         </div>
       </div>
 
       {!setup && bankWarning}
+      {!setup && done && <div role="status" style={{ background: '#E5F4EA', color: '#1B7A43', borderRadius: 12, padding: '12px 14px', fontSize: 14, fontWeight: 700, marginBottom: 14 }}>{done}</div>}
+      {!setup && canManage && signup?.approval !== 'pending' && stockStart?.available && <FinishSetup todo={stockStart.todo} phone={isMobile} onGo={doNext} />}
 
       {showAll ? <BranchesOverview /> : setup && canManage ? (
         <div>

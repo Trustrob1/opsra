@@ -1,82 +1,229 @@
 /**
  * frontend/src/modules/hospitality/OpeningStock.jsx
- * HOTEL-OPENING-STOCK-1: after approval the owner confirms what is in stock, branch by branch. Nothing is stock before Save.
+ * HOTEL-OPENING-STOCK-1 / 2: after approval, three short steps. Count what is at each place, give drinks and shop items a
+ * selling price, check and save. Nothing is stock or on sale before Save.
  */
-import { useState } from 'react'
-import { Check, X } from 'lucide-react'
+import { Fragment, useState } from 'react'
+import { Check, ChevronLeft, ChevronRight, CircleAlert, Clock, Lightbulb, X } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { card, inp, btnP, btnG, errBox, disabled } from '../inventory/stockUi'
-import { addOpeningStock, closeOpeningStock, hospError } from '../../services/hospitality.service'
-import { keyOf, isBad, stockLines } from './openingStockLogic'
+import { addOpeningStock, closeOpeningStock, keepOpeningDraft, hospError } from '../../services/hospitality.service'
+import { STORE, keyOf, isBad, amount, boxesOf, boxValue, stockLines, saleLines, bigWeight, priceOf } from './openingStockLogic'
 
-const KIND = { ingredient: 'Ingredient', drink: 'Drink', shop: 'Shop item', consumable: 'Room supply' }
+const STEPS = ['Count', 'Selling prices', 'Check and save']
+const GROUP = {
+  sell: ['Drinks and shop items', 'Count them where they are sold from.'],
+  ingredient: ['Kitchen ingredients', 'Used for cooking.'],
+  consumable: ['Room supplies', 'Used when rooms are cleaned.'],
+}
+const KIND = { drink: 'Drink', shop: 'Shop item' }
+const UNIT = { pcs: 'pieces', kg: 'kg', L: 'litres', g: 'grams', ml: 'ml' }
+const link = { background: 'none', border: 0, padding: '8px 0', minHeight: 40, cursor: 'pointer', color: ds.tealDark, fontWeight: 700, fontSize: 14, fontFamily: ds.fontDm }
 
-export default function OpeningStock({ data, phone, onData, onDone }) {
-  const branches = data.branches || []
-  const [tab, setTab] = useState(branches.find((b) => b.items.length)?.id || branches[0]?.id)
-  const [typed, setTyped] = useState({})
+export default function OpeningStock({ data, phone, start, onData, onDone }) {
+  const branches = (data.branches || []).filter((b) => b.items)
+  const sales = data.sales || []
+  const steps = [branches.length ? 0 : null, sales.length ? 1 : null, 2].filter((s) => s !== null)
+  const [step, setStep] = useState(steps.includes(start?.step) ? start.step : steps[0])
+  const [tab, setTab] = useState(branches.find((b) => b.id === start?.branch)?.id || branches[0]?.id)
+  const [counts, setCounts] = useState(data.draft?.counts || {})
+  const [costs, setCosts] = useState(data.draft?.costs || {})
+  const [prices, setPrices] = useState(data.draft?.prices || {})
+  const [showCost, setShowCost] = useState(!!Object.keys(data.draft?.costs || {}).length)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
-  const [msg, setMsg] = useState('')
   const branch = branches.find((b) => b.id === tab) || branches[0]
-  const lines = stockLines(branches, typed)
-  const set = (item, k, v) => setTyped((all) => ({ ...all, [keyOf(branch.id, item)]: { ...all[keyOf(branch.id, item)], [k]: v } }))
-  const bad = Object.values(typed).some((t) => isBad(t.qty) || isBad(t.cost))
+  const lines = stockLines(branches, counts, costs)
+  const sold = saleLines(sales, prices)
+  const bad = [...Object.values(counts).flatMap((c) => Object.values(c)), ...Object.values(costs), ...Object.values(prices).map((p) => p.price)].some(isBad)
+
+  const cell = { ...inp, width: '100%', minHeight: 44, boxSizing: 'border-box' }
+  const main = { display: 'inline-flex', gap: 8, alignItems: 'center', justifyContent: 'center', minHeight: phone ? 52 : 44, width: phone ? '100%' : 'auto' }
+  const go = (to) => { setErr(''); if (bad) return setErr('Write numbers only, for example 25.'); setStep(to); window.scrollTo?.(0, 0) }
+  const before = steps[steps.indexOf(step) - 1]
+  const after = steps[steps.indexOf(step) + 1]
+  const nextBranch = branches[branches.findIndex((b) => b.id === branch?.id) + 1]
 
   const save = async () => {
-    if (bad) return setErr('Write quantities and costs as numbers, for example 25.')
-    setBusy(true); setErr(''); setMsg('')
-    try {
-      const r = await addOpeningStock(lines)
-      onData(r); setTyped({})
-      if (r.saved) setMsg(`${r.saved} ${r.saved === 1 ? 'item' : 'items'} added to stock.`)
-      if (r.failed?.length) setErr(r.failed.map((f) => `${f.item}: ${f.why}`).join(' '))
-    } catch (e) { setErr(hospError(e)) } finally { setBusy(false) }
-  }
-  const finish = async () => {
+    if (bad) return setErr('Write numbers only, for example 25.')
     setBusy(true); setErr('')
-    try { await closeOpeningStock(); onDone() } catch (e) { setErr(hospError(e)); setBusy(false) }
+    try {
+      const r = await addOpeningStock(lines, sold)
+      onData(r); setCounts({}); setCosts({}); setPrices({})
+      if (r.failed?.length) { setErr(r.failed.map((f) => `${f.item}: ${f.why}`).join(' ')); setBusy(false); return }
+      onDone(r.saved ? `Stock saved. ${r.saved} ${r.saved === 1 ? 'item' : 'items'} added.` : 'Saved.')
+    } catch (e) { setErr(hospError(e)); setBusy(false) }
+  }
+  const later = async () => {
+    setBusy(true); setErr('')
+    try { await keepOpeningDraft({ counts, costs, prices }); onDone('') } catch (e) { setErr(hospError(e)); setBusy(false) }
+  }
+  const skip = async () => {
+    setBusy(true); setErr('')
+    try { await closeOpeningStock(); onDone('') } catch (e) { setErr(hospError(e)); setBusy(false) }
   }
 
-  const columns = phone ? '1fr 96px' : '2fr 1.5fr 150px 150px'
-  const cell = { ...inp, width: '100%', minHeight: 44, boxSizing: 'border-box' }
-  const value = (item, k) => typed[keyOf(branch.id, item.product_id)]?.[k] ?? (k === 'qty' ? item.qty : '')
+  const todo = (title, text) => (
+    <div style={{ display: 'flex', gap: 10, background: '#EAF1FD', color: '#173E8C', borderRadius: 12, padding: '12px 14px', fontSize: 14, lineHeight: 1.45 }}>
+      <Lightbulb size={20} aria-hidden="true" style={{ flex: '0 0 auto' }} />
+      <div><b style={{ fontSize: 15 }}>{title}</b><div>{text}</div></div>
+    </div>)
+
+  const placeName = (group, id) => (id === STORE ? 'Store' : group.places.find((p) => p.id === id)?.name || 'Stock place')
+
+  const countGroup = (group) => {
+    const cols = [...group.places.map((p) => p.id), ...(branch.has_store ? [STORE] : [])]
+    const grid = { display: 'grid', gridTemplateColumns: `minmax(150px,1fr) repeat(${cols.length}, minmax(100px,170px))`, gap: 12, alignItems: 'center' }
+    const [title, text] = GROUP[group.key]
+    return (
+      <div key={group.key} style={{ marginTop: 16 }}>
+        <b style={{ fontSize: 16, color: ds.dark }}>{title}</b>
+        <div style={{ fontSize: 13, color: ds.gray }}>{text}</div>
+        <div style={{ overflowX: 'auto' }}>
+          {!phone && <div style={{ ...grid, fontSize: 13, color: ds.gray, fontWeight: 700, padding: '8px 0 4px' }}><span>Item</span>{cols.map((c) => <span key={c}>{c === STORE ? 'Spare in the store' : `At ${placeName(group, c)}`}</span>)}</div>}
+          {group.items.map((item) => {
+            const mine = boxesOf(branch, item)
+            const key = keyOf(branch.id, item.product_id)
+            const warn = mine.map((c) => bigWeight(item.unit, boxValue(counts, branch, item, c))).find(Boolean)
+            const box = (c) => (
+              <input aria-label={`${placeName(group, c)}, ${item.name} (${item.unit})`} inputMode="decimal" placeholder="0" style={{ ...cell, ...(bigWeight(item.unit, boxValue(counts, branch, item, c)) ? { borderColor: '#C98A12', background: '#FFF9EC' } : {}) }}
+                value={boxValue(counts, branch, item, c)} onChange={(e) => setCounts((all) => ({ ...all, [key]: { ...all[key], [c]: e.target.value } }))} />)
+            const name = <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}><b style={{ color: ds.dark }}>{item.name}</b><div style={{ fontSize: 13, color: ds.gray }}>counted in {UNIT[item.unit] || item.unit}</div></div>
+            return (
+              <div key={key} style={{ borderTop: `1px solid ${ds.border}`, padding: '8px 0' }}>
+                {phone ? (
+                  <>
+                    {name}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(96px, 1fr))', gap: 8, marginTop: 6 }}>
+                      {mine.map((c) => <label key={c} style={{ fontSize: 12, color: ds.gray, display: 'grid', gap: 3, alignContent: 'end' }}>{c === STORE ? 'In store' : `At ${placeName(group, c)}`}{box(c)}</label>)}
+                    </div>
+                  </>
+                ) : (
+                  <div style={grid}>{name}{cols.map((c) => <Fragment key={c}>{mine.includes(c) ? box(c) : <span />}</Fragment>)}</div>
+                )}
+                {warn && <div style={{ display: 'flex', gap: 8, color: '#8A5300', fontSize: 13, marginTop: 6 }}><CircleAlert size={16} aria-hidden="true" style={{ flex: '0 0 auto' }} />{warn}</div>}
+                {showCost && (
+                  <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, color: ds.gray, marginTop: 6 }}>Paid ₦ for one {item.unit === 'pcs' ? 'piece' : item.unit}
+                    <input aria-label={`Paid for one ${item.unit}, ${item.name}`} inputMode="decimal" style={{ ...cell, width: 130 }} value={costs[key] || ''} onChange={(e) => setCosts((all) => ({ ...all, [key]: e.target.value }))} /></label>)}
+              </div>)
+          })}
+        </div>
+      </div>)
+  }
+
+  const priceRow = (s) => {
+    const t = prices[s.product_id] || {}
+    const off = t.not_sold ?? s.not_sold
+    const put = (v) => setPrices((all) => ({ ...all, [s.product_id]: v }))
+    return (
+      <div key={s.product_id} style={{ display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', padding: '12px 0', borderTop: `1px solid ${ds.border}` }}>
+        <div style={{ flex: `1 1 ${phone ? '100%' : '280px'}`, minWidth: 0, overflowWrap: 'anywhere' }}>
+          <b style={{ color: ds.dark }}>{s.name}</b>
+          <div style={{ fontSize: 13, color: ds.gray }}>{KIND[s.kind]} · {off ? 'you do not sell it' : s.on_menu ? 'already on your menu' : 'not on sale yet'}</div>
+        </div>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          {!off && <>
+            <span style={{ fontSize: 14, color: ds.gray }}>₦</span>
+            <input aria-label={`Selling price of ${s.name}`} inputMode="decimal" placeholder="Price" style={{ ...cell, width: 130 }} value={t.price ?? s.price} onChange={(e) => put({ price: e.target.value })} />
+            <span style={{ fontSize: 14, color: ds.gray }}>each</span>
+          </>}
+          {!s.on_menu && <button type="button" style={link} onClick={() => put(off ? { price: '', not_sold: false } : { not_sold: true })}>{off ? 'We do sell this' : 'We don’t sell this'}</button>}
+        </div>
+      </div>)
+  }
+
+  const summary = (title, text, to, action = 'Change') => (
+    <div key={title} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '10px 0', borderTop: `1px solid ${ds.border}` }}>
+      <div style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}><b style={{ color: ds.dark }}>{title}</b><div style={{ fontSize: 14, color: ds.gray }}>{text}</div></div>
+      {to !== undefined && <button type="button" style={link} aria-label={`${action} ${title}`} onClick={to}>{action}</button>}
+    </div>)
+
+  const counted = (b) => {
+    const byPlace = {}
+    for (const l of lines.filter((x) => x.property_id === b.id)) {
+      const group = b.groups.find((g) => g.items.some((i) => i.product_id === l.product_id))
+      const item = group.items.find((i) => i.product_id === l.product_id)
+      for (const [box, qty] of Object.entries(l.counts)) {
+        const name = placeName(group, box)
+        ;(byPlace[name] = byPlace[name] || []).push(`${item.name} ${amount(qty).toLocaleString('en-NG')}${item.unit === 'pcs' ? '' : ` ${item.unit}`}`)
+      }
+    }
+    return Object.entries(byPlace).map(([p, list]) => `${p}: ${list.join(', ')}`).join(' · ') || 'Nothing counted. You can add it later.'
+  }
+  const priceText = sales.map((s) => {
+    const p = priceOf(s, prices)
+    return p === null ? `${s.name} is not sold` : amount(p) ? `${s.name} ₦${amount(p).toLocaleString('en-NG')}` : `${s.name} has no price yet`
+  }).join(' · ')
 
   return (
     <div style={{ display: 'grid', gap: 14 }}>
-      <h2 style={{ margin: 0, fontSize: 22, color: ds.dark }}>Add your opening stock</h2>
-      <div style={{ background: '#E5F4EA', color: '#1B7A43', borderRadius: 12, padding: '12px 14px', fontSize: 14, lineHeight: 1.4 }}>
-        You are approved. Count what you have today, correct any number, then save. Numbers from your setup sheet are filled in{branches.length > 1 ? ` under ${branches[0].name}` : ''}.
+      <div>
+        <h2 style={{ margin: 0, fontSize: 22, color: ds.dark }}>Set up your stock</h2>
+        <div style={{ fontSize: 14, color: ds.gray, marginTop: 2 }}>{steps.length} short {steps.length === 1 ? 'step' : 'steps'}. Nothing is saved to stock until the last one.</div>
       </div>
+      <ol style={{ display: 'flex', gap: 10, alignItems: 'center', listStyle: 'none', margin: 0, padding: 0 }}>
+        {steps.map((s, i) => {
+          const done = steps.indexOf(step) > i
+          return (
+            <li key={s} aria-current={s === step ? 'step' : undefined} style={{ display: 'flex', gap: 8, alignItems: 'center', flex: i < steps.length - 1 ? '1 1 auto' : '0 0 auto' }}>
+              <span style={{ width: 28, height: 28, borderRadius: '50%', flex: '0 0 auto', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, fontWeight: 700,
+                background: s === step ? ds.tealDark : done ? '#E5F4EA' : '#EEF0F4', color: s === step ? '#fff' : done ? '#1B7A43' : ds.gray }}>{done ? <Check size={16} aria-hidden="true" /> : i + 1}</span>
+              {(!phone || s === step) && <span style={{ fontSize: 14, whiteSpace: 'nowrap', fontWeight: s === step ? 700 : 400, color: s === step ? ds.dark : ds.gray }}>{STEPS[s]}</span>}
+              {i < steps.length - 1 && <span style={{ flex: 1, height: 2, minWidth: 14, background: done ? '#1B7A43' : ds.border }} />}
+            </li>)
+        })}
+      </ol>
       {err && <div role="alert" style={errBox}>{err}</div>}
-      {msg && <div role="status" style={{ color: ds.tealDark, fontSize: 14, fontWeight: 700 }}>{msg}</div>}
-      <div style={card}>
-        {branches.length > 1 && (
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
-            {branches.map((b) => <button key={b.id} type="button" aria-pressed={b.id === branch.id} onClick={() => setTab(b.id)}
-              style={{ minHeight: 40, padding: '0 14px', borderRadius: 999, cursor: 'pointer', fontWeight: 700, fontSize: 14, fontFamily: ds.fontDm,
-                border: `1px solid ${b.id === branch.id ? ds.tealDark : ds.border}`, background: b.id === branch.id ? ds.tealDark : '#fff', color: b.id === branch.id ? '#fff' : ds.tealDark }}>{b.name}</button>)}
-          </div>)}
-        {!branch?.items.length ? <p style={{ color: ds.gray, margin: 0 }}>Every item here already has stock.</p> : (
-          <>
-            {!phone && <div style={{ display: 'grid', gridTemplateColumns: columns, gap: 12, fontSize: 13, color: ds.gray, fontWeight: 700, padding: '0 0 6px' }}><span>Item</span><span>Kind and unit</span><span>Have now</span><span>Cost each ₦ (optional)</span></div>}
-            {branch.items.map((item) => (
-              <div key={`${branch.id}:${item.product_id}`} style={{ display: 'grid', gridTemplateColumns: columns, gap: phone ? 10 : 12, alignItems: 'center', padding: '8px 0', borderTop: `1px solid ${ds.border}` }}>
-                <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-                  <b style={{ color: ds.dark }}>{item.name}</b>
-                  {phone && <div style={{ fontSize: 13, color: ds.gray }}>{KIND[item.kind]} · {item.unit}</div>}
-                </div>
-                {!phone && <span style={{ fontSize: 14, color: ds.gray }}>{KIND[item.kind]} · {item.unit}</span>}
-                <input aria-label={`Have now, ${item.name} (${item.unit})`} inputMode="decimal" placeholder="0" style={cell} value={value(item, 'qty')} onChange={(e) => set(item.product_id, 'qty', e.target.value)} />
-                {!phone && <input aria-label={`Cost each ${item.unit}, ${item.name}`} inputMode="decimal" placeholder="0" style={cell} value={value(item, 'cost')} onChange={(e) => set(item.product_id, 'cost', e.target.value)} />}
-              </div>))}
-          </>)}
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
-          <button type="button" style={{ ...disabled(btnP, busy || !lines.length), display: 'inline-flex', gap: 8, alignItems: 'center', justifyContent: 'center', minHeight: phone ? 52 : 44, width: phone ? '100%' : 'auto' }} disabled={busy || !lines.length} onClick={save}><Check size={18} aria-hidden="true" />{busy ? 'Saving…' : 'Save opening stock'}</button>
-          <button type="button" style={{ ...btnG, display: 'inline-flex', gap: 8, alignItems: 'center', justifyContent: 'center', minHeight: phone ? 52 : 44, width: phone ? '100%' : 'auto' }} disabled={busy} onClick={finish}><X size={18} aria-hidden="true" />{msg ? 'Done' : 'Skip for now'}</button>
+
+      {step === 0 && branch && <>
+        {todo(`Count what is in ${branch.name} today`, 'Your sheet numbers are already filled in. Type what is at each place, and anything spare. Leave a box empty if you have none.')}
+        <div style={card}>
+          {branches.length > 1 && (
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {branches.map((b) => <button key={b.id} type="button" aria-pressed={b.id === branch.id} onClick={() => setTab(b.id)}
+                style={{ minHeight: 40, padding: '0 14px', borderRadius: 999, cursor: 'pointer', fontWeight: 700, fontSize: 14, fontFamily: ds.fontDm,
+                  border: `1px solid ${b.id === branch.id ? ds.tealDark : ds.border}`, background: b.id === branch.id ? ds.tealDark : '#fff', color: b.id === branch.id ? '#fff' : ds.tealDark }}>{b.name}</button>)}
+            </div>)}
+          {branch.groups.map(countGroup)}
+          {!showCost && <button type="button" style={link} onClick={() => setShowCost(true)}>Add what you paid (optional)</button>}
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+            <button type="button" style={{ ...btnP, ...main }} onClick={() => { if (nextBranch && !bad) { setTab(nextBranch.id); window.scrollTo?.(0, 0) } else go(after) }}>
+              {nextBranch ? `Next: count ${nextBranch.name}` : after === 1 ? 'Next: selling prices' : 'Next: check and save'}<ChevronRight size={18} aria-hidden="true" /></button>
+            <button type="button" style={{ ...btnG, ...main }} disabled={busy} onClick={later}><Clock size={18} aria-hidden="true" />Finish later</button>
+          </div>
+          <div style={{ fontSize: 13, color: ds.gray, marginTop: 8 }}>What you have typed is kept if you finish later.</div>
         </div>
-        <div style={{ fontSize: 13, color: ds.gray, marginTop: 8 }}>Blank or 0 adds nothing. Saved as opening stock in each branch’s store.</div>
-      </div>
+      </>}
+
+      {step === 1 && <>
+        {todo('What do you charge for these?', 'Only drinks and shop items are asked. Each sale takes one from the place that sells it.')}
+        <div style={card}>
+          {branches.length > 1 || (data.branches || []).length > 1 ? <div style={{ fontSize: 14, color: ds.gray, marginBottom: 8 }}>A price typed here is used at every branch.</div> : null}
+          {sales.map(priceRow)}
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+            <button type="button" style={{ ...btnP, ...main }} onClick={() => go(after)}>Next: check and save<ChevronRight size={18} aria-hidden="true" /></button>
+            {before !== undefined
+              ? <button type="button" style={{ ...btnG, ...main }} onClick={() => go(before)}><ChevronLeft size={18} aria-hidden="true" />Back to count</button>
+              : <button type="button" style={{ ...btnG, ...main }} disabled={busy} onClick={later}><Clock size={18} aria-hidden="true" />Finish later</button>}
+          </div>
+          <div style={{ fontSize: 13, color: ds.gray, marginTop: 8 }}>No price yet? Leave it empty and we will remind you on Home.</div>
+        </div>
+      </>}
+
+      {step === 2 && <>
+        {todo('Check, then save', 'This puts each count in the place you typed it under and puts priced items on sale. If something is wrong afterwards, use Correct in Stock.')}
+        <div style={card}>
+          {branches.map((b) => summary(b.name, counted(b), () => { setTab(b.id); go(0) }))}
+          {sales.length > 0 && summary('Selling prices', priceText, () => go(1))}
+          {branches.length > 0 && summary('What you paid', Object.values(costs).some(amount) ? 'Added.' : 'Not added. It is optional.', () => { setShowCost(true); go(0) }, 'Add')}
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+            <button type="button" style={{ ...disabled(btnP, busy), ...main }} disabled={busy} onClick={save}><Check size={18} aria-hidden="true" />{busy ? 'Saving…' : 'Save my stock'}</button>
+            {before !== undefined && <button type="button" style={{ ...btnG, ...main }} disabled={busy} onClick={() => go(before)}><ChevronLeft size={18} aria-hidden="true" />Back</button>}
+            <button type="button" style={{ ...btnG, ...main }} disabled={busy} onClick={skip}><X size={18} aria-hidden="true" />Skip for now</button>
+          </div>
+          <div style={{ fontSize: 13, color: ds.gray, marginTop: 8 }}>Saved once. It will not be added twice.</div>
+        </div>
+      </>}
     </div>
   )
 }

@@ -3,7 +3,7 @@ app/routers/hotel_opening.py
 ----------------------------
 HOTEL-OPENING-1. Owner only (checked in the service):
 GET /hospitality/opening, POST .../opening/guests, DELETE .../opening/guests/{id}, POST .../opening/close.
-HOTEL-OPENING-STOCK-1: GET and POST .../opening/stock, POST .../opening/stock/close.
+HOTEL-OPENING-STOCK-1 / 2: GET and POST .../opening/stock, PUT .../opening/stock/draft, POST .../opening/stock/close.
 """
 from __future__ import annotations
 
@@ -62,6 +62,7 @@ class StockIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     lines: list
+    sales: list = []
 
 
 @router.get("/hospitality/opening/stock")
@@ -71,7 +72,18 @@ def opening_stock(db=Depends(get_supabase), org=Depends(get_current_org)):
 
 @router.post("/hospitality/opening/stock")
 def add_stock(body: StockIn, db=Depends(get_supabase), org=Depends(get_current_org)):
-    return _run(lambda: stock_svc.save(db, str(org["org_id"]), org, body.lines))
+    return _run(lambda: stock_svc.save(db, str(org["org_id"]), org, body.lines, body.sales))
+
+
+class DraftIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    draft: dict
+
+
+@router.put("/hospitality/opening/stock/draft")
+def keep_stock_draft(body: DraftIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(lambda: stock_svc.keep_draft(db, str(org["org_id"]), org, body.draft))
 
 
 @router.post("/hospitality/opening/stock/close")

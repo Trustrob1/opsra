@@ -1,8 +1,18 @@
-"""HOTEL-OPENING-STOCK-1: quantities are kept at set-up and recorded only after approval, once confirmed."""
+"""HOTEL-OPENING-STOCK-1 / 2: quantities are kept at set-up and recorded only after approval, counted at the place that
+uses them, and drinks and shop items go on sale linked to their stock."""
+import itertools
+
+import pytest
+
+from app.services import hospitality_service as hosp
 from app.services import hotel_approval_service as approval
 from app.services import hotel_opening_stock_service as svc
 from app.services import hotel_setup_plan_service as plan
 from app.services import hotel_setup_sheet_service as sheets
+
+ORG, P1, P2 = "o1", "11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"
+BOSS = {"id": "u1", "roles": {"template": "owner"}}
+_ids = itertools.count(1)
 
 
 def test_the_sheet_quantity_is_read_and_kept_in_easy_units():
@@ -21,26 +31,183 @@ def test_the_template_has_the_column_and_its_sample_rows_are_still_skipped():
     assert head == "Item,Kind,Counted in,Opening qty"
 
 
-def test_a_waiting_hotel_cannot_record_opening_stock():
-    assert not approval.is_setup_call("/api/v1/hospitality/opening/stock")
+@pytest.mark.parametrize("path", ["/api/v1/hospitality/opening/stock", "/api/v1/hospitality/opening/stock/draft"])
+def test_a_waiting_hotel_cannot_record_opening_stock(path):
+    assert not approval.is_setup_call(path)
 
 
-def test_an_item_with_stock_is_not_added_twice(monkeypatch):
-    calls = []
-    monkeypatch.setattr(svc, "_need_open", lambda *a: {})
-    monkeypatch.setattr(svc, "status", lambda *a: {"branches": []})
-    monkeypatch.setattr(svc.rs, "_property", lambda *a: {"id": "p1"})
-    monkeypatch.setattr(svc.hs, "_rows_all", lambda *a: [{"id": "rice", "title": "Rice"}, {"id": "oil", "title": "Oil"}])
-    monkeypatch.setattr(svc, "_stocked", lambda *a: {"oil"})
-    kept = {}
-    monkeypatch.setattr(svc, "_keep", lambda db, org, row, extra: kept.update(extra))
-    monkeypatch.setattr(svc.hs, "receive_item", lambda db, org, user, pid, body: calls.append(body))
-    line = {"property_id": "p1", "qty": "1,200", "unit": "pcs"}
-    out = svc.save(None, "o1", {"id": "u1"}, [{**line, "product_id": "rice"}, {**line, "product_id": "rice"},
-                                               {**line, "product_id": "oil"}, {**line, "product_id": "rice", "qty": "0"}])
-    assert out["saved"] == 1 and out["failed"] == []
-    assert calls == [{"product_id": "rice", "quantity": "1200", "unit": "pcs", "note": "Opening stock", "to_store": True}]
+class _Q:
+    def __init__(self, db, name):
+        self.db, self.name, self.filters, self.patch, self.new, self.gone, self.span = db, name, [], None, None, False, None
 
-    assert kept == {svc.RECORDED: ["p1:rice"]}
-    monkeypatch.setattr(svc, "_need_open", lambda *a: {"result": kept})       # later, even if the rice has run out
-    assert svc.save(None, "o1", {"id": "u1"}, [{**line, "product_id": "rice"}])["saved"] == 0
+    def select(self, *a, **k): return self
+    def order(self, *a, **k): return self
+    def limit(self, *a, **k): return self
+
+    def range(self, a, b):
+        self.span = (a, b)
+        return self
+
+    def eq(self, col, val):
+        self.filters.append(lambda r: str(r.get(col)) == str(val))
+        return self
+
+    def in_(self, col, vals):
+        wanted = {str(v) for v in vals}
+        self.filters.append(lambda r: str(r.get(col)) in wanted)
+        return self
+
+    def update(self, patch):
+        self.patch = patch
+        return self
+
+    def insert(self, rows):
+        self.new = rows if isinstance(rows, list) else [rows]
+        return self
+
+    def delete(self):
+        self.gone = True
+        return self
+
+    def execute(self):
+        table = self.db.tables.setdefault(self.name, [])
+        if self.new is not None:
+            made = [{"id": f"{self.name}-{next(_ids)}", **r} for r in self.new]
+            table.extend(made)
+            return type("R", (), {"data": made})()
+        rows = [r for r in table if all(f(r) for f in self.filters)]
+        if self.patch is not None:
+            for r in rows:
+                r.update(self.patch)
+        if self.gone:
+            self.db.tables[self.name] = [r for r in table if r not in rows]
+        if self.span:
+            rows = rows[self.span[0]:self.span[1] + 1]
+        return type("R", (), {"data": rows})()
+
+
+class _DB:
+    def __init__(self, **tables): self.tables = tables
+    def table(self, name): return _Q(self, name)
+
+
+def _item(pid, title, kind, unit="pcs"):
+    return {"id": pid, "org_id": ORG, "title": title, "is_active": True, "variants": [],
+            "custom_fields": {"internal_supply": True, "item_kind": kind, "unit": unit}}
+
+
+@pytest.fixture
+def db(monkeypatch):
+    def settings(n):
+        return {"kitchen_stock_location_id": f"kitchen{n}", "bar_stock_location_id": f"bar{n}",
+                "hk_stock_location_id": f"linen{n}", "store_stock_location_id": "store", "hk_default_supplies": []}
+
+    by_property = {P1: settings(1), P2: settings(2)}
+    monkeypatch.setattr(svc.hosp, "get_settings", lambda db, org, pid: by_property[str(pid)])
+    monkeypatch.setattr(svc.sp, "rows", lambda *a, **k: [])
+    monkeypatch.setattr(svc.folio, "list_accounts", lambda db, org, pid: [{"kind": "bank", "active": True}])
+
+    d = _DB(
+        organisations=[{"id": ORG, "approval_status": "approved"}],
+        hotel_setup_plans=[{"org_id": ORG, "result": {"created": True}, "opening_opened_at": "2999-01-01T00:00:00+00:00", "opening_closed_at": None,
+                            "plan": {"stock": [{"name": "Rothmans", "qty": "500", "qty_unit": "pcs"}, {"name": "Long rice", "qty": "25", "qty_unit": "kg"}]}}],
+        properties=[{"id": P1, "org_id": ORG, "name": "Annex", "is_active": True}, {"id": P2, "org_id": ORG, "name": "Refinery Road", "is_active": True}],
+        stock_locations=[{"id": x, "org_id": ORG, "name": x, "is_active": True} for x in ("kitchen1", "bar1", "linen1", "kitchen2", "bar2", "linen2", "store")],
+        products=[_item("rothmans", "Rothmans", "shop"), _item("water", "Bottled Water", "drink"), _item("rice", "Long rice", "ingredient", "g")],
+        menu_items=[{"id": f"water-{p}", "org_id": ORG, "property_id": p, "name": "Bottled Water", "outlet": "bar", "price_kobo": 50000,
+                     "is_active": True, "needs_prep": True} for p in (P1, P2)],
+        recipe_lines=[], stock_items=[], stock_levels=[],
+    )
+
+    def receive(db, org, user, body):
+        line = body["lines"][0]
+        key = f"si-{line['product_id']}"
+        if not any(r["id"] == key for r in d.tables["stock_items"]):
+            d.tables["stock_items"].append({"id": key, "org_id": ORG, "product_id": line["product_id"], "variant": ""})
+        d.tables["stock_levels"].append({"org_id": ORG, "item_id": key, "location_id": body["location_id"], "on_hand": line["quantity"]})
+        return {"lines": [{"on_hand": line["quantity"]}]}
+
+    monkeypatch.setattr(svc.hs.stock, "receive", receive)
+    monkeypatch.setattr(svc.hs.stock, "_require_on", lambda *a: None)
+    monkeypatch.setattr(svc.menu, "get_item", lambda *a, **k: {})
+    return d
+
+
+def _held(db):
+    return sorted((r["item_id"][3:], r["location_id"], r["on_hand"]) for r in db.tables["stock_levels"])
+
+
+def _menu(db, pid):
+    linked = {r["menu_item_id"]: r for r in db.tables["recipe_lines"]}
+    return {m["name"]: (m["price_kobo"], m.get("needs_prep"), (linked.get(m["id"]) or {}).get("product_id")) for m in db.tables["menu_items"] if m["property_id"] == pid}
+
+
+def test_the_first_look_offers_each_place_and_the_sheet_numbers(db):
+    out = svc.status(db, ORG, BOSS)
+    annex, other = out["branches"]
+    sell = annex["groups"][0]
+    assert [p["id"] for p in sell["places"]] == ["bar1"] and annex["has_store"]
+    assert {i["name"]: i["sheet_qty"] for i in sell["items"]} == {"Bottled Water": "", "Rothmans": "500"}
+    assert [i["sheet_qty"] for g in other["groups"] for i in g["items"]] == ["", "", ""]
+    assert {s["name"]: (s["price"], s["on_menu"]) for s in out["sales"]} == {"Bottled Water": ("500", True), "Rothmans": ("", False)}
+    todo = {t["key"]: t for t in out["todo"]}
+    assert todo["prices"]["title"] == "Add a price for Rothmans" and not todo[f"count:{P2}"]["done"]
+    assert db.tables["stock_levels"] == []                        # looking records nothing
+
+
+def test_counts_go_to_the_place_that_uses_them_and_priced_items_are_linked(db):
+    out = svc.save(db, ORG, BOSS, [
+        {"property_id": P1, "product_id": "rothmans", "unit": "pcs", "counts": {"bar1": "500", "store": "1,000"}},
+        {"property_id": P1, "product_id": "rice", "unit": "kg", "counts": {"kitchen1": "25"}},
+    ], [{"product_id": "rothmans", "price": "200"}])
+    assert out["saved"] == 2 and out["failed"] == []
+    assert _held(db) == [("rice", "kitchen1", 25000), ("rothmans", "bar1", 500), ("rothmans", "store", 1000)]
+    # Annex has been counted: both sell one piece per sale, and water no longer goes to the preparation screen
+    assert _menu(db, P1) == {"Bottled Water": (50000, False, "water"), "Rothmans": (20000, False, "rothmans")}
+    # Refinery Road has not been counted: it has the price, and takes nothing from stock until it is
+    assert _menu(db, P2) == {"Bottled Water": (50000, True, None), "Rothmans": (20000, False, None)}
+    todo = {t["key"]: t for t in out["todo"]}
+    assert todo["prices"]["done"] and todo[f"count:{P1}"]["done"] and not todo[f"count:{P2}"]["done"]
+
+    # the shared store counts once: Rothmans is still to be counted in Refinery Road, with no second "spare" box
+    other = out["branches"][1]["groups"][0]["items"]
+    assert [(i["name"], i["store"]) for i in other] == [("Bottled Water", False), ("Rothmans", False)]
+
+    later = svc.save(db, ORG, BOSS, [{"property_id": P2, "product_id": "water", "unit": "pcs", "counts": {"bar2": "12"}},
+                                     {"property_id": P1, "product_id": "rothmans", "unit": "pcs", "counts": {"bar1": "9"}}], [])
+    assert later["saved"] == 1                                      # Annex Rothmans is not added a second time
+    assert _menu(db, P2) == {"Bottled Water": (50000, False, "water"), "Rothmans": (20000, False, "rothmans")}
+    assert len(db.tables["recipe_lines"]) == 4
+
+
+def test_a_wrong_place_or_number_saves_nothing_for_that_item(db):
+    out = svc.save(db, ORG, BOSS, [
+        {"property_id": P1, "product_id": "rothmans", "unit": "pcs", "counts": {"bar1": "5", "kitchen1": "5"}},
+        {"property_id": P1, "product_id": "water", "unit": "pcs", "counts": {"bar1": "2.5"}},
+        {"property_id": P1, "product_id": "rice", "unit": "kg", "counts": {"kitchen1": "0"}},
+    ], [])
+    assert out["saved"] == 0 and [f["item"] for f in out["failed"]] == ["Rothmans", "Bottled Water"]
+    assert db.tables["stock_levels"] == []
+    with pytest.raises(hosp.HospError):
+        svc.save(db, ORG, BOSS, [], [{"product_id": "rothmans", "price": "two hundred"}])
+
+
+def test_not_sold_items_stay_off_the_menu(db):
+    out = svc.save(db, ORG, BOSS, [], [{"product_id": "rothmans", "not_sold": True}])
+    assert "Rothmans" not in _menu(db, P1)
+    assert {t["key"]: t for t in out["todo"]}["prices"]["done"]
+
+
+def test_finish_later_keeps_what_was_typed_and_nothing_else(db):
+    svc.keep_draft(db, ORG, BOSS, {"counts": {"a:b": {"bar1": "4"}}, "prices": {"water": {"price": "600"}}, "other": {"x": 1}})
+    out = svc.status(db, ORG, BOSS)
+    assert out["draft"] == {"counts": {"a:b": {"bar1": "4"}}, "prices": {"water": {"price": "600"}}} and not out["banner"]
+    assert db.tables["stock_levels"] == [] and _menu(db, P1)["Bottled Water"] == (50000, True, None)
+
+
+def test_only_the_owner_after_approval(db):
+    assert not svc.status(db, ORG, {"id": "u2", "roles": {"template": "sales_agent"}})["available"]
+    db.tables["organisations"][0]["approval_status"] = "pending"
+    assert not svc.status(db, ORG, BOSS)["available"]
+    with pytest.raises(hosp.HospError):
+        svc.save(db, ORG, BOSS, [], [])
