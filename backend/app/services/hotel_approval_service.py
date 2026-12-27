@@ -34,6 +34,13 @@ _SETUP = [re.compile(p) for p in (
     rf"^/hospitality/(rates|units|tables|sections|services)/{_ID}$",
     r"^/hospitality/onboarding(/apply)?$", r"^/hospitality/setup-plan(/apply|/read)?$",   # HOTEL-SETUP-PLAN-1
     r"^/hospitality/checks/practice$",                                                    # HOTEL-CHECKS-1: saves only that it was done
+    # HOTEL-SETUP-FIX-1: the rest of the Setup screens. Guest booking and ordering stay closed until approval.
+    rf"^{_P}/(payment-accounts|online|room-orders|caution-rules|long-stay-rules|minibar/items)$",
+    rf"^{_P}/minibar/items/{_ID}$",
+    rf"^{_P}/short-stay/(settings|copy|plans)$",
+    rf"^/hospitality/short-stay/plans/{_ID}(/prices)?$",
+    rf"^/hospitality/payment-accounts/{_ID}$",
+    rf"^/hospitality/rooms/{_ID}/room-code/new$",
     rf"^/hospitality/stock-items/(low-level|{_ID}(/(archive|restore))?)$",
     rf"^/hospitality/menu/{_ID}(/(photo|section-prices))?$",
     rf"^/hospitality/sales-points/{_ID}/people$",

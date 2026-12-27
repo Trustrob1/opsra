@@ -83,6 +83,9 @@ def _pending():
     f"{P}/add-item", f"{P}/stock-import/commit", f"{P}/media/photo", f"{P}/branding/logo", "/api/v1/hospitality/onboarding",
     "/api/v1/hospitality/onboarding/apply", f"/api/v1/hospitality/unit-types/{PID}/rates", f"/api/v1/hospitality/menu/{PID}/photo",
     "/api/v1/users", f"/api/v1/admin/users/{PID}", "/api/v1/auth/logout", "/api/v1/notifications/read-all",
+    f"{P}/payment-accounts", f"/api/v1/hospitality/payment-accounts/{PID}", f"{P}/online", f"{P}/caution-rules",
+    f"{P}/long-stay-rules", f"{P}/room-orders", f"{P}/minibar/items", f"{P}/short-stay/plans",
+    f"/api/v1/hospitality/short-stay/plans/{PID}/prices", f"/api/v1/hospitality/rooms/{PID}/room-code/new",
 ])
 def test_setup_calls_stay_open(path):
     assert approval.blocked(_pending(), "o1", path, "POST") is False
@@ -91,7 +94,7 @@ def test_setup_calls_stay_open(path):
 @pytest.mark.parametrize("path", [
     "/api/v1/hospitality/reservations", "/api/v1/hospitality/walk-ins", f"/api/v1/hospitality/reservations/{PID}/check-in",
     f"{P}/orders", f"{P}/stock-moves", f"{P}/stock-items/receive", f"{P}/add-item/stock", f"{P}/stocktakes",
-    f"{P}/guest-requests", "/api/v1/inventory/receive", "/api/v1/inventory/adjust", "/api/v1/onboarding/activate",
+    f"{P}/guest-requests", f"{P}/short-stay/bookings", f"{P}/minibar/items/{PID}/x", "/api/v1/inventory/receive", "/api/v1/inventory/adjust", "/api/v1/onboarding/activate",
     "/api/v1/billing/checkout", "/api/v1/sales", "/api/v1/something-added-later",
 ])
 def test_daily_work_is_refused_while_waiting(path):

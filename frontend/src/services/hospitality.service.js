@@ -12,7 +12,7 @@ export const isPlanBlocked = (e) => e?.response?.data?.detail?.code === 'PLAN_RE
 export const hospError = (e, fallback = 'Something went wrong. Please try again.') =>
   isPlanBlocked(e)
     ? 'Hotels and shortlets are not included in your plan. Open Billing to see the plans.'
-    : (e?.response?.data?.error?.message ?? e?.response?.data?.detail?.message
+    : (e?.response?.data?.error?.message ?? e?.response?.data?.detail?.error?.message ?? e?.response?.data?.detail?.message
       ?? (typeof e?.response?.data?.detail === 'string' ? e.response.data.detail : null) ?? fallback)
 export const hospErrorField = (e) => e?.response?.data?.error?.field || null
 
