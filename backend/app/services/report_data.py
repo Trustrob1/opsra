@@ -245,7 +245,7 @@ class Period:
                 plain = sum(_int(e.get("amount_kobo")) for e in mine if not e.get("is_comp"))
                 rates = r.get("nightly_rates") or []
                 total = sum(_int(n.get("rate_kobo")) for n in rates)
-                for n in rates:
+                for n in folio.in_opsra(r):
                     d, rate = str(n.get("date"))[:10], _int(n.get("rate_kobo"))
                     if d not in wanted or d > today:
                         continue

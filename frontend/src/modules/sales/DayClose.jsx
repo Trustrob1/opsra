@@ -124,6 +124,11 @@ export default function DayClose() {
             <div style={{ fontSize: 13.5, color: ds.gray, background: '#F6F8FC', borderRadius: 10, padding: '8px 12px' }}>
               Caution deposits (guests’ money, not sales): taken {money(data.caution.received)}, returned {money(data.caution.returned)}, used for damage or bills {money(data.caution.used)}. “Expected” already allows for this.
             </div>) : null}
+          {data.brought_forward && (
+            <div style={{ background: '#EEF0F4', borderRadius: 12, padding: '12px 14px', fontSize: 14, lineHeight: 1.5, color: ds.dark }}>
+              <b>Brought forward from before Opsra</b><br />Paid for rooms {naira(data.brought_forward.paid)} · Deposits {naira(data.brought_forward.deposit)}<br />
+              Shown for your records. Not added to money received or earnings.
+            </div>)}
           {view.length === 0 ? <div style={{ color: ds.gray }}>No money was recorded on this day.</div> : isMobile ? view.map((l) => (
             <div key={l.method} style={{ border: `1.5px solid ${ds.border}`, borderRadius: 12, padding: '10px 14px', display: 'grid', gap: 6 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}><b>{label(l.method)}</b><span style={{ color: ds.gray, fontSize: 13 }}>{l.sales} sale{l.sales === 1 ? '' : 's'}</span></div>

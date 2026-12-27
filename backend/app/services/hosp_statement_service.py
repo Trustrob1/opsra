@@ -201,6 +201,10 @@ def _rows(r: dict, f: dict, room: str, tz, today: str, details: dict, deposit: O
         else:
             row.update(title="Money returned", paid_kobo=-amt)
         rows.append(row)
+    if f.get("opening_paid_kobo"):                              # HOTEL-OPENING-1
+        at = _moment((r.get("opening") or {}).get("at"), tz)
+        rows.append({"at": at, "date": _day(at), "title": "Paid before Opsra", "details": [], "charge_kobo": 0,
+                     "paid_kobo": f["opening_paid_kobo"]})
     for p in f.get("payments") or []:
         if p.get("voided_at"):
             continue
@@ -221,8 +225,8 @@ def _rows(r: dict, f: dict, room: str, tz, today: str, details: dict, deposit: O
         if not took:                                            # handed over on its own: its own payment line
             took = _moment(deposit.get("received_at"), tz)
             rows.append({"at": took, "date": f"{_day(took)} {took.strftime('%H:%M')}",
-                         "title": f"Caution deposit paid · {str(deposit.get('method') or '').replace('_', ' ')}",
-                         "details": [f"Processed by {deposit_by}"] if deposit_by else [], "charge_kobo": 0, "paid_kobo": deposit["ledger_kobo"]})
+                         "title": "Caution deposit held before Opsra" if deposit.get("opening") else f"Caution deposit paid · {str(deposit.get('method') or '').replace('_', ' ')}",   # HOTEL-OPENING-1
+                         "details": [f"Processed by {deposit_by}"] if deposit_by and not deposit.get("opening") else [], "charge_kobo": 0, "paid_kobo": deposit["ledger_kobo"]})
         rows.append({"at": took.replace(hour=23, minute=59, second=59), "date": _day(took), "title": "Caution deposit (refundable)",
                      "details": [], "charge_kobo": deposit["ledger_kobo"], "paid_kobo": 0, "caution": True})
     rows.sort(key=lambda x: x["at"])

@@ -264,12 +264,30 @@ def _record(db, org_id: str, d: date, region: str) -> Optional[dict]:
     return rows[0] if rows else None
 
 
+def brought_forward(db, org_id: str, start: str, end: str, pid: str = "") -> Optional[dict]:
+    """HOTEL-OPENING-1: what was recorded that day as paid or held before Opsra. Shown for the record, added to nothing."""
+    try:
+        q = db.table("reservations").select("id, opening, property_id").eq("org_id", org_id).gte("created_at", start).lt("created_at", end)
+        if pid:
+            q = q.eq("property_id", pid)
+        found = [r["opening"] for r in _rows(q.execute()) if r.get("opening")]
+    except Exception:
+        return None
+    paid = sum(int(o.get("paid_kobo") or 0) for o in found)
+    deposit = sum(int(o.get("deposit_kobo") or 0) for o in found)
+    if not (paid or deposit):
+        return None
+    return {"paid": paid / 100, "deposit": deposit / 100, "guests": len(found)}
+
+
 def get_day(db, org_ctx: dict, day, region: str = "") -> dict:
     if not can_close(org_ctx):
         raise _bad("Only an owner or manager can see end of day.", None, "FORBIDDEN", 403)
     org_id, d = org_ctx["org_id"], _day(day)
     branches, whole, region = _scope(db, org_ctx, region)
     live = compute(db, org_id, d, region)
+    pid = region[len(BRANCH):] if region.startswith(BRANCH) else ""
+    live["brought_forward"] = brought_forward(db, org_id, *_bounds(d, day_ends_hour(db, org_id)), pid) if pid or not region else None
     rec = _record(db, org_id, d, region)
     closing = None
     if rec and rec.get("status") == "closed":

@@ -6,11 +6,11 @@
 import { useBranch, useBranchStore } from './branchStore'
 import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
-import { Settings, Hotel, Globe, CreditCard, SlidersHorizontal, ChevronLeft, Plus } from 'lucide-react'
+import { Settings, Hotel, Globe, CreditCard, SlidersHorizontal, ChevronLeft, Plus, BedDouble } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { card, btnG, errBox } from '../inventory/stockUi'
-import { getOverview, getProperties, hospError, isoToday, niceDay } from '../../services/hospitality.service'
+import { getOverview, getProperties, hospError, isoToday, niceDay, getOpening } from '../../services/hospitality.service'
 import HospitalityOnboarding from './HospitalityOnboarding'
 import HospitalityRooms from './HospitalityRooms'
 import HospitalitySettings from './HospitalitySettings'
@@ -21,6 +21,8 @@ import OnlineBooking from './OnlineBooking'
 import LockedFeature from '../billing/LockedFeature'   // PLAN-HOTEL-1
 import { useHotelHas } from '../../utils/hotelPlan'
 import { readScreen, writeScreen } from '../../utils/screenCache'   // DASH-SPEED-1
+
+import OpeningGuests from './OpeningGuests'   // HOTEL-OPENING-1
 
 // UI-REDESIGN-3: everything that is set up once lives behind one Setup button.
 const SETUP_GROUPS = [
@@ -45,6 +47,8 @@ export default function HospitalityModule({ signup, onSetup }) {
   const [setupTab, setSetupTab] = useState('rooms')
   const [wizard, setWizard] = useState(false)
   const [err, setErr] = useState('')
+  const [opening, setOpening] = useState(null)     // HOTEL-OPENING-1: guests already staying (owner, first 30 days)
+  const [showOpening, setShowOpening] = useState(false)
   const isMobile = useIsMobile()
   const onlineOpen = useHotelHas('hotel_online_booking')   // PLAN-HOTEL-1
   const qrOpen = useHotelHas('hotel_guest_qr')
@@ -60,6 +64,11 @@ export default function HospitalityModule({ signup, onSetup }) {
       .catch((e) => setErr(hospError(e)))
   }, [])
   useEffect(() => { load() }, [load])
+  const manages = !!overview?.can_manage && properties.length > 0
+  useEffect(() => {
+    if (!manages) return
+    getOpening().then((o) => { setOpening(o); if (o?.banner) setShowOpening(true) }).catch(() => {})
+  }, [manages])
 
   if (err && !overview) return <div style={pad}><div style={errBox} role="alert">{err}</div></div>
   if (!overview) return <div style={{ ...pad, color: ds.gray }}><Loading icon="hotel" text="Opening your hotel…" /></div>
@@ -84,6 +93,16 @@ export default function HospitalityModule({ signup, onSetup }) {
     )
   }
 
+  if (showOpening && opening?.available) {
+    const back = () => { setShowOpening(false); setOpening((o) => ({ ...o, banner: false })); load() }
+    return (
+      <div style={pad}>
+        <button type="button" onClick={back} style={{ ...btnG, minHeight: 40, marginBottom: 12 }}><ChevronLeft size={16} aria-hidden="true" />Home</button>
+        <OpeningGuests data={opening} phone={isMobile} onData={setOpening} onDone={back} />
+      </div>
+    )
+  }
+
   return (
     <div style={pad}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
@@ -92,6 +111,7 @@ export default function HospitalityModule({ signup, onSetup }) {
           {property && <div style={{ color: ds.gray, fontSize: 14, marginTop: 2 }}>{niceDay(isoToday())}{!showAll && property.city ? ` · ${property.city}` : ''}</div>}
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+          {opening?.available && !setup && <button type="button" style={btnG} onClick={() => getOpening().then((o) => { setOpening(o); setShowOpening(true) }).catch((e) => setErr(hospError(e)))}><BedDouble size={16} aria-hidden="true" />Guests already staying</button>}
           {canManage && !setup && !showAll && <button type="button" style={btnG} onClick={() => setSetup(true)}><Settings size={16} aria-hidden="true" />Setup</button>}
           {canManage && !overview.limited && <button type="button" style={btnG} onClick={() => setWizard(true)}><Plus size={16} aria-hidden="true" />Add a property</button>}
         </div>

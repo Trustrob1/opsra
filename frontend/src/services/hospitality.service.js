@@ -21,6 +21,11 @@ export const toNaira = (kobo) => Number(kobo || 0) / 100
 
 export const getOverview       = () => api.get('/api/v1/hospitality/overview').then(d)
 export const getProperties     = () => api.get('/api/v1/hospitality/properties').then(d)
+// HOTEL-OPENING-1: guests already staying when a hotel starts on Opsra (owner only)
+export const getOpening          = () => api.get('/api/v1/hospitality/opening').then(d)
+export const addOpeningGuests    = (body) => api.post('/api/v1/hospitality/opening/guests', body).then(d)
+export const removeOpeningGuest  = (rid) => api.delete(`/api/v1/hospitality/opening/guests/${rid}`).then(d)
+export const closeOpening        = () => api.post('/api/v1/hospitality/opening/close').then(d)
 export const getBranchesOverview = () => api.get('/api/v1/hospitality/branches/overview').then(d)   // BRANCHES-4a
 export const getStaffBranches  = () => api.get('/api/v1/hospitality/staff-branches').then(d)                                   // BRANCHES-3a
 export const setStaffBranches  = (userId, property_ids) => api.put(`/api/v1/hospitality/staff-branches/${userId}`, { property_ids }).then(d)

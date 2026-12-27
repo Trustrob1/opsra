@@ -21,6 +21,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any, Optional
 
+from app.services import folio_service as folio
 from app.services import orders_service as orders_svc
 from app.services import business_report_service as biz
 from app.services import hospitality_recon_service as recon
@@ -100,7 +101,7 @@ def _rooms(db, org_id: str, pid: str, start: date, end: date) -> dict:
     by_day = {(start + timedelta(days=i)).isoformat(): [0, 0] for i in range(days)}
     by_source: dict = {}
     for r in res:
-        for n in (r.get("nightly_rates") or []):
+        for n in folio.in_opsra(r):
             d = str(n.get("date"))[:10]
             if d in by_day:
                 by_day[d][0] += 1

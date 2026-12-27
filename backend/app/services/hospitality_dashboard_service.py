@@ -12,6 +12,7 @@ import logging
 from datetime import date, timedelta
 from typing import Any, Optional
 
+from app.services import folio_service as folio
 from app.services import orders_service as orders_svc
 from app.services import hospitality_batch_service as hb
 from app.services import hospitality_board_service as board
@@ -104,7 +105,7 @@ def _revenue(db, org_id: str, pid: str, day: date, tonight: list) -> dict:
     start, end = recon._window(day)
     rooms = 0
     for r in tonight:
-        for n in (r.get("nightly_rates") or []):
+        for n in folio.in_opsra(r):
             if str(n.get("date"))[:10] == day.isoformat():
                 rooms += _int(n.get("rate_kobo"))
     orders = [o for o in rs._rows(db.table("pos_orders").select("id, status, settled_at").eq("org_id", org_id).eq("property_id", pid).in_("status", ["paid", "charged"])

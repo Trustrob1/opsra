@@ -70,6 +70,12 @@ AHEAD = ("held", "confirmed", "checked_in")       # a stay that has not ended: i
 ENDED = ("checked_out", "cancelled", "no_show")   # money still held on these has to go back (or be kept)
 
 
+def in_opsra(r: dict) -> list:
+    """HOTEL-OPENING-1: the nights that count in reports. Nights before the hotel started using Opsra are on the guest's bill only."""
+    start = str((r.get("opening") or {}).get("from") or "")[:10]
+    return [n for n in (r.get("nightly_rates") or []) if str(n.get("date"))[:10] >= start]
+
+
 def _figures(r: dict, entries: list, receipts: list, today: Optional[date] = None) -> dict:
     """All the bill's numbers, worked out from the entries and receipts (no database)."""
     live = [e for e in entries if not e.get("voided_at")]
@@ -78,6 +84,9 @@ def _figures(r: dict, entries: list, receipts: list, today: Optional[date] = Non
     discounts = sum(int(e["amount_kobo"]) for e in live if e["kind"] == "discount")
     refunds = sum(int(e["amount_kobo"]) for e in live if e["kind"] == "refund")
     paid = sum(_naira_to_kobo(x.get("amount")) for x in receipts if not x.get("voided_at"))
+    # HOTEL-OPENING-1: money paid before the hotel used Opsra pays the bill, but has no receipt, so it is never "money received"
+    before = int((r.get("opening") or {}).get("paid_kobo") or 0)
+    paid += before
     charges = room + extras - discounts
     net_paid = paid - refunds
     balance = charges - net_paid
@@ -102,7 +111,7 @@ def _figures(r: dict, entries: list, receipts: list, today: Optional[date] = Non
         "free_kobo": net_paid - used - set_aside, "held_kobo": held, "kept_kobo": 0,
         "reservation_id": r["id"], "status": r.get("status"),
         "room_kobo": room, "extras_kobo": extras, "discounts_kobo": discounts, "charges_kobo": charges,
-        "paid_kobo": paid, "refunded_kobo": refunds, "net_paid_kobo": net_paid, "balance_kobo": balance,
+        "paid_kobo": paid, "opening_paid_kobo": before, "refunded_kobo": refunds, "net_paid_kobo": net_paid, "balance_kobo": balance,
         "deposit_due_kobo": due, "deposit_paid": due <= 0 or net_paid >= due,
         "deposit_outstanding_kobo": max(0, due - net_paid),
         "entries": entries, "payments": receipts,
@@ -443,6 +452,12 @@ def money_to_return(db, org_id: str, property_id: Any) -> list:
     paid_ids = sorted({str(x["reservation_id"]) for x in rs._rows(
         db.table("receipts").select("reservation_id").eq("org_id", org_id)
         .gt("reservation_id", "00000000-0000-0000-0000-000000000000").execute()) if x.get("reservation_id")})
+    try:    # HOTEL-OPENING-1: a guest who paid before Opsra has no receipt but may still be owed money
+        early = rs._rows(db.table("reservations").select("id, opening").eq("org_id", org_id).eq("property_id", str(property_id))
+                         .gte("opening->>from", "2000-01-01").execute())
+        paid_ids = sorted(set(paid_ids) | {str(x["id"]) for x in early if (x.get("opening") or {}).get("paid_kobo")})
+    except Exception:
+        logger.warning("opening balances could not be read", exc_info=True)
     res: list = []
     for part in _chunks(paid_ids):
         res += rs._rows(db.table("reservations").select("*").eq("org_id", org_id).eq("property_id", str(property_id))

@@ -19,7 +19,21 @@ export function statement(r, f, today, deposit) {
   const ahead = nights.filter((n) => !slept.includes(n))
 
   const rows = []
-  slept.forEach((n) => rows.push({ key: `n-${n.date}`, at: nightAt(n.date), date: n.date, title: n.label || `${roomLabel(r.unit_number)}, night of ${short(n.date)}`, charge: n.kobo, paid: 0 }))
+  // HOTEL-OPENING-1: the nights from before the hotel used Opsra are one line, and what was paid then is another
+  const since = r.opening?.from
+  const before = since && !whole ? slept.filter((n) => n.date < since) : []
+  if (before.length) {
+    const last = before[before.length - 1].date
+    const same = before.every((n) => n.kobo === before[0].kobo)
+    rows.push({ key: 'before', at: nightAt(last), date: last, charge: before.reduce((t, n) => t + n.kobo, 0), paid: 0,
+      title: `Before Opsra: ${before.length === 1 ? `1 night, ${short(last)}` : `${before.length} nights, ${short(before[0].date)} to ${short(last)}`}`,
+      sub: same ? `${before.length} × ${ngn(before[0].kobo)}` : undefined })
+  }
+  if (f.opening_paid_kobo > 0 && since) {
+    const at = before.length ? nightAt(before[before.length - 1].date) + 1000 : new Date(`${since}T00:00:00`).getTime()
+    rows.push({ key: 'before-paid', at, date: since, title: 'Paid before Opsra', charge: 0, paid: f.opening_paid_kobo })
+  }
+  slept.filter((n) => !before.includes(n)).forEach((n) => rows.push({ key: `n-${n.date}`, at: nightAt(n.date), date: n.date, title: n.label || `${roomLabel(r.unit_number)}, night of ${short(n.date)}`, charge: n.kobo, paid: 0 }))
   for (const e of f.entries || []) {
     if (e.voided_at) continue
     const base = { key: `e-${e.id}`, at: new Date(e.created_at).getTime(), date: day(e.created_at), entry: e }
@@ -43,7 +57,8 @@ export function statement(r, f, today, deposit) {
     if (!took) {                                                             // handed over on its own: its own line
       took = day(deposit.received_at)
       rows.push({ key: 'dep-in', at: new Date(deposit.received_at).getTime(), date: took, charge: 0, paid: held,
-        title: `Caution deposit paid · ${String(deposit.method).replace('_', ' ')}`, sub: deposit.payment_account_label || undefined })
+        title: deposit.opening ? 'Caution deposit held before Opsra' : `Caution deposit paid · ${String(deposit.method).replace('_', ' ')}`,
+        sub: deposit.payment_account_label || undefined })
     }
     rows.push({ key: 'dep-held', at: nightAt(took) + 59000, date: took, title: 'Caution deposit (refundable)', charge: held, paid: 0 })
   }

@@ -174,6 +174,8 @@ def one_customer(db, org_ctx: dict, key: str) -> dict:
             if e.get("voided_at") or e.get("kind") == "refund":
                 continue
             lines.append([_short(p.day_of(e.get("created_at"))), e.get("description"), K(int(e["amount_kobo"]) * (-1 if e["kind"] == "discount" else 1))])
+        if f.get("opening_paid_kobo"):                          # HOTEL-OPENING-1
+            lines.append([_short(str((r.get("opening") or {}).get("from"))), "Paid before Opsra", K(-f["opening_paid_kobo"])])
         for x in f["payments"]:
             if not x.get("voided_at"):
                 lines.append([_short(p.day_of(x.get("paid_at"))), f"Paid by {METHOD.get(x.get('method'), 'other').lower()}", K(-kobo(x.get("amount")))])

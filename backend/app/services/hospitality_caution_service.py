@@ -114,6 +114,8 @@ def paid_with(row: dict, receipts: list) -> Optional[dict]:
             return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
         except ValueError:
             return None
+    if row.get("opening"):                       # HOTEL-OPENING-1: held before Opsra, so no payment goes with it
+        return None
     took = when(row.get("received_at"))
     near = []
     for x in receipts or []:
@@ -432,6 +434,8 @@ def movements(db, org_id: str, start: str, end: str, property_id: Any = None) ->
             if property_id:
                 q = q.eq("property_id", str(property_id))
             for x in rs._rows(q.execute()):
+                if col == "received_at" and x.get("opening"):   # HOTEL-OPENING-1: not taken into today's drawer
+                    continue
                 found[(col, str(x["id"]))] = x
     except Exception:
         logger.warning("caution movements could not be read", exc_info=True)
