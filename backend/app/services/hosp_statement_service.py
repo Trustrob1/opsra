@@ -176,7 +176,7 @@ def _rows(r: dict, f: dict, room: str, tz, today: str, details: dict) -> tuple[l
     for n in slept:
         at = night_date(n["date"]).replace(hour=23, minute=59, tzinfo=tz)
         rows.append({"at": at, "date": _day(at), "title": n.get("label") or f"{room_name(room)} · night {n['n']}",
-                     "details": ["Tonight"] if inside and n["date"] == today and not whole else [], "charge_kobo": n["kobo"], "paid_kobo": 0})
+                     "details": [], "charge_kobo": n["kobo"], "paid_kobo": 0})
     for e in f.get("entries") or []:
         if e.get("voided_at"):
             continue

@@ -13,7 +13,7 @@ test('slept nights are charged, later nights are set aside, and the last line is
   const s = statement(r, f, '2026-12-11')
   assert.deepEqual(s.rows.map((x) => x.left), [20000000, 18200000, 13200000, 8200000])
   assert.deepEqual(s.ahead.map((x) => x.left), [3200000])
-  assert.equal(s.rows[3].sub, 'Tonight')
+  assert.equal(s.rows[3].sub, undefined)          // the date says which night; no "Tonight" to misread
   assert.equal(s.rows[0].title, 'Advance · bank transfer')
 })
 test('before check-in tonight is still to come', () => {

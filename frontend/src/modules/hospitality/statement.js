@@ -18,7 +18,7 @@ export function statement(r, f, today) {
   const ahead = nights.filter((n) => !slept.includes(n))
 
   const rows = []
-  slept.forEach((n) => rows.push({ key: `n-${n.date}`, at: nightAt(n.date), date: n.date, title: n.label || `${roomLabel(r.unit_number)}, night of ${short(n.date)}`, sub: inside && n.date === today && !whole ? 'Tonight' : undefined, charge: n.kobo, paid: 0 }))
+  slept.forEach((n) => rows.push({ key: `n-${n.date}`, at: nightAt(n.date), date: n.date, title: n.label || `${roomLabel(r.unit_number)}, night of ${short(n.date)}`, charge: n.kobo, paid: 0 }))
   for (const e of f.entries || []) {
     if (e.voided_at) continue
     const base = { key: `e-${e.id}`, at: new Date(e.created_at).getTime(), date: day(e.created_at), entry: e }
