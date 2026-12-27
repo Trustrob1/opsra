@@ -6,6 +6,7 @@ import { printHtml, escHtml } from '../inventory/printFrame'
 import { naira } from '../inventory/stockUi'
 import { toNaira } from '../../services/hospitality.service'
 import { paperWidth } from '../invoices/printSlip'   // PRINT-SET-1
+import useAuthStore from '../../store/authStore'       // PROCESSED-BY-1
 
 const money = (kobo) => naira(toNaira(kobo))
 const css = () => `body{font-family:Arial,Helvetica,sans-serif;width:${paperWidth() === 58 ? 48 : 72}mm;margin:0 auto;padding:4mm 0;color:#000;font-size:12px}
@@ -21,12 +22,16 @@ export function printBill(order) {
   const charges = off + (order.charges || []).map((c) => `<tr><td>${escHtml(c.name)} ${escHtml(c.percent)}%${c.inclusive ? ' (included)' : ''}</td><td class="r">${money(c.amount_kobo)}</td></tr>`).join('')
   const paid = order.status === 'paid' ? `<div class="c m">Paid${order.method ? ` by ${escHtml(String(order.method).replace('_', ' '))}` : ''}${order.receipt_number ? ` · Receipt ${escHtml(order.receipt_number)}` : ''}</div>`
     : order.status === 'charged' ? '<div class="c m">Charged to room</div>' : ''
+  // PROCESSED-BY-1: a paid bill names who took the money; before that, who printed it
+  const me = useAuthStore.getState().user?.full_name
+  const by = order.status === 'paid' && order.processed_by ? `<div class="c m">Processed by ${escHtml(order.processed_by)}</div>`
+    : me ? `<div class="c m">Printed by ${escHtml(me)}</div>` : ''
   printHtml(`<!doctype html><html><head><meta charset="utf-8"><style>${css()}</style></head><body>
 <h1>${escHtml(order.property_name || '')}</h1><div class="c m">Order #${escHtml(order.number)} · ${escHtml(where(order))}${order.guest_name ? ` · ${escHtml(order.guest_name)}` : ''}</div>
 <div class="c m">${escHtml(new Date(order.opened_at || Date.now()).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }))}</div><hr>
 <table>${rows}</table><hr>
 <table><tr><td>Subtotal</td><td class="r">${money(order.subtotal_kobo)}</td></tr>${charges}<tr class="t"><td>Total</td><td class="r">${money(order.total_kobo)}</td></tr></table>
-<hr>${paid}<div class="c m">Thank you</div></body></html>`)
+<hr>${paid}${by}<div class="c m">Thank you</div></body></html>`)
 }
 
 /** The slip for the kitchen or bar: what has been sent and is still being worked on. No prices. */

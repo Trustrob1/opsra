@@ -166,7 +166,7 @@ def statement_slip(reservation_id: UUID, paper: int = Query(80, ge=58, le=80), d
     if not can_front_desk(org):
         return _deny()
     try:
-        return ok(data={"html": slips.ledger_slip(db, _org_id(org), reservation_id, paper)})
+        return ok(data={"html": slips.ledger_slip(db, _org_id(org), reservation_id, paper, org.get("full_name"))})
     except hosp.HospError as e:
         return _fail(e)
 

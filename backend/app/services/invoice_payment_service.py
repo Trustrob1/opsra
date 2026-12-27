@@ -78,6 +78,21 @@ RECEIPT_LIST_COLS = ("id, number, invoice_id, lead_id, customer_id, customer_nam
                      "description, paid_at, recorded_by, payment_link_id, voided_at, void_reason, created_at")
 
 
+def processed_by(db, org_id: str, rows: list) -> dict:
+    """PROCESSED-BY-1: {receipt id: "Processed by <name>"} for the staff member who was signed in when the money was taken.
+    Money a guest paid online with no staff involved reads "Paid online". A receipt we can't name is left out."""
+    names = inv.staff_names(db, org_id, [r.get("recorded_by") for r in rows])
+    out = {}
+    for r in rows:
+        name = names.get(r.get("recorded_by"))
+        if name:
+            out[str(r.get("id"))] = f"Processed by {name}"
+        elif not r.get("recorded_by") and (r.get("method") == "paystack" or r.get("payment_link_id")
+                                           or "online" in str(r.get("description") or "").lower()):
+            out[str(r.get("id"))] = "Paid online"
+    return out
+
+
 def get_receipt(db, org_id: str, receipt_id: str) -> dict:
     row = inv._one(db, "receipts", org_id, receipt_id)
     if not row:
@@ -316,6 +331,7 @@ def receipt_doc(db, org_id: str, r: dict) -> dict:
     out = dict(r)
     if r.get("voided_at"):
         out["status"] = "void"
+    out["processed_line"] = processed_by(db, org_id, [r]).get(str(r.get("id")))     # PROCESSED-BY-1: the same on every reprint
     if r.get("invoice_id"):
         doc = inv._one(db, "invoices", org_id, r["invoice_id"])
         if doc:

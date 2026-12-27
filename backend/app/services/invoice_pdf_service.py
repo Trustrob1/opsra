@@ -216,6 +216,8 @@ def build_html(doc: dict, settings: dict, kind: str) -> str:
     if kind == "receipt" and doc.get("goods_note"):   # POS-2
         extra.append(f'<div class="box"><div class="label">Goods</div><div>{_br(doc.get("goods_note"))}</div></div>')
     if kind == "receipt":
+        if doc.get("processed_line"):     # PROCESSED-BY-1
+            extra.append(f'<div style="margin-top:18px">{_e(doc.get("processed_line"))}</div>')
         extra.append('<div class="thanks">Thank you for your payment.</div>')
 
     stamp = '<div class="stamp">VOID</div>' if voided else ('<div class="stamp">DRAFT</div>' if draft else "")
@@ -302,6 +304,7 @@ def build_slip_html(doc: dict, settings: dict, copy: bool = False, paper: int = 
         tot += f'<div class="row"><span>Balance due</span><span>{money(doc.get("invoice_balance"), cur)}</span></div>'
     goods = f'<div class="sep"></div><div><b>Goods</b><br>{_br(doc.get("goods_note"))}</div>' if doc.get("goods_note") else ""
     w, pad, size, big, grand = (58, "3mm 2mm 8mm", 11, 13, 12) if paper == 58 else (80, "4mm 4mm 8mm", 12, 15, 14)   # PRINT-SET-1
+    by = f'<div class="c">{_e(doc.get("processed_line"))}</div>' if doc.get("processed_line") else ""     # PROCESSED-BY-1
     mark = "VOID" if voided else ("COPY" if copy else "")
     mark_html = f'<div class="c big">*** {mark} ***</div>' if mark else ""
     return f"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>Receipt {_e(doc.get("number"))}</title><style>
@@ -314,7 +317,7 @@ body {{ margin: 0; width: {w}mm; padding: {pad}; font-family: Arial, 'DejaVu San
 .sep {{ border-top: 1px dashed #000; margin: 6px 0; }}
 .it {{ margin: 3px 0; }} .grand {{ font-weight: bold; font-size: {grand}px; margin-top: 3px; }}
 </style></head><body>{''.join(head)}{mark_html}<div class="sep"></div>{meta_html}<div class="sep"></div>{items}<div class="sep"></div>{tot}{goods}
-<div class="sep"></div><div class="c">Thank you for your purchase.</div></body></html>"""
+<div class="sep"></div>{by}<div class="c">Thank you for your purchase.</div></body></html>"""
 
 
 def filename(doc: dict, kind: str) -> str:

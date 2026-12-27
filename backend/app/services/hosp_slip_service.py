@@ -138,7 +138,18 @@ def _money(kobo: int) -> str:
     return f"{'-' if kobo < 0 else ''}{pdfs.money(abs(int(kobo)) / 100)}"
 
 
-def bill_slip(db, org_id: str, request_id: Any, paper: int = 80, now: Optional[datetime] = None) -> str:
+def _collectors(db, org_id: str, r: dict) -> list:
+    """PROCESSED-BY-1: who took the money for this request (voided payments left out)."""
+    tail = f"received: {r['title']} (room {r.get('room_number')})"
+    mine = rs._rows(db.table("receipts").select("recorded_by, description, voided_at").eq("org_id", org_id)
+                    .eq("reservation_id", str(r.get("reservation_id"))).execute())
+    names = [_person(db, org_id, x.get("recorded_by")) for x in mine
+             if not x.get("voided_at") and str(x.get("description") or "").endswith(tail)]
+    return list(dict.fromkeys(n for n in names if n))
+
+
+def bill_slip(db, org_id: str, request_id: Any, paper: int = 80, now: Optional[datetime] = None,
+              printed_by: Optional[str] = None) -> str:
     b = bill(db, org_id, request_id)
     if not b["has_bill"]:
         raise hosp.HospError("INVALID_STATE", "This request has no bill to print.", 409)
@@ -162,8 +173,11 @@ def bill_slip(db, org_id: str, request_id: Any, paper: int = 80, now: Optional[d
         elif b["paid_kobo"] < b["total_kobo"]:
             body.append(_row("Covered by the guest's advance" if b["stay_status"] in folio.AHEAD else "Added to the room bill"))
     body.append('<div class="sep"></div>')
-    if b["staff"]:
-        body.append(f'<div class="c">Served by {pdfs._e(b["staff"])}</div>')
+    who = _collectors(db, org_id, r) if r["status"] == "done" else []
+    if who:                                                        # PROCESSED-BY-1
+        body.append(f'<div class="c">Processed by {pdfs._e(", ".join(who))}</div>')
+    elif printed_by:
+        body.append(f'<div class="c">Printed by {pdfs._e(printed_by)}</div>')
     body.append('<div class="c">Thank you.</div>')
     return _page("Service bill", paper, "".join(body))
 
@@ -183,11 +197,15 @@ def caution_slip(db, org_id: str, reservation_id: Any, paper: int = 80) -> str:
     body = [_head(prop, "CAUTION DEPOSIT"), _row("Guest", r.get("guest_name") or ""), _row("Room", str(unit[0]["number"] if unit else "")),
             _row("Date", f"{statements._day(at)} {at.year}, {at.strftime('%H:%M')}"), _row("Paid by", method), '<div class="sep"></div>',
             _row("DEPOSIT", _money(d["received_kobo"]), "row grand"), '<div class="sep"></div>',
-            '<div class="c">Refundable after the room is checked.</div>', '<div class="c">Thank you.</div>']
+            '<div class="c">Refundable after the room is checked.</div>']
+    name = _person(db, org_id, d.get("received_by"))               # PROCESSED-BY-1
+    if name:
+        body.append(f'<div class="c">Processed by {pdfs._e(name)}</div>')
+    body.append('<div class="c">Thank you.</div>')
     return _page("Caution deposit", paper, "".join(body))
 
 
-def ledger_slip(db, org_id: str, reservation_id: Any, paper: int = 80) -> str:
+def ledger_slip(db, org_id: str, reservation_id: Any, paper: int = 80, printed_by: Optional[str] = None) -> str:
     """The same rows as the guest's statement (voided lines are left off), laid out for a narrow roll."""
     s = statements.build(db, org_id, reservation_id)
     body = [_head(s["hotel"], "GUEST LEDGER"), f'<div>{pdfs._e(s["guest_name"])} &middot; {pdfs._e(statements.room_name(s["room"]))}</div>',
@@ -215,4 +233,6 @@ def ledger_slip(db, org_id: str, reservation_id: Any, paper: int = 80) -> str:
         body += ['<div class="sep"></div>', _row(cd["title"].upper(), _money(cd["kobo"]), "row grand")]
         body += [f'<div class="d">{pdfs._e(t)}</div>' for t in cd["lines"]]
     body.append(f'<div class="sep"></div><div class="c">Printed {pdfs._e(s["made_at"])}</div>')
+    if printed_by:                                                 # PROCESSED-BY-1
+        body.append(f'<div class="c">Printed by {pdfs._e(printed_by)}</div>')
     return _page("Guest ledger", paper, "".join(body))

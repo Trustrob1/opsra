@@ -372,8 +372,10 @@ def get_order(db, org_id: str, order_id: Any) -> dict:
     except Exception:
         out["rung_up_from"] = None
     if order.get("receipt_id"):
-        rc = rs._rows(db.table("receipts").select("number, method, payment_account_label").eq("org_id", org_id).eq("id", str(order["receipt_id"])).limit(1).execute())
+        rc = rs._rows(db.table("receipts").select("number, method, payment_account_label, recorded_by").eq("org_id", org_id).eq("id", str(order["receipt_id"])).limit(1).execute())
         if rc:
+            from app.services import invoice_service as inv                  # PROCESSED-BY-1: who took this money
+            out["processed_by"] = inv.staff_names(db, org_id, [rc[0].get("recorded_by")]).get(rc[0].get("recorded_by"))
             out["receipt_number"], out["method"], out["account"] = rc[0].get("number"), rc[0].get("method"), rc[0].get("payment_account_label")
     return out
 

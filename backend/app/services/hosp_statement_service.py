@@ -159,7 +159,8 @@ def _deposit(db, org_id: str, reservation_id: Any) -> Optional[dict]:
     return d if d and d.get("ledger_kobo") else None
 
 
-def _rows(r: dict, f: dict, room: str, tz, today: str, details: dict, deposit: Optional[dict] = None) -> tuple[list, list]:
+def _rows(r: dict, f: dict, room: str, tz, today: str, details: dict, deposit: Optional[dict] = None,
+          who: Optional[dict] = None, deposit_by: Optional[str] = None) -> tuple[list, list]:
     status = r.get("status")
     ended = status in ("cancelled", "no_show")
     live = status in folio.AHEAD
@@ -211,6 +212,8 @@ def _rows(r: dict, f: dict, room: str, tz, today: str, details: dict, deposit: O
             note.append(f"Bill {_money(paid)} + caution deposit {_money(deposit['ledger_kobo'])}")
             paid += deposit["ledger_kobo"]
             deposit = {**deposit, "at": at}
+        if (who or {}).get(str(p.get("id"))):                  # PROCESSED-BY-1: each payment names who took it
+            note.append(who[str(p.get("id"))])
         rows.append({"at": at, "date": f"{_day(at)} {at.strftime('%H:%M')}", "title": f"{kind} · {str(p.get('method') or '').replace('_', ' ')}",
                      "details": note, "charge_kobo": 0, "paid_kobo": paid})
     if deposit:
@@ -219,7 +222,7 @@ def _rows(r: dict, f: dict, room: str, tz, today: str, details: dict, deposit: O
             took = _moment(deposit.get("received_at"), tz)
             rows.append({"at": took, "date": f"{_day(took)} {took.strftime('%H:%M')}",
                          "title": f"Caution deposit paid · {str(deposit.get('method') or '').replace('_', ' ')}",
-                         "details": [], "charge_kobo": 0, "paid_kobo": deposit["ledger_kobo"]})
+                         "details": [f"Processed by {deposit_by}"] if deposit_by else [], "charge_kobo": 0, "paid_kobo": deposit["ledger_kobo"]})
         rows.append({"at": took.replace(hour=23, minute=59, second=59), "date": _day(took), "title": "Caution deposit (refundable)",
                      "details": [], "charge_kobo": deposit["ledger_kobo"], "paid_kobo": 0, "caution": True})
     rows.sort(key=lambda x: x["at"])
@@ -262,7 +265,11 @@ def build(db, org_id: str, reservation_id: Any, now: Optional[datetime] = None) 
     extra_ids = [str(e["id"]) for e in f["entries"] if e["kind"] == "extra" and not e.get("voided_at")]
     deposit = _deposit(db, org_id, r["id"])
     held = deposit["ledger_kobo"] if deposit else 0
-    rows, coming = _rows(r, f, room, tz, rs.today_for(prop).isoformat(), _order_details(db, org_id, extra_ids), deposit)
+    from app.services import invoice_payment_service as pay, invoice_service as inv     # PROCESSED-BY-1
+    who = pay.processed_by(db, org_id, f.get("payments") or [])
+    taker = (deposit or {}).get("received_by")
+    rows, coming = _rows(r, f, room, tz, rs.today_for(prop).isoformat(), _order_details(db, org_id, extra_ids), deposit,
+                         who, inv.staff_names(db, org_id, [taker]).get(taker))
     ci, co = datetime.fromisoformat(str(r["check_in"])[:10]), datetime.fromisoformat(str(r["check_out"])[:10])
     return {
         "number": f"ST-{str(r['id']).replace('-', '')[:8].upper()}",

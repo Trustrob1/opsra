@@ -251,7 +251,7 @@ def request_bill(request_id: UUID, db=Depends(get_supabase), org=Depends(get_cur
 
 @router.get("/hospitality/guest-requests/{request_id}/bill-slip")
 def request_bill_slip(request_id: UUID, paper: int = Query(80, ge=58, le=80), db=Depends(get_supabase), org=Depends(get_current_org)):
-    return _act(org, db, request_id, lambda: {"html": slips.bill_slip(db, _org_id(org), request_id, paper)})
+    return _act(org, db, request_id, lambda: {"html": slips.bill_slip(db, _org_id(org), request_id, paper, printed_by=org.get("full_name"))})
 
 
 @router.post("/hospitality/guest-requests/{request_id}/pay")

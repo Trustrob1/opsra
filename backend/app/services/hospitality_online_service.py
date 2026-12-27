@@ -600,7 +600,7 @@ def _settle_topup(db, org_id: str, p: dict, user_id: Optional[str]) -> bool:
         return True
     try:
         if p.get("method") == "bank_transfer":
-            folio.record_payment(db, org_id, None, r["id"], amt, "bank_transfer", reference=p.get("reference"), note="Advance: online top-up (bank transfer)",
+            folio.record_payment(db, org_id, user_id, r["id"], amt, "bank_transfer", reference=p.get("reference"), note="Advance: online top-up (bank transfer)",
                                  payment_account_id=p.get("payment_account_id"), advance=True)
         else:
             folio.record_payment(db, org_id, None, r["id"], amt, "other", reference=p.get("reference"), note="Advance: online top-up (card)", advance=True)
