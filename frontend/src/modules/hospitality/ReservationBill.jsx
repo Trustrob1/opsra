@@ -186,7 +186,9 @@ export default function ReservationBill({ reservation, version, request, phone, 
     if (request.mode === 'pay') openPay(); else if (request.mode === 'charge') open_('charge'); else if (request.mode === 'refund') openRefund()
     else if (request.mode === 'refund-out') {      // before check-out: what the hotel would still hold once the guest leaves
       const today = isoToday()
-      openRefund(today > reservation.check_in && today < reservation.check_out ? f.left_kobo : f.free_kobo)    // leaving early drops the unused nights
+      // TONIGHT-1: an in-house guest's bill already counts tonight, so leaving today hands tonight back too
+      const tonight = reservation.status === 'checked_in' ? Number((reservation.nightly_rates || []).find((n) => String(n.date).slice(0, 10) === today)?.rate_kobo) || 0 : 0
+      openRefund(today > reservation.check_in && today < reservation.check_out ? f.left_kobo + tonight : f.free_kobo)    // leaving early drops the unused nights
     } else if (request.mode === 'close') { close(); setMsg(null) }
   })
   const showMessage = async () => {

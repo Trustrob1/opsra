@@ -11,9 +11,14 @@ const f = { room_kobo: 15000000, entries: [
 
 test('slept nights are charged, later nights are set aside, and the last line is what is free', () => {
   const s = statement(r, f, '2026-12-11')
-  assert.deepEqual(s.rows.map((x) => x.left), [20000000, 18200000, 13200000])
-  assert.deepEqual(s.ahead.map((x) => x.left), [8200000, 3200000])
+  assert.deepEqual(s.rows.map((x) => x.left), [20000000, 18200000, 13200000, 8200000])
+  assert.deepEqual(s.ahead.map((x) => x.left), [3200000])
+  assert.equal(s.rows[3].sub, 'Tonight')
   assert.equal(s.rows[0].title, 'Advance · bank transfer')
+})
+test('before check-in tonight is still to come', () => {
+  const s = statement({ ...r, status: 'confirmed' }, f, '2026-12-11')
+  assert.equal(s.ahead.length, 2)
 })
 test('a refund lowers what is left; a cancelled booking charges no nights', () => {
   const s = statement({ ...r, status: 'cancelled' }, { ...f, entries: [{ id: 'x', kind: 'refund', description: 'back', amount_kobo: 500000, created_at: '2026-12-11T09:00:00' }] }, '2026-12-11')

@@ -41,7 +41,8 @@ def test_figures_add_up_as_nights_pass_and_things_are_bought(env):  # noqa: F811
     first = date.fromisoformat(row["check_in"])
     for k in range(row["nights"] + 1):
         f = folio._figures(row, entries, receipts, first + timedelta(days=k))
-        ahead = sum(n["rate_kobo"] for n in row["nightly_rates"][k:])
+        skip = k + 1 if row["status"] == "checked_in" else k      # TONIGHT-1: tonight counts as used once the guest is in
+        ahead = sum(n["rate_kobo"] for n in row["nightly_rates"][skip:])
         assert f["set_aside_kobo"] == ahead
         assert f["used_kobo"] + f["set_aside_kobo"] == f["charges_kobo"]
         assert f["left_kobo"] == f["net_paid_kobo"] - f["used_kobo"]

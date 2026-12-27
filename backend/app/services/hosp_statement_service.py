@@ -163,7 +163,8 @@ def _rows(r: dict, f: dict, room: str, tz, today: str, details: dict) -> tuple[l
         nights = [{"date": str(r["check_in"])[:10], "kobo": f["room_kobo"], "label": label}]
     for i, n in enumerate(nights):
         n["n"] = i + 1
-    slept = [n for n in nights if not live or n["date"] < today or whole]
+    inside = status == "checked_in"                             # TONIGHT-1: once the guest is in, tonight counts as used
+    slept = [n for n in nights if not live or n["date"] < today or (inside and n["date"] == today) or whole]
     if r.get("kind") == "hours" and status in ("held", "confirmed"):
         slept = []                                            # not started yet
     ahead = [n for n in nights if n not in slept]
@@ -174,7 +175,8 @@ def _rows(r: dict, f: dict, room: str, tz, today: str, details: dict) -> tuple[l
     rows = []
     for n in slept:
         at = night_date(n["date"]).replace(hour=23, minute=59, tzinfo=tz)
-        rows.append({"at": at, "date": _day(at), "title": n.get("label") or f"{room_name(room)} · night {n['n']}", "details": [], "charge_kobo": n["kobo"], "paid_kobo": 0})
+        rows.append({"at": at, "date": _day(at), "title": n.get("label") or f"{room_name(room)} · night {n['n']}",
+                     "details": ["Tonight"] if inside and n["date"] == today and not whole else [], "charge_kobo": n["kobo"], "paid_kobo": 0})
     for e in f.get("entries") or []:
         if e.get("voided_at"):
             continue

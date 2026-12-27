@@ -89,7 +89,9 @@ def _figures(r: dict, entries: list, receipts: list, today: Optional[date] = Non
         set_aside = 0
         if status in AHEAD:
             day = (today or rs.today_for({})).isoformat()
-            ahead = sum(int(n.get("rate_kobo") or 0) for n in (r.get("nightly_rates") or []) if str(n.get("date"))[:10] >= day)
+            inside = status == "checked_in"     # TONIGHT-1: once the guest is in, tonight counts as used
+            ahead = sum(int(n.get("rate_kobo") or 0) for n in (r.get("nightly_rates") or [])
+                        if (str(n.get("date"))[:10] > day if inside else str(n.get("date"))[:10] >= day))
             set_aside = max(0, min(ahead, charges))
             if r.get("kind") == "hours" and status != "checked_in":     # SHORT-STAY-1: nothing is used before the guest is in
                 set_aside = max(0, charges)

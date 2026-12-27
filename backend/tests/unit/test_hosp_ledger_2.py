@@ -48,7 +48,8 @@ def test_rows_run_down_to_the_money_free_after_all_nights(env):  # noqa: F811
     assert s["rows"][-1]["left_kobo"] == f["left_kobo"]
     assert s["headline"] == {"tone": "left", "label": "Money left", "kobo": f["left_kobo"]}
     assert any(x["title"].startswith("Advance") for x in s["rows"])
-    assert len(s["coming"]) == 2                     # both nights are still ahead on the first day
+    inside = db.t["reservations"][0]["status"] == "checked_in"     # TONIGHT-1: tonight counts once the guest is in
+    assert len(s["coming"]) == (1 if inside else 2)
 
 
 def test_voided_items_and_refund_reasons_are_not_on_the_guest_copy(env):  # noqa: F811

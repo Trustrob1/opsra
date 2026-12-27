@@ -13,11 +13,12 @@ export function statement(r, f, today) {
   const priced = nights.reduce((s, n) => s + n.kobo, 0)
   const whole = !ENDED.includes(r.status) && priced !== f.room_kobo        // prices that do not add up night by night: one line
   if (whole) nights = [{ date: day(r.check_in), kobo: f.room_kobo, label: r.kind === 'hours' ? `${roomLabel(r.unit_number)}, short stay` : `Room, ${r.nights} night${r.nights === 1 ? '' : 's'}` }]
-  const slept = nights.filter((n) => !live || n.date < today || whole)
+  const inside = r.status === 'checked_in'                                 // TONIGHT-1: once the guest is in, tonight counts as used
+  const slept = nights.filter((n) => !live || n.date < today || (inside && n.date === today) || whole)
   const ahead = nights.filter((n) => !slept.includes(n))
 
   const rows = []
-  slept.forEach((n) => rows.push({ key: `n-${n.date}`, at: nightAt(n.date), date: n.date, title: n.label || `${roomLabel(r.unit_number)}, night of ${short(n.date)}`, charge: n.kobo, paid: 0 }))
+  slept.forEach((n) => rows.push({ key: `n-${n.date}`, at: nightAt(n.date), date: n.date, title: n.label || `${roomLabel(r.unit_number)}, night of ${short(n.date)}`, sub: inside && n.date === today && !whole ? 'Tonight' : undefined, charge: n.kobo, paid: 0 }))
   for (const e of f.entries || []) {
     if (e.voided_at) continue
     const base = { key: `e-${e.id}`, at: new Date(e.created_at).getTime(), date: day(e.created_at), entry: e }
