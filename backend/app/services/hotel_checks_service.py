@@ -130,8 +130,8 @@ def _menu_gaps(props: list, menu: list) -> Optional[dict]:
 def _banks(db, org_id: str, props: list) -> dict:
     have = {str(a.get("property_id")) for a in _rows(db, "payment_accounts", org_id) if a.get("kind") == "bank" and a.get("active", True)}
     missing = [str(p["name"]) for p in props if str(p["id"]) not in have]
-    return _item("bank", "Every branch has a bank account" if not missing else "Bank account missing", not missing,
-                 f"None for {_names(missing)}, so guests can't be shown where to transfer" if missing else "", "accounts")
+    return _item("bank", "Every branch has a bank account", not missing,
+                 f"Missing: {_names(missing)}" if missing else "", "accounts")
 
 
 def _duplicates(db, org_id: str, menu: list) -> dict:
@@ -159,7 +159,9 @@ def checks(db, org_id: str) -> dict:
 
     units, types, menu = here("units"), here("unit_types"), here("menu_items")
     required = [_rooms(db, org_id, props, units), _prices(types), _menu(menu), _staff(db, org_id, props)]
-    advice = [x for x in (_menu_gaps(props, menu), _banks(db, org_id, props) if props else None, _duplicates(db, org_id, menu)) if x]
+    if props:
+        required.append(_banks(db, org_id, props))     # HOTEL-BANK-1: no approval without one for every branch
+    advice = [x for x in (_menu_gaps(props, menu), _duplicates(db, org_id, menu)) if x]
     done = _practice(db, org_id)
     must = sum(1 for c in required if not c["ok"])
     return {"ok": must == 0, "must_fix": must, "required": required, "advice": advice,

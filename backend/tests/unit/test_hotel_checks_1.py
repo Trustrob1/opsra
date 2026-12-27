@@ -52,7 +52,7 @@ def _db(**over):
         "roles": [_row(id="r0", template="owner", permissions={}), _row(id="r1", template="sales_agent", permissions={})],
         "users": [_row(id="boss", role_id="r0", full_name="Boss"), _row(id="ada", role_id="r1", full_name="Ada")],
         "user_properties": [_row(user_id="ada", property_id=P1)],
-        "payment_accounts": [{"org_id": ORG, "property_id": P1, "kind": "bank", "active": True}],
+        "payment_accounts": [{"org_id": ORG, "property_id": p, "kind": "bank", "active": True} for p in (P1, P2)],
         "hotel_setup_plans": [], "products": [],
     }
     tables.update(over)
@@ -63,11 +63,18 @@ def _by_key(out):
     return {c["key"]: c for c in out["required"] + out["advice"]}
 
 
-def test_a_complete_hotel_passes_and_a_missing_bank_is_only_advice():
+def test_a_complete_hotel_passes():
     out = svc.checks(_db(), ORG)
     assert out["ok"] and out["must_fix"] == 0
-    assert _by_key(out)["bank"]["ok"] is False and "Wuse" in _by_key(out)["bank"]["detail"]
     assert out["practice"] == {"booking": False, "order": False}
+
+
+def test_a_branch_without_a_bank_account_stops_approval():
+    one = [{"org_id": ORG, "property_id": P1, "kind": "bank", "active": True}]
+    out = svc.checks(_db(payment_accounts=one), ORG)
+    assert not out["ok"] and out["must_fix"] == 1
+    assert "bank" in [c["key"] for c in out["required"]]
+    assert "Wuse" in _by_key(out)["bank"]["detail"]
 
 
 def test_nothing_created_cannot_pass():

@@ -25,6 +25,8 @@ import { readScreen, writeScreen } from '../../utils/screenCache'   // DASH-SPEE
 import OpeningGuests from './OpeningGuests'   // HOTEL-OPENING-1
 import HotelChecks from './HotelChecks'   // HOTEL-CHECKS-1
 import { goHosp } from './hospNav'
+import BankWarning from './BankWarning'   // HOTEL-BANK-1
+import { wantAccounts, accountsWanted, clearWanted } from './bankLogic'
 
 // UI-REDESIGN-3: everything that is set up once lives behind one Setup button.
 const SETUP_GROUPS = [
@@ -45,8 +47,10 @@ export default function HospitalityModule({ signup, onSetup }) {
   const [properties, setProperties] = useState(saved?.properties ?? [])
   const propertyId = useBranch(properties)     // BRANCHES-3a: chosen in the header
   const all = useBranchStore((s) => s.all)     // BRANCHES-4a
-  const [setup, setSetup] = useState(false)       // true = the Setup page is showing
-  const [setupTab, setSetupTab] = useState('rooms')
+  const [setup, setSetup] = useState(accountsWanted)       // true = the Setup page is showing
+  const [setupTab, setSetupTab] = useState(() => (accountsWanted() ? 'accounts' : 'rooms'))
+  const [fromWarning] = useState(accountsWanted)   // HOTEL-BANK-1: came here to add a bank account
+  useEffect(() => { clearWanted() })
   const [wizard, setWizard] = useState(false)
   const [err, setErr] = useState('')
   const [opening, setOpening] = useState(null)     // HOTEL-OPENING-1: guests already staying (owner, first 30 days)
@@ -69,8 +73,8 @@ export default function HospitalityModule({ signup, onSetup }) {
   const manages = !!overview?.can_manage && properties.length > 0
   useEffect(() => {
     if (!manages) return
-    getOpening().then((o) => { setOpening(o); if (o?.banner) setShowOpening(true) }).catch(() => {})
-  }, [manages])
+    getOpening().then((o) => { setOpening(o); if (o?.banner && !fromWarning) setShowOpening(true) }).catch(() => {})
+  }, [manages, fromWarning])
 
   if (err && !overview) return <div style={pad}><div style={errBox} role="alert">{err}</div></div>
   if (!overview) return <div style={{ ...pad, color: ds.gray }}><Loading icon="hotel" text="Opening your hotel…" /></div>
@@ -101,11 +105,20 @@ export default function HospitalityModule({ signup, onSetup }) {
     goHosp(where === 'menu' ? 'hosp-rb' : where === 'stock' ? 'hosp-stock' : 'admin')
   }
 
+  // HOTEL-BANK-1: an approved hotel is warned until every branch has a bank account (a waiting one sees its checks)
+  const addBank = (id) => {
+    wantAccounts(); setShowOpening(false); setSetupTab('accounts'); setSetup(true)
+    useBranchStore.getState().setBranch(id)
+  }
+  const bankWarning = canManage && signup !== null && signup?.approval !== 'pending' && properties.length > 0
+    ? <BankWarning properties={properties} phone={isMobile} onAdd={addBank} /> : null
+
   if (showOpening && opening?.available) {
     const back = () => { setShowOpening(false); setOpening((o) => ({ ...o, banner: false })); load() }
     return (
       <div style={pad}>
         <button type="button" onClick={back} style={{ ...btnG, minHeight: 40, marginBottom: 12 }}><ChevronLeft size={16} aria-hidden="true" />Home</button>
+        {bankWarning}
         <OpeningGuests data={opening} phone={isMobile} onData={setOpening} onDone={back} />
       </div>
     )
@@ -124,6 +137,8 @@ export default function HospitalityModule({ signup, onSetup }) {
           {canManage && !overview.limited && <button type="button" style={btnG} onClick={() => setWizard(true)}><Plus size={16} aria-hidden="true" />Add a property</button>}
         </div>
       </div>
+
+      {!setup && bankWarning}
 
       {showAll ? <BranchesOverview /> : setup && canManage ? (
         <div>
