@@ -350,6 +350,8 @@ export const getApprovalBranch   = (rid) => api.get(`/api/v1/hospitality/approva
 export const getStoreWaiting     = () => api.get('/api/v1/hospitality/store-requests/waiting').then(d)   // NAV-BADGE-1
 export const giveStoreLine       = (id, line, body) => api.post(`${P(id)}/store-requests/lines/${line}/give`, body).then(d).then(storeChanged)
 export const declineStoreLine    = (id, line, reason) => api.post(`${P(id)}/store-requests/lines/${line}/decline`, { reason }).then(d).then(storeChanged)
+export const changeStoreLine     = (id, line, body) => api.post(`${P(id)}/store-requests/lines/${line}/change`, body).then(d).then(storeChanged)
+export const cancelStoreLine     = (id, line) => api.post(`${P(id)}/store-requests/lines/${line}/cancel`).then(d).then(storeChanged)
 export const getStoreReport      = (id, days = 7) => api.get(`${P(id)}/store-report`, { params: { days } }).then(d)
 export const getStoreDeliveries  = (id) => api.get(`${P(id)}/store-deliveries`).then(d)
 export const receiveStore        = (id, lines) => api.post(`${P(id)}/store-requests/receive`, { lines }).then(d)

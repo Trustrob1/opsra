@@ -233,7 +233,7 @@ def _tell_asker(db, org_id: str, req: dict, actor: Optional[str]) -> None:
         if not lines or any(ln["status"] == "waiting" for ln in lines):
             return
         parts = []
-        for ln in sorted(lines, key=lambda x: x["label"].lower()):
+        for ln in sorted((x for x in lines if x["status"] != "cancelled"), key=lambda x: x["label"].lower()):
             if ln["status"] == "given":
                 parts.append(f"{ln['label']}: {_lab(ln['given'], ln['unit'])} given")
             elif ln["status"] == "part":
@@ -294,6 +294,46 @@ def decline(db, org_id: str, user_id: Optional[str], property_id: Any, line_id: 
                             "answered_name": _name(db, org_id, user_id), "answered_at": _now()})
     _tell_asker(db, org_id, req, user_id)
     return {"line_id": ln["id"], "status": "declined"}
+
+
+# ───────────────────────────── change / cancel by the asker (STORE-EDIT-1) ─────────────────────────────
+
+def _own_waiting_line(db, org_id: str, user_id: Optional[str], property_id: Any, line_id: Any, is_manager: bool) -> tuple:
+    req, ln = _line(db, org_id, property_id, line_id)
+    if not is_manager and str(req.get("asked_by")) != str(user_id):
+        raise hosp.HospError("FORBIDDEN", "Only the person who asked or a manager can change this.", 403)
+    if ln["status"] != "waiting":
+        raise hosp.HospError("INVALID_TRANSITION", "The store has already answered this one.", 409)
+    return req, ln
+
+
+def _record(db, org_id: str, user_id: Optional[str], action: str, line_id: Any, detail: dict) -> None:
+    try:
+        db.table("audit_logs").insert({"org_id": org_id, "user_id": user_id, "action": action, "resource_type": "store_request_line",
+                                       "resource_id": str(line_id), "new_value": detail}).execute()
+    except Exception:
+        logger.warning("store request: audit write failed org=%s line=%s", org_id, line_id, exc_info=True)
+
+
+def change(db, org_id: str, user_id: Optional[str], property_id: Any, line_id: Any, body: dict, is_manager: bool = False) -> dict:
+    """A new quantity for an item the store has not answered yet."""
+    _, ln = _own_waiting_line(db, org_id, user_id, property_id, line_id, is_manager)
+    prod = _products(db, org_id).get(str(ln["product_id"]))
+    if not prod:
+        raise hosp._missing("Item")
+    qty = _qty(prod, hs.meta(prod), body.get("quantity"), body.get("unit"))
+    if qty <= 0:
+        raise hosp._bad("Enter how many you need, or cancel the item.", "quantity")
+    _claim(db, org_id, ln, {"asked": qty})
+    _record(db, org_id, user_id, "stock.store_request_changed", ln["id"], {"item": ln["label"], "from": ln["asked"], "to": qty})
+    return {"line_id": ln["id"], "asked": qty, "asked_label": _lab(qty, ln["unit"])}
+
+
+def cancel(db, org_id: str, user_id: Optional[str], property_id: Any, line_id: Any, is_manager: bool = False) -> dict:
+    _, ln = _own_waiting_line(db, org_id, user_id, property_id, line_id, is_manager)
+    _claim(db, org_id, ln, {"status": "cancelled", "answered_by": user_id, "answered_name": _name(db, org_id, user_id), "answered_at": _now()})
+    _record(db, org_id, user_id, "stock.store_request_cancelled", ln["id"], {"item": ln["label"], "asked": ln["asked"]})
+    return {"line_id": ln["id"], "status": "cancelled"}
 
 
 # ───────────────────────────── count and receive (STORE-RECEIVE-1) ─────────────────────────────
@@ -505,10 +545,10 @@ def report(db, org_id: str, property_id: Any, days: int) -> dict:
     pairs = _fetch(db, org_id, property_id, since)
     rows = [_view(r, ln, None) for r, ln in pairs]
     n = lambda s: sum(1 for x in rows if x["status"] == s)            # noqa: E731
-    return {"days": days, "items": rows, "totals": {"asked": len(rows), "given": n("given") + n("part"), "declined": n("declined"), "waiting": n("waiting")}}
+    return {"days": days, "items": rows, "totals": {"asked": len(rows) - n("cancelled"), "given": n("given") + n("part"), "declined": n("declined"), "waiting": n("waiting")}}
 
 
-STATUS_WORDS = {"given": "Given", "part": "Part given", "declined": "Declined", "waiting": "Waiting"}
+STATUS_WORDS = {"given": "Given", "part": "Part given", "declined": "Declined", "waiting": "Waiting", "cancelled": "Cancelled"}
 
 
 def report_xlsx(db, org_id: str, property_id: Any, days: int) -> bytes:

@@ -20,7 +20,7 @@ ${notes.map((l) => `<div>${esc(l)}</div>`).join('')}${sign.map((s) => `<div clas
 
 /** What has been asked for: one request, or everything waiting. `given` is left blank to fill in by hand. */
 export function requestSlip({ paper, hotel, lines, placeName }) {
-  const groups = byRequest(lines)
+  const groups = byRequest(lines.filter((l) => l.status !== 'cancelled'))        // STORE-EDIT-1
   const who = (g) => `${placeName(g.place)} · ${g.asked_by || 'Someone'} · ${stamp(g.asked_at)}`
   const one = groups.length === 1
   return slipHtml({

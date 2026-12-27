@@ -6,6 +6,7 @@ export const STATUS = {
   given: ['Given', '#E7F6EC', '#17653A'],
   part: ['Part given', '#FFF4DB', '#8A5A00'],
   declined: ['Declined', '#FDECEC', '#9B1C1C'],
+  cancelled: ['Cancelled', '#EEF0F4', '#5B6270'],
   on_way: ['On the way', '#FFF4DB', '#8A5A00'],
 }
 
@@ -43,6 +44,7 @@ export const answerText = (l) => {
   if (l.status === 'given') return `Given ${l.given_label}${l.answered_by ? ` by ${l.answered_by}` : ''}`
   if (l.status === 'part') return `Given ${l.given_label} of ${l.asked_label}${l.answered_by ? ` by ${l.answered_by}` : ''}`
   if (l.status === 'declined') return `Declined${l.reason ? `: ${l.reason}` : ''}`
+  if (l.status === 'cancelled') return `Cancelled${l.answered_by ? ` by ${l.answered_by}` : ''}`
   return 'Waiting for the store'
 }
 

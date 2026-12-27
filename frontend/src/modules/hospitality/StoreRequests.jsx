@@ -21,7 +21,7 @@ import { paperWidth, printSlipHtml } from '../invoices/printSlip'
 import { requestSlip } from './slipLogic'
 import { STATUS, chipOf, unitsFor, natural, answerText, byRequest, giveMost, when } from './storeLogic'
 import { getSalesPoints,
-  getStoreStock, askStore, getStoreRequests, giveStoreLine, declineStoreLine, getStoreReport, getStoreReportFile, hospError,
+  getStoreStock, askStore, getStoreRequests, giveStoreLine, declineStoreLine, getStoreReport, getStoreReportFile, changeStoreLine, cancelStoreLine, hospError,
 } from '../../services/hospitality.service'
 
 const tap = { minHeight: 44 }
@@ -111,22 +111,56 @@ export function AskDialog({ property, place: first, canBoth, preset, onClose, on
 }
 
 /* ------------------------------------------------------------------ mine */
-function Lines({ lines, phone, showAnswer = true }) {
+function Lines({ lines, phone, showAnswer = true, act }) {
   if (phone) {
     return lines.map((l) => (
       <div key={l.line_id} style={{ padding: '10px 0', borderTop: `1px solid ${ds.border}` }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}><b style={{ color: ds.dark }}>{l.label}</b><Chip status={chipOf(l)} /></div>
         <div style={{ color: ds.gray, fontSize: 13.5 }}>Asked {l.asked_label}{showAnswer ? ` · ${answerText(l)}` : ''}</div>
+        {act && l.status === 'waiting' && <div style={{ marginTop: 8 }}>{act(l)}</div>}
       </div>))
   }
   return null
+}
+
+/** STORE-EDIT-1: change the quantity of an item the store has not answered, or cancel it. */
+function EditLine({ property, line, onDone }) {
+  const [mode, setMode] = useState('')                // '' | change | cancel
+  const [qty, setQty] = useState('')
+  const [unit, setUnit] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [fail, setFail] = useState('')
+  const open = () => { const [q, u] = natural(line.asked, line.unit); setQty(String(q)); setUnit(u); setFail(''); setMode('change') }
+  const run = async (fn) => {
+    setBusy(true); setFail('')
+    try { await fn(); setMode('') } catch (e) { setFail(hospError(e)) }
+    setBusy(false); onDone()                          // also after a refusal: the store may have answered meanwhile
+  }
+  const row = { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }
+  return (
+    <span style={{ display: 'grid', gap: 6 }}>
+      {mode === '' && <span style={row}>
+        <button type="button" style={small} onClick={open}>Change quantity</button>
+        <button type="button" style={{ ...small, color: '#9B1C1C' }} onClick={() => { setFail(''); setMode('cancel') }}>Cancel item</button></span>}
+      {mode === 'change' && <span style={row}>
+        <input aria-label={`How many ${line.label}`} inputMode="decimal" autoFocus style={{ ...inp, width: 90, minHeight: 36, boxSizing: 'border-box' }} value={qty} onChange={(e) => setQty(num(e.target.value, true))} />
+        <select aria-label="Unit" style={{ ...inp, width: 90, minHeight: 36 }} value={unit} onChange={(e) => setUnit(e.target.value)}>{unitsFor(line).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+        <button type="button" style={disabled({ ...btnP, minHeight: 36 }, busy || !(Number(qty) > 0))} disabled={busy || !(Number(qty) > 0)} onClick={() => run(() => changeStoreLine(property.id, line.line_id, { quantity: qty, unit }))}>Save</button>
+        <button type="button" style={small} onClick={() => setMode('')}>Back</button></span>}
+      {mode === 'cancel' && <span style={row}>
+        <button type="button" style={disabled({ ...small, color: '#9B1C1C' }, busy)} disabled={busy} onClick={() => run(() => cancelStoreLine(property.id, line.line_id))}>Yes, cancel {line.label}</button>
+        <button type="button" style={small} onClick={() => setMode('')}>Keep it</button></span>}
+      {fail && <span role="alert" style={{ color: '#9B1C1C', fontSize: 13 }}>{fail}</span>}
+    </span>)
 }
 
 export function MyRequests({ property, setErr, reload = 0 }) {
   const places = usePlaces(property.id)
   const phone = useIsMobile()
   const [d, setD] = useState(null)
-  useEffect(() => { getStoreRequests(property.id, 'mine').then(setD).catch((e) => setErr(hospError(e))) }, [property.id, reload, setErr])
+  const [done, setDone] = useState(0)                 // STORE-EDIT-1: a change or cancel reads the list again
+  useEffect(() => { getStoreRequests(property.id, 'mine').then(setD).catch((e) => setErr(hospError(e))) }, [property.id, reload, done, setErr])
+  const act = (l) => <EditLine key={l.line_id} property={property} line={l} onDone={() => setDone((n) => n + 1)} />
   if (!d) return <div style={{ color: ds.gray }}><Loading list /></div>
   if (d.items.length === 0) return <div style={{ ...card, color: ds.gray }}>You have not asked the store for anything yet.</div>
   if (phone) {
@@ -135,7 +169,7 @@ export function MyRequests({ property, setErr, reload = 0 }) {
         {byRequest(d.items).map((r) => (
           <div key={r.id} style={{ ...card, padding: 12 }}>
             <div style={{ fontSize: 13, color: ds.gray, marginBottom: 2 }}>{places[r.place]} · {when(r.asked_at)}{r.note ? ` · ${r.note}` : ''}</div>
-            <Lines lines={r.lines} phone />
+            <Lines lines={r.lines} phone act={act} />
           </div>))}
       </div>)
   }
@@ -145,7 +179,7 @@ export function MyRequests({ property, setErr, reload = 0 }) {
       <div style={{ display: 'grid', gridTemplateColumns: grid, gap: 12, padding: '10px 16px', background: '#F6F7FA', color: ds.gray, fontSize: 12.5, fontWeight: 700 }}><span>Item</span><span>Asked</span><span>Answer</span><span>Status</span><span>When</span></div>
       {d.items.map((l) => (
         <div key={l.line_id} style={{ display: 'grid', gridTemplateColumns: grid, gap: 12, padding: '11px 16px', borderTop: `1px solid ${ds.border}`, alignItems: 'center', fontSize: 14.5 }}>
-          <b>{l.label}</b><span>{l.asked_label}</span><span style={{ color: ds.gray }}>{l.status === 'waiting' ? '' : answerText(l)}</span><span><Chip status={chipOf(l)} /></span><span style={{ color: ds.gray }}>{when(l.asked_at)}</span>
+          <b>{l.label}</b><span>{l.asked_label}</span><span style={{ color: ds.gray }}>{l.status === 'waiting' ? act(l) : answerText(l)}</span><span><Chip status={chipOf(l)} /></span><span style={{ color: ds.gray }}>{when(l.asked_at)}</span>
         </div>))}
     </div>)
 }

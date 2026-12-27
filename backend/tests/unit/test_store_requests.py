@@ -313,3 +313,18 @@ def test_who_may_receive(client, shop):
     assert len(client.get(f"{base}/store-deliveries").json()["data"]["items"]) == 1
     assert client.get(f"{base}/store-movement").status_code == 200
     assert client.post(f"{base}/store-requests/receive", json=body).status_code == 200
+
+
+def test_the_asker_changes_or_cancels_only_while_waiting(shop):
+    db, prop, told, moved = shop
+    ask(db, prop, [{"product_id": BEER, "quantity": 12}], place="bar")
+    line = waiting(db, prop)[0]["line_id"]
+    with pytest.raises(hosp.HospError):
+        ss.change(db, ORG, GIVER, prop["id"], line, {"quantity": 6})          # not the asker, not a manager
+    assert ss.change(db, ORG, ASKER, prop["id"], line, {"quantity": 6})["asked"] == 6
+    ss.cancel(db, ORG, ASKER, prop["id"], line)
+    assert waiting(db, prop) == []
+    with pytest.raises(hosp.HospError):
+        ss.change(db, ORG, ASKER, prop["id"], line, {"quantity": 3})
+    assert ss.report(db, ORG, prop["id"], 7)["totals"]["asked"] == 0
+    assert moved == []

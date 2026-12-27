@@ -58,6 +58,11 @@ class GiveIn(_Strict):
     unit: Optional[Literal["pcs", "g", "kg", "ml", "l", "pack"]] = None
 
 
+class ChangeIn(_Strict):
+    quantity: Num
+    unit: Optional[Literal["pcs", "g", "kg", "ml", "l", "pack"]] = None
+
+
 class DeclineIn(_Strict):
     reason: str = Field(..., min_length=1, max_length=200)
 
@@ -127,6 +132,16 @@ def give(property_id: UUID, line_id: UUID, body: GiveIn, db=Depends(get_supabase
 @router.post("/hospitality/properties/{property_id}/store-requests/lines/{line_id}/decline")
 def decline(property_id: UUID, line_id: UUID, body: DeclineIn, db=Depends(get_supabase), org=Depends(get_current_org)):
     return _call(can_stock(org), store.decline, db, _org_id(org), _user_id(org), property_id, line_id, body.reason)
+
+
+@router.post("/hospitality/properties/{property_id}/store-requests/lines/{line_id}/change")
+def change(property_id: UUID, line_id: UUID, body: ChangeIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _call(can_ask(org), store.change, db, _org_id(org), _user_id(org), property_id, line_id, body.model_dump(mode="json"), hosp.can_manage(org))
+
+
+@router.post("/hospitality/properties/{property_id}/store-requests/lines/{line_id}/cancel")
+def cancel(property_id: UUID, line_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _call(can_ask(org), store.cancel, db, _org_id(org), _user_id(org), property_id, line_id, hosp.can_manage(org))
 
 
 @router.get("/hospitality/properties/{property_id}/store-deliveries")
