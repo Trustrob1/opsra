@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { stockLines, saleLines, boxValue, bigWeight, isBad, keyOf, priceOf } from './openingStockLogic.js'
+import { stockLines, saleLines, placePriceOf, boxValue, bigWeight, isBad, keyOf, priceOf } from './openingStockLogic.js'
 
 const item = (id, unit, qty, places = ['front', 'lounge'], store = true) => ({ product_id: id, unit, sheet_qty: qty, places, store })
 const B = [{ id: 'a', has_store: true, groups: [{ key: 'sell', items: [item('rothmans', 'pcs', '500'), item('water', 'pcs', '')] }] }]
@@ -33,4 +33,9 @@ test('words are refused, commas in thousands are fine, very big weights are ques
   assert.match(bigWeight('kg', '2,666'), /53 bags/)
   assert.equal(bigWeight('kg', '25'), '')
   assert.equal(bigWeight('pcs', '2666'), '')
+})
+
+test('a price typed for one place only is sent', () => {
+  assert.deepEqual(saleLines([{ product_id: 'w', price: '500' }], { w: { places: { l: '800', m: '' } } }), [{ product_id: 'w', places: { l: '800' } }])
+  assert.equal(placePriceOf({ product_id: 'w', places: { l: '700' } }, {}, 'l'), '700')
 })

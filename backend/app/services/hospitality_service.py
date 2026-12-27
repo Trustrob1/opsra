@@ -742,10 +742,14 @@ def apply_onboarding(db, org_id: str) -> dict:
     for kind in _stock_places(a):
         if shared and kind == "Main store":
             continue
-        name = f"{kind} - {prop['name']}"[:100] if others else kind
+        # HOTEL-SELL-POINTS-1: the drinks place can be named after the sales point that keeps them ("Front desk")
+        label = (str(a.get("bar_place_name") or "").strip() or kind) if kind == "Bar" else kind
+        name = f"{label} - {prop['name']}"[:100] if others else label
         # HOTEL-SETUP-PLAN-3: a first branch's place keeps its plain name after a second branch is added; don't make it twice
-        loc = have.get(name.lower()) or next((l for l in rows if str(l.get("name") or "").lower() == kind.lower()
+        loc = have.get(name.lower()) or next((l for l in rows if str(l.get("name") or "").lower() == label.lower()
                                               and str(l.get("property_id")) == str(prop["id"])), None)
+        if not loc and kind == "Bar":      # the branch already has a bar place (maybe under another name): never a second one
+            loc = next((l for l in rows if l.get("role") == "bar" and str(l.get("property_id")) == str(prop["id"])), None)
         if not loc:
             # STOCK-IMPORT-3: each place says what it is for (so the kitchen, bar and housekeeping settings fill in by themselves)
             # and keeps the old behaviour: no owner-approval tick.

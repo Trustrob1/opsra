@@ -8,7 +8,7 @@ import { Check, ChevronLeft, ChevronRight, CircleAlert, Clock, Lightbulb, X } fr
 import { ds } from '../../utils/ds'
 import { card, inp, btnP, btnG, errBox, disabled } from '../inventory/stockUi'
 import { addOpeningStock, closeOpeningStock, keepOpeningDraft, hospError } from '../../services/hospitality.service'
-import { STORE, keyOf, isBad, amount, boxesOf, boxValue, stockLines, saleLines, bigWeight, priceOf } from './openingStockLogic'
+import { STORE, keyOf, isBad, amount, boxesOf, boxValue, stockLines, saleLines, bigWeight, priceOf, placePriceOf } from './openingStockLogic'
 
 const STEPS = ['Count', 'Selling prices', 'Check and save']
 const GROUP = {
@@ -23,6 +23,7 @@ const link = { background: 'none', border: 0, padding: '8px 0', minHeight: 40, c
 export default function OpeningStock({ data, phone, start, onData, onDone }) {
   const branches = (data.branches || []).filter((b) => b.items)
   const sales = data.sales || []
+  const points = data.points || []
   const steps = [branches.length ? 0 : null, sales.length ? 1 : null, 2].filter((s) => s !== null)
   const [step, setStep] = useState(steps.includes(start?.step) ? start.step : steps[0])
   const [tab, setTab] = useState(branches.find((b) => b.id === start?.branch)?.id || branches[0]?.id)
@@ -35,7 +36,7 @@ export default function OpeningStock({ data, phone, start, onData, onDone }) {
   const branch = branches.find((b) => b.id === tab) || branches[0]
   const lines = stockLines(branches, counts, costs)
   const sold = saleLines(sales, prices)
-  const bad = [...Object.values(counts).flatMap((c) => Object.values(c)), ...Object.values(costs), ...Object.values(prices).map((p) => p.price)].some(isBad)
+  const bad = [...Object.values(counts).flatMap((c) => Object.values(c)), ...Object.values(costs), ...Object.values(prices).flatMap((p) => [p.price, ...Object.values(p.places || {})])].some(isBad)
 
   const cell = { ...inp, width: '100%', minHeight: 44, boxSizing: 'border-box' }
   const main = { display: 'inline-flex', gap: 8, alignItems: 'center', justifyContent: 'center', minHeight: phone ? 52 : 44, width: phone ? '100%' : 'auto' }
@@ -114,7 +115,7 @@ export default function OpeningStock({ data, phone, start, onData, onDone }) {
   const priceRow = (s) => {
     const t = prices[s.product_id] || {}
     const off = t.not_sold ?? s.not_sold
-    const put = (v) => setPrices((all) => ({ ...all, [s.product_id]: v }))
+    const put = (v) => setPrices((all) => ({ ...all, [s.product_id]: { ...all[s.product_id], ...v } }))
     return (
       <div key={s.product_id} style={{ display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', padding: '12px 0', borderTop: `1px solid ${ds.border}` }}>
         <div style={{ flex: `1 1 ${phone ? '100%' : '280px'}`, minWidth: 0, overflowWrap: 'anywhere' }}>
@@ -129,6 +130,14 @@ export default function OpeningStock({ data, phone, start, onData, onDone }) {
           </>}
           {!s.on_menu && <button type="button" style={link} onClick={() => put(off ? { price: '', not_sold: false } : { not_sold: true })}>{off ? 'We do sell this' : 'We don’t sell this'}</button>}
         </div>
+        {!off && points.length > 0 && (
+          <div style={{ flex: '1 1 100%', display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            {points.map((p) => (
+              <label key={p.id} style={{ display: 'grid', gap: 3, fontSize: 12, color: ds.gray }}>{p.name} price ₦
+                <input aria-label={`${p.name} price of ${s.name}`} inputMode="decimal" placeholder="Same as normal" style={{ ...cell, width: 150 }}
+                  value={placePriceOf(s, prices, p.id)} onChange={(e) => put({ places: { ...t.places, [p.id]: e.target.value } })} />
+              </label>))}
+          </div>)}
       </div>)
   }
 
@@ -152,7 +161,9 @@ export default function OpeningStock({ data, phone, start, onData, onDone }) {
   }
   const priceText = sales.map((s) => {
     const p = priceOf(s, prices)
-    return p === null ? `${s.name} is not sold` : amount(p) ? `${s.name} ₦${amount(p).toLocaleString('en-NG')}` : `${s.name} has no price yet`
+    if (p === null) return `${s.name} is not sold`
+    const there = points.filter((x) => amount(placePriceOf(s, prices, x.id))).map((x) => `, ${x.name} ₦${amount(placePriceOf(s, prices, x.id)).toLocaleString('en-NG')}`).join('')
+    return amount(p) ? `${s.name} ₦${amount(p).toLocaleString('en-NG')}${there}` : `${s.name} has no price yet`
   }).join(' · ')
 
   return (
@@ -196,7 +207,7 @@ export default function OpeningStock({ data, phone, start, onData, onDone }) {
       </>}
 
       {step === 1 && <>
-        {todo('What do you charge for these?', 'Only drinks and shop items are asked. Each sale takes one from the place that sells it.')}
+        {todo('What do you charge for these?', points.length ? 'Type the normal price. Fill in a place’s price only if it is different there.' : 'Only drinks and shop items are asked. Each sale takes one from the place that sells it.')}
         <div style={card}>
           {branches.length > 1 || (data.branches || []).length > 1 ? <div style={{ fontSize: 14, color: ds.gray, marginBottom: 8 }}>A price typed here is used at every branch.</div> : null}
           {sales.map(priceRow)}

@@ -43,3 +43,15 @@ test('a new branch gets a free id, and one branch is named after the hotel', () 
   assert.equal(branchTitle({ hotel: { name: 'Palm Court' }, branches: [{ name: '' }] }, 0), 'Palm Court')
   assert.equal(branchTitle({ hotel: { name: 'Palm Court' }, branches: [{ name: 'A' }, { name: '' }] }, 1), 'Branch 2')
 })
+
+test('a price for a place: empty means the normal price, "not sold" keeps no number', async () => {
+  const { toPriceMap, fromPriceMap, badPlacePrice, priceKey, sellersFor } = await import('./setupPlan.js')
+  const rows = [{ branch: 'b1', point: 'Lounge', item: 'Water', price_kobo: 80000, not_sold: false }]
+  const map = toPriceMap(rows)
+  assert.deepEqual(fromPriceMap(map), rows)
+  const key = priceKey('b1', 'Lounge', 'Water')
+  assert.deepEqual(fromPriceMap({ [key]: { ...map[key], price: '' } }), [])
+  assert.deepEqual(fromPriceMap({ [key]: { ...map[key], not_sold: true } }), [{ ...rows[0], price_kobo: null, not_sold: true }])
+  assert.equal(badPlacePrice({ [key]: { ...map[key], price: 'eight' } }), true)
+  assert.deepEqual(sellersFor({ staff: [{ email: 'a', job: 'Cashier', branch: '' }, { email: 'b', job: 'Cleaner' }, { email: 'c', job: 'Waiter', branch: 'b2' }] }, 'b1').map((p) => p.email), ['a'])
+})

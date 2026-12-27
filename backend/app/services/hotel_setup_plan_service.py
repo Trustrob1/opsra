@@ -10,6 +10,9 @@ records a stock quantity, and staff set their own passwords.
 HOTEL-SETUP-PLAN-3: up to 10 branches (each with its rooms, rules, times and bank account), a shared or own main store,
 the branch each person works at, the plan's room limit checked for all branches before anything is made, and one reminder
 email for a draft left unfinished.
+
+HOTEL-SELL-POINTS-1: "Where you sell" (each branch's sales points: who keeps stock where and who sells) and the prices
+that differ at a point. Both are optional. Creating them uses the Sales points and menu services the screens use.
 """
 from __future__ import annotations
 
@@ -32,6 +35,10 @@ MAX_MENU, MAX_STOCK, MAX_STAFF = 300, 300, 30
 MAX_PRICE = 1_000_000_000
 STALE = timedelta(minutes=5)
 MAX_BRANCHES = 10
+MAX_POINTS, MAX_PLACE_PRICES = 10, 3000
+# places a branch already has for another job: a sales point of this name gets its own "... drinks" place
+RESERVED_PLACES = ("main store", "linen room", "kitchen", "mini-bars")
+SELLER_JOBS = ("Front desk", "Cashier", "Waiter", "Kitchen")     # the jobs Sales points can be limited to
 REMIND_AFTER = timedelta(days=2)
 ACCT_NO = re.compile(r"^\d{6,20}$")
 TIME = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -54,7 +61,7 @@ JOBS = {
 }
 
 SECTIONS = (("hotel", "Hotel and branches"), ("rooms", "Rooms"), ("prices", "Prices and deposits"), ("rules", "Rules"),
-            ("menu", "Menu"), ("stock", "Stock"), ("staff", "Staff"))
+            ("points", "Where you sell"), ("menu", "Menu"), ("place_prices", "Prices at each place"), ("stock", "Stock"), ("staff", "Staff"))
 
 
 # ───────────────────────────── cleaning (what may be stored) ─────────────────────────────
@@ -112,6 +119,46 @@ def _time(value: Any, default: str) -> str:
     return text if TIME.match(text) else default
 
 
+def clean_points(value: Any) -> list:
+    """The places of one branch where guests pay. A line with no name is not a place; the same name twice is one place."""
+    out, seen = [], set()
+    for p in _rows_in(value, MAX_POINTS, "points"):
+        name = _s(p.get("name"), 40)
+        if not name or name.lower() in seen:
+            continue
+        seen.add(name.lower())
+        staff = p.get("staff") if isinstance(p.get("staff"), list) else []
+        out.append({"name": name, "stock": "own" if p.get("stock") == "own" else "main",
+                    "staff_mode": "chosen" if p.get("staff_mode") == "chosen" else "all",
+                    "staff": list(dict.fromkeys(e for e in (_s(x, 255).lower() for x in staff[:MAX_STAFF]) if e))})
+    return out
+
+
+def _stock_point(points: list, wanted: Any) -> str:
+    """The point whose stock is the branch's own drinks place. It never counts as having a separate one."""
+    name = _s(wanted, 40).lower()
+    hit = next((p for p in points if p["name"].lower() == name), points[0] if points else None)
+    if not hit:
+        return ""
+    hit["stock"] = "main"
+    return hit["name"]
+
+
+def clean_place_prices(value: Any) -> list:
+    out, seen = [], set()
+    for r in _rows_in(value, MAX_PLACE_PRICES, "place_prices"):
+        row = {"branch": _s(r.get("branch"), 12), "point": _s(r.get("point"), 40), "item": _s(r.get("item"), 80),
+               "price_kobo": _n(r.get("price_kobo"), MAX_PRICE), "not_sold": bool(r.get("not_sold"))}
+        key = (row["branch"], row["point"].lower(), row["item"].lower())
+        if row["not_sold"]:
+            row["price_kobo"] = None
+        if key in seen or not (row["point"] and row["item"]) or not (row["price_kobo"] or row["not_sold"]):
+            continue          # an empty box means the normal price: nothing to keep
+        seen.add(key)
+        out.append(row)
+    return out
+
+
 def clean_branches(value: Any) -> list:
     rows = _rows_in(value, MAX_BRANCHES, "branches") or [{}]
     out, used = [], set()
@@ -122,7 +169,8 @@ def clean_branches(value: Any) -> list:
             key, n = f"b{n}", n + 1
         used.add(key)
         # property_id: the branch already made from this line, so a new name never makes it a second time
-        out.append({"id": key, "property_id": _s(b.get("property_id"), 40), "name": _s(b.get("name"), 120), "city": _s(b.get("city"), 80), "phone": _s(b.get("phone"), 30),
+        points = clean_points(b.get("points"))
+        out.append({"points": points, "stock_point": _stock_point(points, b.get("stock_point")), "id": key, "property_id": _s(b.get("property_id"), 40), "name": _s(b.get("name"), 120), "city": _s(b.get("city"), 80), "phone": _s(b.get("phone"), 30),
                     "address": _s(b.get("address"), 300), "kitchen": bool(b.get("kitchen")), "bar": bool(b.get("bar")),
                     "minibars": bool(b.get("minibars")), "check_in_time": _time(b.get("check_in_time"), "14:00"),
                     "check_out_time": _time(b.get("check_out_time"), "12:00"), "bank_name": _s(b.get("bank_name"), 100),
@@ -166,7 +214,7 @@ def clean_staff(value: Any) -> list:
 
 
 CLEANERS = {"hotel": clean_hotel, "main_store": lambda v: "shared" if v == "shared" else "own", "branches": clean_branches,
-            "menu": clean_menu, "stock": clean_stock, "staff": clean_staff}
+            "menu": clean_menu, "place_prices": clean_place_prices, "stock": clean_stock, "staff": clean_staff}
 
 
 def clean_plan(plan: Any) -> dict:
@@ -180,6 +228,14 @@ def clean_plan(plan: Any) -> dict:
     for person in out["staff"]:
         if person["branch"] not in ids:
             person["branch"] = ""        # "" = every branch
+    # someone taken off Staff, or a price for a place or item that is gone, is not kept
+    works_at = {p["email"]: p["branch"] for p in out["staff"] if p["email"]}
+    for b in out["branches"]:
+        for point in b["points"]:
+            point["staff"] = [e for e in point["staff"] if e in works_at and works_at[e] in ("", b["id"])]
+    places = {(b["id"], p["name"].lower()) for b in out["branches"] for p in b["points"]}
+    items = {m["name"].lower() for m in out["menu"] if m["name"]}
+    out["place_prices"] = [r for r in out["place_prices"] if (r["branch"], r["point"].lower()) in places and r["item"].lower() in items]
     return out
 
 
@@ -242,6 +298,9 @@ def check(plan: dict) -> dict:
             need("rooms", n, f"{at}{types[n]['name']} is listed twice.", b["id"])
         if b["discount_limit_pct"] is None:
             need("rules", i, f"{at}enter the front desk discount limit (0 for none).", b["id"])
+        for n, point in enumerate(b["points"]):
+            if point["staff_mode"] == "chosen" and not point["staff"]:
+                need("points", n, f"{at}{point['name']}: choose who sells there, or let all staff sell.", b["id"])
     for i, m in enumerate(plan["menu"]):
         if not m["name"]:
             need("menu", i, f"Menu line {i + 1} needs a name.")
@@ -270,6 +329,7 @@ def check(plan: dict) -> dict:
     room_types = sum(len(b["room_types"]) for b in branches)
     rooms = sum(t["count"] or 0 for b in branches for t in b["room_types"])
     counts = {"hotel": 1 if hotel["name"] else 0, "rooms": rooms, "prices": room_types, "rules": len(branches),
+              "points": sum(len(b["points"]) for b in branches), "place_prices": len(plan["place_prices"]),
               "menu": len(plan["menu"]), "stock": len(plan["stock"]), "staff": len(plan["staff"])}
     sections = []
     for key, title in SECTIONS:
@@ -278,7 +338,7 @@ def check(plan: dict) -> dict:
         sections.append({"key": key, "title": title, "count": counts[key], "missing": len(problems), "problems": problems, "status": status})
     return {"sections": sections, "can_create": not any(s["missing"] for s in sections), "room_limit": None,
             "totals": {"branches": len(branches) if hotel["name"] else 0, "room_types": room_types, "rooms": rooms,
-                       "menu": counts["menu"], "stock": counts["stock"], "staff": counts["staff"]}}
+                       "points": counts["points"], "menu": counts["menu"], "stock": counts["stock"], "staff": counts["staff"]}}
 
 
 # ───────────────────────────── the plan's room limit ─────────────────────────────
@@ -472,8 +532,14 @@ def _has(plan: dict, branch: dict) -> tuple:
     any_kitchen = any(b["kitchen"] for b in plan["branches"])
     any_bar = any(b["bar"] for b in plan["branches"])
     kitchen = branch["kitchen"] or (not any_kitchen and ("ingredient" in kinds or "restaurant" in outlets))
-    bar = branch["bar"] or (not any_bar and (bool(kinds & {"drink", "shop"}) or "bar" in outlets))
+    bar = bool(branch["points"]) or branch["bar"] or (not any_bar and (bool(kinds & {"drink", "shop"}) or "bar" in outlets))
     return kitchen, bar
+
+
+def _bar_place(branch: dict) -> str:
+    """What the branch's drinks place is called: the point that keeps them, so counting says "Front desk", not "Bar"."""
+    name = branch["stock_point"]
+    return f"{name} drinks" if name.lower() in RESERVED_PLACES else name
 
 
 def _make_branch(db, org_id: str, plan: dict, i: int, report: _Report) -> str:
@@ -491,6 +557,7 @@ def _make_branch(db, org_id: str, plan: dict, i: int, report: _Report) -> str:
         "room_types": _room_answers(db, org_id, name, branch["room_types"], report),
         "has_kitchen": kitchen, "has_bar": bar, "has_minibars": branch["minibars"], "settings": {},
         "stock_source": plan["main_store"] if len(plan["branches"]) > 1 else "own",
+        "bar_place_name": _bar_place(branch),     # "" = the usual "Bar"
     }
     hosp.save_onboarding(db, org_id, 1, answers)
     done = hosp.apply_onboarding(db, org_id)
@@ -600,6 +667,65 @@ def _make_stock(db, org_id: str, user_id: str, pids: list, plan: dict, report: _
         except Exception as exc:
             logger.warning("setup plan: stock item failed org=%s", org_id, exc_info=True)
             report.failed.append({"item": s["name"], "why": _message(exc)})
+
+
+def _make_points(db, org_id: str, pid: str, plan: dict, branch: dict, at: str, report: _Report) -> None:
+    """Sales points, after the staff exist. A point that is already there is left exactly as it is."""
+    if not branch["points"]:
+        return
+    from app.services import restaurant_service as menu
+    from app.services import sales_points_service as sales
+    have = {str(r.get("name") or "").lower() for r in sales.rows(db, org_id, pid)}
+    ids = {str(u.get("email") or "").lower(): str(u["id"])
+           for u in rs._rows(db.table("users").select("id, email").eq("org_id", org_id).execute())}
+    sellers = {u["id"] for u in sales.staff(db, org_id)}
+    for point in branch["points"]:
+        if point["name"].lower() in have:
+            report.existing.append(f"{at}sales point {point['name']}")
+            continue
+        body = {"name": point["name"], "drinks_source": point["stock"], "food_source": "main", "staff_mode": "all"}
+        if point["staff_mode"] == "chosen":
+            chosen = [ids[e] for e in point["staff"] if ids.get(e) in sellers]
+            if chosen:
+                body.update(staff_mode="chosen", staff_ids=chosen)
+            if len(chosen) < len(point["staff"]):
+                who = "Only the chosen people who could be added sell there." if chosen else "All staff can sell there for now."
+                report.notes.append(f"{at}{point['name']}: not everyone chosen could be added. {who} Change it under Sales points.")
+        try:
+            menu.create_section(db, org_id, pid, body)
+            report.made("Sales points")
+        except Exception as exc:
+            logger.warning("setup plan: sales point failed org=%s", org_id, exc_info=True)
+            report.failed.append({"item": f"{at}{point['name']}", "why": _message(exc)})
+
+
+def _make_place_prices(db, org_id: str, pid: str, plan: dict, branch: dict, at: str, report: _Report) -> None:
+    """Only the boxes the owner filled, and only where that item has no price of its own at that point yet."""
+    wanted = [r for r in plan["place_prices"] if r["branch"] == branch["id"]]
+    if not wanted:
+        return
+    from app.services import restaurant_service as menu
+    from app.services import sales_points_service as sales
+    points = {str(r.get("name") or "").lower(): str(r["id"]) for r in sales.rows(db, org_id, pid)}
+    items = {str(r.get("name") or "").lower(): str(r["id"]) for r in
+             rs._rows(db.table("menu_items").select("id, name").eq("org_id", org_id).eq("property_id", pid).execute())}
+    by_item: dict = {}
+    for r in wanted:
+        item, point = items.get(r["item"].lower()), points.get(r["point"].lower())
+        if item and point:
+            by_item.setdefault((item, r["item"]), []).append(
+                {"section_id": point, "price_kobo": r["price_kobo"], "not_sold": r["not_sold"]})
+    for (item, name), prices in by_item.items():
+        try:
+            set_already = {str(x["section_id"]) for x in rs._rows(db.table("menu_section_prices").select("section_id")
+                           .eq("org_id", org_id).eq("menu_item_id", item).execute())}
+            new = [p for p in prices if p["section_id"] not in set_already]
+            if new:
+                menu.set_section_prices(db, org_id, item, new)
+                report.made("Prices at a place", len(new))
+        except Exception as exc:
+            logger.warning("setup plan: place price failed org=%s", org_id, exc_info=True)
+            report.failed.append({"item": f"{at}{name}: price at a place", "why": _message(exc)})
 
 
 def _job_role(db, org_id: str, job: str) -> str:
@@ -719,6 +845,10 @@ def apply_plan(db, org_id: str, user: dict) -> dict:
             _make_menu(db, org_id, pid, plan, branch, at, report)
         _make_stock(db, org_id, user["id"], pids, plan, report)
         _make_staff(db, org_id, user, plan, {b["id"]: p for b, p in zip(plan["branches"], pids)}, report)
+        for i, (branch, pid) in enumerate(zip(plan["branches"], pids)):      # after staff, so chosen people exist
+            at = f"{branch_name(plan, i)}: " if len(plan["branches"]) > 1 else ""
+            _make_points(db, org_id, pid, plan, branch, at, report)
+            _make_place_prices(db, org_id, pid, plan, branch, at, report)
         result = report.data()
         return result
     finally:

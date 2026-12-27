@@ -211,3 +211,18 @@ def test_only_the_owner_after_approval(db):
     assert not svc.status(db, ORG, BOSS)["available"]
     with pytest.raises(hosp.HospError):
         svc.save(db, ORG, BOSS, [], [])
+
+
+def test_a_price_for_one_place_is_saved_on_the_menu_item(db, monkeypatch):
+    lounge = {"id": "lounge", "name": "Lounge", "is_active": True}
+    monkeypatch.setattr(svc.sp, "rows", lambda d, org, pid: [lounge] if str(pid) == P1 else [])
+    monkeypatch.setattr(svc.sp, "own_places", lambda *a, **k: [])
+    calls = []
+    monkeypatch.setattr(svc.menu, "set_section_prices", lambda d, org, item, prices: calls.append((item, prices)))
+    first = svc.status(db, ORG, BOSS)
+    assert [p["name"] for p in first["points"]] == ["Lounge · Annex"]
+    out = svc.save(db, ORG, BOSS, [], [{"product_id": "water", "places": {"lounge": "800"}}])
+    assert out["failed"] == []
+    assert calls == [(f"water-{P1}", [{"section_id": "lounge", "price_kobo": 80000}])]
+    with pytest.raises(hosp.HospError):
+        svc.save(db, ORG, BOSS, [], [{"product_id": "water", "places": {"somewhere": "800"}}])

@@ -4,9 +4,10 @@
  * once. What is missing is decided by the server. Opsra never fills in a price.
  * HOTEL-SETUP-PLAN-3 - branches (each with its rooms, rules, times and bank account), the main store, the branch each
  * person works at, and the plan's room limit.
+ * HOTEL-SELL-POINTS-1 - where each branch sells (sales points) and the prices that differ there. Both optional.
  */
 import { useEffect, useRef, useState } from 'react'
-import { Banknote, BedDouble, Boxes, Building2, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, ClipboardCheck, Download, MapPin, Pencil, Plus, Trash2, Upload, Users, UtensilsCrossed, X } from 'lucide-react'
+import { Banknote, BedDouble, Boxes, Building2, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, ClipboardCheck, Download, MapPin, Pencil, Plus, Store, Tags, Trash2, Upload, Users, UtensilsCrossed, X } from 'lucide-react'
 import { Tile, Pill } from './IconTile'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -14,7 +15,8 @@ import Loading from '../../components/Loading'
 import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
 import { hospError } from '../../services/hospitality.service'
 import { getSetupPlan, saveSetupPlan, createFromSetupPlan, getSetupTemplate, readSetupFile } from '../../services/hotelSetupPlan.service'
-import { toDraft, fromDraft, badMoney, nairaText, mergeRows, toBranchDraft, fromBranchDraft, badPercent, newBranch, branchTitle, MAX_BRANCHES } from '../../utils/setupPlan'
+import { toDraft, fromDraft, badMoney, nairaText, mergeRows, toBranchDraft, fromBranchDraft, badPercent, newBranch, branchTitle, MAX_BRANCHES, toPriceMap, fromPriceMap, badPlacePrice } from '../../utils/setupPlan'
+import { PointsEditor, PlacePricesEditor } from './SellPoints'
 
 const OUTLETS = [['restaurant', 'Restaurant'], ['bar', 'Bar'], ['room_service', 'Room service']]
 const KINDS = [['', 'Choose…'], ['ingredient', 'Kitchen ingredient'], ['drink', 'Drink'], ['shop', 'Shop item'], ['consumable', 'Room supply']]
@@ -38,10 +40,12 @@ const NOTES = {
   prices: 'Opsra never fills in a price for you. Check each figure.',
   stock: 'List what you keep. Opening qty is optional: it goes into stock only after Opsra approves your hotel and you confirm it.',
   staff: 'Each person gets an email and sets their own password.',
+  points: 'Optional. It sets up Sales points for you, so each sale comes off the right place.',
+  place_prices: 'Optional. Only fill in what differs from the normal price.',
   hotel: 'Rooms, prices, deposits and rules are set for each branch. Menu and stock items are shared by all branches. The bank account can be added later.',
 }
-const ICONS = { hotel: Building2, rooms: BedDouble, prices: Banknote, rules: ClipboardCheck, menu: UtensilsCrossed, stock: Boxes, staff: Users }   // HOTEL-ICONS-1
-const PER_BRANCH = ['rooms', 'prices', 'rules']
+const ICONS = { hotel: Building2, rooms: BedDouble, prices: Banknote, rules: ClipboardCheck, points: Store, menu: UtensilsCrossed, place_prices: Tags, stock: Boxes, staff: Users }   // HOTEL-ICONS-1
+const PER_BRANCH = ['rooms', 'prices', 'rules', 'points', 'place_prices']
 const STORES = [['own', 'Each branch has its own main store', 'Deliveries go to that branch’s store.'], ['shared', 'One shared main store supplies every branch', 'Branches request stock from it.']]
 const time = (t) => {
   const [h, m] = String(t || '').split(':').map(Number)
@@ -84,6 +88,8 @@ function Empty({ icon: Icon, text, action, onAction, plus = true }) {
 }
 
 const emptyProps = (key, onAdd, onRooms) => {
+  if (key === 'points') return { icon: Store, text: 'Say where guests pay: front desk, lounge, bar. This section is optional.', action: 'Choose your places', onAction: onAdd, plus: false }
+  if (key === 'place_prices') return { icon: Tags, text: 'Same price everywhere. Fill this in only if a place charges differently.', action: 'Set a different price', onAction: onAdd, plus: false }
   if (key === 'prices') return { icon: Banknote, text: 'Add your room types under Rooms first.', action: 'Go to Rooms', onAction: onRooms, plus: false }
   const text = key === 'rooms' ? 'No room types yet for this branch.' : 'Nothing added yet. This section is optional.'
   return { icon: ICONS[key], text, action: LISTS[key]?.add, onAction: onAdd }
@@ -103,7 +109,7 @@ function table(key, plan, branch) {
       rows.push(['Address', [b.address, b.city].filter(Boolean).join(', ') || '—'], ['Phone', b.phone || '—'],
         ['Check-in / check-out', `${time(b.check_in_time)} / ${time(b.check_out_time)}`],
         ['Bank account', b.bank_name || b.account_number ? [b.bank_name, b.account_number, b.account_name].filter(Boolean).join(' · ') : 'Can be added later'],
-        ['Stock places', [plan.main_store === 'shared' && many ? 'Shared main store' : 'Main store', 'Linen room', b.kitchen && 'Kitchen', b.bar && 'Bar', b.minibars && 'Mini-bars'].filter(Boolean).join(', ')])
+        ['Stock places', [plan.main_store === 'shared' && many ? 'Shared main store' : 'Main store', 'Linen room', b.kitchen && 'Kitchen', b.points?.length ? b.stock_point : b.bar && 'Bar', ...(b.points || []).filter((p) => p.stock === 'own').map((p) => `${p.name} stock`), b.minibars && 'Mini-bars'].filter(Boolean).join(', ')])
       flagged.add(from)
     })
     return { cols: ['', ''], rows, missing: ['Add a name'], flagged: null }
@@ -116,6 +122,14 @@ function table(key, plan, branch) {
     if (many) rows.push(['Main store, for all branches', STORES.find(([k]) => k === plan.main_store)[1]])
     return { cols: ['', ''], rows, missing: ['', 'Enter a number, or 0 for none'] }
   }
+  if (key === 'points') {
+    const points = branch.points || []
+    return { cols: ['Place', 'Drinks come from', 'Who sells'], missing: ['', '', 'Choose who'], rows: points.map((p) => [p.name,
+      p.stock === 'own' ? 'Its own stock' : branch.stock_point,
+      p.staff_mode !== 'chosen' ? 'All staff' : plan.staff.filter((s) => (p.staff || []).includes(s.email)).map((s) => s.name).join(', ') || null]) }
+  }
+  if (key === 'place_prices') return { cols: ['Item', 'Place', 'Price there'], missing: [], rows: (plan.place_prices || []).filter((r) => r.branch === branch.id)
+    .map((r) => [r.item, r.point, r.not_sold ? 'Not sold there' : `₦${nairaText(r.price_kobo)}`]) }
   if (key === 'menu') return { cols: ['Item', 'Price', 'Sold in'], rows: plan.menu.map((m) => [m.name || null, m.price_kobo ? `₦${nairaText(m.price_kobo)}` : null, label(OUTLETS, m.outlet)]), missing: ['Add a name', 'Add a price'] }
   if (key === 'stock') return { cols: ['Item', 'Kind', 'Counted in', 'Opening qty'], rows: plan.stock.map((s) => [s.name || null, s.kind ? label(KINDS, s.kind) : null, label(UNITS, s.unit), s.qty ? `${s.qty} ${s.qty_unit}` : '—']), missing: ['Add a name', 'Choose a kind'] }
   const at = (id) => { const i = plan.branches.findIndex((b) => b.id === id); return i < 0 ? 'All branches' : branchTitle(plan, i) }
@@ -202,9 +216,11 @@ function UploadBar({ section, busy, onFile, onError }) {
   )
 }
 
-function Editor({ sectionKey, plan, jobs, phone, busy, firstFile, addFirst, tab, onTab, onSave, onCancel, onRooms }) {
+function Editor({ sectionKey, plan, jobs, phone, busy, firstFile, addFirst, tab, onTab, onSave, onCancel, onRooms, onGo }) {
   const list = LISTS[sectionKey]
   const roomly = sectionKey === 'rooms' || sectionKey === 'prices'
+  const selling = sectionKey === 'points' || sectionKey === 'place_prices'
+  const [placePrices, setPlacePrices] = useState(() => toPriceMap(plan.place_prices))
   const [hotel, setHotel] = useState(plan.hotel)
   const [branches, setBranches] = useState(() => {
     const all = plan.branches.map(toBranchDraft)
@@ -253,6 +269,11 @@ function Editor({ sectionKey, plan, jobs, phone, busy, firstFile, addFirst, tab,
   // a line nobody typed anything into is dropped rather than reported as missing
   const typed = (lines) => lines.filter((r) => !list?.blank || Object.keys(list.blank).some((k) => String(r[k] ?? '') !== String(list.blank[k])))
   const save = () => {
+    if (sectionKey === 'points') return onSave({ branches: branches.map(fromBranchDraft) })
+    if (sectionKey === 'place_prices') {
+      if (badPlacePrice(placePrices)) return setErr('Write amounts as numbers, for example 35000.')
+      return onSave({ place_prices: fromPriceMap(placePrices) })
+    }
     if (roomly && branches.some((b) => b.room_types.some(badMoney))) return setErr('Write amounts as numbers, for example 35000.')
     if (sectionKey === 'rules' && branches.some(badPercent)) return setErr('Write the discount as a number from 0 to 100.')
     if (sectionKey === 'hotel') return onSave({ hotel, branches: branches.map(fromBranchDraft) })
@@ -318,7 +339,9 @@ function Editor({ sectionKey, plan, jobs, phone, busy, firstFile, addFirst, tab,
           })}
           {branches.length < MAX_BRANCHES && <button type="button" style={{ ...btnG, minHeight: 44, marginBottom: 14 }} onClick={addBranch}><Plus size={16} aria-hidden="true" />Add a branch</button>}
         </div>)}
-      {(roomly || sectionKey === 'rules') && <BranchTabs plan={draft} value={branch.id} onChange={onTab} />}
+      {(roomly || selling || sectionKey === 'rules') && <BranchTabs plan={draft} value={branch.id} onChange={onTab} />}
+      {sectionKey === 'points' && <PointsEditor key={branch.id} plan={plan} branch={branch} index={at} first={branches[0]} phone={phone} onPatch={(v) => patch(at, v)} />}
+      {sectionKey === 'place_prices' && <PlacePricesEditor key={branch.id} plan={plan} branch={branch} phone={phone} prices={placePrices} onPrices={setPlacePrices} onGo={onGo} />}
       {sectionKey === 'rules' && (
         <div style={{ marginBottom: 14 }}>
           <h3 style={{ margin: '0 0 8px', fontSize: 16, color: ds.dark }}>Discounts</h3>
@@ -452,7 +475,7 @@ export default function SetupPlan({ awaiting, onDone }) {
       <div style={box}>
         <h2 style={{ margin: '0 0 8px', fontSize: 19, color: ds.dark }}>Create your hotel?</h2>
         {err && <div style={errBox} role="alert">{err}</div>}
-        {[['Branches', t.branches], ['Room types', t.room_types], ['Rooms', t.rooms], ['Menu items', t.menu], ['Stock items', t.stock], ['Staff invites', t.staff]].map(([k, v]) => <CountRow key={k} title={k} value={v} />)}
+        {[['Branches', t.branches], ['Room types', t.room_types], ['Rooms', t.rooms], ['Sales points', t.points], ['Menu items', t.menu], ['Stock items', t.stock], ['Staff invites', t.staff]].map(([k, v]) => <CountRow key={k} title={k} value={v} />)}
         <p style={{ fontSize: 14, color: ds.gray }}>Anything you already have is left as it is. Each staff member gets an invite and sets their own password.{awaiting ? ' Bookings and sales stay closed until Opsra approves your hotel.' : ''}</p>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
           <button type="button" style={{ ...disabled(btnP, busy), minHeight: 44 }} disabled={busy} onClick={create}>{busy ? 'Creating… this can take a minute' : 'Create my hotel'}</button>
@@ -504,7 +527,7 @@ export default function SetupPlan({ awaiting, onDone }) {
         {err && <div style={errBox} role="alert">{err}</div>}
         {problems}
         {/* On a phone a section opens ready to type into */}
-        <Editor key={current.key} sectionKey={current.key} plan={plan} jobs={jobs} phone busy={busy} tab={tab} onTab={setTab} onSave={save} onRooms={() => pick('rooms')} />
+        <Editor key={current.key} sectionKey={current.key} plan={plan} jobs={jobs} phone busy={busy} tab={tab} onTab={setTab} onSave={save} onRooms={() => pick('rooms')} onGo={pick} />
       </div>
     )
   }
@@ -523,7 +546,7 @@ export default function SetupPlan({ awaiting, onDone }) {
           {err && <div style={{ ...errBox, margin: '12px 20px 0' }} role="alert">{err}</div>}
           {problems}
           {editing
-            ? <Editor key={current.key} sectionKey={current.key} plan={plan} jobs={jobs} phone={false} busy={busy} firstFile={file} addFirst={addFirst} tab={tab} onTab={setTab} onSave={save} onRooms={() => pick('rooms')} onCancel={() => { setEditing(false); setFile(null) }} />
+            ? <Editor key={current.key} sectionKey={current.key} plan={plan} jobs={jobs} phone={false} busy={busy} firstFile={file} addFirst={addFirst} tab={tab} onTab={setTab} onSave={save} onRooms={() => pick('rooms')} onGo={pick} onCancel={() => { setEditing(false); setFile(null) }} />
             : <>
                 {SHEETS[current.key] && <div style={{ padding: '16px 20px 0' }}><UploadBar section={current.key} onError={setErr} onFile={(f) => { setOpen(current.key); setFile(f); setAddFirst(false); setEditing(true) }} /></div>}
                 <Reading section={current} plan={plan} phone={false} tab={tab} onTab={setTab} onRooms={() => pick('rooms')} onAdd={() => { setOpen(current.key); setFile(null); setAddFirst(true); setEditing(true) }} />{NOTES[current.key] && <div style={{ padding: '16px 20px', fontSize: 14, color: ds.gray }}>{NOTES[current.key]}</div>}</>}

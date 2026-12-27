@@ -62,9 +62,29 @@ export const badPercent = (b) => String(b.discount_limit_pct ?? '').trim() !== '
 export function newBranch(all) {
   let n = 1
   while (all.some((b) => b.id === `b${n}`)) n += 1
-  return { id: `b${n}`, name: '', city: '', phone: '', address: '', kitchen: false, bar: false, minibars: false, check_in_time: '14:00',
+  return { id: `b${n}`, name: '', city: '', phone: '', address: '', kitchen: false, bar: false, minibars: false, points: [], stock_point: '', check_in_time: '14:00',
     check_out_time: '12:00', bank_name: '', account_number: '', account_name: '', discount_limit_pct: '', require_clean: true, inspect: true, room_types: [] }
 }
+
+// ── HOTEL-SELL-POINTS-1: sales points and the prices that differ at one ──
+
+export const MAX_POINTS = 10
+export const POINT_NAMES = ['Front desk', 'Lounge', 'Bar', 'Restaurant', 'Poolside', 'Rooftop']
+const SELLER_JOBS = ['Front desk', 'Cashier', 'Waiter', 'Kitchen']
+
+/** Staff who can be chosen to sell at a branch's places. */
+export const sellersFor = (plan, branchId) => (plan.staff || []).filter((p) => p.email && SELLER_JOBS.includes(p.job) && (!p.branch || p.branch === branchId))
+
+export const priceKey = (branch, point, item) => `${branch}|${point.toLowerCase()}|${item.toLowerCase()}`
+
+export const toPriceMap = (rows) => Object.fromEntries((rows || []).map((r) => [priceKey(r.branch, r.point, r.item),
+  { branch: r.branch, point: r.point, item: r.item, price: nairaText(r.price_kobo), not_sold: !!r.not_sold }]))
+
+export const fromPriceMap = (map) => Object.values(map)
+  .map((r) => ({ branch: r.branch, point: r.point, item: r.item, price_kobo: r.not_sold ? null : toKoboOrNull(r.price), not_sold: !!r.not_sold }))
+  .filter((r) => r.price_kobo || r.not_sold)
+
+export const badPlacePrice = (map) => Object.values(map).some((r) => !r.not_sold && String(r.price).trim() !== '' && !toKoboOrNull(r.price))
 
 /** A hotel with one branch needs no branch name of its own. */
 export const branchTitle = (plan, i) => plan.branches[i].name || (plan.branches.length === 1 && plan.hotel.name) || `Branch ${i + 1}`

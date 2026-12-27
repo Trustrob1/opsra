@@ -141,6 +141,61 @@ def _branches(db, org_id: str, recorded: set, saved_branches: set) -> list:
 
 # ───────────────────────────── selling ─────────────────────────────
 
+def _points(db, org_id: str, properties: list) -> list:
+    """HOTEL-SELL-POINTS-1: the sales points a price can differ at, with their branch."""
+    out = []
+    for prop in properties:
+        for r in sp.rows(db, org_id, prop["id"]):
+            if r.get("is_active", True):
+                name = f"{r.get('name')} · {prop.get('name')}" if len(properties) > 1 else r.get("name")
+                out.append({"id": str(r["id"]), "name": name, "property_id": str(prop["id"])})
+    return out
+
+
+def _point_prices(db, org_id: str, menus: dict, points: list, title: str) -> dict:
+    """{point id: naira text} of the prices already set for one item."""
+    out: dict = {}
+    for point in points:
+        found = menus.get(point["property_id"], {}).get(title)
+        if not found:
+            continue
+        for row in rs._rows(db.table("menu_section_prices").select("price_kobo, not_sold").eq("org_id", org_id)
+                            .eq("menu_item_id", found[0]["id"]).eq("section_id", point["id"]).execute()):
+            if row.get("price_kobo"):
+                out[point["id"]] = _naira(row["price_kobo"])
+    return out
+
+
+def _naira(kobo: int) -> str:
+    return f"{kobo / 100:.2f}" if kobo % 100 else str(kobo // 100)
+
+
+def _price_at_points(db, org_id: str, at_points: dict) -> list:
+    """at_points = {product id: {point id: kobo}}. Run after the items are on the menus."""
+    if not at_points:
+        return []
+    properties = hosp.list_properties(db, org_id)
+    menus = _menus(db, org_id, properties)
+    where = {p["id"]: p["property_id"] for p in _points(db, org_id, properties)}
+    titles = {str(r["id"]): r for r in _sellable(db, org_id)}
+    failed: list = []
+    for item, prices in at_points.items():
+        row = titles.get(item)
+        if not row:
+            continue
+        for point, kobo in prices.items():
+            found = menus.get(where.get(point, ""), {}).get(_title(row))
+            if not found:
+                continue
+            try:
+                menu.set_section_prices(db, org_id, found[0]["id"], [{"section_id": point, "price_kobo": kobo}])
+            except hosp.HospError as exc:
+                failed.append({"item": row.get("title"), "why": exc.message})
+            except Exception:
+                logger.warning("opening stock: price at a point not saved org=%s item=%s", org_id, item, exc_info=True)
+                failed.append({"item": row.get("title"), "why": "Its price at one place could not be saved."})
+    return failed
+
 def _menus(db, org_id: str, properties: list) -> dict:
     """property id -> {lowercased name: (menu item, has ingredients)}."""
     out: dict = {}
@@ -163,6 +218,7 @@ def _sales(db, org_id: str, not_sold: set) -> list:
     """Drinks and shop items with their price. priced = on the menu in every branch."""
     properties = hosp.list_properties(db, org_id)
     menus = _menus(db, org_id, properties)
+    points = _points(db, org_id, properties)
     out = []
     for r in _sellable(db, org_id):
         found = [menus[str(p["id"])].get(_title(r)) for p in properties]
@@ -170,7 +226,8 @@ def _sales(db, org_id: str, not_sold: set) -> list:
         out.append({"product_id": str(r["id"]), "name": r.get("title"), "kind": hs.meta(r)["kind"],
                     "price": "" if not price else f"{price / 100:g}" if price % 100 else str(price // 100),
                     "on_menu": any(found), "priced": bool(found) and all(m and m[0].get("price_kobo") for m in found),
-                    "not_sold": str(r["id"]) in not_sold})
+                    "not_sold": str(r["id"]) in not_sold,
+                    "places": _point_prices(db, org_id, menus, points, _title(r))})
     out.sort(key=lambda x: str(x["name"]).lower())
     return out
 
@@ -274,7 +331,7 @@ def _keep(db, org_id: str, row: dict, extra: dict) -> None:
 def status(db, org_id: str, user: dict) -> dict:
     row = opening._open_row(db, org_id, user, datetime.now(timezone.utc))
     if not row:
-        return {"available": False, "banner": False, "branches": [], "sales": [], "todo": [], "draft": None}
+        return {"available": False, "banner": False, "branches": [], "sales": [], "points": [], "todo": [], "draft": None}
     result = row.get("result") or {}
     branches = _branches(db, org_id, set(result.get(RECORDED) or []), set(result.get(COUNTED) or []))
     sales = _sales(db, org_id, set(result.get(NOT_SOLD) or []))
@@ -285,7 +342,8 @@ def status(db, org_id: str, user: dict) -> dict:
         logger.warning("opening stock: to-do list not made org=%s", org_id, exc_info=True)
         todo = []
     return {"available": True, "banner": waiting and not result.get(CLOSED), "waiting": waiting, "branches": branches,
-            "sales": sales, "todo": todo, "draft": result.get(DRAFT)}
+            "sales": sales, "points": _points(db, org_id, hosp.list_properties(db, org_id)) if sales else [],
+            "todo": todo, "draft": result.get(DRAFT)}
 
 
 def _need_open(db, org_id: str, user: dict) -> dict:
@@ -315,7 +373,7 @@ def _receive(db, org_id: str, user_id: Any, location_id: str, name: str, item: s
 
 def save(db, org_id: str, user: dict, lines: list, sales: Optional[list] = None) -> dict:
     """lines: [{property_id, product_id, unit, counts: {place id or "store": quantity}, cost}];
-    sales: [{product_id, price, not_sold}]. Everything typed is checked before anything is saved."""
+    sales: [{product_id, price, not_sold, places: {point id: price}}]. Everything typed is checked before anything is saved."""
     row = _need_open(db, org_id, user)
     result = row.get("result") or {}
     recorded = set(result.get(RECORDED) or [])
@@ -326,6 +384,8 @@ def save(db, org_id: str, user: dict, lines: list, sales: Optional[list] = None)
     products = {str(r["id"]): r for r in hs._rows_all(db, org_id)}
 
     typed: dict = {}
+    at_points: dict = {}
+    known = {p["id"] for p in _points(db, org_id, hosp.list_properties(db, org_id))} if sales else set()
     for s in sales:
         s = s if isinstance(s, dict) else {}
         item = str(s.get("product_id") or "")
@@ -338,6 +398,12 @@ def save(db, org_id: str, user: dict, lines: list, sales: Optional[list] = None)
         price = _price_kobo(s.get("price"))
         if price:
             typed[item] = price
+        for point, value in (s.get("places") if isinstance(s.get("places"), dict) else {}).items():
+            kobo = _price_kobo(value)
+            if kobo:
+                if point not in known:
+                    raise hosp._missing("Sales point")
+                at_points.setdefault(item, {})[point] = kobo
 
     ready, failed, places = [], [], {}
     for line in lines:
@@ -393,6 +459,7 @@ def save(db, org_id: str, user: dict, lines: list, sales: Optional[list] = None)
     counted = set(result.get(COUNTED) or []) | {pid for pid, *_ in ready if any(k.startswith(f"{pid}:") for k in recorded)}
     _keep(db, org_id, row, {NOT_SOLD: sorted(not_sold), DRAFT: None, COUNTED: sorted(counted)})
     failed += _link(db, org_id, recorded, not_sold, typed)
+    failed += _price_at_points(db, org_id, at_points)
     return {"saved": saved, "priced": len(typed), "failed": failed, **status(db, org_id, user)}
 
 

@@ -31,6 +31,7 @@ class PlanIn(BaseModel):
     main_store: Optional[str] = None
     branches: Optional[list] = None
     menu: Optional[list] = None
+    place_prices: Optional[list] = None
     stock: Optional[list] = None
     staff: Optional[list] = None
 

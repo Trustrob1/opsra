@@ -41,8 +41,11 @@ export function saleLines(sales, prices) {
   for (const s of sales || []) {
     const t = prices[s.product_id]
     if (!t) continue
-    if (t.not_sold) out.push({ product_id: s.product_id, not_sold: true })
-    else if (t.price !== undefined && (amount(t.price) || s.not_sold)) out.push({ product_id: s.product_id, price: text(t.price) })
+    if (t.not_sold) { out.push({ product_id: s.product_id, not_sold: true }); continue }
+    // HOTEL-SELL-POINTS-1: a price typed for one place only
+    const places = Object.fromEntries(Object.entries(t.places || {}).filter(([, v]) => amount(v)).map(([k, v]) => [k, text(v)]))
+    const typed = t.price !== undefined && (amount(t.price) || s.not_sold)
+    if (typed || Object.keys(places).length) out.push({ product_id: s.product_id, ...(typed ? { price: text(t.price) } : {}), ...(Object.keys(places).length ? { places } : {}) })
   }
   return out
 }
@@ -52,6 +55,9 @@ export function bigWeight(unit, v) {
   const n = amount(v)
   return unit === 'kg' && n >= 500 ? `${n.toLocaleString('en-NG')} kg is about ${Math.round(n / 50)} bags of 50 kg. Is that right?` : ''
 }
+
+/** What a place's own price box shows: what was typed, else the price already set there. */
+export const placePriceOf = (s, prices, pointId) => prices[s.product_id]?.places?.[pointId] ?? s.places?.[pointId] ?? ''
 
 export const priceOf = (s, prices) => {
   const t = prices[s.product_id]
