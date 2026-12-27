@@ -169,3 +169,14 @@ def test_sign_up_creates_a_waiting_hotel(monkeypatch):
     assert out["org_id"] == "o9"
     assert made["product_mode"] == "full" and made["org_extra"] == {"vertical": "hospitality", "approval_status": "pending"}
     assert db.rows["org_plans"][0]["key"] == "hotel_operations" and db.rows["org_plans"][0]["source"] == "free"
+
+
+def test_an_email_with_a_login_gets_sign_in_help_and_no_code(monkeypatch):
+    sent = []
+    monkeypatch.setattr(svc.prov, "auth_email_exists", lambda _e: True)
+    monkeypatch.setattr(svc, "_send_email", lambda to, subject, text: sent.append((subject, text)) or True)
+    db = Db(hotel_signup_settings=[{"id": 1, "is_open": True}])
+    out = svc.start(db, FORM, "1.2.3.4", now=NOW)
+    assert out["request_id"] and [s for s, _ in sent] == ["You already have an Opsra account"]
+    assert "code is" not in sent[0][1]
+    assert db.rows["hotel_signup_requests"][0]["status"] == "blocked"

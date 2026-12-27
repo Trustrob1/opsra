@@ -8,6 +8,7 @@ import { getHotelSignupInfo, startHotelSignup, verifyHotelSignup } from '../serv
 import { signupError } from '../services/chatSignup.service'
 import { validateDetails, validateCode } from './chatSignupLogic'
 import { ds } from '../utils/ds'
+import useAuthStore from '../store/authStore'
 
 const SALES_WA = '2348056055896'
 const C = { red: '#B3261E' }
@@ -32,6 +33,10 @@ export default function HotelSignupPage() {
   const [requestId, setRequestId] = useState('')
   const [hint, setHint] = useState('')
   const [error, setError] = useState('')
+  const signedIn = useAuthStore((s) => s.user)        // HOTEL-SIGNUP-1a: someone else's session on this device
+
+  // Sign in must open the sign-in page, not whichever account is already open here.
+  const goToSignIn = (e) => { e.preventDefault(); useAuthStore.getState().clearAuth(); window.location.assign('/') }
 
   useEffect(() => { getHotelSignupInfo().then(setInfo).catch(() => setInfo({ open: false })) }, [])
   const set = (k) => (e) => { setForm((f) => ({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })); setError('') }
@@ -115,7 +120,7 @@ export default function HotelSignupPage() {
           <form onSubmit={submitCode} noValidate>
             <label style={label} htmlFor={`${uid}-c`}>Enter your code</label>
             <input id={`${uid}-c`} style={{ ...input, letterSpacing: 4, fontSize: 20 }} value={code} inputMode="numeric" autoComplete="one-time-code" maxLength={7} placeholder="000000" autoFocus onChange={(e) => { setCode(e.target.value); setError('') }} />
-            <p style={note}>We emailed a 6-digit code to {hint || 'you'}. It works for 15 minutes. If it has not arrived, check spam.</p>
+            <p style={note}>We emailed a 6-digit code to {hint || 'you'}. It works for 15 minutes. If it has not arrived, check spam. If that email already has an Opsra account, we sent sign-in help instead of a code.</p>
             <label style={label} htmlFor={`${uid}-w`}>Choose a password</label>
             <input id={`${uid}-w`} style={input} type="password" value={password} maxLength={72} autoComplete="new-password" onChange={(e) => { setPassword(e.target.value); setError('') }} />
             <p style={note}>At least 8 characters. You will use it with your email to sign in.</p>
@@ -132,7 +137,8 @@ export default function HotelSignupPage() {
             <p style={{ color: ds.gray, fontSize: 14, margin: '0 0 6px' }}>
               Sign in and set up your rooms, prices, menu, stock items and staff. Bookings and sales open once Opsra approves your hotel.
             </p>
-            <a href="/" style={{ ...primary(false), display: 'block', textAlign: 'center', textDecoration: 'none', boxSizing: 'border-box', lineHeight: '20px' }}>Sign in</a>
+            {signedIn && <p style={note}>This signs out {signedIn.full_name || signedIn.email} on this device, so you can sign in to your new hotel.</p>}
+            <a href="/" onClick={goToSignIn} style={{ ...primary(false), display: 'block', textAlign: 'center', textDecoration: 'none', boxSizing: 'border-box', lineHeight: '20px' }}>Sign in</a>
           </div>
         )}
       </div>

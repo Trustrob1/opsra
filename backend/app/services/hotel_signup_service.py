@@ -118,6 +118,14 @@ def _send_code_email(email: str, first_name: str, code: str) -> bool:
                        f"It works for {CODE_MINUTES} minutes.\n\nIf you didn't ask for this, you can ignore this email.")
 
 
+def _send_have_account_email(email: str, first_name: str) -> bool:
+    """HOTEL-SIGNUP-1a: only the inbox owner learns there is already a login; the page says the same thing either way."""
+    return _send_email(email, "You already have an Opsra account",
+                       f"Hi {first_name},\n\nSomeone, probably you, tried to set up a hotel on Opsra with this email. It already has an account, "
+                       "so no code was sent.\n\nSign in: https://opsra.com.ng\nForgot your password? Use the link on the sign-in page.\n"
+                       "To set up a separate hotel, sign up again with a different email.\n\nIf this wasn't you, you can ignore this email.")
+
+
 def start(db: Any, payload: dict, ip: str, now: Optional[datetime] = None) -> dict:
     """Returns {"request_id", "email_hint"}."""
     now = now or _now()
@@ -150,7 +158,9 @@ def start(db: Any, payload: dict, ip: str, now: Optional[datetime] = None) -> di
         taken = prov.auth_email_exists(data["email"])
     except prov.ProvisionError as exc:
         raise SignupError(str(exc), 503, "SERVICE_UNAVAILABLE")
-    if taken:                                               # same reply, no code: nothing is revealed
+    if taken:                                               # same reply, no code: nothing is revealed on the page
+        if not _send_have_account_email(data["email"], data["full_name"].split(" ")[0]):
+            raise SignupError("We couldn't send your code right now. Please try again in a few minutes.", 503, "SERVICE_UNAVAILABLE")
         db.table("hotel_signup_requests").insert({**row, "code_hash": "-", "status": "blocked"}).execute()
         return {"request_id": request_id, "email_hint": hint}
     code = f"{secrets.randbelow(1_000_000):06d}"
