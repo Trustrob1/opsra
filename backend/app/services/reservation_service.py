@@ -652,16 +652,18 @@ def _new_room(db, org_id: str, r: dict, unit_id: Any) -> dict:
     return rows[0]
 
 
-def _stay_rates(r: dict, fresh: dict, nights: list, today: date, reprice: bool) -> list:
+def _stay_rates(r: dict, fresh: dict, nights: list, today: date, reprice: bool, past: Optional[dict] = None) -> list:
     """The price of each night. Normally a night already priced keeps its price and a new one takes the rate in `fresh`.
-    reprice (the guest goes to another room type and pays for it): every night not yet slept takes the rate in `fresh`."""
+    reprice (the guest goes to another room type and pays for it): every night not yet slept takes the rate in `fresh`.
+    past (MOVE-GUARD-2): the old room type's rates, for nights already slept but never priced (an overdue guest)."""
     kept = {x["date"]: x["rate_kobo"] for x in (r.get("nightly_rates") or [])}
     out = []
     for n in nights:
         iso = n.isoformat()
         slept = r["status"] == "checked_in" and n < today
         use_kept = iso in kept and (slept or not reprice)
-        out.append({"date": iso, "rate_kobo": kept[iso] if use_kept else fresh[iso]})
+        rate = kept[iso] if use_kept else (past[iso] if slept and past else fresh[iso])
+        out.append({"date": iso, "rate_kobo": rate})
     return out
 
 
@@ -792,11 +794,24 @@ def room_options(db, org_id: str, reservation_id: Any, check_in: Any = None, che
     for u in _free(units, res, blocks, ci, co):
         same = str(u["unit_type_id"]) == str(r["unit_type_id"])
         t = types.get(str(u["unit_type_id"])) or {}
-        total = keep_total if same else sum(x["rate_kobo"] for x in _stay_rates(r, rates(u["unit_type_id"]), nights, today, True))
+        priced = (_stay_rates(r, rates(r["unit_type_id"]), nights, today, False) if same
+                  else _stay_rates(r, rates(u["unit_type_id"]), nights, today, True, rates(r["unit_type_id"])))
+        total = sum(x["rate_kobo"] for x in priced)
         rooms.append({"unit_id": u["id"], "number": u.get("number"), "type_name": t.get("name"), "max_guests": t.get("max_guests"),
-                      "same_type": same, "hk_status": u.get("hk_status"), "new_total_kobo": total, "keep_total_kobo": keep_total})
+                      "same_type": same, "hk_status": u.get("hk_status"), "new_total_kobo": total, "keep_total_kobo": keep_total,
+                      "added": _added_nights(r, priced, today)})
     rooms.sort(key=lambda x: (not x["same_type"], str(x["type_name"]), len(str(x["number"])), str(x["number"])))
     return {"check_in": ci.isoformat(), "check_out": co.isoformat(), "current_total_kobo": r.get("total_kobo"), "rooms": rooms}
+
+
+def _added_nights(r: dict, rates: list, today: date) -> dict:
+    """MOVE-GUARD-2: what the new dates add to the bill, split into nights already slept and tonight onwards."""
+    known = {x["date"] for x in (r.get("nightly_rates") or [])}
+    new = [x for x in rates if x["date"] not in known]
+    past = [x for x in new if x["date"] < today.isoformat()]
+    return {"past_nights": len(past), "past_kobo": sum(x["rate_kobo"] for x in past),
+            "past_from": past[0]["date"] if past else None, "past_to": past[-1]["date"] if past else None,
+            "ahead_kobo": sum(x["rate_kobo"] for x in new) - sum(x["rate_kobo"] for x in past)}
 
 
 def change_dates(db, org_id: str, user_id: Optional[str], reservation_id: Any, check_in: Any = None, check_out: Any = None,
@@ -827,8 +842,9 @@ def change_dates(db, org_id: str, user_id: Optional[str], reservation_id: Any, c
     nights = _nights_of(ci, co)
     reprice = moving and str(room["unit_type_id"]) != str(r["unit_type_id"]) and not keep_price
     price_type = room["unit_type_id"] if reprice else r["unit_type_id"]
+    past = _fresh(db, org_id, r["unit_type_id"], nights) if reprice else None
     patch = {"check_in": ci.isoformat(), "check_out": co.isoformat(), "nights": len(nights), "updated_at": _now(),
-             **_money_patch(db, org_id, r, _stay_rates(r, _fresh(db, org_id, price_type, nights), nights, today, reprice))}
+             **_money_patch(db, org_id, r, _stay_rates(r, _fresh(db, org_id, price_type, nights), nights, today, reprice, past))}
     if moving:
         patch.update({"unit_id": room["id"], "unit_type_id": room["unit_type_id"]})
     try:

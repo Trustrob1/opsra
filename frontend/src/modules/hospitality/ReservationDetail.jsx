@@ -263,7 +263,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
                 {taken && (
                   <div style={{ marginTop: 12 }}>
                     <div role="alert" style={{ ...errBox, marginBottom: 10 }}>{taken}</div>
-                    {options && <RoomOptions data={options} busy={busy} withDates paidKobo={paid}
+                    {options && <RoomOptions data={options} busy={busy} withDates paidKobo={paid} phone={phone}
                       onMove={(unit_id, keep_price) => run(() => changeDates(r.id, { ...newDates(), unit_id, keep_price }), () => setTaken(null))} />}
                   </div>)}
               </div>)}
@@ -282,10 +282,11 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
             {mode === 'move' && (
               <div>
                                 {!options && !err && <p style={{ margin: 0, color: ds.gray }}>Loading…</p>}
-                {dueToLeave() && <p style={{ margin: '0 0 12px', padding: '10px 12px', borderRadius: 10, background: '#FFF7E6', color: '#5E3C00', fontSize: 14 }}><b>{r.guest_name} is due to leave.</b> To move them, tonight is added and priced at the new room’s rate.</p>}
-                {options && <RoomOptions data={options} busy={busy} paidKobo={paid} owingKobo={owing} addTonight={dueToLeave()}
+                {dueToLeave() && <p style={{ margin: '0 0 12px', padding: '10px 12px', borderRadius: 10, background: '#FFF7E6', color: '#5E3C00', fontSize: 14 }}>{r.check_out < isoToday()
+                  ? <><b>Due out {niceDay(r.check_out)}.</b> Moving {r.guest_name} extends the stay to tomorrow.</>
+                  : <><b>{r.guest_name} is due to leave.</b> To move them, tonight is added and priced at the new room’s rate.</>}</p>}
+                {options && <RoomOptions data={options} busy={busy} paidKobo={paid} owingKobo={owing} addTonight={dueToLeave()} fromRoom={r.unit_number} phone={phone}
                   onMove={(unit_id, keep) => run(() => (dueToLeave() ? changeDates(r.id, { check_out: tomorrow(), unit_id }) : moveReservation(r.id, unit_id, keep)))} />}
-                <div style={{ marginTop: 12 }}><button type="button" style={btnG} onClick={() => setMode('')}><Ic n="back" />Back</button></div>
               </div>)}
 
             {mode === 'cancel' && (
