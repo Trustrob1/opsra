@@ -58,6 +58,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
   const [options, setOptions] = useState(null)   // BOOKING-MOVE-1: rooms it can move to {rooms, current_total_kobo, ...}
   const [taken, setTaken] = useState(null)       // the room is taken for the new dates: {message, dates}
   const [paid, setPaid] = useState(0)
+  const [owing, setOwing] = useState(0)
   const [counted, setCounted] = useState(0)   // a mini-bar count came in: the bill is read again
   const [extra, setExtra] = useState(1)       // SHORT-STAY-2: hours being added
   const onCounted = useCallback(() => setCounted((n) => n + 1), [])
@@ -117,10 +118,13 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
   const outExtra = cautionOut ? { caution: cautionOut } : undefined
 
 
-  const readPaid = () => getFolio(id).then((f) => setPaid(f.net_paid_kobo)).catch(() => setPaid(0))
+  const readPaid = () => getFolio(id).then((f) => { setPaid(f.net_paid_kobo); setOwing(f.balance_kobo || 0) }).catch(() => { setPaid(0); setOwing(0) })
+  // MOVE-GUARD-1: a guest due to leave can only be moved by adding tonight, so the new room always gets priced
+  const dueToLeave = () => r?.status === 'checked_in' && r.kind !== 'hours' && !r.open_ended && r.check_out <= isoToday()
+  const tomorrow = () => addDays(isoToday(), 1)
   const openMove = async () => {
     setMode('move'); setErr(''); setOptions(null); readPaid()
-    try { setOptions(await getRoomOptions(r.id)) } catch (e) { setErr(hospError(e)) }
+    try { setOptions(await getRoomOptions(r.id, dueToLeave() ? { check_out: tomorrow() } : {})) } catch (e) { setErr(hospError(e)) }
   }
   const openDates = () => { setMode('dates'); setErr(''); setTaken(null); setOptions(null); setForm((f) => ({ ...f, check_in: r.check_in, check_out: r.check_out })) }
   const newDates = () => ({ ...(r.status !== 'checked_in' ? { check_in: form.check_in } : {}), check_out: form.check_out })
@@ -278,7 +282,9 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
             {mode === 'move' && (
               <div>
                                 {!options && !err && <p style={{ margin: 0, color: ds.gray }}>Loading…</p>}
-                {options && <RoomOptions data={options} busy={busy} paidKobo={paid} onMove={(unit_id, keep) => run(() => moveReservation(r.id, unit_id, keep))} />}
+                {dueToLeave() && <p style={{ margin: '0 0 12px', padding: '10px 12px', borderRadius: 10, background: '#FFF7E6', color: '#5E3C00', fontSize: 14 }}><b>{r.guest_name} is due to leave.</b> To move them, tonight is added and priced at the new room’s rate.</p>}
+                {options && <RoomOptions data={options} busy={busy} paidKobo={paid} owingKobo={owing} addTonight={dueToLeave()}
+                  onMove={(unit_id, keep) => run(() => (dueToLeave() ? changeDates(r.id, { check_out: tomorrow(), unit_id }) : moveReservation(r.id, unit_id, keep)))} />}
                 <div style={{ marginTop: 12 }}><button type="button" style={btnG} onClick={() => setMode('')}><Ic n="back" />Back</button></div>
               </div>)}
 

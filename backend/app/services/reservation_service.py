@@ -704,6 +704,9 @@ def move_unit(db, org_id: str, user_id: Optional[str], reservation_id: Any, unit
         return ss.move(db, org_id, user_id, r, unit_id)
     new = _new_room(db, org_id, r, unit_id)
     ci, co = _date(r["check_in"], "x"), _date(r["check_out"], "x")
+    if r["status"] == "checked_in" and not r.get("open_ended"):          # MOVE-GUARD-1: no night left to price the new room
+        if co <= (today or today_for(_property(db, org_id, r["property_id"]))):
+            raise _bad("This guest is due to leave. Add tonight to move them to another room.", "check_out")
     res, blocks = _load_busy(db, org_id, r["property_id"], ci, co, exclude_id=r["id"])
     if not _free([new], res, blocks, ci, co):
         raise _conflict("That room is not free for these dates.")
