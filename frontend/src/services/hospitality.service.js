@@ -26,6 +26,10 @@ export const getOpening          = () => api.get('/api/v1/hospitality/opening').
 export const addOpeningGuests    = (body) => api.post('/api/v1/hospitality/opening/guests', body).then(d)
 export const removeOpeningGuest  = (rid) => api.delete(`/api/v1/hospitality/opening/guests/${rid}`).then(d)
 export const closeOpening        = () => api.post('/api/v1/hospitality/opening/close').then(d)
+// HOTEL-OPENING-STOCK-1: what the hotel has in stock when it starts (owner only)
+export const getOpeningStock     = () => api.get('/api/v1/hospitality/opening/stock').then(d)
+export const addOpeningStock     = (lines) => api.post('/api/v1/hospitality/opening/stock', { lines }).then(d)
+export const closeOpeningStock   = () => api.post('/api/v1/hospitality/opening/stock/close').then(d)
 // HOTEL-CHECKS-1: what is checked before approval, and the practice booking and order
 export const getHotelChecks      = () => api.get('/api/v1/hospitality/checks').then(d)
 export const getPracticeData     = (propertyId) => api.get('/api/v1/hospitality/checks/practice', { params: propertyId ? { property_id: propertyId } : {} }).then(d)

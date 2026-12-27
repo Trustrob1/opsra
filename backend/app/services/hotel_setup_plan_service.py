@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import re
+from decimal import Decimal
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
@@ -138,9 +139,25 @@ def clean_menu(value: Any) -> list:
              "price_kobo": _n(m.get("price_kobo"), MAX_PRICE)} for m in _rows_in(value, MAX_MENU, "menu")]
 
 
+_QTY = re.compile(r"^(\d{1,3}(,\d{3})+|\d{1,9})(\.\d{1,3})?$")
+QTY_UNIT = {"pcs": "pcs", "g": "kg", "ml": "L"}      # the unit a quantity is typed in
+
+
 def clean_stock(value: Any) -> list:
-    return [{"name": _s(i.get("name"), 80), "kind": i.get("kind") if i.get("kind") in KINDS else "",
-             "unit": i.get("unit") if i.get("unit") in UNITS else "pcs"} for i in _rows_in(value, MAX_STOCK, "stock")]
+    out = []
+    for i in _rows_in(value, MAX_STOCK, "stock"):
+        unit = i.get("unit") if i.get("unit") in UNITS else "pcs"
+        row = {"name": _s(i.get("name"), 80), "kind": i.get("kind") if i.get("kind") in KINDS else "", "unit": unit}
+        # HOTEL-OPENING-STOCK-1: how much they have. Only kept here; it is recorded after approval, once confirmed
+        qty = str(i.get("qty") or "").strip()
+        if _QTY.match(qty) and qty.strip("0.,"):
+            amount = Decimal(qty.replace(",", ""))
+            if i.get("qty_unit") in ("g", "ml"):              # always kept as pieces, kg or litres
+                amount /= 1000
+            row["qty"] = format(amount.normalize(), "f")
+            row["qty_unit"] = QTY_UNIT[unit]
+        out.append(row)
+    return out
 
 
 def clean_staff(value: Any) -> list:

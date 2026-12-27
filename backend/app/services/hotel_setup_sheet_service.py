@@ -29,15 +29,17 @@ SHEETS = {
     },
     "stock": {
         "title": "Stock", "limit": plan.MAX_STOCK,
-        "headers": ["Item", "Kind", "Counted in"],
-        "widths": [36, 20, 16],
-        "examples": [["EXAMPLE Rice, long grain", "Ingredient", "kg"], ["EXAMPLE Bath towel", "Room supply", "pcs"]],
+        "headers": ["Item", "Kind", "Counted in", "Opening qty"],
+        "widths": [36, 20, 16, 16],
+        "examples": [["EXAMPLE Rice, long grain", "Ingredient", "kg", "25"], ["EXAMPLE Bath towel", "Room supply", "pcs", "40"]],
         "lists": {"B": "Ingredient,Drink,Shop item,Room supply", "C": "pcs,kg,g,L,ml"},
-        "aliases": {"name": {"item", "name", "itemname"}, "kind": {"kind", "type", "itemtype"}, "unit": {"countedin", "unit", "units"}},
+        "aliases": {"name": {"item", "name", "itemname"}, "kind": {"kind", "type", "itemtype"}, "unit": {"countedin", "unit", "units"},
+                    "qty": {"openingqty", "openingquantity", "openingstock", "quantity", "qty"}},
         "notes": ["One row per item you keep.", "Item: each name once.",
                   "Kind: Ingredient (kitchen), Drink (bar), Shop item (other goods you resell) or Room supply (tissue, towels, soap).",
                   "Counted in: pcs for things counted one by one, kg or g for weight, L or ml for liquid. Blank means pcs.",
-                  "No quantities here: you count your stock in after Opsra approves your hotel."],
+                  "Opening qty: how much you have now, in the unit under Counted in. Optional.",
+                  "Nothing goes into stock until Opsra approves your hotel and you confirm the numbers."],
     },
 }
 
@@ -136,6 +138,12 @@ def read_file(section: str, data: bytes, filename: str) -> dict:
             if unit_word and not pair:
                 notes.append(f"Row {n}: “{cell['unit']}” is not a unit we know, so pieces is used.")
             row = {"name": name, "kind": kind if kind in plan.KINDS else "", "unit": pair[0] if pair else "pcs"}
+            qty = cell.get("qty", "").strip()
+            if qty:
+                if plan._QTY.match(qty):
+                    row.update(qty=qty, qty_unit=("L" if pair[1] == "l" else pair[1]) if pair else "pcs")
+                else:
+                    notes.append(f"Row {n}: the quantity “{qty}” could not be read, so it is blank.")
         key = name[:80].lower()
         if key in at:
             notes.append(f"Row {n}: “{name}” is in the file twice. The later row is used.")

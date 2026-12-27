@@ -28,15 +28,15 @@ const LISTS = {
   prices: { key: 'room_types', fields: [['price_kobo', 'Price per night (₦)', 'money'], ['deposit_kobo', 'Caution deposit (₦, optional)', 'money']] },
   menu: { key: 'menu', add: 'Add a menu item', blank: { name: '', category: '', outlet: 'restaurant', price_kobo: '' },
     fields: [['name', 'Item'], ['price_kobo', 'Price (₦)', 'money'], ['outlet', 'Sold in', OUTLETS], ['category', 'Group (optional)']] },
-  stock: { key: 'stock', add: 'Add a stock item', blank: { name: '', kind: '', unit: 'pcs' },
-    fields: [['name', 'Item'], ['kind', 'Kind', KINDS], ['unit', 'Counted in', UNITS]] },
+  stock: { key: 'stock', add: 'Add a stock item', blank: { name: '', kind: '', unit: 'pcs', qty: '' },
+    fields: [['name', 'Item'], ['kind', 'Kind', KINDS], ['unit', 'Counted in', UNITS], ['qty', 'Opening qty (pcs, kg or L)']] },
   staff: { key: 'staff', add: 'Add a person', blank: { name: '', email: '', job: '' },
     fields: [['name', 'Full name'], ['email', 'Email', 'email'], ['job', 'Job', 'jobs']] },
 }
 
 const NOTES = {
   prices: 'Opsra never fills in a price for you. Check each figure.',
-  stock: 'List what you keep. Counts are entered after Opsra approves your hotel.',
+  stock: 'List what you keep. Opening qty is optional: it goes into stock only after Opsra approves your hotel and you confirm it.',
   staff: 'Each person gets an email and sets their own password.',
   hotel: 'Rooms, prices, deposits and rules are set for each branch. Menu and stock items are shared by all branches. The bank account can be added later.',
 }
@@ -117,7 +117,7 @@ function table(key, plan, branch) {
     return { cols: ['', ''], rows, missing: ['', 'Enter a number, or 0 for none'] }
   }
   if (key === 'menu') return { cols: ['Item', 'Price', 'Sold in'], rows: plan.menu.map((m) => [m.name || null, m.price_kobo ? `₦${nairaText(m.price_kobo)}` : null, label(OUTLETS, m.outlet)]), missing: ['Add a name', 'Add a price'] }
-  if (key === 'stock') return { cols: ['Item', 'Kind', 'Counted in'], rows: plan.stock.map((s) => [s.name || null, s.kind ? label(KINDS, s.kind) : null, label(UNITS, s.unit)]), missing: ['Add a name', 'Choose a kind'] }
+  if (key === 'stock') return { cols: ['Item', 'Kind', 'Counted in', 'Opening qty'], rows: plan.stock.map((s) => [s.name || null, s.kind ? label(KINDS, s.kind) : null, label(UNITS, s.unit), s.qty ? `${s.qty} ${s.qty_unit}` : '—']), missing: ['Add a name', 'Choose a kind'] }
   const at = (id) => { const i = plan.branches.findIndex((b) => b.id === id); return i < 0 ? 'All branches' : branchTitle(plan, i) }
   return { cols: ['Name', 'Email', 'Job', ...(many ? ['Works at'] : [])], rows: plan.staff.map((p) => [p.name || null, p.email || null, p.job || null, ...(many ? [at(p.branch)] : [])]), missing: ['Add a name', 'Add an email', 'Choose a job'] }
 }
@@ -178,7 +178,7 @@ function Field({ id, title, type, value, onChange, jobs, warn, bare, placeholder
 
 // ───────────── many items from a spreadsheet (menu and stock) ─────────────
 
-const SHEETS = { menu: 'Columns: Item, Price, Sold in, Group. Excel or CSV, up to 300 items.', stock: 'Columns: Item, Kind, Counted in. Excel or CSV, up to 300 items.' }
+const SHEETS = { menu: 'Columns: Item, Price, Sold in, Group. Excel or CSV, up to 300 items.', stock: 'Columns: Item, Kind, Counted in, Opening qty (optional). Excel or CSV, up to 300 items.' }
 
 function UploadBar({ section, busy, onFile, onError }) {
   const input = useRef(null)
@@ -247,7 +247,7 @@ function Editor({ sectionKey, plan, jobs, phone, busy, firstFile, addFirst, tab,
   const lacking = sheet ? rows.filter(needs).length : 0
   const compact = (sheet || sectionKey === 'staff') && !phone      // one line per item on a wide screen
   const fields = list ? fieldsFor(sectionKey, plan) : []
-  const columns = sectionKey === 'menu' ? '2fr 1fr 1.35fr 1fr 40px' : sectionKey === 'staff' ? (plan.branches.length > 1 ? '1.3fr 1.6fr 1fr 1fr 40px' : '1.3fr 1.6fr 1fr 40px') : '2fr 1.2fr 1.2fr 40px'
+  const columns = sectionKey === 'menu' ? '2fr 1fr 1.35fr 1fr 40px' : sectionKey === 'staff' ? (plan.branches.length > 1 ? '1.3fr 1.6fr 1fr 1fr 40px' : '1.3fr 1.6fr 1fr 40px') : '2fr 1.2fr 1.2fr 1fr 40px'
   const grid = { display: 'grid', gridTemplateColumns: phone ? '1fr' : 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }
   const set = (i, k, v) => setRows((all) => all.map((r, n) => (n === i ? { ...r, [k]: v } : r)))
   // a line nobody typed anything into is dropped rather than reported as missing

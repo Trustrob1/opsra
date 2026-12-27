@@ -6,11 +6,11 @@
 import { useBranch, useBranchStore } from './branchStore'
 import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
-import { Settings, Hotel, Globe, CreditCard, SlidersHorizontal, ChevronLeft, Plus, BedDouble } from 'lucide-react'
+import { Settings, Hotel, Globe, CreditCard, SlidersHorizontal, ChevronLeft, Plus, BedDouble, Boxes } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { card, btnG, errBox } from '../inventory/stockUi'
-import { getOverview, getProperties, hospError, isoToday, niceDay, getOpening } from '../../services/hospitality.service'
+import { getOverview, getProperties, hospError, isoToday, niceDay, getOpening, getOpeningStock } from '../../services/hospitality.service'
 import HospitalityOnboarding from './HospitalityOnboarding'
 import HospitalityRooms from './HospitalityRooms'
 import HospitalitySettings from './HospitalitySettings'
@@ -26,6 +26,7 @@ import OpeningGuests from './OpeningGuests'   // HOTEL-OPENING-1
 import HotelChecks from './HotelChecks'   // HOTEL-CHECKS-1
 import { goHosp } from './hospNav'
 import BankWarning from './BankWarning'   // HOTEL-BANK-1
+import OpeningStock from './OpeningStock'   // HOTEL-OPENING-STOCK-1
 import { wantAccounts, accountsWanted, clearWanted } from './bankLogic'
 
 // UI-REDESIGN-3: everything that is set up once lives behind one Setup button.
@@ -55,6 +56,8 @@ export default function HospitalityModule({ signup, onSetup }) {
   const [err, setErr] = useState('')
   const [opening, setOpening] = useState(null)     // HOTEL-OPENING-1: guests already staying (owner, first 30 days)
   const [showOpening, setShowOpening] = useState(false)
+  const [stockStart, setStockStart] = useState(null)     // HOTEL-OPENING-STOCK-1: shown after the guests screen
+  const [showStock, setShowStock] = useState(false)
   const isMobile = useIsMobile()
   const onlineOpen = useHotelHas('hotel_online_booking')   // PLAN-HOTEL-1
   const qrOpen = useHotelHas('hotel_guest_qr')
@@ -74,6 +77,7 @@ export default function HospitalityModule({ signup, onSetup }) {
   useEffect(() => {
     if (!manages) return
     getOpening().then((o) => { setOpening(o); if (o?.banner && !fromWarning) setShowOpening(true) }).catch(() => {})
+    getOpeningStock().then((s) => { setStockStart(s); if (s?.banner && !fromWarning) setShowStock(true) }).catch(() => {})
   }, [manages, fromWarning])
 
   if (err && !overview) return <div style={pad}><div style={errBox} role="alert">{err}</div></div>
@@ -107,7 +111,7 @@ export default function HospitalityModule({ signup, onSetup }) {
 
   // HOTEL-BANK-1: an approved hotel is warned until every branch has a bank account (a waiting one sees its checks)
   const addBank = (id) => {
-    wantAccounts(); setShowOpening(false); setSetupTab('accounts'); setSetup(true)
+    wantAccounts(); setShowOpening(false); setShowStock(false); setSetupTab('accounts'); setSetup(true)
     useBranchStore.getState().setBranch(id)
   }
   const bankWarning = canManage && signup !== null && signup?.approval !== 'pending' && properties.length > 0
@@ -124,6 +128,17 @@ export default function HospitalityModule({ signup, onSetup }) {
     )
   }
 
+  if (showStock && stockStart?.available) {
+    const back = () => { setShowStock(false); setStockStart((s) => ({ ...s, banner: false })); load() }
+    return (
+      <div style={pad}>
+        <button type="button" onClick={back} style={{ ...btnG, minHeight: 40, marginBottom: 12 }}><ChevronLeft size={16} aria-hidden="true" />Home</button>
+        {bankWarning}
+        <OpeningStock data={stockStart} phone={isMobile} onData={setStockStart} onDone={back} />
+      </div>
+    )
+  }
+
   return (
     <div style={pad}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 16 }}>
@@ -133,6 +148,7 @@ export default function HospitalityModule({ signup, onSetup }) {
         </div>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
           {opening?.available && !setup && <button type="button" style={btnG} onClick={() => getOpening().then((o) => { setOpening(o); setShowOpening(true) }).catch((e) => setErr(hospError(e)))}><BedDouble size={16} aria-hidden="true" />Guests already staying</button>}
+          {stockStart?.available && !setup && <button type="button" style={btnG} onClick={() => getOpeningStock().then((s) => { setStockStart(s); setShowStock(true) }).catch((e) => setErr(hospError(e)))}><Boxes size={16} aria-hidden="true" />Opening stock</button>}
           {canManage && !setup && !showAll && <button type="button" style={btnG} onClick={() => setSetup(true)}><Settings size={16} aria-hidden="true" />Setup</button>}
           {canManage && !overview.limited && <button type="button" style={btnG} onClick={() => setWizard(true)}><Plus size={16} aria-hidden="true" />Add a property</button>}
         </div>

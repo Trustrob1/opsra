@@ -3,6 +3,7 @@ app/routers/hotel_opening.py
 ----------------------------
 HOTEL-OPENING-1. Owner only (checked in the service):
 GET /hospitality/opening, POST .../opening/guests, DELETE .../opening/guests/{id}, POST .../opening/close.
+HOTEL-OPENING-STOCK-1: GET and POST .../opening/stock, POST .../opening/stock/close.
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from app.dependencies import get_current_org
 from app.models.common import ok
 from app.services import hospitality_service as hosp
 from app.services import hotel_opening_service as svc
+from app.services import hotel_opening_stock_service as stock_svc
 from app.services import plan_gate_service as plan_gate
 
 router = APIRouter(dependencies=[Depends(plan_gate.require("hospitality"))])
@@ -54,3 +56,24 @@ def remove_guest(reservation_id: UUID, db=Depends(get_supabase), org=Depends(get
 @router.post("/hospitality/opening/close")
 def close(db=Depends(get_supabase), org=Depends(get_current_org)):
     return _run(lambda: svc.close(db, str(org["org_id"]), org))
+
+
+class StockIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    lines: list
+
+
+@router.get("/hospitality/opening/stock")
+def opening_stock(db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(lambda: stock_svc.status(db, str(org["org_id"]), org))
+
+
+@router.post("/hospitality/opening/stock")
+def add_stock(body: StockIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(lambda: stock_svc.save(db, str(org["org_id"]), org, body.lines))
+
+
+@router.post("/hospitality/opening/stock/close")
+def close_stock(db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(lambda: stock_svc.close(db, str(org["org_id"]), org))
