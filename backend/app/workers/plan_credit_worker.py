@@ -38,6 +38,11 @@ logger = logging.getLogger(__name__)
 REF_PREFIX = "plangrant"
 
 
+def _hotel_trial(r: dict) -> bool:
+    """HOTEL-SIGNUP-1: a hotel's free trial carries no monthly plan credit."""
+    return r.get("source") == "trial" and str(r.get("key") or "").startswith("hotel_")
+
+
 def month_end_lagos(now: datetime) -> datetime:
     """First instant of next month in Lagos time (when this month's plan credit expires)."""
     start = ent.period_start(now)
@@ -55,7 +60,7 @@ def grant_for_org(db, org_id: str, now: datetime, dry_run: bool = False) -> Opti
     try:
         c = acc._compute(db, org_id, now)
         tier_row = next((r for r in c["rows"] if r.get("kind") == "tier" and r.get("effective_status") == "active"
-                         and r.get("source") != "free"), None)     # WEB-ONLY-1a: the free Chioma period pays from its starter credit only
+                         and r.get("source") != "free" and not _hotel_trial(r)), None)     # WEB-ONLY-1a: the free Chioma period pays from its starter credit only
         if not tier_row:
             return None
         amount_ngn = int(((c["cfg"]["tiers"].get(tier_row["key"]) or {}).get("included_credit_ngn")) or 0)
@@ -92,7 +97,7 @@ def ensure_wallet_and_grant(db, org_id: str, now: Optional[datetime] = None, req
         if res is None and cs.get_wallet(db, org_id) is None:
             c = acc._compute(db, org_id, now)
             tier_row = next((r for r in c["rows"] if r.get("kind") == "tier" and r.get("effective_status") == "active"
-                             and r.get("source") != "free"), None)
+                             and r.get("source") != "free" and not _hotel_trial(r)), None)
             amount = int(((c["cfg"]["tiers"].get(tier_row["key"]) or {}).get("included_credit_ngn")) or 0) if tier_row else 0
             if amount <= 0:
                 return None

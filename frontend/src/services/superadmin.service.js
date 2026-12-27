@@ -221,3 +221,11 @@ export async function markWaSetupDone(orgId) {
   const res = await axios.post(`${BASE}/api/v1/superadmin/wa-signup/setup-requests/${orgId}/done`, {}, { headers: _h() });
   return res.data.data;
 }
+
+// HOTEL-SIGNUP-1
+const HS = `${BASE}/api/v1/superadmin/hotel-signup`;
+export const getHotelSignupSettings = () => _d(axios.get(`${HS}/settings`, { headers: _h() }));
+export const saveHotelSignupSettings = (payload) => _d(axios.put(`${HS}/settings`,
+  { is_open: !!payload.is_open, trial_days: payload.trial_days, daily_cap: payload.daily_cap }, { headers: _h() }));
+export const getWaitingHotels = () => _d(axios.get(`${HS}/waiting`, { headers: _h() }));
+export const approveHotel = (orgId) => _d(axios.post(`${HS}/${orgId}/approve`, {}, { headers: _h() }));

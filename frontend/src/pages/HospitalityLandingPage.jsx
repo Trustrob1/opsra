@@ -32,6 +32,7 @@
  */
 import { useEffect, useState, useRef } from "react";
 import "./HospitalityLandingPage.css";
+import { getHotelSignupInfo } from "../services/hotelSignup.service";   // HOTEL-SIGNUP-1
 
 const SALES_WA = "2348056055896";
 const waHref = (num, text) => `https://wa.me/${num}?text=${encodeURIComponent(text)}`;
@@ -532,6 +533,8 @@ const PRICE_SECTIONS = [
     ["Setup and training", "Not included. We agree this with you separately"], ["WhatsApp messages and AI replies", "Paid from prepaid credit"], ["Over 80 rooms or several properties", "Custom plan, from ₦250,000 a month"] ] },
 ];
 
+const startHref = (p) => `/start/hotel?plan=hotel_${p.name.toLowerCase()}`;   // HOTEL-SIGNUP-1
+
 function PriceCell({ v, narrow }) {
   if (v === true || (narrow && v === IN)) return <span className="hl-pr-yes" role="img" aria-label="Included">✓</span>;
   if (v === false) return <span className="hl-pr-no" role="img" aria-label="Not included">–</span>;
@@ -549,14 +552,16 @@ function PlanHelp() {
   );
 }
 
-function PricingSection({ demo }) {
+function PricingSection({ demo, signup }) {
   const m = useNarrow();
   const [yearly, setYearly] = useState(false);
   const plan = (p) => (
     <>
       <div className="hl-pr-price"><b>₦{yearly ? p.year : p.month}</b><small>{yearly ? "/year" : "/month"}</small></div>
       <p className="hl-pr-setup">Setup and training not included</p>
-      <a className={"hl-pr-btn" + (p.popular ? " on" : "")} href={demo} target="_blank" rel="noopener noreferrer">Book a demo</a>
+      {signup
+        ? <a className={"hl-pr-btn" + (p.popular ? " on" : "")} href={startHref(p)}>Get started</a>
+        : <a className={"hl-pr-btn" + (p.popular ? " on" : "")} href={demo} target="_blank" rel="noopener noreferrer">Book a demo</a>}
     </>
   );
   return (
@@ -579,7 +584,9 @@ function PricingSection({ demo }) {
               <b>₦{p.short[yearly ? 1 : 0]}</b>
               <small>{yearly ? "/year" : "/month"}</small>
               <p className="hl-pr-setup">Setup and training not included</p>
-              <a className={"hl-pr-btn" + (p.popular ? " on" : "")} href={demo} target="_blank" rel="noopener noreferrer">Book demo</a>
+              {signup
+                ? <a className={"hl-pr-btn" + (p.popular ? " on" : "")} href={startHref(p)}>Get started</a>
+                : <a className={"hl-pr-btn" + (p.popular ? " on" : "")} href={demo} target="_blank" rel="noopener noreferrer">Book demo</a>}
             </div>
           ))}
         </div>
@@ -649,6 +656,13 @@ export default function HospitalityLandingPage() {
   const [form, setForm] = useState({ name: "", hotel: "", phone: "", rooms: "", fb: "Both" });
 
   const demo = waHref(SALES_WA, DEMO_MSG);
+  // HOTEL-SIGNUP-1: "Get started" appears only while sign-up is open in Superadmin.
+  const [signup, setSignup] = useState(false);
+  useEffect(() => {
+    let live = true;
+    getHotelSignupInfo().then((d) => { if (live) setSignup(!!d?.open); }).catch(() => {});
+    return () => { live = false; };
+  }, []);
 
   // The section animations wait until the visitor scrolls to them.
   useEffect(() => {
@@ -743,7 +757,8 @@ export default function HospitalityLandingPage() {
               <a href="#pricing">Pricing</a>
               <a href="#faq">Questions</a>
               <a href="/">Log in</a>
-              <a className="hl-btn hl-btn-blue hl-sm" href={demo} target="_blank" rel="noopener noreferrer">Book a demo</a>
+              {signup && <a className="hl-btn hl-btn-blue hl-sm" href="/start/hotel">Get started</a>}
+              <a className={"hl-btn hl-sm " + (signup ? "hl-btn-white" : "hl-btn-blue")} href={demo} target="_blank" rel="noopener noreferrer">Book a demo</a>
             </nav>
           </div>
         </header>
@@ -753,8 +768,9 @@ export default function HospitalityLandingPage() {
           <div className="hl-hero-copy">
             <p className="hl-lede">Take reservations, manage rooms and housekeeping, serve food and drinks, control stock and collect payments, all on one platform.</p>
             <div className="hl-cta-row">
-              <a className="hl-btn hl-btn-blue" href={demo} target="_blank" rel="noopener noreferrer">Book a demo</a>
-              <a className="hl-btn hl-btn-white" href="#journey">See how it works</a>
+              {signup && <a className="hl-btn hl-btn-blue" href="/start/hotel">Get started free</a>}
+              <a className={"hl-btn " + (signup ? "hl-btn-white" : "hl-btn-blue")} href={demo} target="_blank" rel="noopener noreferrer">Book a demo</a>
+              {!signup && <a className="hl-btn hl-btn-white" href="#journey">See how it works</a>}
             </div>
           </div>
           <div className="hl-devices">
@@ -846,7 +862,7 @@ export default function HospitalityLandingPage() {
         </section>
 
         {/* ---------------- PRICING ---------------- */}
-        <PricingSection demo={demo} />
+        <PricingSection demo={demo} signup={signup} />
 
         {/* ---------------- FAQ ---------------- */}
         <section className="hl-wrap hl-sec hl-fq" id="faq">

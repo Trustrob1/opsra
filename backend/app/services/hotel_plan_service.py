@@ -62,6 +62,9 @@ def state(db: Any, org_id: Any, now: Optional[datetime] = None) -> Optional[dict
 def allowed(db: Any, org_id: Any, key: str) -> bool:
     """For code that acts on its own or for a guest (QR pages, online booking). Off while the hotel is read-only.
     A business without a hotel plan is judged by the old single "hospitality" switch."""
+    from app.services import hotel_approval_service as approval   # HOTEL-SIGNUP-1: no guest records before approval
+    if approval.is_pending(db, org_id):
+        return False
     st = state(db, org_id)
     if st is None:
         from app.services import plan_gate_service as gate

@@ -249,6 +249,8 @@ def create(db, org: dict, org_id: str, user_id: Optional[str], property_id: Any,
     if barcode and _barcode_owner(db, org_id, barcode):
         raise hosp._bad("Another item already has that barcode.", "barcode")
     qty, cost = _bought(body, base)
+    from app.services import hotel_approval_service as approval   # HOTEL-SIGNUP-1
+    approval.refuse_stock(db, org_id, qty)
     receive_into = places["store"]["id"] if places["store"] else None
     if not receive_into:
         receive_into = hs.require_place(db, org_id, property_id, kind)

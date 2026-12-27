@@ -65,10 +65,11 @@ def auth_email_exists(email: str) -> bool:
 
 
 def provision_wa_org(db: Any, *, business_name: str, owner_name: str, email: str, password: str, whatsapp: str,
-                     product_mode: str = "wa_automation") -> dict:
+                     product_mode: str = "wa_automation", org_extra: dict | None = None) -> dict:
     """Returns {org_id, user_id, slug}. Raises ProvisionError with a plain message.
     WEB-ONLY-1a: product_mode is 'wa_automation' (the WhatsApp sign-up) or 'web_chat' (the Chioma sign-up)."""
-    if product_mode not in ("wa_automation", "web_chat"):
+    waiting_hotel = (org_extra or {}).get("approval_status") == "pending"     # HOTEL-SIGNUP-1: the only public way to a full business
+    if product_mode not in ("wa_automation", "web_chat") and not (product_mode == "full" and waiting_hotel):
         raise ProvisionError("We could not create your account. Please try again in a few minutes.")
     from app.routers.superadmin import ROLE_TEMPLATES
     url, headers = _admin_headers()
@@ -81,6 +82,7 @@ def provision_wa_org(db: Any, *, business_name: str, owner_name: str, email: str
             "plans_enforced": True,
             "business_hours": {d: {"start": "08:00", "end": "17:00"} for d in ("mon", "tue", "wed", "thu", "fri")}
                               | {"sat": {"start": "09:00", "end": "13:00"}, "sun": {"start": None, "end": None}},
+            **(org_extra or {}),          # HOTEL-SIGNUP-1: written with the row, so a hotel is never created unlocked
         }).execute()
         org_id = row.data[0]["id"]
         with httpx.Client(timeout=20) as client:

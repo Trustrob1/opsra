@@ -177,6 +177,15 @@ async def get_current_org(
             detail={"success": False, "data": None,
                     "error": {"code": "FORBIDDEN", "message": "This is not part of your job here.", "field": None}},
         )
+    # HOTEL-SIGNUP-1: a hotel waiting for Opsra approval can set up, not record daily work
+    if request is not None:
+        from app.services import hotel_approval_service as approval
+        if approval.blocked(supabase, db_user.get("org_id"), path, getattr(request, "method", "GET")):
+            raise HTTPException(
+                status_code=403,
+                detail={"success": False, "data": None,
+                        "error": {"code": approval.PENDING_CODE, "message": approval.PENDING_MESSAGE, "field": None}},
+            )
     # BRANCHES-3a: staff limited to some branches are refused anything belonging to another
     if request is not None:
         from app.services import branch_access

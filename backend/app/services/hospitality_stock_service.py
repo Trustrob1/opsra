@@ -330,6 +330,8 @@ def create_item(db, org_id: str, user_id: Optional[str], property_id: Any, body:
         raise hosp._bad("You already have an item with this name.", "name")
     start_raw = body.get("quantity")
     start = to_base(start_raw, body.get("quantity_unit") or base, base) if start_raw not in (None, "", 0, "0") else 0
+    from app.services import hotel_approval_service as approval   # HOTEL-SIGNUP-1
+    approval.refuse_stock(db, org_id, start)
     cost = cost_per_base(body.get("unit_cost"), body.get("cost_unit") or body.get("quantity_unit") or base, base)
     _stock_call(stock._require_on, db, org_id)
     made = make_product(db, org_id, name, kind, base, pack_fields(body), category_id=category_id_for(db, org_id, kind, body.get("category")))

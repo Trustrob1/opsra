@@ -802,6 +802,8 @@ def commit(db, org_id: str, user_id: Optional[str], property_id: Any, rows: list
         raise hosp._bad(f"Save {CHUNK} items at a time.", "rows")
     res = check(db, org_id, property_id, rows, options, with_plan=True)
     hs._stock_call(stock._require_on, db, org_id)
+    from app.services import hotel_approval_service as approval   # HOTEL-SIGNUP-1: items yes, quantities no
+    approval.refuse_stock(db, org_id, any(x["plan"]["action"] in ("create", "stock") and x["plan"].get("qty") for x in res["rows"]))
     cats: dict = {}
     receive_new: dict = {}                   # place -> lines for starting stock of new items
     receive_more: dict = {}                  # place -> lines for stock added to items that already exist

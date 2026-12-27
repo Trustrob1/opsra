@@ -82,6 +82,9 @@ import PerformanceModule from './modules/performance/PerformanceModule'
 import EventFunnelsModule from './modules/funnels/EventFunnelsModule'   // FUNNEL-1B
 import WaSignupPage from './pages/WaSignupPage'                      // WA-AUTO-5
 import ChatSignupPage from './pages/ChatSignupPage'                  // WEB-ONLY-1b
+import HotelSignupPage from './pages/HotelSignupPage'                // HOTEL-SIGNUP-1
+import HotelSignupBanner from './modules/hotelsignup/HotelSignupBanner'
+import { getHotelSignupStatus } from './services/hotelSignup.service'
 import SitesModule from './modules/sites/SitesModule'                   // SITE-1A
 import WebChatModule from './modules/webchat/WebChatModule'             // WEBCHAT-RESULTS-1
 import InvoicesModule from './modules/invoices/InvoicesModule'          // INV-2
@@ -364,6 +367,10 @@ export default function App() {
   // WEB-ONLY-1b — public sign-up for web-chat-only businesses (Chioma on the website).
   if (window.location.pathname === '/start/chat') {
     return <ChatSignupPage />
+  }
+  // HOTEL-SIGNUP-1 — public sign-up for hotels and shortlets.
+  if (window.location.pathname === '/start/hotel') {
+    return <HotelSignupPage />
   }
   // OWNER-LANDING-1 — public landing page + pricing for business owners.
   if (window.location.pathname === '/business') {
@@ -904,6 +911,17 @@ function AppShell() {
     return () => { live = false }
   }, [user?.id])
   const hotelPlan = useHotelPlan()   // PLAN-HOTEL-1
+  // HOTEL-SIGNUP-1: waiting for approval / free trial. Asked again when the screen changes, so approval shows without signing in again.
+  const [hotelSignup, setHotelSignup] = useState(null)
+  const [signupTick, setSignupTick] = useState(0)
+  useEffect(() => {
+    let live = true
+    if (!user || !isHospitality) { setHotelSignup(null); return undefined }
+    getHotelSignupStatus().then((r) => { if (live) setHotelSignup(r) }).catch(() => {})
+    return () => { live = false }
+  }, [user?.id, isHospitality, signupTick])
+  const awaitingApproval = hotelSignup?.approval === 'pending'
+  const trialEnded = !!hotelSignup?.trial?.ended
   const [hrMe, setHrMe] = useState(null)   // HR-2: my shifts menu, and heads of department
   useEffect(() => {
     let live = true
@@ -981,6 +999,7 @@ function AppShell() {
     })
 
   const [view, setView]                     = useState('leads')
+  useEffect(() => { if (awaitingApproval) setSignupTick((n) => n + 1) }, [view])   // HOTEL-SIGNUP-1
   // STOCK-4: the Inventory Manager always lands on (and stays on) Inventory.
   useEffect(() => {
     if (_userTemplate === 'inventory_manager' && !['inventory', 'deliveries', 'mywork', 'hr'].includes(view)) { setView('inventory'); setActiveNav('inventory') }
@@ -1386,7 +1405,8 @@ function AppShell() {
         // Bottom padding on mobile to not clip content behind potential bottom bars
         paddingBottom: isMobile ? (hideTabs ? 0 : 'calc(84px + env(safe-area-inset-bottom))') : 0,
       }}>
-        {hotelPlan?.mode === 'read_only' && (
+        <HotelSignupBanner status={hotelSignup} canBilling={canBilling} onBilling={() => goTo('billing')} />
+        {hotelPlan?.mode === 'read_only' && !trialEnded && (
           <div role="status" style={{ background: '#FDECEC', color: '#7A1F1F', borderBottom: '1px solid #F5C2C2', padding: '10px 16px', fontSize: 14, fontFamily: ds.fontDm, display: 'flex', gap: 12, alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap' }}>
             <span><strong>Your subscription has ended.</strong> You can still see your records, but nothing can be changed until it&rsquo;s renewed.</span>
             {canBilling && <button type="button" onClick={() => goTo('billing')} style={{ minHeight: 36, padding: '0 14px', borderRadius: 8, border: 0, background: '#9B2C2C', color: '#fff', fontWeight: 700, fontFamily: ds.fontDm, cursor: 'pointer' }}>Renew</button>}
@@ -1547,7 +1567,7 @@ function AppShell() {
 
       {/* Onboarding Checklist (ORG-ONBOARDING-B) */}
       <IOSInstallBanner />
-      <OnboardingChecklist setView={(v) => { setView(v); setActiveNav(v); setSelectedLeadId(null) }} setActiveNav={setActiveNav} />
+      {!awaitingApproval && <OnboardingChecklist setView={(v) => { setView(v); setActiveNav(v); setSelectedLeadId(null) }} setActiveNav={setActiveNav} />}
     </div>
   )
 }
