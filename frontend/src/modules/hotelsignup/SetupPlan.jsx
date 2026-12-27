@@ -6,7 +6,8 @@
  * person works at, and the plan's room limit.
  */
 import { useEffect, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Download, Plus, Trash2, Upload, X } from 'lucide-react'
+import { Banknote, BedDouble, Boxes, Building2, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, ClipboardCheck, Download, MapPin, Pencil, Plus, Trash2, Upload, Users, UtensilsCrossed, X } from 'lucide-react'
+import { Tile, Pill } from './IconTile'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import Loading from '../../components/Loading'
@@ -39,6 +40,7 @@ const NOTES = {
   staff: 'Each person gets an email and sets their own password.',
   hotel: 'Rooms, prices, deposits and rules are set for each branch. Menu and stock items are shared by all branches. The bank account can be added later.',
 }
+const ICONS = { hotel: Building2, rooms: BedDouble, prices: Banknote, rules: ClipboardCheck, menu: UtensilsCrossed, stock: Boxes, staff: Users }   // HOTEL-ICONS-1
 const PER_BRANCH = ['rooms', 'prices', 'rules']
 const STORES = [['own', 'Each branch has its own main store', 'Deliveries go to that branch’s store.'], ['shared', 'One shared main store supplies every branch', 'Branches request stock from it.']]
 const time = (t) => {
@@ -58,8 +60,8 @@ function BranchTabs({ plan, value, onChange, problems = [] }) {
         const on = b.id === value
         return (
           <button key={b.id} type="button" aria-pressed={on} onClick={() => onChange(b.id)}
-            style={{ minHeight: 44, padding: '0 16px', borderRadius: 999, cursor: 'pointer', fontFamily: ds.fontDm, fontSize: 15, fontWeight: 700, border: `1px solid ${on ? ds.teal : ds.border}`, background: on ? ds.teal : '#fff', color: on ? '#fff' : ds.tealDark }}>
-            {branchTitle(plan, i)}{problems.some((p) => p.branch === b.id) && <span aria-label="needs something" style={{ color: on ? '#fff' : '#8A5300' }}> •</span>}
+            style={{ display: 'inline-flex', gap: 8, alignItems: 'center', minHeight: 44, padding: '0 16px', borderRadius: 999, cursor: 'pointer', fontFamily: ds.fontDm, fontSize: 15, fontWeight: 700, border: `1px solid ${on ? ds.teal : ds.border}`, background: on ? ds.teal : '#fff', color: on ? '#fff' : ds.tealDark }}>
+            <MapPin size={17} aria-hidden="true" />{branchTitle(plan, i)}{problems.some((p) => p.branch === b.id) && <CircleAlert size={15} role="img" aria-label="needs something" style={{ color: on ? '#fff' : '#8A5300' }} />}
           </button>)
       })}
     </div>
@@ -67,9 +69,24 @@ function BranchTabs({ plan, value, onChange, problems = [] }) {
 }
 
 function Tag({ section }) {
-  const [bg, color, text] = section.status === 'missing' ? ['#FFF1D6', '#8A5300', `${section.missing} missing`]
-    : section.status === 'ready' ? ['#E5F4EA', '#1B7A43', 'Ready'] : ['#EEF0F4', '#5B6270', 'Nothing yet']
-  return <span style={{ background: bg, color, borderRadius: 999, padding: '4px 12px', fontSize: 13, fontWeight: 700, whiteSpace: 'nowrap' }}>{text}</span>
+  if (section.status === 'missing') return <Pill tone="warn">{section.missing} missing</Pill>
+  return section.status === 'ready' ? <Pill tone="ok">Ready</Pill> : <Pill tone="none">Nothing yet</Pill>
+}
+
+// HOTEL-ICONS-1: what an empty section shows, with the next thing to do
+function Empty({ icon: Icon, text, action, onAction, plus = true }) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10, padding: '24px 12px', textAlign: 'center' }}>
+      <Icon size={36} aria-hidden="true" style={{ color: '#8A93A3' }} />
+      <div style={{ color: ds.gray }}>{text}</div>
+      {action && <button type="button" style={{ ...btnP, minHeight: 44, justifyContent: 'center' }} onClick={onAction}>{plus && <Plus size={16} aria-hidden="true" />}{action}</button>}
+    </div>)
+}
+
+const emptyProps = (key, onAdd, onRooms) => {
+  if (key === 'prices') return { icon: Banknote, text: 'Add your room types under Rooms first.', action: 'Go to Rooms', onAction: onRooms, plus: false }
+  const text = key === 'rooms' ? 'No room types yet for this branch.' : 'Nothing added yet. This section is optional.'
+  return { icon: ICONS[key], text, action: LISTS[key]?.add, onAction: onAdd }
 }
 
 // ───────────── reading a section ─────────────
@@ -105,12 +122,12 @@ function table(key, plan, branch) {
   return { cols: ['Name', 'Email', 'Job', ...(many ? ['Works at'] : [])], rows: plan.staff.map((p) => [p.name || null, p.email || null, p.job || null, ...(many ? [at(p.branch)] : [])]), missing: ['Add a name', 'Add an email', 'Choose a job'] }
 }
 
-function Reading({ section, plan, phone, tab, onTab }) {
+function Reading({ section, plan, phone, tab, onTab, onAdd, onRooms }) {
   const perBranch = PER_BRANCH.includes(section.key)
   const branch = plan.branches.find((b) => b.id === tab) || plan.branches[0]
   const t = table(section.key, plan, branch)
   const tabs = perBranch && plan.branches.length > 1 && <div style={{ padding: '14px 20px 0' }}><BranchTabs plan={plan} value={branch.id} onChange={onTab} problems={section.problems} /></div>
-  if (!t.rows.length) return <div>{tabs}<div style={{ padding: 20, color: ds.gray }}>Nothing added yet.{section.key === 'menu' || section.key === 'stock' || section.key === 'staff' ? ' This section is optional.' : ''}</div></div>
+  if (!t.rows.length) return <div>{tabs}<Empty {...emptyProps(section.key, onAdd, onRooms)} /></div>
   const mine = perBranch ? section.problems.filter((p) => p.branch === branch.id) : section.problems
   const flagged = new Set(['hotel', 'rules'].includes(section.key) ? [] : mine.map((p) => p.index))
   const pairs = section.key === 'hotel' || section.key === 'rules'
@@ -185,13 +202,22 @@ function UploadBar({ section, busy, onFile, onError }) {
   )
 }
 
-function Editor({ sectionKey, plan, jobs, phone, busy, firstFile, tab, onTab, onSave, onCancel }) {
+function Editor({ sectionKey, plan, jobs, phone, busy, firstFile, addFirst, tab, onTab, onSave, onCancel, onRooms }) {
   const list = LISTS[sectionKey]
   const roomly = sectionKey === 'rooms' || sectionKey === 'prices'
   const [hotel, setHotel] = useState(plan.hotel)
-  const [branches, setBranches] = useState(() => plan.branches.map(toBranchDraft))
+  const [branches, setBranches] = useState(() => {
+    const all = plan.branches.map(toBranchDraft)
+    if (!addFirst || sectionKey !== 'rooms') return all
+    const i = Math.max(0, all.findIndex((b) => b.id === tab))
+    return all.map((b, n) => (n === i && !b.room_types.length ? { ...b, room_types: [{ ...list.blank }] } : b))
+  })
   const [store, setStore] = useState(plan.main_store)
-  const [flat, setFlat] = useState(() => (list && !roomly ? plan[list.key].map(toDraft) : []))
+  const [flat, setFlat] = useState(() => {
+    if (!list || roomly) return []
+    const all = plan[list.key].map(toDraft)
+    return addFirst && !all.length ? [{ ...list.blank }] : all
+  })
   const draft = { hotel, branches }
   const at = Math.max(0, branches.findIndex((b) => b.id === tab))
   const branch = branches[at]
@@ -310,7 +336,7 @@ function Editor({ sectionKey, plan, jobs, phone, busy, firstFile, tab, onTab, on
               <p style={{ fontSize: 14, color: ds.gray, margin: 0 }}>Each delivery can still go straight to the kitchen or bar.</p>
             </div>)}
         </div>)}
-      {list && rows.length === 0 && <div style={{ color: ds.gray, marginBottom: 12 }}>{sectionKey === 'prices' ? 'Add your room types under Rooms first.' : 'Nothing added yet.'}</div>}
+      {list && rows.length === 0 && <div style={{ ...card, marginBottom: 12 }}><Empty {...emptyProps(sectionKey, () => setRows((all) => [...all, { ...list.blank }]), onRooms)} /></div>}
       {compact && rows.length > 0 && (
         <div style={{ display: 'grid', gridTemplateColumns: columns, gap: 10, padding: '0 8px 6px', fontSize: 13, color: ds.gray, fontWeight: 700 }}>
           {fields.map(([k, title]) => <span key={k}>{title}</span>)}<span />
@@ -332,7 +358,7 @@ function Editor({ sectionKey, plan, jobs, phone, busy, firstFile, tab, onTab, on
           </div>
           {list.add && <button type="button" style={{ ...btnG, minHeight: 40, marginTop: 10 }} onClick={() => setRows((all) => all.filter((_, n) => n !== i))} aria-label={`Remove ${r.name || `line ${i + 1}`}`}><Trash2 size={15} aria-hidden="true" />Remove</button>}
         </div>))}
-      {list?.add && <button type="button" style={{ ...btnG, minHeight: 44, marginBottom: 14 }} onClick={() => setRows((all) => [...all, { ...list.blank }])}><Plus size={16} aria-hidden="true" />{list.add}</button>}
+      {list?.add && rows.length > 0 && <button type="button" style={{ ...btnG, minHeight: 44, marginBottom: 14 }} onClick={() => setRows((all) => [...all, { ...list.blank }])}><Plus size={16} aria-hidden="true" />{list.add}</button>}
       {NOTES[sectionKey] && <p style={{ fontSize: 14, color: ds.gray, margin: '0 0 12px' }}>{NOTES[sectionKey]}{sectionKey === 'staff' && plan.branches.length > 1 ? ' Staff only see the branch they work at.' : ''}</p>}
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
         <button type="button" style={{ ...disabled(btnP, busy), minHeight: phone ? 52 : 44, width: phone ? '100%' : 'auto', justifyContent: 'center' }} disabled={busy || reading} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
@@ -359,6 +385,7 @@ export default function SetupPlan({ awaiting, onDone }) {
   const [busy, setBusy] = useState(false)
   const [file, setFile] = useState(null)        // chosen on the read view, handed to the editor
   const [tab, setTab] = useState(null)          // the branch being looked at
+  const [addFirst, setAddFirst] = useState(false)   // opened from an empty section: start with one blank line
 
   useEffect(() => { getSetupPlan().then(setData).catch((e) => setErr(hospError(e))) }, [])
 
@@ -372,7 +399,7 @@ export default function SetupPlan({ awaiting, onDone }) {
   const pick = (key) => {
     const first = check.sections.find((s) => s.key === key)?.problems[0]?.branch
     if (first) setTab(first)
-    setOpen(key); setEditing(false); setFile(null); setErr('')
+    setOpen(key); setEditing(false); setFile(null); setAddFirst(false); setErr('')
   }
   const limit = check.room_limit
   const limitBox = limit && (
@@ -443,26 +470,28 @@ export default function SetupPlan({ awaiting, onDone }) {
 
   const footer = (
     <div style={{ ...card, display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'center', marginTop: 18 }}>
-      <div style={{ flex: '1 1 300px' }}>
+      {waiting ? <CircleAlert size={24} aria-hidden="true" style={{ color: '#8A5300', flex: '0 0 auto' }} /> : <CircleCheck size={24} aria-hidden="true" style={{ color: '#1B7A43', flex: '0 0 auto' }} />}
+      <div style={{ flex: '1 1 220px', minWidth: 0 }}>
         <b style={{ color: ds.dark }}>{waiting ? `${waiting} section${waiting === 1 ? ' still needs' : 's still need'} something` : 'Everything needed is here'}</b>
         <div style={{ fontSize: 14, color: ds.gray }}>Nothing is created until you press the button. You can leave and come back; your draft is saved.</div>
       </div>
-      <button type="button" style={{ ...disabled(btnP, !check.can_create), minHeight: 44, width: phone ? '100%' : 'auto', justifyContent: 'center' }} disabled={!check.can_create} onClick={() => { setErr(''); setConfirm(true) }}>Create my hotel</button>
+      <button type="button" style={{ ...disabled(btnP, !check.can_create), minHeight: 44, width: phone ? '100%' : 'auto', justifyContent: 'center' }} disabled={!check.can_create} onClick={() => { setErr(''); setConfirm(true) }}><CircleCheck size={16} aria-hidden="true" />Create my hotel</button>
     </div>)
 
   const rowStyle = (on) => ({ display: 'flex', justifyContent: 'space-between', gap: 10, alignItems: 'center', width: '100%', minHeight: 52, padding: '0 14px', borderRadius: 10, border: 0, cursor: 'pointer', fontFamily: ds.fontDm, fontSize: 15, textAlign: 'left', color: ds.dark, background: on ? ds.mint : 'transparent', fontWeight: on ? 700 : 500 })
   const sectionList = (
-    <nav aria-label="Setup sections" style={{ ...card, padding: 8, ...(phone ? {} : { flex: '0 0 300px' }) }}>
+    <nav aria-label="Setup sections" style={{ ...card, padding: 8, ...(phone ? {} : { flex: '0 0 360px' }) }}>
       {check.sections.map((s) => (
         <button key={s.key} type="button" aria-current={!phone && current.key === s.key ? 'page' : undefined} style={rowStyle(!phone && current.key === s.key)} onClick={() => pick(s.key)}>
-          <span>{s.title}</span>
+          <Tile icon={ICONS[s.key]} on={!phone && current.key === s.key} />
+          <span style={{ flex: 1, minWidth: 0 }}>{s.title}</span>
           <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}><Tag section={s} />{phone && <ChevronRight size={16} aria-hidden="true" />}</span>
         </button>))}
     </nav>)
 
   const problems = current && current.problems.length > 0 && (
-    <ul style={{ margin: 0, padding: phone ? '0 0 12px 18px' : '12px 20px 0 38px', color: '#8A5300', fontSize: 14 }}>
-      {current.problems.slice(0, 5).map((p, i) => <li key={i}>{p.text}</li>)}
+    <ul style={{ listStyle: 'none', margin: 0, padding: phone ? '0 0 12px' : '12px 20px 0', color: '#8A5300', fontSize: 14 }}>
+      {current.problems.slice(0, 5).map((p, i) => <li key={i} style={{ display: 'flex', gap: 8, alignItems: 'center', padding: '2px 0' }}><CircleAlert size={16} aria-hidden="true" style={{ flex: '0 0 auto' }} />{p.text}</li>)}
       {current.problems.length > 5 && <li>and {current.problems.length - 5} more</li>}
     </ul>)
 
@@ -471,11 +500,11 @@ export default function SetupPlan({ awaiting, onDone }) {
     return (
       <div>
         <button type="button" onClick={() => pick(null)} style={{ border: 0, background: 'none', padding: 0, minHeight: 44, fontSize: 15, color: ds.tealDark, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}><ChevronLeft size={16} aria-hidden="true" />All sections</button>
-        <h1 style={{ margin: '4px 0 12px', fontSize: 22, color: ds.dark }}>{current.title}</h1>
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center', margin: '4px 0 12px' }}><Tile icon={ICONS[current.key]} /><h1 style={{ margin: 0, fontSize: 22, color: ds.dark }}>{current.title}</h1></div>
         {err && <div style={errBox} role="alert">{err}</div>}
         {problems}
         {/* On a phone a section opens ready to type into */}
-        <Editor key={current.key} sectionKey={current.key} plan={plan} jobs={jobs} phone busy={busy} tab={tab} onTab={setTab} onSave={save} />
+        <Editor key={current.key} sectionKey={current.key} plan={plan} jobs={jobs} phone busy={busy} tab={tab} onTab={setTab} onSave={save} onRooms={() => pick('rooms')} />
       </div>
     )
   }
@@ -488,16 +517,16 @@ export default function SetupPlan({ awaiting, onDone }) {
         {sectionList}
         <div style={{ ...card, padding: 0, flex: 1, minWidth: 0 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 20px', borderBottom: `1px solid ${ds.border}` }}>
-            <h2 style={{ margin: 0, fontSize: 19, color: ds.dark }}>{current.title}</h2>
-            {!editing && <button type="button" style={{ ...btnG, minHeight: 44 }} onClick={() => { setOpen(current.key); setFile(null); setEditing(true) }}>Edit</button>}
+            <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}><Tile icon={ICONS[current.key]} /><h2 style={{ margin: 0, fontSize: 19, color: ds.dark }}>{current.title}</h2></div>
+            {!editing && <button type="button" style={{ ...btnG, minHeight: 44 }} onClick={() => { setOpen(current.key); setFile(null); setAddFirst(false); setEditing(true) }}><Pencil size={15} aria-hidden="true" />Edit</button>}
           </div>
           {err && <div style={{ ...errBox, margin: '12px 20px 0' }} role="alert">{err}</div>}
           {problems}
           {editing
-            ? <Editor key={current.key} sectionKey={current.key} plan={plan} jobs={jobs} phone={false} busy={busy} firstFile={file} tab={tab} onTab={setTab} onSave={save} onCancel={() => { setEditing(false); setFile(null) }} />
+            ? <Editor key={current.key} sectionKey={current.key} plan={plan} jobs={jobs} phone={false} busy={busy} firstFile={file} addFirst={addFirst} tab={tab} onTab={setTab} onSave={save} onRooms={() => pick('rooms')} onCancel={() => { setEditing(false); setFile(null) }} />
             : <>
-                {SHEETS[current.key] && <div style={{ padding: '16px 20px 0' }}><UploadBar section={current.key} onError={setErr} onFile={(f) => { setOpen(current.key); setFile(f); setEditing(true) }} /></div>}
-                <Reading section={current} plan={plan} phone={false} tab={tab} onTab={setTab} />{NOTES[current.key] && <div style={{ padding: '16px 20px', fontSize: 14, color: ds.gray }}>{NOTES[current.key]}</div>}</>}
+                {SHEETS[current.key] && <div style={{ padding: '16px 20px 0' }}><UploadBar section={current.key} onError={setErr} onFile={(f) => { setOpen(current.key); setFile(f); setAddFirst(false); setEditing(true) }} /></div>}
+                <Reading section={current} plan={plan} phone={false} tab={tab} onTab={setTab} onRooms={() => pick('rooms')} onAdd={() => { setOpen(current.key); setFile(null); setAddFirst(true); setEditing(true) }} />{NOTES[current.key] && <div style={{ padding: '16px 20px', fontSize: 14, color: ds.gray }}>{NOTES[current.key]}</div>}</>}
         </div>
       </div>
       {footer}

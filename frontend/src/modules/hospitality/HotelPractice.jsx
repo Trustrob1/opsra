@@ -3,7 +3,9 @@
  * HOTEL-CHECKS-1: a practice booking and order with the hotel's own prices. Nothing is created; only "it was done" is saved.
  */
 import { useEffect, useState } from 'react'
+import { CalendarDays, Check, ChevronLeft, ReceiptText, Wrench } from 'lucide-react'
 import { ds } from '../../utils/ds'
+import { Tile } from '../hotelsignup/IconTile'
 import { card, lab, inp, btnP, btnG, disabled, errBox, nairaShort } from '../inventory/stockUi'
 import { getPracticeData, getPracticeQuote, savePractice, hospError, toNaira } from '../../services/hospitality.service'
 
@@ -62,7 +64,7 @@ export default function HotelPractice({ phone, onBack, onFix }) {
 
   return (
     <div style={{ display: 'grid', gap: 14 }}>
-      <div><button type="button" style={{ ...btnG, minHeight: 40 }} onClick={onBack}>← Check your hotel</button></div>
+      <div><button type="button" style={{ ...btnG, minHeight: 40 }} onClick={onBack}><ChevronLeft size={16} aria-hidden="true" />Check your hotel</button></div>
       <div>
         <h2 style={{ margin: 0, fontSize: phone ? 22 : 26, color: ds.dark }}>Practice</h2>
         <div style={{ color: ds.gray, fontSize: 14, marginTop: 4 }}>See what your staff and guests will see, using your own prices.</div>
@@ -72,7 +74,7 @@ export default function HotelPractice({ phone, onBack, onFix }) {
       {!data ? !err && <div style={card}>Loading…</div> : (
         <div style={{ display: 'grid', gridTemplateColumns: phone ? 'minmax(0,1fr)' : 'minmax(0,1fr) minmax(0,1fr)', gap: 14, alignItems: 'start' }}>
           <div style={card}>
-            <h3 style={h}>Practice booking</h3>
+            <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 8 }}><Tile icon={CalendarDays} /><h3 style={{ ...h, margin: 0 }}>Practice booking</h3></div>
             <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 10, marginBottom: 8 }}>
               <div><label style={lab} htmlFor="pr-branch">Branch</label>
                 <select id="pr-branch" style={inp} value={data.property_id} onChange={(e) => setBranch(e.target.value)}>
@@ -96,7 +98,7 @@ export default function HotelPractice({ phone, onBack, onFix }) {
               </div>)}
           </div>
           <div style={card}>
-            <h3 style={h}>Practice order</h3>
+            <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 8 }}><Tile icon={ReceiptText} /><h3 style={{ ...h, margin: 0 }}>Practice order</h3></div>
             {data.menu.length === 0 ? <div style={{ color: ds.gray }}>This branch has no menu.</div> : (
               <>
                 {lines.map((m) => (
@@ -120,8 +122,8 @@ export default function HotelPractice({ phone, onBack, onFix }) {
           <div style={{ fontWeight: 700, marginBottom: 8, color: ds.dark }}>Does this look right?</div>
           {done.length === 1 && done[0] === 'booking' && data.menu.length > 0 && <div style={{ color: ds.gray, fontSize: 14, marginBottom: 8 }}>Add something from the menu to practise an order too.</div>}
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <button type="button" style={disabled({ ...btnP, ...big }, busy || !done.length)} disabled={busy || !done.length} onClick={yes}>Yes, looks right</button>
-            <button type="button" style={{ ...btnG, ...big }} onClick={onFix}>No, fix my setup</button>
+            <button type="button" style={disabled({ ...btnP, ...big }, busy || !done.length)} disabled={busy || !done.length} onClick={yes}><Check size={16} aria-hidden="true" />Yes, looks right</button>
+            <button type="button" style={{ ...btnG, ...big }} onClick={onFix}><Wrench size={15} aria-hidden="true" />No, fix my setup</button>
           </div>
         </div>)}
     </div>
