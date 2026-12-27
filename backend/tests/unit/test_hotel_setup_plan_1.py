@@ -152,3 +152,41 @@ def test_the_plan_is_open_while_waiting_for_approval():
     db = Db(organisations=[{"id": "o1", "approval_status": "pending"}])
     for path in ("/api/v1/hospitality/setup-plan", "/api/v1/hospitality/setup-plan/apply"):
         assert approval.blocked(db, "o1", path, "POST") is False
+
+
+# ───────────── HOTEL-SETUP-PLAN-2: menu and stock from a spreadsheet ─────────────
+
+from app.services import hotel_setup_sheet_service as sheets   # noqa: E402
+
+
+@pytest.mark.parametrize("section", ["menu", "stock"])
+def test_the_template_reads_back_without_its_examples(section):
+    for data, name in ((sheets.template_xlsx(section), "t.xlsx"), (sheets.template_csv(section), "t.csv")):
+        with pytest.raises(hosp.HospError) as err:
+            sheets.read_file(section, data, name)
+        assert "sample rows" in err.value.message
+
+
+def test_a_menu_file_becomes_draft_lines_without_inventing_prices():
+    data = b"Item,Price,Sold in,Group\nJollof rice,\"4,500\",Restaurant,Mains\nPepper soup,,,\nWater,five hundred,Pool,\nwater,500,Bar,\n"
+    out = sheets.read_file("menu", data, "menu.csv")
+    rows = {r["name"].lower(): r for r in out["rows"]}
+    assert len(out["rows"]) == 3 and rows["jollof rice"]["price_kobo"] == 450000
+    assert rows["pepper soup"]["price_kobo"] is None and rows["pepper soup"]["outlet"] == "restaurant"
+    assert rows["water"]["price_kobo"] == 50000 and rows["water"]["outlet"] == "bar"
+    assert any("could not be read" in n for n in out["notes"]) and any("twice" in n for n in out["notes"])
+
+
+def test_a_stock_file_maps_kinds_and_units():
+    data = b"Item,Kind,Counted in\nRice,Ingredient,kg\nSoap,Room supply,\nThing,Gold,buckets\n"
+    rows = sheets.read_file("stock", data, "stock.csv")["rows"]
+    assert [(r["kind"], r["unit"]) for r in rows] == [("ingredient", "g"), ("consumable", "pcs"), ("", "pcs")]
+
+
+def test_a_wrong_file_is_refused_and_reading_is_open_while_waiting():
+    with pytest.raises(hosp.HospError):
+        sheets.read_file("menu", b"Foo,Bar\n1,2\n", "x.csv")
+    with pytest.raises(hosp.HospError):
+        sheets.read_file("menu", b"x", "x.pdf")
+    db = Db(organisations=[{"id": "o1", "approval_status": "pending"}])
+    assert approval.blocked(db, "o1", "/api/v1/hospitality/setup-plan/read", "POST") is False

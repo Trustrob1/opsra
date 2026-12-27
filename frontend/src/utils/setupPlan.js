@@ -28,3 +28,17 @@ export const fromDraft = (row) => Object.fromEntries(Object.entries(row).map(([k
 
 /** A price that was typed but can't be read, so the owner is told instead of it being dropped. */
 export const badMoney = (row) => MONEY.some((k) => String(row[k] ?? '').trim() !== '' && toKoboOrNull(row[k]) === null)
+
+const nameKey = (r) => String(r.name ?? '').trim().toLowerCase()
+
+/** Lines read from a file join the lines on screen: a same name updates that line (a blank cell changes nothing), and
+ *  lines nobody typed into are dropped. */
+export function mergeRows(current, incoming, blank) {
+  const out = current.filter((r) => Object.keys(blank).some((k) => String(r[k] ?? '') !== String(blank[k])))
+  for (const row of incoming.map(toDraft)) {
+    const i = out.findIndex((r) => nameKey(r) && nameKey(r) === nameKey(row))
+    if (i < 0) out.push({ ...blank, ...row })
+    else out[i] = { ...out[i], ...Object.fromEntries(Object.entries(row).filter(([, v]) => v !== '' && v !== null)) }
+  }
+  return out
+}

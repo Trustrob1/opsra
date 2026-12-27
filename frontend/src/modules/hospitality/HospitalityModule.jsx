@@ -12,7 +12,6 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import { card, btnG, errBox } from '../inventory/stockUi'
 import { getOverview, getProperties, hospError, isoToday, niceDay } from '../../services/hospitality.service'
 import HospitalityOnboarding from './HospitalityOnboarding'
-import SetupPlan from '../hotelsignup/SetupPlan'   // HOTEL-SETUP-PLAN-1
 import HospitalityRooms from './HospitalityRooms'
 import HospitalitySettings from './HospitalitySettings'
 import HospitalityAccounts from './HospitalityAccounts'   // HOSP-2c
@@ -30,7 +29,13 @@ const SETUP_GROUPS = [
   ['Hotel settings', [['settings', 'Hotel settings', SlidersHorizontal], ['accounts', 'Payment accounts', CreditCard]]],
 ]
 
-export default function HospitalityModule({ signup }) {
+/** HOTEL-SETUP-PLAN-2: a waiting hotel with nothing yet goes to the review screen (where the banner button hides). */
+function GoToSetup({ onSetup }) {
+  useEffect(() => { onSetup() }, [])   // eslint-disable-line react-hooks/exhaustive-deps
+  return null
+}
+
+export default function HospitalityModule({ signup, onSetup }) {
   const [saved] = useState(() => readScreen('hotel-home'))   // DASH-SPEED-1
   const [overview, setOverview] = useState(saved?.overview ?? null)
   const [properties, setProperties] = useState(saved?.properties ?? [])
@@ -66,7 +71,7 @@ export default function HospitalityModule({ signup }) {
   // HOTEL-SETUP-PLAN-1: a hotel that signed itself up and is waiting for approval sets up on the review screen, not the wizard
   if (!wizard && properties.length === 0 && canManage && (signup === null || signup?.approval === 'pending')) {
     if (signup === null) return <div style={{ ...pad, color: ds.gray }}><Loading icon="hotel" text="Opening your hotel…" /></div>
-    return <div style={pad}><SetupPlan awaiting onDone={load} /></div>
+    return <GoToSetup onSetup={onSetup} />
   }
 
   if (wizard || (properties.length === 0 && !overview.onboarding?.completed)) {

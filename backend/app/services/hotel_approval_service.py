@@ -32,7 +32,7 @@ _SETUP = [re.compile(p) for p in (
     rf"^{_P}/(media|branding)(/.*)?$", r"^/hospitality/media/",
     rf"^/hospitality/unit-types/{_ID}(/rates)?$",
     rf"^/hospitality/(rates|units|tables|sections|services)/{_ID}$",
-    r"^/hospitality/onboarding(/apply)?$", r"^/hospitality/setup-plan(/apply)?$",   # HOTEL-SETUP-PLAN-1
+    r"^/hospitality/onboarding(/apply)?$", r"^/hospitality/setup-plan(/apply|/read)?$",   # HOTEL-SETUP-PLAN-1
     rf"^/hospitality/stock-items/(low-level|{_ID}(/(archive|restore))?)$",
     rf"^/hospitality/menu/{_ID}(/(photo|section-prices))?$",
     rf"^/hospitality/sales-points/{_ID}/people$",

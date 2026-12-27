@@ -3,19 +3,19 @@
  * HOTEL-SETUP-PLAN-1 - "Review your hotel setup": the owner checks each section of a saved draft, then creates it all at
  * once. What is missing is decided by the server. Opsra never fills in a price.
  */
-import { useEffect, useState } from 'react'
-import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { ChevronLeft, ChevronRight, Download, Plus, Trash2, Upload, X } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import Loading from '../../components/Loading'
 import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
 import { hospError } from '../../services/hospitality.service'
-import { getSetupPlan, saveSetupPlan, createFromSetupPlan } from '../../services/hotelSetupPlan.service'
-import { toDraft, fromDraft, badMoney, nairaText } from '../../utils/setupPlan'
+import { getSetupPlan, saveSetupPlan, createFromSetupPlan, getSetupTemplate, readSetupFile } from '../../services/hotelSetupPlan.service'
+import { toDraft, fromDraft, badMoney, nairaText, mergeRows } from '../../utils/setupPlan'
 
 const OUTLETS = [['restaurant', 'Restaurant'], ['bar', 'Bar'], ['room_service', 'Room service']]
 const KINDS = [['', 'Choose…'], ['ingredient', 'Kitchen ingredient'], ['drink', 'Drink'], ['shop', 'Shop item'], ['consumable', 'Room supply']]
-const UNITS = [['pcs', 'Pieces'], ['g', 'Grams'], ['ml', 'Millilitres']]
+const UNITS = [['pcs', 'Pieces'], ['g', 'Weight (kg, g)'], ['ml', 'Liquid (L, ml)']]
 const label = (list, id) => (list.find(([k]) => k === id) || [])[1] || ''
 
 // What one line of each list section holds, and which plan key it is saved under.
@@ -84,25 +84,70 @@ function Reading({ section, plan, phone }) {
 
 // ───────────── editing a section ─────────────
 
-function Field({ id, title, type, value, onChange, jobs, warn }) {
+function Field({ id, title, type, value, onChange, jobs, warn, bare }) {
   const style = { ...inp, minHeight: 46, width: '100%', boxSizing: 'border-box', fontSize: 16, ...(warn ? { border: '2px solid #8A5300' } : {}) }
   const options = type === 'jobs' ? [['', 'Choose…'], ...jobs.map((j) => [j, j])] : Array.isArray(type) ? type : null
   return (
     <div style={{ minWidth: 0 }}>
-      <label style={lab} htmlFor={id}>{title}</label>
+      {!bare && <label style={lab} htmlFor={id}>{title}</label>}
       {options
-        ? <select id={id} style={style} value={value || ''} onChange={(e) => onChange(e.target.value)}>{options.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
-        : <input id={id} style={style} type={type === 'email' ? 'email' : 'text'} inputMode={type === 'number' ? 'numeric' : type === 'money' ? 'decimal' : undefined}
+        ? <select id={id} aria-label={bare ? title : undefined} style={style} value={value || ''} onChange={(e) => onChange(e.target.value)}>{options.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+        : <input id={id} aria-label={bare ? title : undefined} style={style} type={type === 'email' ? 'email' : 'text'} inputMode={type === 'number' ? 'numeric' : type === 'money' ? 'decimal' : undefined}
             placeholder={type === 'money' ? (title.includes('optional') ? 'None' : 'Add a price') : undefined} value={value || ''} onChange={(e) => onChange(e.target.value)} />}
     </div>
   )
 }
 
-function Editor({ sectionKey, plan, jobs, phone, busy, onSave, onCancel }) {
+// ───────────── many items from a spreadsheet (menu and stock) ─────────────
+
+const SHEETS = { menu: 'Columns: Item, Price, Sold in, Group. Excel or CSV, up to 300 items.', stock: 'Columns: Item, Kind, Counted in. Excel or CSV, up to 300 items.' }
+
+function UploadBar({ section, busy, onFile, onError }) {
+  const input = useRef(null)
+  const download = () => getSetupTemplate(section, 'xlsx').then((blob) => {
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url; a.download = `opsra-${section}-template.xlsx`
+    document.body.appendChild(a); a.click(); a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }).catch(() => onError('The template could not be downloaded. Please try again.'))
+  return (
+    <div style={{ border: `1px solid ${ds.teal}`, background: ds.mint, borderRadius: 12, padding: 14, display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', marginBottom: 12 }}>
+      <div style={{ flex: '1 1 240px' }}>
+        <b style={{ color: ds.dark }}>Many items? Use Excel.</b>
+        <div style={{ fontSize: 14, color: '#475569', marginTop: 2 }}>{SHEETS[section]}</div>
+      </div>
+      <button type="button" style={{ ...btnG, minHeight: 44 }} onClick={download}><Download size={15} aria-hidden="true" />Download Excel template</button>
+      <input ref={input} type="file" accept=".xlsx,.csv" aria-label="Choose a spreadsheet" style={{ display: 'none' }} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f) }} />
+      <button type="button" style={{ ...disabled(btnP, busy), minHeight: 44 }} disabled={busy} onClick={() => input.current?.click()}><Upload size={15} aria-hidden="true" />{busy ? 'Reading…' : 'Upload file'}</button>
+    </div>
+  )
+}
+
+function Editor({ sectionKey, plan, jobs, phone, busy, firstFile, onSave, onCancel }) {
   const list = LISTS[sectionKey]
   const [hotel, setHotel] = useState(plan.hotel)
   const [rows, setRows] = useState(() => (list ? plan[list.key].map(toDraft) : []))
   const [err, setErr] = useState('')
+  const [reading, setReading] = useState(false)
+  const [read, setRead] = useState(null)        // what the last file held
+  const sheet = !!SHEETS[sectionKey]
+  const takeFile = (file) => {
+    setErr(''); setRead(null)
+    if (!/\.(xlsx|csv)$/i.test(file.name)) return setErr('Please use a .xlsx or .csv file.')
+    setReading(true)
+    return readSetupFile(sectionKey, file)
+      .then((r) => { setRows((all) => mergeRows(all, r.rows, list.blank)); setRead({ name: file.name, count: r.rows.length, notes: r.notes }) })
+      .catch((e) => setErr(hospError(e))).finally(() => setReading(false))
+  }
+  const started = useRef(false)
+  useEffect(() => {          // a file chosen before the editor opened
+    if (firstFile && !started.current) { started.current = true; takeFile(firstFile) }
+  }, [])   // eslint-disable-line react-hooks/exhaustive-deps
+  const needs = (r) => (sectionKey === 'menu' ? !String(r.price_kobo).trim() : sectionKey === 'stock' ? !r.kind : false)
+  const lacking = sheet ? rows.filter(needs).length : 0
+  const compact = sheet && !phone            // one line per item on a wide screen
+  const columns = sectionKey === 'menu' ? '2fr 1fr 1.35fr 1fr 40px' : '2fr 1.2fr 1.2fr 40px'
   const grid = { display: 'grid', gridTemplateColumns: phone ? '1fr' : 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }
   const set = (i, k, v) => setRows((all) => all.map((r, n) => (n === i ? { ...r, [k]: v } : r)))
   const save = () => {
@@ -114,7 +159,14 @@ function Editor({ sectionKey, plan, jobs, phone, busy, onSave, onCancel }) {
   }
   return (
     <div style={{ padding: phone ? 0 : 20 }}>
+      {sheet && <UploadBar section={sectionKey} busy={reading} onFile={takeFile} onError={setErr} />}
       {err && <div style={errBox} role="alert">{err}</div>}
+      {read && (
+        <div role="status" style={{ background: '#E5F4EA', color: '#1B5E36', borderRadius: 10, padding: '10px 14px', fontSize: 14, marginBottom: 12 }}>
+          <b>{read.count} item{read.count === 1 ? '' : 's'} read from {read.name}.</b>{' '}
+          {lacking ? `${lacking} need${lacking === 1 ? 's' : ''} ${sectionKey === 'menu' ? 'a price' : 'a kind'}. ` : ''}Check the list, then press Save.
+          {read.notes.length > 0 && <ul style={{ margin: '6px 0 0', paddingLeft: 18, color: '#8A5300' }}>{read.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
+        </div>)}
       {sectionKey === 'hotel' && (
         <div style={card}>
           <div style={grid}>
@@ -128,19 +180,31 @@ function Editor({ sectionKey, plan, jobs, phone, busy, onSave, onCancel }) {
           </div>
         </div>)}
       {list && rows.length === 0 && <div style={{ color: ds.gray, marginBottom: 12 }}>{sectionKey === 'prices' ? 'Add your room types under Rooms first.' : 'Nothing added yet.'}</div>}
-      {list && rows.map((r, i) => (
+      {compact && rows.length > 0 && (
+        <div style={{ display: 'grid', gridTemplateColumns: columns, gap: 10, padding: '0 8px 6px', fontSize: 13, color: ds.gray, fontWeight: 700 }}>
+          {list.fields.map(([k, title]) => <span key={k}>{title}</span>)}<span />
+        </div>)}
+      {compact && rows.map((r, i) => (
+        <div key={i} style={{ display: 'grid', gridTemplateColumns: columns, gap: 10, alignItems: 'center', padding: '6px 8px', borderRadius: 10, background: needs(r) ? '#FFF9EC' : 'transparent' }}>
+          {list.fields.map(([k, title, type]) => (
+            <Field key={k} id={`sp-${sectionKey}-${i}-${k}`} title={title} type={type} jobs={jobs} value={r[k]} bare
+              warn={(k === 'price_kobo' && !String(r[k]).trim()) || (k === 'kind' && !r[k])} onChange={(v) => set(i, k, v)} />))}
+          <button type="button" style={{ border: 0, background: 'none', color: ds.tealDark, cursor: 'pointer', minHeight: 44, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+            onClick={() => setRows((all) => all.filter((_, n) => n !== i))} aria-label={`Remove ${r.name || `line ${i + 1}`}`}><X size={16} aria-hidden="true" /></button>
+        </div>))}
+      {list && !compact && rows.map((r, i) => (
         <div key={i} style={{ ...card, marginBottom: 12 }}>
           {sectionKey === 'prices' && <div style={{ marginBottom: 10 }}><b style={{ color: ds.dark }}>{r.name || `Room type ${i + 1}`}</b><div style={{ fontSize: 13, color: ds.gray }}>{r.count || 0} rooms</div></div>}
           <div style={grid}>
             {list.fields.map(([k, title, type]) => (
-              <Field key={k} id={`sp-${sectionKey}-${i}-${k}`} title={title} type={type} jobs={jobs} value={r[k]} warn={k === 'price_kobo' && !String(r[k]).trim()} onChange={(v) => set(i, k, v)} />))}
+              <Field key={k} id={`sp-${sectionKey}-${i}-${k}`} title={title} type={type} jobs={jobs} value={r[k]} warn={(k === 'price_kobo' && !String(r[k]).trim()) || (k === 'kind' && !r[k])} onChange={(v) => set(i, k, v)} />))}
           </div>
           {list.add && <button type="button" style={{ ...btnG, minHeight: 40, marginTop: 10 }} onClick={() => setRows((all) => all.filter((_, n) => n !== i))} aria-label={`Remove ${r.name || `line ${i + 1}`}`}><Trash2 size={15} aria-hidden="true" />Remove</button>}
         </div>))}
       {list?.add && <button type="button" style={{ ...btnG, minHeight: 44, marginBottom: 14 }} onClick={() => setRows((all) => [...all, { ...list.blank }])}><Plus size={16} aria-hidden="true" />{list.add}</button>}
       {NOTES[sectionKey] && <p style={{ fontSize: 14, color: ds.gray, margin: '0 0 12px' }}>{NOTES[sectionKey]}</p>}
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-        <button type="button" style={{ ...disabled(btnP, busy), minHeight: phone ? 52 : 44, width: phone ? '100%' : 'auto', justifyContent: 'center' }} disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
+        <button type="button" style={{ ...disabled(btnP, busy), minHeight: phone ? 52 : 44, width: phone ? '100%' : 'auto', justifyContent: 'center' }} disabled={busy || reading} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
         {onCancel && <button type="button" style={{ ...btnG, minHeight: 44 }} disabled={busy} onClick={onCancel}>Cancel</button>}
       </div>
     </div>
@@ -162,6 +226,7 @@ export default function SetupPlan({ awaiting, onDone }) {
   const [confirm, setConfirm] = useState(false)
   const [result, setResult] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [file, setFile] = useState(null)        // chosen on the read view, handed to the editor
 
   useEffect(() => { getSetupPlan().then(setData).catch((e) => setErr(hospError(e))) }, [])
 
@@ -171,10 +236,10 @@ export default function SetupPlan({ awaiting, onDone }) {
   const waiting = check.sections.filter((s) => s.status === 'missing').length
   const current = check.sections.find((s) => s.key === open) || (phone ? null : check.sections.find((s) => s.status === 'missing') || check.sections[0])
 
-  const pick = (key) => { setOpen(key); setEditing(false); setErr('') }
+  const pick = (key) => { setOpen(key); setEditing(false); setFile(null); setErr('') }
   const save = (changes) => {
     setBusy(true); setErr('')
-    saveSetupPlan(changes).then((d) => { setData(d); setOpen(phone ? null : current.key); setEditing(false) }).catch((e) => setErr(hospError(e))).finally(() => setBusy(false))
+    saveSetupPlan(changes).then((d) => { setData(d); setOpen(phone ? null : current.key); setEditing(false); setFile(null) }).catch((e) => setErr(hospError(e))).finally(() => setBusy(false))
   }
   const create = () => {
     setBusy(true); setErr('')
@@ -271,13 +336,15 @@ export default function SetupPlan({ awaiting, onDone }) {
         <div style={{ ...card, padding: 0, flex: 1, minWidth: 0 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 20px', borderBottom: `1px solid ${ds.border}` }}>
             <h2 style={{ margin: 0, fontSize: 19, color: ds.dark }}>{current.title}</h2>
-            {!editing && <button type="button" style={{ ...btnG, minHeight: 44 }} onClick={() => { setOpen(current.key); setEditing(true) }}>Edit</button>}
+            {!editing && <button type="button" style={{ ...btnG, minHeight: 44 }} onClick={() => { setOpen(current.key); setFile(null); setEditing(true) }}>Edit</button>}
           </div>
           {err && <div style={{ ...errBox, margin: '12px 20px 0' }} role="alert">{err}</div>}
           {problems}
           {editing
-            ? <Editor key={current.key} sectionKey={current.key} plan={plan} jobs={jobs} phone={false} busy={busy} onSave={save} onCancel={() => setEditing(false)} />
-            : <><Reading section={current} plan={plan} phone={false} />{NOTES[current.key] && <div style={{ padding: '16px 20px', fontSize: 14, color: ds.gray }}>{NOTES[current.key]}</div>}</>}
+            ? <Editor key={current.key} sectionKey={current.key} plan={plan} jobs={jobs} phone={false} busy={busy} firstFile={file} onSave={save} onCancel={() => { setEditing(false); setFile(null) }} />
+            : <>
+                {SHEETS[current.key] && <div style={{ padding: '16px 20px 0' }}><UploadBar section={current.key} onError={setErr} onFile={(f) => { setOpen(current.key); setFile(f); setEditing(true) }} /></div>}
+                <Reading section={current} plan={plan} phone={false} />{NOTES[current.key] && <div style={{ padding: '16px 20px', fontSize: 14, color: ds.gray }}>{NOTES[current.key]}</div>}</>}
         </div>
       </div>
       {footer}

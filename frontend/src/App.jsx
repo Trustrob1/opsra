@@ -1454,7 +1454,7 @@ function AppShell() {
           <div style={{ animation: 'fadeIn 0.25s ease' }}><InvoicesModule /></div>
         )}
         {view === 'hospitality' && isHospitality && _userTemplate !== 'affiliate_partner' && (
-          <div style={{ animation: 'fadeIn 0.25s ease' }}><HospitalityModule key={branchId} signup={hotelSignup} /></div>
+          <div style={{ animation: 'fadeIn 0.25s ease' }}><HospitalityModule key={branchId} signup={hotelSignup} onSetup={() => setView('hosp-setup')} /></div>
         )}
         {view === 'hosp-setup' && isHospitality && hotelManager && (   // HOTEL-SETUP-PLAN-1
           <div style={{ padding: isMobile ? 16 : 28 }}><SetupPlan awaiting={awaitingApproval} onDone={() => goTo('hospitality')} /></div>
