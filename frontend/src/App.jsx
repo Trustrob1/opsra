@@ -84,6 +84,7 @@ import WaSignupPage from './pages/WaSignupPage'                      // WA-AUTO-
 import ChatSignupPage from './pages/ChatSignupPage'                  // WEB-ONLY-1b
 import HotelSignupPage from './pages/HotelSignupPage'                // HOTEL-SIGNUP-1
 import HotelSignupBanner from './modules/hotelsignup/HotelSignupBanner'
+import SetupPlan from './modules/hotelsignup/SetupPlan'   // HOTEL-SETUP-PLAN-1
 import { getHotelSignupStatus } from './services/hotelSignup.service'
 import SitesModule from './modules/sites/SitesModule'                   // SITE-1A
 import WebChatModule from './modules/webchat/WebChatModule'             // WEBCHAT-RESULTS-1
@@ -917,7 +918,7 @@ function AppShell() {
   useEffect(() => {
     let live = true
     if (!user || !isHospitality) { setHotelSignup(null); return undefined }
-    getHotelSignupStatus().then((r) => { if (live) setHotelSignup(r) }).catch(() => {})
+    getHotelSignupStatus().then((r) => { if (live) setHotelSignup(r) }).catch(() => { if (live) setHotelSignup({}) })   // {} = not a waiting hotel
     return () => { live = false }
   }, [user?.id, isHospitality, signupTick])
   const awaitingApproval = hotelSignup?.approval === 'pending'
@@ -1405,7 +1406,7 @@ function AppShell() {
         // Bottom padding on mobile to not clip content behind potential bottom bars
         paddingBottom: isMobile ? (hideTabs ? 0 : 'calc(84px + env(safe-area-inset-bottom))') : 0,
       }}>
-        <HotelSignupBanner status={hotelSignup} canBilling={canBilling} onBilling={() => goTo('billing')} />
+        <HotelSignupBanner status={hotelSignup} canBilling={canBilling} onBilling={() => goTo('billing')} onSetup={hotelManager && view !== 'hosp-setup' ? () => goTo('hosp-setup') : undefined} />
         {hotelPlan?.mode === 'read_only' && !trialEnded && (
           <div role="status" style={{ background: '#FDECEC', color: '#7A1F1F', borderBottom: '1px solid #F5C2C2', padding: '10px 16px', fontSize: 14, fontFamily: ds.fontDm, display: 'flex', gap: 12, alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap' }}>
             <span><strong>Your subscription has ended.</strong> You can still see your records, but nothing can be changed until it&rsquo;s renewed.</span>
@@ -1453,7 +1454,10 @@ function AppShell() {
           <div style={{ animation: 'fadeIn 0.25s ease' }}><InvoicesModule /></div>
         )}
         {view === 'hospitality' && isHospitality && _userTemplate !== 'affiliate_partner' && (
-          <div style={{ animation: 'fadeIn 0.25s ease' }}><HospitalityModule key={branchId} /></div>
+          <div style={{ animation: 'fadeIn 0.25s ease' }}><HospitalityModule key={branchId} signup={hotelSignup} /></div>
+        )}
+        {view === 'hosp-setup' && isHospitality && hotelManager && (   // HOTEL-SETUP-PLAN-1
+          <div style={{ padding: isMobile ? 16 : 28 }}><SetupPlan awaiting={awaitingApproval} onDone={() => goTo('hospitality')} /></div>
         )}
         {view === 'hosp-quick' && isHospitality && _userTemplate !== 'affiliate_partner' && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><QuickActions key={branchId} /></div>
@@ -1541,7 +1545,7 @@ function AppShell() {
         {(view === 'superadmin' || view === 'superadmin_health' || view === 'superadmin_create_org') && isPlatformOrg && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}><SuperadminShell initial={view === 'superadmin_create_org' ? 'create' : 'health'} /></div>
         )}
-        {!['leads', 'lead-profile', 'demo-queue', 'whatsapp', 'support', 'renewal', 'ops', 'tasks', 'admin', 'conversations', 'commissions', 'superadmin', 'superadmin_create_org', 'superadmin_health', 'reports', 'performance', 'project-planner', 'business-activities', 'event-funnels', 'sites', 'billing', 'knowledge', 'webchat', 'invoices', 'inventory', 'deliveries', 'sales', 'accounts', 'hr', 'mywork', 'hospitality', 'hosp-res', 'hosp-hk', 'hosp-rb', 'hosp-games', 'hosp-quick', 'hosp-store', 'hosp-stock', 'hosp-refunds'].includes(view) && (
+        {!['leads', 'lead-profile', 'demo-queue', 'whatsapp', 'support', 'renewal', 'ops', 'tasks', 'admin', 'conversations', 'commissions', 'superadmin', 'superadmin_create_org', 'superadmin_health', 'reports', 'performance', 'project-planner', 'business-activities', 'event-funnels', 'sites', 'billing', 'knowledge', 'webchat', 'invoices', 'inventory', 'deliveries', 'sales', 'accounts', 'hr', 'mywork', 'hospitality', 'hosp-res', 'hosp-hk', 'hosp-rb', 'hosp-games', 'hosp-quick', 'hosp-store', 'hosp-stock', 'hosp-refunds', 'hosp-setup'].includes(view) && (
           <ComingSoon navId={view} />
         )}
       </main>

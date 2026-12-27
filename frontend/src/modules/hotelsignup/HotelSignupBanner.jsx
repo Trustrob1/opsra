@@ -7,12 +7,13 @@ import { ds } from '../../utils/ds'
 const bar = (bg, color, edge) => ({ background: bg, color, borderBottom: `1px solid ${edge}`, padding: '10px 16px', fontSize: 14, fontFamily: ds.fontDm, display: 'flex', gap: 12, alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap', borderTopLeftRadius: 18 })
 const btn = (bg) => ({ minHeight: 36, padding: '0 14px', borderRadius: 8, border: 0, background: bg, color: '#fff', fontWeight: 700, fontFamily: ds.fontDm, cursor: 'pointer' })
 
-export default function HotelSignupBanner({ status, canBilling, onBilling }) {
+export default function HotelSignupBanner({ status, canBilling, onBilling, onSetup }) {
   if (!status) return null
   if (status.approval === 'pending') {
     return (
       <div role="status" style={bar('#FFF4E5', '#7A4A00', '#F5D9A8')}>
         <span><strong>Waiting for Opsra approval.</strong> Set up your rooms, prices, menu, stock items and staff now. Bookings, sales and stock open once we approve, and your {status.trial_days}-day free trial starts then.</span>
+        {onSetup && <button type="button" onClick={onSetup} style={btn('#7A4A00')}>Review your setup</button>}
       </div>
     )
   }

@@ -1,0 +1,55 @@
+"""
+app/routers/hotel_setup_plan.py
+-------------------------------
+HOTEL-SETUP-PLAN-1. Owners and managers:
+GET/PUT /hospitality/setup-plan, POST /hospitality/setup-plan/apply.
+"""
+from __future__ import annotations
+
+from typing import Any, Optional
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict
+
+from app.database import get_supabase
+from app.dependencies import get_current_org
+from app.models.common import ok
+from app.services import hospitality_service as hosp
+from app.services import hotel_setup_plan_service as svc
+from app.services import plan_gate_service as plan_gate
+
+router = APIRouter(dependencies=[Depends(plan_gate.require("hospitality"))])
+
+
+class PlanIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    hotel: Optional[dict] = None
+    room_types: Optional[list] = None
+    menu: Optional[list] = None
+    stock: Optional[list] = None
+    staff: Optional[list] = None
+
+
+def _run(org: dict, fn) -> Any:
+    if not hosp.can_manage(org):
+        raise HTTPException(403, detail={"code": "FORBIDDEN", "message": "Only the owner or a manager can set up the hotel."})
+    try:
+        return ok(data=fn())
+    except hosp.HospError as exc:
+        raise HTTPException(exc.status, detail={"code": exc.code, "message": exc.message, "field": getattr(exc, "field", None)})
+
+
+@router.get("/hospitality/setup-plan")
+def read_plan(db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(org, lambda: svc.get_plan(db, str(org["org_id"])))
+
+
+@router.put("/hospitality/setup-plan")
+def save_plan(body: PlanIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(org, lambda: svc.save_plan(db, str(org["org_id"]), org["id"], body.model_dump(exclude_none=True)))
+
+
+@router.post("/hospitality/setup-plan/apply")
+def apply_plan(db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(org, lambda: svc.apply_plan(db, str(org["org_id"]), org))
