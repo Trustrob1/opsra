@@ -22,7 +22,7 @@ JOINED = "Joined into another stay"
 # what belongs to the second booking and goes with it to the first
 MOVES = ("receipts", "folio_entries", "pos_orders", "hotel_online_payments")
 # anything still waiting on the second booking has to be settled first
-WAITING = (("hotel_cautions", "held", "a caution deposit is held on it"),
+WAITING = (("hotel_cautions", "to_return", "a caution deposit on it is waiting to go back"),
            ("hotel_refund_requests", "open", "a refund is waiting on it"),
            ("comp_requests", "pending", "a complimentary request is waiting on it"),
            ("discount_requests", "pending", "a discount request is waiting on it"),
@@ -64,6 +64,16 @@ def _blocker(db, org_id: str, b: dict) -> Optional[str]:
     if any(e.get("is_comp") and not e.get("voided_at") for e in entries):
         return "it has a complimentary night"
     return None
+
+
+def _cautions(db, org_id: str, a: dict, b: dict) -> tuple:
+    """(held on this stay, held on the other booking, why they can't be put together)."""
+    from app.services import hospitality_caution_service as caution
+    mine, theirs = caution.held(db, org_id, a["id"]), caution.held(db, org_id, b["id"])
+    left = lambda row: sum(caution.left_of(x) for x in row["parts"]) if row else 0
+    why = ("damage on this stay’s room is still being dealt with"
+           if theirs and mine and mine.get("check_status") in ("damage", "approved") else None)
+    return left(mine), left(theirs), why
 
 
 def _new_nights(a: dict, b: dict, today: date) -> tuple:
@@ -120,6 +130,7 @@ def offer(db, org_id: str, reservation_id: Any, today: Optional[date] = None) ->
         return out
     here, rooms = _choices(db, org_id, a, b, start, end)
     old = _paid_rates(b, start, end)
+    mine_caution, their_caution, why_caution = _cautions(db, org_id, a, b)
     mine = folio._view(db, org_id, a)
     theirs = folio._view(db, org_id, b)
     units = {str(u["id"]): u for u in rs._units(db, org_id, str(a["property_id"]))}
@@ -142,7 +153,8 @@ def offer(db, org_id: str, reservation_id: Any, today: Optional[date] = None) ->
         "out_time": str({**hosp.SETTING_DEFAULTS, **hosp.ensure_settings(db, org_id, a["property_id"])}.get("check_out_time") or "12:00"),
         "room_free": here, "present": present,
         "rooms": [] if here else [room(u, rates) for u, rates in rooms if str(u["id"]) != str(a["unit_id"])][:12],
-        "blocked": _blocker(db, org_id, b),
+        "blocked": _blocker(db, org_id, b) or why_caution,
+        "caution_kobo": mine_caution + their_caution,
     }
     return out
 
@@ -167,7 +179,7 @@ def join(db, org_id: str, user_id: Optional[str], reservation_id: Any, booking_i
     b = next((x for x in _others(db, org_id, a) if str(x["id"]) == str(booking_id)), None)
     if b is None:
         raise rs._conflict("That booking can't be added any more. Open the booking again.", "BAD_STATE")
-    why = _blocker(db, org_id, b)
+    why = _blocker(db, org_id, b) or _cautions(db, org_id, a, b)[2]
     if why:
         raise rs._conflict(f"The other booking can't be added yet: {why}. Settle that first.", "BAD_STATE")
     start, end = _new_nights(a, b, today)
@@ -258,6 +270,8 @@ def _last_join(db, org_id: str, a: dict) -> Optional[dict]:
     after = d.get("after") or {}
     same = (str(a.get("check_out"))[:10] == after.get("check_out") and int(a.get("total_kobo") or 0) == after.get("total_kobo")
             and str(a.get("unit_id")) == after.get("unit_id"))
+    used = rs._rows(db.table("hotel_cautions").select("*").eq("org_id", org_id).eq("reservation_id", d["other"]).execute())
+    same = same and not any(x.get("status") != "held" or x.get("damage_used_kobo") or x.get("bill_kobo") or x.get("returned_kobo") for x in used)
     return d if same else None
 
 
@@ -285,6 +299,8 @@ def undo(db, org_id: str, user_id: Optional[str], reservation_id: Any) -> dict:
             raise rs._conflict("The first room has been taken since, so this can't be undone.", "DATES_BLOCKED")
         raise
     db.table("reservations").update({**d["other_before"], "updated_at": rs._now()}).eq("org_id", org_id).eq("id", b["id"]).execute()
+    # a room check asked for on the joint stay doesn't follow the booking that leaves it
+    db.table("hotel_cautions").update({"check_status": "none"}).eq("org_id", org_id).eq("reservation_id", str(b["id"])).eq("status", "held").execute()
     for table, ids in moved.items():
         db.table(table).update({"reservation_id": str(b["id"])}).eq("org_id", org_id).in_("id", ids).execute()
     if str(before_a.get("unit_id")) != str(a["unit_id"]):

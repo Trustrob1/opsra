@@ -149,7 +149,7 @@ def test_room_taken_tonight_offers_other_rooms_and_moves_the_guest(env):
 
 
 @pytest.mark.parametrize("table,extra", [
-    ("hotel_cautions", {"status": "held"}), ("hotel_refund_requests", {"status": "open"}), ("comp_requests", {"status": "pending"}),
+    ("hotel_cautions", {"status": "to_return", "received_kobo": 1}), ("hotel_refund_requests", {"status": "open"}), ("comp_requests", {"status": "pending"}),
     ("discount_requests", {"status": "pending"}), ("hotel_online_payments", {"status": "pending"}),
     ("folio_entries", {"is_comp": True, "voided_at": None, "kind": "discount", "amount_kobo": 1}),
 ])
@@ -220,3 +220,93 @@ def test_routes_and_permissions(client):
     assert client.post(f"{url}/undo").status_code == 403
     client.state["org"] = _payload("owner")
     assert client.post(f"{url}/undo").status_code == 200 and row(db, a)["nights"] == 1
+
+
+# ------------------------------------------------------------------ JOIN-STAY-2: the deposit comes with the night
+def with_deposits(env):
+    """Each booking paid its room and a N10,000 caution deposit together, as an online booking does."""
+    from app.services import hospitality_caution_service as caution
+    db, a, b = martin(env, pay=False)
+    caution.save_rules(db, ORG, env[1]["id"], {"enabled": True, "night_kobo": 1_000_000})
+    for rid, way in ((a, "cash"), (b, "pos")):
+        folio.record_payment(db, ORG, USER, rid, 1_000_000, way)
+        status = row(db, rid)["status"]
+        caution.receive(db, ORG, USER, rid, {"method": way})
+        assert row(db, rid)["status"] == status
+    return db, a, b, caution
+
+
+def test_the_second_deposit_comes_with_the_night_and_nothing_is_rewritten(env):
+    db, a, b, caution = with_deposits(env)
+    before = [dict(x) for x in db.t["hotel_cautions"]]
+    o = joins.offer(db, ORG, a)["offer"]
+    assert o["blocked"] is None and o["caution_kobo"] == 2_000_000
+    joins.join(db, ORG, USER, a, b)
+    assert db.t["hotel_cautions"] == before
+    d = caution.state(db, ORG, a)["deposit"]
+    assert d["received_kobo"] == d["left_kobo"] == d["ledger_kobo"] == 2_000_000 and d["status"] == "held"
+    receipts = {r["id"]: r for r in db.t["receipts"]}
+    assert [receipts[p["receipt_id"]]["method"] for p in d["parts"]] == ["cash", "pos"]      # each with its own payment
+    assert [caution.on_receipt(db, ORG, r) for r in receipts.values()] == [1_000_000, 1_000_000]
+    assert caution.state(db, ORG, b)["deposit"] is None
+    held = caution.returns(db, ORG, env[1]["id"])
+    assert held["to_return"] == [] and held["held_kobo"] == 2_000_000
+
+
+def test_the_statement_shows_both_deposits(env):
+    from app.services import hosp_statement_service as statements
+    db, a, b, _ = with_deposits(env)
+    joins.join(db, ORG, USER, a, b)
+    rows = statements.build(db, ORG, a)["rows"]
+    notes = [n for x in rows for n in x["details"] if "caution deposit" in n]
+    assert len(notes) == 2 and sum(1 for x in rows if x["title"] == "Caution deposit (refundable)") == 2
+
+
+@pytest.mark.parametrize("use_for_bill", [False, True])
+def test_check_out_gives_back_both_deposits_once(env, use_for_bill):
+    db, a, b, caution = with_deposits(env)
+    joins.join(db, ORG, USER, a, b)
+    caution.ask_check(db, ORG, USER, a)
+    caution.answer(db, ORG, USER, a, [])
+    r = row(db, a)
+    owed = 1_500_000 if use_for_bill else 0
+    plan = caution.plan_check_out(db, ORG, r, owed, {"use_for_bill": use_for_bill, "return_method": "cash"})
+    assert plan["back"] == 2_000_000 - owed
+    caution.settle(db, ORG, USER, r, plan)
+    rows = db.t["hotel_cautions"]
+    assert sum(x["returned_kobo"] for x in rows) == 2_000_000 - owed and sum(x["bill_kobo"] for x in rows) == owed
+    assert all(x["status"] == "settled" and caution.left_of(x) == 0 for x in rows)
+    assert sum(x["amount"] for x in db.t["receipts"] if x.get("reference") == caution.MARK) == owed / 100
+    assert caution.state(db, ORG, a)["deposit"]["received_kobo"] == 2_000_000
+
+
+def test_damage_is_taken_once_and_can_reach_into_the_second_deposit(env):
+    db, a, b, caution = with_deposits(env)
+    joins.join(db, ORG, USER, a, b)
+    caution.ask_check(db, ORG, USER, a)
+    caution.answer(db, ORG, USER, a, [{"item": "Window", "amount_kobo": 1_500_000}])
+    assert caution.state(db, ORG, a)["deposit"]["damage_kobo"] == 1_500_000
+    caution.approve(db, ORG, USER, a, [{"item": "Window", "amount_kobo": 1_500_000}])
+    d = caution.state(db, ORG, a)["deposit"]
+    assert d["damage_used_kobo"] == 1_500_000 and d["left_kobo"] == 500_000 and d["check_status"] == "approved"
+    assert joins.offer(db, ORG, a)["undo"] is None                     # money has been used: no undo
+
+
+def test_a_refund_left_to_send_is_listed_once_under_the_stay(env):
+    db, a, b, caution = with_deposits(env)
+    joins.join(db, ORG, USER, a, b)
+    row(db, a)["status"] = "checked_out"
+    listed = caution.returns(db, ORG, env[1]["id"])["to_return"]
+    assert len(listed) == 1 and listed[0]["reservation_id"] == a and listed[0]["amount_kobo"] == 2_000_000
+    caution.mark_returned(db, ORG, USER, a, {"amount_kobo": 2_000_000, "method": "cash"})
+    assert caution.returns(db, ORG, env[1]["id"])["to_return"] == []
+
+
+def test_undo_gives_the_deposit_back_to_its_booking(env):
+    db, a, b, caution = with_deposits(env)
+    joins.join(db, ORG, USER, a, b)
+    caution.ask_check(db, ORG, USER, a)
+    joins.undo(db, ORG, USER, a)
+    assert caution.state(db, ORG, a)["deposit"]["received_kobo"] == 1_000_000
+    other = caution.state(db, ORG, b)["deposit"]
+    assert other["received_kobo"] == 1_000_000 and other["check_status"] == "none"

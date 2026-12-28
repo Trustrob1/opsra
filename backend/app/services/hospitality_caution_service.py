@@ -80,17 +80,79 @@ def due_for(found: dict, r: dict) -> int:
 
 
 # ---------------------------------------------------------------- one booking's deposit
-def _rows_for(db, org_id: str, reservation_id: Any) -> list:
+# JOIN-STAY-2: a night moved into another stay brings its deposit. The deposit rows are never rewritten (each one
+# keeps its own day, way of paying and receipt); the stay they were joined to reads and settles them together.
+def _joins(db, org_id: str, reservation_id: Any) -> dict:
+    """{booking joined into this stay: the receipts that came with it}. Joins that were undone are left out."""
     try:
-        rows = rs._rows(db.table(TABLE).select("*").eq("org_id", org_id).eq("reservation_id", str(reservation_id)).execute())
+        events = rs._rows(db.table("reservation_events").select("*").eq("org_id", org_id).eq("reservation_id", str(reservation_id))
+                          .in_("kind", ["night_added", "night_add_undone"]).execute())
     except Exception:
-        logger.warning("caution deposits could not be read", exc_info=True)
+        logger.warning("joined bookings could not be read", exc_info=True)
+        return {}
+    found: dict = {}
+    for e in sorted(events, key=lambda x: str(x.get("created_at"))):
+        d = e.get("detail") or {}
+        if not d.get("other"):
+            continue
+        if e["kind"] == "night_added":
+            found[str(d["other"])] = [str(x) for x in (d.get("moved") or {}).get("receipts") or []]
+        else:
+            found.pop(str(d["other"]), None)
+    return found
+
+
+def _gone_into_another(db, org_id: str, reservation_id: Any) -> bool:
+    from app.services.join_stay_service import JOINED
+    rows = rs._rows(db.table("reservations").select("cancel_reason").eq("org_id", org_id).eq("id", str(reservation_id)).limit(1).execute())
+    return bool(rows) and rows[0].get("cancel_reason") == JOINED
+
+
+def _rows_for(db, org_id: str, reservation_id: Any) -> list:
+    """The stay's own deposit rows first, then those of bookings joined into it."""
+    if _gone_into_another(db, org_id, reservation_id):
         return []
-    return sorted(rows, key=lambda x: str(x.get("received_at")))
+    out: list = []
+    for rid in [str(reservation_id), *_joins(db, org_id, reservation_id)]:
+        try:
+            rows = rs._rows(db.table(TABLE).select("*").eq("org_id", org_id).eq("reservation_id", rid).execute())
+        except Exception:
+            logger.warning("caution deposits could not be read", exc_info=True)
+            return []
+        out += sorted(rows, key=lambda x: str(x.get("received_at")))
+    return out
+
+
+def _together(rows: list) -> Optional[dict]:
+    """The stay's deposits as one. `parts` keeps the rows themselves."""
+    if not rows:
+        return None
+    one = {**rows[0], "parts": rows}
+    for key in ("received_kobo", "damage_kobo", "damage_used_kobo", "bill_kobo", "returned_kobo"):
+        one[key] = sum(int(x.get(key) or 0) for x in rows)
+    if len(rows) > 1:
+        checks = [x.get("check_status") or "none" for x in rows]
+        one["damage"] = [d for x in rows for d in (x.get("damage") or [])]
+        # a night added after the room was looked at means it has to be looked at again
+        one["check_status"] = next((s for s in ("damage", "asked", "none") if s in checks), checks[0])
+    return one
 
 
 def held(db, org_id: str, reservation_id: Any) -> Optional[dict]:
-    return next((x for x in _rows_for(db, org_id, reservation_id) if x.get("status") == "held"), None)
+    return _together([x for x in _rows_for(db, org_id, reservation_id) if x.get("status") == "held"])
+
+
+def _paired(db, org_id: str, reservation_id: Any, rows: list) -> list:
+    """For each deposit row, the receipt it was handed over with (or None)."""
+    receipts = receipts_of(db, org_id, reservation_id)
+    came = _joins(db, org_id, reservation_id)
+    moved = {x for ids in came.values() for x in ids}
+    out = []
+    for row in rows:
+        other = came.get(str(row.get("reservation_id")))
+        mine = [x for x in receipts if (str(x.get("id")) in other if other is not None else str(x.get("id")) not in moved)]
+        out.append(paid_with(row, mine))
+    return out
 
 
 def left_of(row: dict) -> int:
@@ -144,9 +206,9 @@ def on_receipt(db, org_id: str, receipt: dict) -> int:
         rid = receipt.get("reservation_id")
         if not rid or receipt.get("reference") == MARK:
             return 0
-        others = receipts_of(db, org_id, rid)
-        return sum(int(row.get("received_kobo") or 0) for row in _rows_for(db, org_id, rid)
-                   if str((paid_with(row, others) or {}).get("id")) == str(receipt.get("id")))
+        rows = _rows_for(db, org_id, rid)
+        return sum(int(row.get("received_kobo") or 0) for row, got in zip(rows, _paired(db, org_id, rid, rows))
+                   if str((got or {}).get("id")) == str(receipt.get("id")))
     except Exception:
         logger.warning("caution deposit not read for receipt %s", receipt.get("id"), exc_info=True)
         return 0
@@ -156,14 +218,24 @@ def state(db, org_id: str, reservation_id: Any) -> dict:
     r = rs._reservation(db, org_id, reservation_id)
     found = rules(db, org_id, r["property_id"])
     rows = _rows_for(db, org_id, r["id"])
-    open_row = next((x for x in rows if x.get("status") != "settled"), None)
-    row = open_row or (rows[-1] if rows else None)
+    still = [x for x in rows if x.get("status") != "settled"]
+    if not still and rows:
+        still = rows if any(str(x.get("reservation_id")) != str(r["id"]) for x in rows) else rows[-1:]
+    row = _together(still)
     due = due_for(found, r)
     ahead = r.get("status") in ("held", "confirmed", "checked_in")
     return {"reservation_id": r["id"], "property_id": r["property_id"], "enabled": bool(found["enabled"]), "due_kobo": due,
             "needed": bool(due and not row and ahead),
-            "deposit": {**row, "left_kobo": left_of(row), "ledger_kobo": shown_on_ledger(row),
-                        "receipt_id": (paid_with(row, receipts_of(db, org_id, r["id"])) or {}).get("id")} if row else None}
+            "deposit": _deposit_view(db, org_id, r["id"], row) if row else None}
+
+
+def _deposit_view(db, org_id: str, reservation_id: Any, row: dict) -> dict:
+    rows = row["parts"]
+    parts = [{**{k: x.get(k) for k in ("id", "received_at", "method", "payment_account_label", "opening", "received_by")},
+              "ledger_kobo": shown_on_ledger(x), "receipt_id": (got or {}).get("id")}
+             for x, got in zip(rows, _paired(db, org_id, reservation_id, rows))]
+    return {**row, "parts": parts, "left_kobo": sum(left_of(x) for x in rows), "ledger_kobo": sum(p["ledger_kobo"] for p in parts),
+            "receipt_id": parts[0]["receipt_id"]}
 
 
 def payment_in(db, org_id: str, property_id: Any, body: Any) -> dict:
@@ -218,7 +290,8 @@ def _need_held(db, org_id: str, reservation_id: Any) -> tuple:
 def ask_check(db, org_id: str, user_id: Optional[str], reservation_id: Any) -> dict:
     r, row = _need_held(db, org_id, reservation_id)
     if row.get("check_status") == "none":
-        _patch(db, org_id, row, {"check_status": "asked", "asked_by": user_id, "asked_at": rs._now()})
+        for part in row["parts"]:
+            _patch(db, org_id, part, {"check_status": "asked", "asked_by": user_id, "asked_at": rs._now()})
         rs._event(db, org_id, r["id"], "room_check_asked", user_id, {})
     return state(db, org_id, r["id"])
 
@@ -257,8 +330,10 @@ def answer(db, org_id: str, user_id: Optional[str], reservation_id: Any, items: 
     if row.get("check_status") == "approved":
         raise hosp.HospError("INVALID_STATE", "A manager has already decided on this room.", 409)
     found = _items(items or [])
-    _patch(db, org_id, row, {"check_status": "damage" if found else "clean", "checked_by": user_id, "checked_at": rs._now(),
-                             "damage": found, "damage_kobo": sum(x["amount_kobo"] for x in found)})
+    for i, part in enumerate(row["parts"]):                 # the list of damage is kept once, on the first
+        mine = found if i == 0 else []
+        _patch(db, org_id, part, {"check_status": "damage" if found else "clean", "checked_by": user_id, "checked_at": rs._now(),
+                                  "damage": mine, "damage_kobo": sum(x["amount_kobo"] for x in mine)})
     rs._event(db, org_id, r["id"], "room_checked", user_id, {"damage": found})
     if found:
         total = sum(x["amount_kobo"] for x in found)
@@ -292,16 +367,22 @@ def approve(db, org_id: str, manager_id: Optional[str], reservation_id: Any, ite
         raise hosp.HospError("INVALID_STATE", "There is no damage waiting for approval.", 409)
     agreed = _items(items or [], allow_zero=True)
     total = sum(x["amount_kobo"] for x in agreed)
-    used = min(total, left_of(row))
+    used, shares = 0, []
+    for part in row["parts"]:
+        share = min(total - used, left_of(part))
+        shares.append((part, share))
+        used += share
     # marked first, so a second press can never charge twice
-    _patch(db, org_id, row, {"check_status": "approved", "approved_by": manager_id, "approved_at": rs._now(),
-                             "damage": agreed, "damage_kobo": total, "damage_used_kobo": used})
+    for i, (part, share) in enumerate(shares):
+        _patch(db, org_id, part, {"check_status": "approved", "approved_by": manager_id, "approved_at": rs._now(),
+                                  "damage": agreed if i == 0 else [], "damage_kobo": total if i == 0 else 0, "damage_used_kobo": share})
     if total:
         names = ", ".join(x["item"] for x in agreed if x["amount_kobo"])
         db.table("folio_entries").insert({"org_id": org_id, "reservation_id": r["id"], "kind": "extra", "amount_kobo": total,
                                           "description": f"Damage: {names}"[:200], "created_by": manager_id, "created_at": rs._now()}).execute()
-    if used:
-        from_deposit(db, org_id, manager_id, r, row, used, "damage")
+    for part, share in shares:
+        if share:
+            from_deposit(db, org_id, manager_id, r, part, share, "damage")
     rs._event(db, org_id, r["id"], "damage_approved", manager_id, {"amount_kobo": total, "from_deposit_kobo": used})
     return state(db, org_id, r["id"])
 
@@ -337,7 +418,7 @@ def plan_check_out(db, org_id: str, r: dict, owed_kobo: int, body: Any) -> Optio
                else "The room must be checked before this guest checks out. Ask for a room check.")
         raise hosp.HospError("ROOM_CHECK_NEEDED", msg, 409)
     body = body or {}
-    left = left_of(row)
+    left = sum(left_of(x) for x in row["parts"])
     to_bill = min(left, max(0, owed_kobo)) if body.get("use_for_bill") else 0
     back = left - to_bill
     way, details = None, None
@@ -353,17 +434,23 @@ def plan_check_out(db, org_id: str, r: dict, owed_kobo: int, body: Any) -> Optio
 
 def settle(db, org_id: str, user_id: Optional[str], r: dict, plan: dict) -> None:
     row, to_bill, back = plan["row"], plan["to_bill"], plan["back"]
-    patch = {"status": "settled"}
-    if to_bill:
-        patch.update({"bill_kobo": int(row.get("bill_kobo") or 0) + to_bill, "bill_at": rs._now()})
-    if back and plan["way"] == "cash":
-        patch.update({"returned_kobo": back, "returned_method": "cash", "returned_by": user_id, "returned_at": rs._now()})
-    elif back:
-        d = plan["details"]
-        patch.update({"status": "to_return", "bank_name": d["bank_name"], "account_number": d["account_number"], "account_name": d["account_name"]})
-    _patch(db, org_id, row, patch)
-    if to_bill:
-        from_deposit(db, org_id, user_id, r, row, to_bill, "unpaid bill")
+    owing = to_bill
+    for part in row["parts"]:
+        left = left_of(part)
+        mine = min(left, owing)
+        owing -= mine
+        rest = left - mine
+        patch = {"status": "settled"}
+        if mine:
+            patch.update({"bill_kobo": int(part.get("bill_kobo") or 0) + mine, "bill_at": rs._now()})
+        if rest and plan["way"] == "cash":
+            patch.update({"returned_kobo": rest, "returned_method": "cash", "returned_by": user_id, "returned_at": rs._now()})
+        elif rest:
+            d = plan["details"]
+            patch.update({"status": "to_return", "bank_name": d["bank_name"], "account_number": d["account_number"], "account_name": d["account_name"]})
+        _patch(db, org_id, part, patch)
+        if mine:
+            from_deposit(db, org_id, user_id, r, part, mine, "unpaid bill")
     rs._event(db, org_id, r["id"], "caution_settled", user_id, {"to_bill_kobo": to_bill, "back_kobo": back, "way": plan["way"]})
     if back and plan["way"] == "refund":
         _tell_managers(db, org_id, r, f"Return {_money(back)} to {r.get('guest_name') or 'a guest'}",
@@ -375,9 +462,12 @@ def on_undo_check_out(db, org_id: str, r: dict) -> Optional[str]:
     rows = _rows_for(db, org_id, r["id"])
     if not rows:
         return None
-    last = rows[-1]
-    if last.get("status") == "to_return" or (last.get("status") == "settled" and left_of(last) > 0):
-        _patch(db, org_id, last, {"status": "held"})
+    joined = any(str(x.get("reservation_id")) != str(r["id"]) for x in rows)
+    back = [x for x in (rows if joined else rows[-1:])
+            if x.get("status") == "to_return" or (x.get("status") == "settled" and left_of(x) > 0)]
+    for x in back:
+        _patch(db, org_id, x, {"status": "held"})
+    if back:
         return None
     return "The caution deposit was already settled. Take it again from the booking if it is needed."
 
@@ -391,19 +481,44 @@ def returns(db, org_id: str, property_id: Any) -> dict:
     except Exception:
         logger.warning("caution deposits could not be read", exc_info=True)
         return {"to_return": [], "held_kobo": 0, "held_count": 0}
-    stays = {str(x["id"]): x for x in rs._rows(db.table("reservations").select("id, guest_name, guest_phone, unit_id, status")
+    cols = "id, guest_name, guest_phone, unit_id, status, cancel_reason"
+    stays = {str(x["id"]): x for x in rs._rows(db.table("reservations").select(cols)
                                                .eq("org_id", org_id).in_("id", [x["reservation_id"] for x in rows]).execute())} if rows else {}
+    rows = _under_their_stay(db, org_id, rows, stays, cols)
     units = {str(u["id"]): u.get("number") for u in rs._all_units(db, org_id, prop["id"])} if rows else {}
     owed, keeping = [], []
+    seen: dict = {}
     for x in rows:
         s = stays.get(str(x["reservation_id"])) or {}
         if x["status"] == "held" and s.get("status") not in ("cancelled", "no_show", "checked_out"):
             keeping.append(left_of(x))
             continue
-        owed.append({"reservation_id": x["reservation_id"], "guest_name": s.get("guest_name"), "guest_phone": s.get("guest_phone"),
+        if str(x["reservation_id"]) in seen:
+            seen[str(x["reservation_id"])]["amount_kobo"] += left_of(x)
+            continue
+        owed.append(seen.setdefault(str(x["reservation_id"]), {"reservation_id": x["reservation_id"], "guest_name": s.get("guest_name"), "guest_phone": s.get("guest_phone"),
                      "room": units.get(str(s.get("unit_id"))), "status": s.get("status"), "amount_kobo": left_of(x),
-                     "bank_name": x.get("bank_name"), "account_number": x.get("account_number"), "account_name": x.get("account_name")})
+                     "bank_name": x.get("bank_name"), "account_number": x.get("account_number"), "account_name": x.get("account_name")}))
     return {"to_return": owed, "held_kobo": sum(keeping), "held_count": len(keeping)}
+
+
+def _under_their_stay(db, org_id: str, rows: list, stays: dict, cols: str) -> list:
+    """JOIN-STAY-2: a deposit on a joined booking is listed under the stay it is now part of."""
+    from app.services.join_stay_service import JOINED
+    out = []
+    for x in rows:
+        rid = str(x["reservation_id"])
+        if (stays.get(rid) or {}).get("cancel_reason") == JOINED:
+            events = rs._rows(db.table("reservation_events").select("*").eq("org_id", org_id).eq("reservation_id", rid)
+                              .eq("kind", "joined_into").execute())
+            if events:
+                stay = str((max(events, key=lambda e: str(e.get("created_at"))).get("detail") or {}).get("stay"))
+                if stay not in stays:
+                    stays.update({str(s["id"]): s for s in rs._rows(db.table("reservations").select(cols)
+                                                                    .eq("org_id", org_id).eq("id", stay).execute())})
+                x = {**x, "reservation_id": stay}
+        out.append(x)
+    return out
 
 
 def mark_returned(db, org_id: str, manager_id: Optional[str], reservation_id: Any, body: Any) -> dict:
@@ -412,14 +527,14 @@ def mark_returned(db, org_id: str, manager_id: Optional[str], reservation_id: An
     rows = [x for x in _rows_for(db, org_id, r["id"]) if x.get("status") != "settled"]
     if not rows or (rows[0]["status"] == "held" and r.get("status") not in ("cancelled", "no_show", "checked_out")):
         raise hosp.HospError("INVALID_STATE", "No caution deposit is waiting to go back. It may already be recorded.", 409)
-    row = rows[0]
-    amount = left_of(row)
+    amount = sum(left_of(x) for x in rows)
     if body.get("amount_kobo") != amount:
         raise hosp.HospError("AMOUNT_CHANGED", f"The amount to return is now {_money(amount)}. Check it and try again.", 409)
     if body.get("method") not in ("cash", "bank_transfer"):
         raise rs._bad("Choose how the money was sent.", "method")
-    _patch(db, org_id, row, {"status": "settled", "returned_kobo": int(row.get("returned_kobo") or 0) + amount,
-                             "returned_method": body["method"], "returned_by": manager_id, "returned_at": rs._now()})
+    for row in rows:
+        _patch(db, org_id, row, {"status": "settled", "returned_kobo": int(row.get("returned_kobo") or 0) + left_of(row),
+                                 "returned_method": body["method"], "returned_by": manager_id, "returned_at": rs._now()})
     rs._event(db, org_id, r["id"], "caution_returned", manager_id, {"amount_kobo": amount, "method": body["method"]})
     return {"reservation_id": r["id"], "amount_kobo": amount}
 

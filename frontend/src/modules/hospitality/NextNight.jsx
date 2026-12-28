@@ -16,6 +16,7 @@ const Other = lazy(() => import('./ReservationDetail'))   // lazy: ReservationDe
 
 const money = (k) => nairaShort(toNaira(k))
 const day = (iso) => new Date(`${iso}T00:00:00`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
+const room_ = (n) => (/^room/i.test(String(n)) ? String(n) : `Room ${n}`)   // some rooms are saved as "Room 4"
 const noon = (t) => (!t || t.startsWith('12:00') ? '12 noon' : t.slice(0, 5))
 const LOOK = {
   have: ['#EAF1FD', '#173E8C', '1px solid #B8CCF5'], add: ['#E5F4EA', '#1B5E36', '2px solid #1B7A43'], off: ['#F6F7FA', '#667085', '1px dashed #C5CBD6'],
@@ -87,20 +88,20 @@ export default function NextNight({ r, canManage, phone, onChanged }) {
   if (o && open) {
     const gap = o.booked_from > o.add_from
     const now = [[span(o.stay_from, o.add_from), 'Staying', 'have'], ...(gap ? [[span(o.add_from, o.booked_from), 'Not booked', 'off']] : []), [span(o.booked_from, o.booked_to), 'Booked', 'have']]
-    const after = [[span(o.stay_from, o.add_from), 'Staying', 'have'], [span(o.add_from, o.add_to), !o.room_free ? (room ? `Room ${room.number}` : `Room ${o.room} taken`) : o.moves ? 'Moved here' : 'Added', !o.room_free && !room ? 'bad' : 'add'], [day(o.add_to), `Out by ${noon(o.out_time)}`, 'out']]
+    const after = [[span(o.stay_from, o.add_from), 'Staying', 'have'], [span(o.add_from, o.add_to), !o.room_free ? (room ? room_(room.number) : `${room_(o.room)} taken`) : o.moves ? 'Moved here' : 'Added', !o.room_free && !room ? 'bad' : 'add'], [day(o.add_to), `Out by ${noon(o.out_time)}`, 'out']]
     const nights = o.stay_nights + o.nights
     body = (
-      <Dialog title="Add that night to this stay" subtitle={`${r.guest_name} · Room ${o.room}`} phone={phone} width={640} onClose={() => setOpen(false)}>
+      <Dialog title="Add that night to this stay" subtitle={`${r.guest_name} · ${room_(o.room)}`} phone={phone} width={640} onClose={() => setOpen(false)}>
         <div style={{ display: 'grid', gap: 14 }}>
           <div><div style={{ fontSize: 13, color: ds.gray, marginBottom: 6 }}>Now: two bookings</div><Tiles items={now} /></div>
           <div><div style={{ fontSize: 13, color: ds.gray, marginBottom: 6 }}>After: one stay</div><Tiles items={after} /></div>
           {o.blocked && <Banner tone="amber" title="The other booking has something waiting on it">It can’t be added yet: {o.blocked}. Open that booking and settle it first.</Banner>}
           {!o.blocked && !o.room_free && (
             <div>
-              <div style={{ fontSize: 14, color: ds.gray, marginBottom: 6 }}>{o.rooms.length ? `Room ${o.room} is taken. Choose a room for the added night. ${r.guest_name} moves today.` : 'No room is free for that night.'}</div>
+              <div style={{ fontSize: 14, color: ds.gray, marginBottom: 6 }}>{o.rooms.length ? `${room_(o.room)} is taken. Choose a room for the added night. ${r.guest_name} moves today.` : 'No room is free for that night.'}</div>
               {o.rooms.map((x) => (
                 <div key={x.unit_id} style={{ display: 'flex', gap: 10, alignItems: 'center', padding: '8px 0', borderTop: '1px solid #E1E5EC' }}>
-                  <div style={{ flex: 1, minWidth: 0 }}><strong>Room {x.number}</strong><div style={{ fontSize: 13, color: ds.gray }}>{x.type_name} · {x.ready ? 'clean' : 'not cleaned yet'} · {x.extra_kobo === 0 ? 'same price' : `${money(Math.abs(x.extra_kobo))} ${x.extra_kobo > 0 ? 'more' : 'less'}`}</div></div>
+                  <div style={{ flex: 1, minWidth: 0 }}><strong>{room_(x.number)}</strong><div style={{ fontSize: 13, color: ds.gray }}>{x.type_name} · {x.ready ? 'clean' : 'not cleaned yet'} · {x.extra_kobo === 0 ? 'same price' : `${money(Math.abs(x.extra_kobo))} ${x.extra_kobo > 0 ? 'more' : 'less'}`}</div></div>
                   <button type="button" aria-pressed={pick === x.unit_id} style={{ ...(pick === x.unit_id ? btnP : btnG), minHeight: 44 }} onClick={() => setPick(x.unit_id)}><Ic n={pick === x.unit_id ? 'ok' : 'open'} />{pick === x.unit_id ? 'Chosen' : 'Use this room'}</button>
                 </div>))}
             </div>)}
@@ -113,9 +114,10 @@ export default function NextNight({ r, canManage, phone, onChanged }) {
                 {extra !== 0 && <Line label={`Price now for ${niceDay(o.add_from)}`} value={money(room.new_kobo)} />}
                 <Line label="Already paid, both bookings" value={money(o.stay_paid_kobo + o.paid_kobo)} />
                 <Line label="Balance" value={money(o.balance_kobo + extra)} strong />
+                {o.caution_kobo > 0 && <Line label="Caution deposit held, both bookings (refundable)" value={money(o.caution_kobo)} />}
               </div>
               {extra === 0
-                ? <Banner tone="green" title={`Room ${room.number} is free and the price is the same`}>Nothing to collect or refund.</Banner>
+                ? <Banner tone="green" title={`${room_(room.number)} is free and the price is the same`}>Nothing to collect or refund.</Banner>
                 : <Banner tone="amber" title="A manager has to approve a price change">{canManage ? 'Choose the new price, or keep the price already paid.' : 'Ask a manager. It goes to them to confirm.'}</Banner>}
             </>)}
           {err && <div style={{ ...errBox, marginBottom: 0 }}>{err}</div>}

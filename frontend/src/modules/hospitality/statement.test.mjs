@@ -39,3 +39,10 @@ test('the money box', () => {
   assert.equal(headline({ held_kobo: 0, balance_kobo: -5, left_kobo: 9 }, 'checked_in').tone, 'left')
   assert.equal(headline({ held_kobo: 0, balance_kobo: 0, left_kobo: 0 }, 'checked_out').tone, 'paid')
 })
+test('two deposits on a joined stay each show with their own payment', () => {
+  const two = { ledger_kobo: 2000000, receipt_id: 'p', parts: [{ ledger_kobo: 1000000, receipt_id: 'p' }, { ledger_kobo: 1000000, method: 'cash', received_at: '2026-12-10T18:00:00' }] }
+  const s = statement(r, f, '2026-12-11', two)
+  assert.equal(s.rows.filter((x) => String(x.key).startsWith('dep-held')).length, 2)
+  assert.equal(s.rows[0].paid, 21000000)
+  assert.equal(s.rows[s.rows.length - 1].left, 8200000)
+})

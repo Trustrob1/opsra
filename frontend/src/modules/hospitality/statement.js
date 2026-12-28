@@ -42,26 +42,30 @@ export function statement(r, f, today, deposit) {
     else rows.push({ ...base, title: 'Money returned', sub: [e.description, e.payment_account_label].filter(Boolean).join(' · '), charge: 0, paid: -e.amount_kobo })
   }
   // CAUTION-4: the deposit is money the guest handed over, shown as paid in and then set aside
-  let held = deposit?.ledger_kobo || 0
-  let took = null
+  // JOIN-STAY-2: a stay made of two bookings can hold two deposits, each handed over with its own payment
+  const deposits = (deposit?.parts || (deposit ? [deposit] : [])).filter((d) => d.ledger_kobo > 0)
+  const took = new Map()
   for (const p of f.payments || []) {
     if (p.voided_at) continue
     const advance = /^advance/i.test(p.description || '')
-    const withIt = held > 0 && deposit.receipt_id === p.id
-    if (withIt) took = day(p.paid_at)
+    const with_ = deposits.filter((d) => d.receipt_id === p.id)
+    const held = with_.reduce((n, d) => n + d.ledger_kobo, 0)
+    const withIt = held > 0
+    with_.forEach((d) => took.set(d, day(p.paid_at)))
     rows.push({ key: `p-${p.id}`, at: new Date(p.paid_at).getTime(), date: day(p.paid_at), payment: p, charge: 0, paid: naira(p) + (withIt ? held : 0),
       title: `${advance ? 'Advance' : 'Payment'} · ${String(p.method).replace('_', ' ')}`,
       sub: [p.number, p.payment_account_label, withIt ? `bill ${ngn(naira(p))} + caution deposit ${ngn(held)}` : ''].filter(Boolean).join(' · ') })
   }
-  if (held > 0) {
-    if (!took) {                                                             // handed over on its own: its own line
-      took = day(deposit.received_at)
-      rows.push({ key: 'dep-in', at: new Date(deposit.received_at).getTime(), date: took, charge: 0, paid: held,
-        title: deposit.opening ? 'Caution deposit held before Opsra' : `Caution deposit paid · ${String(deposit.method).replace('_', ' ')}`,
-        sub: deposit.payment_account_label || undefined })
+  deposits.forEach((d, i) => {
+    let on = took.get(d)
+    if (!on) {                                                             // handed over on its own: its own line
+      on = day(d.received_at)
+      rows.push({ key: i ? `dep-in-${i}` : 'dep-in', at: new Date(d.received_at).getTime(), date: on, charge: 0, paid: d.ledger_kobo,
+        title: d.opening ? 'Caution deposit held before Opsra' : `Caution deposit paid · ${String(d.method).replace('_', ' ')}`,
+        sub: d.payment_account_label || undefined })
     }
-    rows.push({ key: 'dep-held', at: nightAt(took) + 59000, date: took, title: 'Caution deposit (refundable)', charge: held, paid: 0 })
-  }
+    rows.push({ key: i ? `dep-held-${i}` : 'dep-held', at: nightAt(on) + 59000, date: on, title: 'Caution deposit (refundable)', charge: d.ledger_kobo, paid: 0 })
+  })
   rows.sort((a, b) => a.at - b.at)
   let left = 0
   rows.forEach((x) => { left += x.paid - x.charge; x.left = left })
