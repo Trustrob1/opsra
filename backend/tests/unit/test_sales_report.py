@@ -74,7 +74,7 @@ def test_xlsx_has_every_section_and_totals():
     wb = load_workbook(io.BytesIO(srs.to_xlsx(_report(filters={"region": "Lagos Sales"}))))
     assert wb.sheetnames == ["Summary", "By region", "By rep", "By product", "By product & size", "By day",
                              "Region - Not recorded", "Region - Lagos Sales", "Region - Abuja Sales",
-                             "Rep - Not recorded", "Rep - Ada", "Rep - Bayo", "All sales"]
+                             "Rep - Not recorded", "Rep - Ada", "Rep - Bayo", "All sales", "By bank account"]
     assert "Region: Lagos Sales" in wb["Summary"]["A3"].value
     assert wb["Summary"]["B6"].value == 1_000_000
     sales = wb["All sales"]

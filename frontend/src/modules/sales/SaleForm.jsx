@@ -24,6 +24,7 @@ import useAuthStore from '../../store/authStore'
 import { useParkedSales } from './parkedSales'   // PARK-1
 import { printSlip, autoPrint } from '../invoices/printSlip'   // RECEIPT-1
 import AutoPrintSwitch from '../invoices/AutoPrintSwitch'   // PRINT-AUTO-1
+import PaidInto, { useReceivingAccounts } from '../invoices/PaidInto'   // PAID-INTO-1
 
 const MANUAL = ['bank_transfer', 'cash', 'pos', 'ussd', 'other']
 const num = (v) => { const n = parseFloat(String(v ?? '').replace(/,/g, '')); return Number.isFinite(n) ? n : 0 }
@@ -31,11 +32,12 @@ const MANAGER_ROLES = ['owner', 'ops_manager', 'admin']   // DISCOUNT-1: these g
 const sizePrice = (size, p) => (size && size.offer_price != null ? size.offer_price : size && size.price != null ? size.price : (p.offer_price ?? p.price ?? ''))   // DISCOUNT-1: the offer is the till's price
 const sizeOffer = (size, p) => (size && size.offer_label) || (!size && p.offer_label) || ''
 const blank = () => ({ lead_id: null, customer_name: '', customer_phone: '', region: '', location_id: '', items: [], discount: '', disc_mode: 'amount', disc_reason: '', show_disc: false,
-  pay: 'paid', amount: '', method: 'bank_transfer', reference: '', paid_at: todayYmd(), delivered: null,
+  pay: 'paid', amount: '', method: 'bank_transfer', bank_account_id: '', reference: '', paid_at: todayYmd(), delivered: null,
   how: 'deliver', pickup_id: '' })   // how: goods from another location go 'deliver' (to the customer) or 'pickup'; pickup_id: where, for warehouse goods   // DELIVERY-1b: the rep must choose
 
 export default function SaleForm({ onOpenInvoice, onSaved }) {
   const regions = useRegions()
+  const accounts = useReceivingAccounts()   // PAID-INTO-1
   const stock = useStock()
   const [f, setF] = useState(blank)
   const [vat, setVat] = useState(0)
@@ -116,12 +118,13 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
     if (regions.length && !f.region) return 'Choose the region.'
     if (!f.location_id) return 'Choose where the goods come from.'
     if (f.pay === 'part' && (num(f.amount) <= 0 || num(f.amount) >= totals.total)) return 'Enter what the customer paid, less than the total.'
+    if (f.pay !== 'unpaid' && f.method === 'bank_transfer' && accounts.length && !accounts.some((a) => a.id === f.bank_account_id)) return 'Choose the account the money was paid into.'
     if (f.pay === 'paid' && f.delivered === null && !hasAway) return 'Choose whether the customer is taking the goods now or they are to be delivered.'
     return ''
   }
 
   const payment = () => (f.pay === 'unpaid' ? { status: 'unpaid' } : {
-    status: f.pay, method: f.method, paid_at: f.paid_at || null, reference: f.reference.trim() || null,
+    status: f.pay, method: f.method, bank_account_id: f.method === 'bank_transfer' ? f.bank_account_id || null : null, paid_at: f.paid_at || null, reference: f.reference.trim() || null,
     ...(f.pay === 'part' ? { amount: String(num(f.amount)) } : {}),
   })
 
@@ -349,6 +352,7 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
             <select id="sale-method" style={inp} value={f.method} onChange={(e) => set({ method: e.target.value })}>
               {MANUAL.map((m) => <option key={m} value={m}>{METHOD_LABEL[m]}</option>)}
             </select></div>
+          <PaidInto id="sale-account" accounts={accounts} method={f.method} value={f.bank_account_id} onChange={(v) => set({ bank_account_id: v })} />
           {!morePay && <button type="button" style={{ ...btnG, minHeight: 36, border: 'none', color: ds.tealDark, alignSelf: 'end' }} onClick={() => setMorePay(true)}>Add date or reference</button>}
           {morePay && (<>
           <div><label style={lab} htmlFor="sale-date">Date paid</label>

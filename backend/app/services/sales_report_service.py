@@ -33,7 +33,7 @@ FILTER_KEYS = ("region", "rep_name", "model", "variant")
 FILTER_LABELS = {"region": "Region", "rep_name": "Rep", "model": "Model", "variant": "Variant"}
 SALE_FIELDS = (
     "sale_date, region, rep_name, customer_name, model, variant, units, amount, "
-    "reconciliation_status, channel"
+    "reconciliation_status, channel, invoice_id, receipt_id"
 )
 PAGE = 1000          # PostgREST returns at most 1000 rows per request
 MAX_ROWS = 50000     # safety cap for one report
@@ -85,6 +85,110 @@ def comparison_range(date_from: Optional[str], date_to: Optional[str], mode: str
     c_end = start - timedelta(days=1)
     c_start = c_end - length
     return c_start.isoformat(), c_end.isoformat()
+
+
+# ── PAID-INTO-1: invoice, receipt and bank account ──────────────────────────
+
+METHOD_WORDS = {"cash": "Cash", "pos": "POS", "ussd": "USSD", "paystack": "Paystack", "other": "Other"}
+RECEIPT_FIELDS = "id, number, invoice_id, customer_name, amount, method, payment_account_label, paid_at, voided_at"
+
+
+def _chunks(ids: list):
+    for i in range(0, len(ids), 200):
+        yield ids[i:i + 200]
+
+
+def _bank(r: dict) -> tuple:
+    """(bank, account number) of one receipt."""
+    if r.get("method") != "bank_transfer":
+        return METHOD_WORDS.get(r.get("method"), NOT_RECORDED), ""
+    bank, _, number = (r.get("payment_account_label") or "").partition(" · ")
+    return (bank or NOT_RECORDED), number
+
+
+def _join(values: list) -> str:
+    """One value when they all match, else every one in receipt order (so the columns line up)."""
+    return values[0] if len(set(values)) == 1 else ", ".join(v or "—" for v in values)
+
+
+def attach_payments(db, org_id: str, rows: list) -> list:
+    """Adds invoice_no, receipt_no, bank and account_no to each sale. Voided receipts are left out."""
+    invoice_ids = sorted({r["invoice_id"] for r in rows if r.get("invoice_id")})
+    receipt_ids = sorted({r["receipt_id"] for r in rows if r.get("receipt_id")})
+    numbers: dict = {}
+    of_invoice: dict = {}
+    single: dict = {}
+    for part in _chunks(invoice_ids):
+        for d in db.table("invoices").select("id, number").eq("org_id", org_id).in_("id", part).execute().data or []:
+            numbers[d["id"]] = d.get("number")
+        found = db.table("receipts").select(RECEIPT_FIELDS).eq("org_id", org_id).in_("invoice_id", part) \
+            .order("paid_at").limit(PAGE).execute().data or []
+        for x in found:
+            if not x.get("voided_at"):
+                of_invoice.setdefault(x["invoice_id"], []).append(x)
+    for part in _chunks(receipt_ids):
+        for x in db.table("receipts").select(RECEIPT_FIELDS).eq("org_id", org_id).in_("id", part).execute().data or []:
+            single[x["id"]] = x
+    out = []
+    for r in rows:
+        mine = of_invoice.get(r.get("invoice_id")) or ([single[r["receipt_id"]]] if r.get("receipt_id") in single else [])
+        banks = [_bank(x) for x in mine]
+        out.append({**r,
+                    "invoice_no": numbers.get(r.get("invoice_id")) or "",
+                    "receipt_no": ", ".join(x.get("number") or "" for x in mine),
+                    "bank": _join([b for b, _ in banks]) if banks else NOT_RECORDED,
+                    "account_no": _join([n for _, n in banks]) if banks else ""})
+    return out
+
+
+def fetch_payments(db, org_id: str, date_from: Optional[str], date_to: Optional[str]) -> list:
+    """Every payment received in the period, by the date paid (Lagos), to check against bank statements."""
+    rows: list = []
+    start = 0
+    while start < MAX_ROWS:
+        q = db.table("receipts").select(RECEIPT_FIELDS).eq("org_id", org_id)
+        if date_from:
+            q = q.gte("paid_at", (date.fromisoformat(date_from) - timedelta(days=1)).isoformat())
+        if date_to:
+            q = q.lt("paid_at", (date.fromisoformat(date_to) + timedelta(days=2)).isoformat())
+        batch = q.order("paid_at").order("id").range(start, start + PAGE - 1).execute().data or []
+        rows.extend(batch)
+        if len(batch) < PAGE:
+            break
+        start += PAGE
+    out = []
+    for r in rows:
+        day = _lagos(r.get("paid_at"))
+        if r.get("voided_at") or (date_from and day < date_from) or (date_to and day > date_to):
+            continue
+        bank, number = _bank(r)
+        out.append({**r, "day": day, "bank": bank, "account_no": number})
+    ids = sorted({r["invoice_id"] for r in out if r.get("invoice_id")})
+    numbers: dict = {}
+    for part in _chunks(ids):
+        for d in db.table("invoices").select("id, number").eq("org_id", org_id).in_("id", part).execute().data or []:
+            numbers[d["id"]] = d.get("number")
+    return [{**r, "invoice_no": numbers.get(r.get("invoice_id")) or ""} for r in out]
+
+
+def _lagos(ts) -> str:
+    try:
+        t = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+    except ValueError:
+        return str(ts or "")[:10]
+    if t.tzinfo:
+        t = t.astimezone(timezone(timedelta(hours=1)))
+    return t.date().isoformat()
+
+
+def by_account(payments: list) -> list:
+    groups: dict = {}
+    for r in payments:
+        g = groups.setdefault((r["bank"], r["account_no"]), {"bank": r["bank"], "account_no": r["account_no"],
+                                                             "payments": 0, "amount": 0.0})
+        g["payments"] += 1
+        g["amount"] += _num(r.get("amount"))
+    return sorted(groups.values(), key=lambda g: (-g["amount"], g["bank"]))
 
 
 # ── Product and size ────────────────────────────────────────────────────────
@@ -222,7 +326,7 @@ def details(rows: list, key_fn, total_revenue: float, with_reps: bool = False) -
 def build_report(rows: list, *, org_name: str, date_from: Optional[str], date_to: Optional[str],
                  filters: dict, compare_mode: str = "none", compare_rows: Optional[list] = None,
                  compare_from: Optional[str] = None, compare_to: Optional[str] = None,
-                 now: Optional[datetime] = None) -> dict:
+                 payments: Optional[list] = None, now: Optional[datetime] = None) -> dict:
     now = now or datetime.now(timezone.utc)
     rows = _enrich(rows)
     cur = totals(rows)
@@ -268,6 +372,8 @@ def build_report(rows: list, *, org_name: str, date_from: Optional[str], date_to
         "region_details": details(rows, region_of, rev, with_reps=True),
         "rep_details": details(rows, rep_of, rev),
         "sales": rows,
+        "payments": payments or [],
+        "by_account": by_account(payments or []),
         "sizes_missing": sum(1 for r in rows if r["size"] == NO_SIZE),
     }
 
@@ -582,13 +688,34 @@ def to_xlsx(report: dict) -> bytes:
     r = header_block(ws, "All sales")
     data = [[_excel_date(x.get("sale_date")), _label(x.get("region")), x.get("rep_name") or "",
              x.get("customer_name") or "", x["product"], x["size"], _num(x.get("units")),
-             _num(x.get("amount")), x.get("reconciliation_status") or "Pending"]
+             _num(x.get("amount")), x.get("reconciliation_status") or "Pending",
+             x.get("invoice_no") or "", x.get("receipt_no") or "", x.get("bank") or NOT_RECORDED,
+             x.get("account_no") or ""]
             for x in report["sales"]]
     table(ws, r,
-          ["Date", "Region", "Rep", "Customer", "Product", "Size", "Units", "Amount", "Status"],
-          data, [DATE_FMT, None, None, None, None, None, UNITS_FMT, NAIRA_FMT, None],
-          sum_row("Total", [7, 8], r + 1, r + len(data), 9), autofilter=True, repeat_header=True)
-    widths(ws, [14, 18, 18, 24, 26, 24, 9, 16, 13])
+          ["Date", "Region", "Rep", "Customer", "Product", "Size", "Units", "Amount", "Status",
+           "Invoice no.", "Receipt no.", "Bank", "Account number"],
+          data, [DATE_FMT, None, None, None, None, None, UNITS_FMT, NAIRA_FMT, None, None, None, None, None],
+          sum_row("Total", [7, 8], r + 1, r + len(data), 13), autofilter=True, repeat_header=True)
+    widths(ws, [14, 18, 18, 24, 26, 24, 9, 16, 13, 16, 20, 20, 20])
+
+    # PAID-INTO-1
+    ws = new_sheet("By bank account")
+    ws["A1"] = f"{meta['org_name']} — Money received by bank account"
+    ws["A1"].font = Font(bold=True, size=14, color=INK)
+    ws["A2"] = f"Payments dated {period_text(meta)}. Region, rep, model and variant filters do not apply here."
+    ws["A2"].font = grey
+    accounts = report["by_account"]
+    r = table(ws, 4, ["Bank", "Account number", "Payments", "Amount received"],
+              [[a["bank"], a["account_no"], a["payments"], a["amount"]] for a in accounts],
+              [None, None, "#,##0", NAIRA_FMT], sum_row("Total", [3, 4], 5, 4 + len(accounts), 4))
+    pays = report["payments"]
+    data = [[_excel_date(x["day"]), x.get("number") or "", x.get("invoice_no") or "", x.get("customer_name") or "",
+             x["bank"], x["account_no"], _num(x.get("amount"))] for x in pays]
+    table(ws, r, ["Date paid", "Receipt no.", "Invoice no.", "Customer", "Bank", "Account number", "Amount"], data,
+          [DATE_FMT, None, None, None, None, None, NAIRA_FMT],
+          sum_row("Total", [7], r + 2, r + 1 + len(data), 7), title=f"Payments ({len(data):,})", autofilter=True)
+    widths(ws, [22, 20, 18, 26, 20, 20, 16])
 
     buf = io.BytesIO()
     wb.save(buf)
@@ -689,13 +816,23 @@ def to_html(report: dict) -> str:
         f"<td class='l'>{e(x.get('rep_name') or '')}</td><td class='l'>{e(x.get('customer_name') or '')}</td>"
         f"<td class='l'>{e(x['product'])}</td><td class='l'>{e(x['size'])}</td>"
         f"<td>{e(_units(_num(x.get('units'))))}</td><td>{e(_naira(_num(x.get('amount'))))}</td>"
-        f"<td class='l'>{e(x.get('reconciliation_status') or 'Pending')}</td></tr>"
+        f"<td class='l'>{e(x.get('reconciliation_status') or 'Pending')}</td>"
+        f"<td class='l'>{e(x.get('invoice_no') or '')}<br>{e(x.get('receipt_no') or '')}</td>"
+        f"<td class='l'>{e(x.get('bank') or NOT_RECORDED)}<br>{e(x.get('account_no') or '')}</td></tr>"
         for x in report["sales"]
     )
     sales = (f"<h1 class='part'>All sales ({len(report['sales']):,})</h1><table class='small'><thead><tr>"
              "<th class='l'>Date</th><th class='l'>Region</th><th class='l'>Rep</th><th class='l'>Customer</th>"
              "<th class='l'>Product</th><th class='l'>Size</th><th>Units</th><th>Amount</th>"
-             f"<th class='l'>Status</th></tr></thead><tbody>{all_rows}</tbody></table>") if all_rows else ""
+             "<th class='l'>Status</th><th class='l'>Invoice / receipt</th><th class='l'>Paid into</th>"
+             f"</tr></thead><tbody>{all_rows}</tbody></table>") if all_rows else ""
+    acc_rows = "".join(
+        f"<tr><td class='l'>{e(a['bank'])}</td><td class='l'>{e(a['account_no'])}</td>"
+        f"<td>{a['payments']:,}</td><td>{e(_naira(a['amount']))}</td></tr>" for a in report["by_account"])
+    by_bank = ("<h2>Money received by bank account</h2><p class='split'>Payments dated in this period. "
+               "Region, rep, model and variant filters do not apply.</p><table><thead><tr><th class='l'>Bank</th>"
+               "<th class='l'>Account number</th><th>Payments</th><th>Amount</th></tr></thead>"
+               f"<tbody>{acc_rows}</tbody></table>") if acc_rows else ""
 
     empty = "" if report["sales"] else "<p class='empty'>No sales match these dates and filters.</p>"
     cmp_line = f"<p class='sub'>{e(compare_text(cmp))}</p>" if cmp else ""
@@ -747,6 +884,7 @@ table.small td, table.small th {{ font-size: 7.5pt; padding: 3px 4px; }}
 {empty}
 {overview}
 {by_day}
+{by_bank}
 {region_part}
 {rep_part}
 {sales}

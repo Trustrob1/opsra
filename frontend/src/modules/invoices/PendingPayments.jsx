@@ -29,7 +29,7 @@ export function PendingPaymentRow({ p, canConfirm, showInvoice = false, onChange
         <Clock size={15} color="#C05A00" style={{ alignSelf: 'center' }} />
         <b style={{ color: ds.dark }}>{showInvoice ? (p.invoice_number ? `Invoice ${p.invoice_number}` : 'Receipt, no invoice') : 'Waiting for an admin'}</b>
         <span style={{ color: ds.gray, fontSize: 13.5 }}>
-          {[showInvoice && p.customer_name, niceDate(p.paid_at || p.requested_at), METHOD_LABEL[p.method] || p.method, p.reference,
+          {[showInvoice && p.customer_name, niceDate(p.paid_at || p.requested_at), METHOD_LABEL[p.method] || p.method, p.paid_into && `into ${p.paid_into}`, p.reference,
             p.requested_by_name && `recorded by ${p.requested_by_name}`].filter(Boolean).join(' · ')}
         </span>
         <b style={{ marginLeft: 'auto', color: ds.dark }}>{naira(p.amount)}</b>

@@ -105,12 +105,17 @@ def _decorate(db, org_id: str, rows: list) -> list:
             .in_("id", inv_ids).execute()
         docs = {d["id"]: d for d in _rows(res)}
     names = _names(db, org_id, [r.get("requested_by") for r in rows] + [r.get("decided_by") for r in rows])
+    accounts = {}
+    if any((r.get("payload") or {}).get("bank_account_id") for r in rows):
+        accounts = {a["id"]: f"{a.get('bank_name')} · {a.get('account_number')}"
+                    for a in inv.bank_accounts(inv.get_settings(db, org_id))}
     for r in rows:
         p = r.get("payload") or {}
         d = docs.get(r.get("invoice_id")) or {}
         r["invoice_number"] = d.get("number")
         r["customer_name"] = d.get("customer_name") or p.get("customer_name")
         r["method"] = p.get("method")
+        r["paid_into"] = accounts.get(p.get("bank_account_id"))   # PAID-INTO-1: the confirmer checks this account
         r["reference"] = p.get("reference")
         r["paid_at"] = p.get("paid_at")
         r["description"] = p.get("note") or p.get("description")
@@ -136,7 +141,7 @@ def request_invoice_payment(db, org_ctx: dict, invoice_id: str, data: dict, deli
     checked = pay.record_payment(db, org_id, user_id, invoice_id, data, check_only=True,
                                  waiting=waiting_total(db, org_id, invoice_id))
     doc = checked["invoice"]
-    payload = {k: data.get(k) for k in ("amount", "method", "reference", "paid_at", "note") if data.get(k) is not None}
+    payload = {k: data.get(k) for k in ("amount", "method", "reference", "paid_at", "note", "bank_account_id") if data.get(k) is not None}
     payload["amount"] = checked["amount"]
     row = {"org_id": org_id, "invoice_id": doc["id"], "kind": "invoice", "amount": checked["amount"],
            "payload": payload, "deliver": bool(deliver and doc.get("stock_tracked")), "status": "pending",

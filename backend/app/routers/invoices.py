@@ -171,8 +171,13 @@ class PaymentIn(_Strict):
     reference: Optional[str] = Field(None, max_length=200)
     paid_at: Optional[date] = None
     note: Optional[str] = Field(None, max_length=500)
+    bank_account_id: Optional[str] = Field(None, max_length=40)   # PAID-INTO-1: where a transfer arrived
 
     _money = field_validator("amount")(_two_places)
+
+
+class ReceiptAccountIn(_Strict):
+    bank_account_id: str = Field(..., min_length=1, max_length=40)
 
 
 class ReceiptIn(_Strict):
@@ -185,6 +190,7 @@ class ReceiptIn(_Strict):
     paid_at: Optional[date] = None
     description: str = Field(..., min_length=1, max_length=500)
     region: Optional[str] = Field(None, max_length=255)   # INV-SALES-1
+    bank_account_id: Optional[str] = Field(None, max_length=40)   # PAID-INTO-1: where a transfer arrived
 
     _money = field_validator("amount")(_two_places)
 
@@ -330,6 +336,8 @@ async def get_settings(org: dict = Depends(get_current_org), db=Depends(get_supa
     data["my_region"] = (rep or {}).get("region")
     data["can_pick_region"] = not (rep and rep.get("region"))
     data["can_pick_any_bank"] = rep is None
+    from app.services import invoice_payment_service as pay
+    data["receiving_accounts"] = pay.receiving_accounts(db, org["org_id"], data)   # PAID-INTO-1
     return ok(data)
 
 
@@ -954,6 +962,21 @@ async def new_receipt(body: ReceiptIn, org: dict = Depends(get_current_org), db=
     return ok(r)
 
 
+@router.post("/receipts/{receipt_id}/account", dependencies=_OWN_RECEIPT)
+async def set_receipt_account(receipt_id: UUID, body: ReceiptAccountIn, org: dict = Depends(get_current_org),
+                              db=Depends(get_supabase)):
+    """PAID-INTO-1: owners, ops managers and admins fill in or correct the account a transfer arrived in."""
+    from app.services import invoice_payment_service as pay
+    from app.services import inventory_service as stock
+    if not stock.is_manager(org):
+        raise HTTPException(status_code=403, detail={"code": "FORBIDDEN", "message": "Only a manager can change this."})
+    org_id, user_id = _ids(org)
+    try:
+        return ok(pay.set_receipt_account(db, org_id, user_id, str(receipt_id), body.bank_account_id))
+    except inv.InvoiceError as e:
+        return _fail(e)
+
+
 @router.post("/receipts/{receipt_id}/void", dependencies=_OWN_RECEIPT)
 async def void_receipt(receipt_id: UUID, body: VoidIn, org: dict = Depends(require_admin), db=Depends(get_supabase)):
     from app.services import invoice_payment_service as pay
@@ -1064,6 +1087,7 @@ async def cancel_payment(approval_id: UUID, org: dict = Depends(get_current_org)
 
 class SalePaymentIn(_Strict):
     status: Literal["paid", "part", "unpaid"]
+    bank_account_id: Optional[str] = Field(None, max_length=40)   # PAID-INTO-1: where a transfer arrived
     amount: Optional[Decimal] = Field(None, gt=0, le=Decimal("1000000000"))
     method: Optional[Method] = None
     reference: Optional[str] = Field(None, max_length=200)

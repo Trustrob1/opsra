@@ -102,7 +102,7 @@ def get_receipt(db, org_id: str, receipt_id: str) -> dict:
 
 def list_receipts(db, org_id: str, invoice_id: Optional[str] = None, lead_id: Optional[str] = None,
                   q: Optional[str] = None, limit: int = 50, offset: int = 0, mine: Optional[str] = None) -> dict:
-    query = db.table("receipts").select(RECEIPT_LIST_COLS).eq("org_id", org_id)
+    query = db.table("receipts").select(RECEIPT_LIST_COLS + ", payment_account_label").eq("org_id", org_id)
     if mine:   # SALE-1: a rep sees only their own
         query = query.eq("owner_id", mine)
     if invoice_id:
@@ -127,7 +127,7 @@ def list_receipts(db, org_id: str, invoice_id: Optional[str] = None, lead_id: Op
 
 
 def receipts_for_invoice(db, org_id: str, invoice_id: str) -> list:
-    res = db.table("receipts").select(RECEIPT_LIST_COLS + ", public_token").eq("org_id", org_id) \
+    res = db.table("receipts").select(RECEIPT_LIST_COLS + ", public_token, payment_account_label").eq("org_id", org_id) \
         .eq("invoice_id", invoice_id).order("paid_at").execute()
     return _rows(res)
 
@@ -169,6 +169,52 @@ def _convert_lead(db, org_id: str, lead_id: Optional[str]) -> None:
             commerce_service.convert_lead_on_purchase(db, org_id, lead_id)
     except Exception as exc:  # S14
         logger.warning("invoice_payment: lead conversion failed org=%s lead=%s: %s", org_id, lead_id, exc)
+
+
+# ───────────────────────────── PAID-INTO-1: the account the money reached ─────────────────────────────
+
+def receiving_accounts(db, org_id: str, settings: Optional[dict] = None) -> list:
+    """The business's bank accounts a transfer can be recorded against. Hotels keep their own per-branch accounts."""
+    accounts = inv.bank_accounts(settings or inv.get_settings(db, org_id))
+    if not accounts:
+        return []
+    org = _rows(db.table("organisations").select("vertical").eq("id", org_id).limit(1).execute())
+    if org and org[0].get("vertical") == "hospitality":
+        return []
+    return accounts
+
+
+def receiving_account(db, org_id: str, method: Optional[str], bank_account_id: Optional[str],
+                      required: bool = True) -> Optional[str]:
+    """The label saved on the receipt, "Bank · account number". Only bank transfers have one."""
+    if method != "bank_transfer":
+        return None
+    accounts = receiving_accounts(db, org_id)
+    if not accounts:
+        return None
+    hit = next((a for a in accounts if a["id"] == bank_account_id), None)
+    if hit:
+        return f"{hit.get('bank_name') or hit.get('label')} · {hit.get('account_number')}"
+    if not required:   # confirming a payment recorded earlier: never block it
+        return None
+    raise inv.InvoiceError("VALIDATION_ERROR", "Choose the account the money was paid into.", 422, "bank_account_id")
+
+
+def set_receipt_account(db, org_id: str, user_id: Optional[str], receipt_id: str, bank_account_id: str) -> dict:
+    """A manager fills in or corrects the account on a saved bank transfer."""
+    r = get_receipt(db, org_id, receipt_id)
+    if r.get("voided_at"):
+        raise inv.InvoiceError("INVALID_TRANSITION", "This receipt is void.", 400)
+    if r.get("method") != "bank_transfer":
+        raise inv.InvoiceError("INVALID_TRANSITION", "Only a bank transfer has an account.", 400)
+    label = receiving_account(db, org_id, "bank_transfer", bank_account_id)
+    if not label:
+        raise inv.InvoiceError("VALIDATION_ERROR", "Add your bank accounts in Invoices > Settings first.", 422,
+                               "bank_account_id")
+    db.table("receipts").update({"payment_account_label": label}).eq("id", r["id"]).eq("org_id", org_id).execute()
+    inv._audit(db, org_id, user_id, "receipt.account_set", r.get("invoice_id") or r["id"],
+               {"receipt": r.get("number"), "account": label, "was": r.get("payment_account_label")})
+    return {"id": r["id"], "payment_account_label": label}
 
 
 # ───────────────────────────── record ─────────────────────────────
@@ -213,6 +259,8 @@ def record_payment(db, org_id: str, user_id: Optional[str], invoice_id: str, dat
         msg = f"That is more than the balance due ({inv._f(balance):,.2f})" + (
             ", counting payments waiting for an admin's OK." if waiting else ".")
         raise inv.InvoiceError("VALIDATION_ERROR", msg, 422, "amount")
+    account = receiving_account(db, org_id, method, data.get("bank_account_id"),
+                                required=not data.get("approved_by"))   # PAID-INTO-1
     if check_only:
         return {"invoice": doc, "amount": inv._f(amount)}
     note = (data.get("note") or "").strip()
@@ -226,6 +274,8 @@ def record_payment(db, org_id: str, user_id: Optional[str], invoice_id: str, dat
     }
     if data.get("approved_by"):   # SALE-1: recorded by a rep, confirmed by an admin
         row["approved_by"] = data["approved_by"]
+    if account:
+        row["payment_account_label"] = account
     receipt = _insert_receipt(db, org_id, row)
     invoice, fully = _recompute(db, org_id, doc["id"])
     inv._audit(db, org_id, user_id, "receipt.recorded", doc["id"],
@@ -260,6 +310,10 @@ def standalone_receipt(db, org_id: str, user_id: Optional[str], data: dict, chec
         "paid_at": _paid_at(data.get("paid_at")), "recorded_by": user_id, "region": region,
         "owner_id": user_id, **({"approved_by": data["approved_by"]} if data.get("approved_by") else {}),   # SALE-1
     }
+    account = receiving_account(db, org_id, method, data.get("bank_account_id"),
+                                required=not data.get("approved_by"))   # PAID-INTO-1
+    if account:
+        row["payment_account_label"] = account
     if check_only:   # SALE-1: waiting for an admin; nothing saved yet
         return row
     receipt = _insert_receipt(db, org_id, row)

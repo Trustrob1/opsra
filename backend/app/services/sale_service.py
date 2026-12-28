@@ -76,6 +76,11 @@ def create(db, org_ctx: dict, data: dict) -> dict:
             region = rows[0].get("region") if rows else None
         except Exception as exc:  # S14
             logger.warning("sale: location region lookup failed org=%s: %s", org_id, exc)
+    if payment["status"] != "unpaid":   # PAID-INTO-1: asked before anything is saved, so a retry never doubles the sale
+        try:
+            pay.receiving_account(db, org_id, payment.get("method"), payment.get("bank_account_id"))
+        except inv.InvoiceError as e:
+            raise inv.InvoiceError(e.code, e.message, e.status, "payment.bank_account_id")
     draft = {k: data.get(k) for k in ("lead_id", "customer_id", "customer_name", "customer_phone", "customer_email",
                                       "customer_address", "location_id", "items", "discount", "notes")
              if data.get(k) is not None}
@@ -133,7 +138,7 @@ def finish(db, org_ctx: dict, doc_id: str, payment: Optional[dict], delivered: b
             raise inv.InvoiceError("VALIDATION_ERROR", "That is the whole amount - choose Paid in full instead.", 422,
                                    "payment.amount")
         data = {"amount": str(amount), "method": p.get("method"), "reference": p.get("reference"),
-                "paid_at": p.get("paid_at")}
+                "paid_at": p.get("paid_at"), "bank_account_id": p.get("bank_account_id")}
         if approvals.needs_approval(db, org_ctx):
             out["pending_payment"] = approvals.request_invoice_payment(db, org_ctx, doc["id"], data, deliver=delivered)
         else:

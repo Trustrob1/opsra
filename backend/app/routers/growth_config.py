@@ -1501,6 +1501,7 @@ def download_sales_report(
     filters = {"region": region, "rep_name": rep_name, "model": model, "variant": variant}
     rows = srs.fetch_sales(db, org_id, date_from, date_to, filters)
 
+    rows = srs.attach_payments(db, org_id, rows)   # PAID-INTO-1
     cmp = srs.comparison_range(date_from, date_to, compare)
     cmp_rows = srs.fetch_sales(db, org_id, cmp[0], cmp[1], filters) if cmp else None
 
@@ -1513,6 +1514,7 @@ def download_sales_report(
         rows, org_name=org_name, date_from=date_from, date_to=date_to, filters=filters,
         compare_mode=compare, compare_rows=cmp_rows,
         compare_from=cmp[0] if cmp else None, compare_to=cmp[1] if cmp else None,
+        payments=srs.fetch_payments(db, org_id, date_from, date_to),
     )
     stem = srs.file_stem(report["meta"])
     if format == "xlsx":

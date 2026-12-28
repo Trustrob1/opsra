@@ -11,6 +11,7 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import { listReceipts, createReceipt, pickContacts, apiError } from '../../services/invoices.service'
 import { naira, niceDate, todayYmd, METHOD_LABEL, card, lab, inp, btnP, btnG, disabled } from './invoiceUi'
 import ReceiptActions from './ReceiptActions'
+import PaidInto, { ReceiptAccount, useReceivingAccounts } from './PaidInto'   // PAID-INTO-1
 import RegionSelect from './RegionSelect'   // INV-SALES-2
 import { useRegions, lastRegion } from './useRegions'
 import WhyDisabled from '../../shared/WhyDisabled'   // HINT-1
@@ -28,6 +29,7 @@ export default function ReceiptsList({ isAdmin, onChanged }) {
   const [adding, setAdding] = useState(false)
   const [openId, setOpenId] = useState(null)
   const [note, setNote] = useState('')   // SALE-1
+  const accounts = useReceivingAccounts()
 
   useEffect(() => { const t = setTimeout(() => setDq(q.trim()), 300); return () => clearTimeout(t) }, [q])
   const load = useCallback((offset = 0) => listReceipts({ limit: PAGE, offset, ...(dq ? { q: dq } : {}) }).then((r) => {
@@ -78,6 +80,7 @@ export default function ReceiptsList({ isAdmin, onChanged }) {
                 <div style={{ padding: '0 14px 14px', display: 'grid', gap: 6 }}>
                   {r.description && <div style={{ color: ds.gray, fontSize: 13.5 }}>{r.description}</div>}
                   {r.voided_at && <small style={{ color: ds.red }}>Voided {niceDate(r.voided_at)}{r.void_reason ? `: ${r.void_reason}` : ''}</small>}
+                  <ReceiptAccount receipt={r} accounts={accounts} canEdit={isAdmin} onChanged={changed} />
                   <ReceiptActions receipt={r} isAdmin={isAdmin} onChanged={changed} />
                 </div>
               )}
@@ -92,7 +95,8 @@ export default function ReceiptsList({ isAdmin, onChanged }) {
 
 function NewReceipt({ onCancel, onDone }) {
   const regions = useRegions()
-  const [f, setF] = useState({ lead_id: null, customer_name: '', amount: '', method: 'cash', paid_at: todayYmd(), reference: '', description: '', region: '' })
+  const accounts = useReceivingAccounts()
+  const [f, setF] = useState({ lead_id: null, customer_name: '', amount: '', method: 'cash', bank_account_id: '', paid_at: todayYmd(), reference: '', description: '', region: '' })
   useEffect(() => { if (regions.length) setF((x) => (x.region ? x : { ...x, region: lastRegion(regions) })) }, [regions])
   const [found, setFound] = useState([])
   const [busy, setBusy] = useState(false)
@@ -109,11 +113,13 @@ function NewReceipt({ onCancel, onDone }) {
 
   const amount = String(f.amount).replace(/,/g, '').trim()
   const ok = /^\d+(\.\d{1,2})?$/.test(amount) && Number(amount) > 0 && f.customer_name.trim() && f.description.trim() && (!regions.length || f.region)
+    && !(f.method === 'bank_transfer' && accounts.length && !f.bank_account_id)
   const save = async () => {
     setBusy(true); setErr('')
     try {
       const out = await createReceipt({
         ...(f.lead_id ? { lead_id: f.lead_id } : {}), customer_name: f.customer_name.trim(), amount, method: f.method,
+        ...(f.method === 'bank_transfer' && f.bank_account_id ? { bank_account_id: f.bank_account_id } : {}),
         paid_at: f.paid_at || null, reference: f.reference.trim() || null, description: f.description.trim(),
         ...(f.region ? { region: f.region } : {}),
       })
@@ -147,6 +153,7 @@ function NewReceipt({ onCancel, onDone }) {
           <select id="rc-method" style={inp} value={f.method} onChange={(e) => set({ method: e.target.value })}>
             {MANUAL.map((m) => <option key={m} value={m}>{METHOD_LABEL[m]}</option>)}
           </select></div>
+        <PaidInto id="rc-account" accounts={accounts} method={f.method} value={f.bank_account_id} onChange={(v) => set({ bank_account_id: v })} />
         <div><label style={lab} htmlFor="rc-date">Date paid</label><input id="rc-date" type="date" style={inp} max={todayYmd()} value={f.paid_at} onChange={(e) => set({ paid_at: e.target.value })} /></div>
         <div><label style={lab} htmlFor="rc-ref">Reference (optional)</label><input id="rc-ref" style={inp} maxLength={200} value={f.reference} onChange={(e) => set({ reference: e.target.value })} /></div>
         <RegionSelect id="rc-region" regions={regions} value={f.region} onChange={(v) => set({ region: v })} />
@@ -155,7 +162,7 @@ function NewReceipt({ onCancel, onDone }) {
       {err && <div role="alert" style={{ color: ds.red, fontSize: 14 }}>{err}</div>}
       <WhyDisabled style={{ textAlign: 'right' }} reason={ok || busy ? '' : !f.customer_name.trim() ? 'Enter who paid.'
         : !(/^\d+(\.\d{1,2})?$/.test(amount) && Number(amount) > 0) ? 'Enter the amount paid (a number above 0).'
-        : regions.length && !f.region ? 'Choose the region.' : 'Say what the payment was for.'} />
+        : regions.length && !f.region ? 'Choose the region.' : f.method === 'bank_transfer' && accounts.length && !f.bank_account_id ? 'Choose the account the money was paid into.' : 'Say what the payment was for.'} />
       <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
         <button type="button" style={btnG} onClick={onCancel}>Cancel</button>
         <button type="button" style={disabled(btnP, !ok || busy)} disabled={!ok || busy} onClick={save}>{busy ? 'Saving…' : 'Make receipt'}</button>
