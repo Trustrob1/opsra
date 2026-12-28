@@ -28,6 +28,8 @@ import { goHosp } from './hospNav'
 import BankWarning from './BankWarning'   // HOTEL-BANK-1
 import OpeningStock from './OpeningStock'   // HOTEL-OPENING-STOCK-1
 import FinishSetup from './FinishSetup'     // HOTEL-OPENING-STOCK-2
+import RoomSupplies from './RoomSupplies'   // HOTEL-SETUP-GAPS-1
+import DishIngredients from './DishIngredients'
 import { wantAccounts, accountsWanted, clearWanted } from './bankLogic'
 
 // UI-REDESIGN-3: everything that is set up once lives behind one Setup button.
@@ -61,6 +63,7 @@ export default function HospitalityModule({ signup, onSetup }) {
   const [showStock, setShowStock] = useState(false)
   const [stockAt, setStockAt] = useState(null)           // HOTEL-OPENING-STOCK-2: which step and branch to open at
   const [done, setDone] = useState('')                   // what was just saved, said on Home
+  const [guide, setGuide] = useState(null)               // HOTEL-SETUP-GAPS-1: the open "Finish setting up" window
   const isMobile = useIsMobile()
   const onlineOpen = useHotelHas('hotel_online_booking')   // PLAN-HOTEL-1
   const qrOpen = useHotelHas('hotel_guest_qr')
@@ -125,9 +128,11 @@ export default function HospitalityModule({ signup, onSetup }) {
     if (t.target === 'count') return openStock({ step: 0, branch: t.branch })
     if (t.target === 'guests') return openGuests()
     if (t.target === 'accounts') return addBank(t.branch)
-    if (t.target === 'settings') { useBranchStore.getState().setBranch(t.branch); setSetupTab('settings'); setSetup(true); return }
+    if (t.target === 'supplies' || t.target === 'recipes') return setGuide(t)
+    if (t.target === 'online') { useBranchStore.getState().setBranch(t.branch); setSetupTab('online'); setSetup(true); return }
     fix(t.target)
   }
+  const closeGuide = () => { setGuide(null); getOpeningStock().then(setStockStart).catch(() => {}) }
   const bankWarning = canManage && signup !== null && signup?.approval !== 'pending' && properties.length > 0
     ? <BankWarning properties={properties} phone={isMobile} onAdd={addBank} /> : null
 
@@ -173,7 +178,10 @@ export default function HospitalityModule({ signup, onSetup }) {
 
       {!setup && bankWarning}
       {!setup && done && <div role="status" style={{ background: '#E5F4EA', color: '#1B7A43', borderRadius: 12, padding: '12px 14px', fontSize: 14, fontWeight: 700, marginBottom: 14 }}>{done}</div>}
-      {!setup && canManage && signup?.approval !== 'pending' && stockStart?.available && <FinishSetup todo={stockStart.todo} phone={isMobile} onGo={doNext} />}
+      {!setup && canManage && signup?.approval !== 'pending' && stockStart?.todo?.length > 0 && (
+        <FinishSetup todo={onlineOpen ? stockStart.todo : stockStart.todo.filter((t) => t.key !== 'online')} phone={isMobile} onGo={doNext} />)}
+      {guide?.target === 'supplies' && <RoomSupplies start={guide.branch} phone={isMobile} onClose={closeGuide} />}
+      {guide?.target === 'recipes' && <DishIngredients phone={isMobile} onClose={closeGuide} />}
 
       {showAll ? <BranchesOverview /> : setup && canManage ? (
         <div>

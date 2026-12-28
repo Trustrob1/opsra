@@ -14,9 +14,9 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from app.services import folio_service as folio
 from app.services import hospitality_service as hosp
 from app.services import hospitality_stock_service as hs
+from app.services import hotel_finish_service as finish
 from app.services import hotel_opening_service as opening
 from app.services import reservation_service as rs
 from app.services import restaurant_service as menu
@@ -276,51 +276,6 @@ def _link(db, org_id: str, recorded: set, not_sold: set, typed: dict) -> list:
     return failed
 
 
-# ───────────────────────────── what is left to do ─────────────────────────────
-
-def _todo(db, org_id: str, row: dict, branches: list, sales: list) -> list:
-    """The "Finish setting up" list on Home, the things that stop selling first."""
-    properties = hosp.list_properties(db, org_id)
-    out: list = []
-
-    def add(key: str, title: str, text: str, done: bool, action: str = "", target: str = "", branch: str = "") -> None:
-        out.append({"key": key, "title": title, "text": text, "done": done, "action": "" if done else action, "target": target, "branch": branch})
-
-    unpriced = [s for s in sales if not s["priced"] and not s["not_sold"]]
-    if sales:
-        names = ", ".join(str(s["name"]) for s in unpriced[:3]) + (f" and {len(unpriced) - 3} more" if len(unpriced) > 3 else "")
-        add("prices", f"Add a price for {names}" if unpriced else "Selling prices",
-            "It cannot be sold until it has a price." if unpriced else "Every drink and shop item has one.", not unpriced, "Add price", "prices")
-    for b in branches:
-        left = 0 if b["counted"] else b["items"]
-        label = b["name"] if len(branches) > 1 else "your hotel"
-        add(f"count:{b['id']}", f"Count the stock in {label}" if left else f"Stock in {label}",
-            "Nothing is counted there yet." if left else "Counted and saved.",
-            not left, "Count now", "count", b["id"])
-    missing = []
-    for p in properties:
-        if not any(a.get("kind") == "bank" and a.get("active") for a in folio.list_accounts(db, org_id, p["id"])):
-            missing.append(p)
-    add("bank", "Add a bank account" if missing else "Bank accounts",
-        "Guests need it to pay by transfer: " + ", ".join(str(p.get("name")) for p in missing) + "." if missing else "Every branch has one.",
-        not missing, "Add account", "accounts", str(missing[0]["id"]) if missing else "")
-    closed = bool(row.get("opening_closed_at"))
-    add("guests", "Guests already staying", "Done." if closed else "List anyone in a room since before Opsra.", closed, "List guests", "guests")
-    menus = _menus(db, org_id, properties)
-    stock_names = {_title(r) for r in _sellable(db, org_id)}
-    dishes = [m for found in menus.values() for name, (m, linked) in found.items()
-              if not linked and m.get("outlet") not in ("games",) and name not in stock_names and m.get("outlet") != "bar"]
-    if any(m.get("outlet") != "games" for found in menus.values() for m, _ in found.values()):
-        first = dishes[0].get("name") if dishes else None
-        add("recipes", f"Say what goes into {first}" if first else "Ingredients of your dishes",
-            "Then each plate takes its ingredients from the kitchen. You can do this any day." if first else "Set.", not dishes, "Add ingredients", "menu")
-    supplies = [p for p in properties if not hosp.get_settings(db, org_id, p["id"]).get("hk_default_supplies")]
-    add("supplies", "Say what a room clean uses" if supplies else "Supplies per room clean",
-        "Then tissue, towels and the like are counted down by themselves." if supplies else "Set.", not supplies, "Set supplies", "settings",
-        str(supplies[0]["id"]) if supplies else "")
-    return out
-
-
 # ───────────────────────────── endpoints ─────────────────────────────
 
 def _keep(db, org_id: str, row: dict, extra: dict) -> None:
@@ -330,20 +285,29 @@ def _keep(db, org_id: str, row: dict, extra: dict) -> None:
 
 def status(db, org_id: str, user: dict) -> dict:
     row = opening._open_row(db, org_id, user, datetime.now(timezone.utc))
+    nothing = {"available": False, "banner": False, "branches": [], "sales": [], "points": [], "todo": [], "draft": None}
     if not row:
-        return {"available": False, "banner": False, "branches": [], "sales": [], "points": [], "todo": [], "draft": None}
+        # HOTEL-SETUP-GAPS-1: the list on Home stays until it is done, and managers see it
+        kept = finish.open_row(db, org_id, user)
+        if not kept:
+            return nothing
+        sales = _sales(db, org_id, set((kept.get("result") or {}).get(NOT_SOLD) or []))
+        return {**nothing, "todo": _list(db, org_id, user, kept, [], sales, False)}
     result = row.get("result") or {}
     branches = _branches(db, org_id, set(result.get(RECORDED) or []), set(result.get(COUNTED) or []))
     sales = _sales(db, org_id, set(result.get(NOT_SOLD) or []))
     waiting = any(b["items"] and not b["counted"] for b in branches) or any(not s["priced"] and not s["not_sold"] for s in sales)
-    try:
-        todo = _todo(db, org_id, row, branches, sales)
-    except Exception:
-        logger.warning("opening stock: to-do list not made org=%s", org_id, exc_info=True)
-        todo = []
     return {"available": True, "banner": waiting and not result.get(CLOSED), "waiting": waiting, "branches": branches,
             "sales": sales, "points": _points(db, org_id, hosp.list_properties(db, org_id)) if sales else [],
-            "todo": todo, "draft": result.get(DRAFT)}
+            "todo": _list(db, org_id, user, row, branches, sales, True), "draft": result.get(DRAFT)}
+
+
+def _list(db, org_id: str, user: dict, row: dict, branches: list, sales: list, opening_open: bool) -> list:
+    try:
+        return finish.todo(db, org_id, user, row, branches, sales, opening_open)
+    except Exception:
+        logger.warning("opening stock: to-do list not made org=%s", org_id, exc_info=True)
+        return []
 
 
 def _need_open(db, org_id: str, user: dict) -> dict:

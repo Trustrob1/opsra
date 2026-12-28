@@ -105,7 +105,7 @@ def db(monkeypatch):
     by_property = {P1: settings(1), P2: settings(2)}
     monkeypatch.setattr(svc.hosp, "get_settings", lambda db, org, pid: by_property[str(pid)])
     monkeypatch.setattr(svc.sp, "rows", lambda *a, **k: [])
-    monkeypatch.setattr(svc.folio, "list_accounts", lambda db, org, pid: [{"kind": "bank", "active": True}])
+    monkeypatch.setattr(svc.finish.folio, "list_accounts", lambda db, org, pid: [{"kind": "bank", "active": True}])
 
     d = _DB(
         organisations=[{"id": ORG, "approval_status": "approved"}],

@@ -17,7 +17,8 @@ import Loading from '../../components/Loading'
 import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
 import { hospError } from '../../services/hospitality.service'
 import { getSetupPlan, saveSetupPlan, createFromSetupPlan, getSetupTemplate, readSetupFile, getSetupChanges, updateFromSetupPlan } from '../../services/hotelSetupPlan.service'
-import { toDraft, fromDraft, badMoney, nairaText, mergeRows, toBranchDraft, fromBranchDraft, badPercent, newBranch, branchTitle, MAX_BRANCHES, toPriceMap, fromPriceMap, badPlacePrice, mergePlacePrices, changeText } from '../../utils/setupPlan'
+import { toDraft, fromDraft, badMoney, nairaText, mergeRows, toBranchDraft, fromBranchDraft, badPercent, newBranch, branchTitle, MAX_BRANCHES, toPriceMap, fromPriceMap, badPlacePrice, mergePlacePrices, changeText, badRuleNumber } from '../../utils/setupPlan'
+import RulesEditor, { rulesRows } from './RulesEditor'
 import { PointsEditor, PlacePricesEditor } from './SellPoints'
 
 const OUTLETS = [['restaurant', 'Restaurant'], ['bar', 'Bar'], ['room_service', 'Room service']]
@@ -119,8 +120,7 @@ function table(key, plan, branch) {
   if (key === 'rooms') return { cols: ['Room type', 'Rooms', 'Guests', 'Floor'], rows: types.map((t) => [t.name || null, t.count || null, t.max_guests || 2, t.floor || '—']), missing: ['Add a name', 'How many?'] }
   if (key === 'prices') return { cols: ['Room type', 'Price per night', 'Caution deposit'], rows: types.map((t) => [`${t.name || 'Room type'} · ${t.count || 0} rooms`, t.price_kobo ? `₦${nairaText(t.price_kobo)}` : null, t.deposit_kobo ? `₦${nairaText(t.deposit_kobo)}` : 'None']), missing: ['', 'Add a price'] }
   if (key === 'rules') {
-    const rows = [['Front desk discount without approval', branch.discount_limit_pct === null ? null : `${branch.discount_limit_pct}%`],
-      ['Rooms must be clean before check-in', branch.require_clean ? 'Yes' : 'No'], ['A supervisor inspects each cleaned room', branch.inspect ? 'Yes' : 'No']]
+    const rows = rulesRows(branch, !!(branch.kitchen || branch.bar))
     if (many) rows.push(['Main store, for all branches', STORES.find(([k]) => k === plan.main_store)[1]])
     return { cols: ['', ''], rows, missing: ['', 'Enter a number, or 0 for none'] }
   }
@@ -286,7 +286,8 @@ function Editor({ sectionKey, plan, jobs, phone, busy, firstFile, addFirst, tab,
       return onSave({ place_prices: fromPriceMap(placePrices) })
     }
     if (roomly && branches.some((b) => b.room_types.some(badMoney))) return setErr('Write amounts as numbers, for example 35000.')
-    if (sectionKey === 'rules' && branches.some(badPercent)) return setErr('Write the discount as a number from 0 to 100.')
+    if (sectionKey === 'rules' && branches.some(badPercent)) return setErr('Write each percentage as a number from 0 to 100.')
+    if (sectionKey === 'rules' && branches.some(badRuleNumber)) return setErr('Write amounts and hours as numbers, for example 35000.')
     if (sectionKey === 'hotel') return onSave({ hotel, branches: branches.map(fromBranchDraft) })
     if (sectionKey === 'rules') return onSave({ main_store: store, branches: branches.map(fromBranchDraft) })
     if (roomly) return onSave({ branches: branches.map((b) => fromBranchDraft({ ...b, room_types: sectionKey === 'rooms' ? typed(b.room_types) : b.room_types })) })
@@ -355,22 +356,15 @@ function Editor({ sectionKey, plan, jobs, phone, busy, firstFile, addFirst, tab,
       {sectionKey === 'points' && <PointsEditor key={branch.id} plan={plan} branch={branch} index={at} first={branches[0]} phone={phone} onPatch={(v) => patch(at, v)} />}
       {sectionKey === 'place_prices' && <PlacePricesEditor key={branch.id} plan={plan} branch={branch} phone={phone} prices={placePrices} onPrices={setPlacePrices} onGo={onGo} />}
       {sectionKey === 'rules' && (
-        <div style={{ marginBottom: 14 }}>
-          <h3 style={{ margin: '0 0 8px', fontSize: 16, color: ds.dark }}>Discounts</h3>
-          <div style={{ maxWidth: phone ? 'none' : 360, marginBottom: 14 }}>
-            <Field id="sp-rules-discount" title="Biggest discount the front desk can give without approval (%)" type="number" placeholder="Enter a number, or 0 for none"
-              value={branch.discount_limit_pct} warn={!String(branch.discount_limit_pct).trim()} onChange={(v) => patch(at, { discount_limit_pct: v })} />
-          </div>
-          <h3 style={{ margin: '0 0 8px', fontSize: 16, color: ds.dark }}>Housekeeping</h3>
-          <Check checked={branch.require_clean} onChange={(v) => patch(at, { require_clean: v })} title="Rooms must be clean before check-in" sub="A room marked dirty cannot be given to a guest." />
-          <Check checked={branch.inspect} onChange={(v) => patch(at, { inspect: v })} title="A supervisor inspects each cleaned room" sub="The room is ready only after the inspection." />
+        <RulesEditor key={branch.id} branch={branch} others={branches.filter((b) => b.id !== branch.id)} names={branches.map((b, i) => [b.id, branchTitle(draft, i)])} phone={phone}
+          onPatch={(v) => patch(at, v)} onCopy={(ids, values) => ids.forEach((id) => patch(branches.findIndex((b) => b.id === id), values))}>
           {branches.length > 1 && (
             <div role="radiogroup" aria-label="Main store, for all branches" style={{ borderTop: `1px solid ${ds.border}`, paddingTop: 12 }}>
               <h3 style={{ margin: '0 0 8px', fontSize: 16, color: ds.dark }}>Main store, for all branches</h3>
               {STORES.map(([k, title, sub]) => <Check key={k} radio="sp-store" checked={store === k} onChange={() => setStore(k)} title={title} sub={sub} />)}
               <p style={{ fontSize: 14, color: ds.gray, margin: 0 }}>Each delivery can still go straight to the kitchen or bar.</p>
             </div>)}
-        </div>)}
+        </RulesEditor>)}
       {list && rows.length === 0 && <div style={{ ...card, marginBottom: 12 }}><Empty {...emptyProps(sectionKey, () => setRows((all) => [...all, { ...list.blank }]), onRooms)} /></div>}
       {compact && rows.length > 0 && (
         <div style={{ display: 'grid', gridTemplateColumns: columns, gap: 10, padding: '0 8px 6px', fontSize: 13, color: ds.gray, fontWeight: 700 }}>
@@ -397,7 +391,7 @@ function Editor({ sectionKey, plan, jobs, phone, busy, firstFile, addFirst, tab,
       {list?.add && rows.length > 0 && <button type="button" style={{ ...btnG, minHeight: 44, marginBottom: 14 }} onClick={() => setRows((all) => [...all, { ...list.blank }])}><Plus size={16} aria-hidden="true" />{list.add}</button>}
       {NOTES[sectionKey] && <p style={{ fontSize: 14, color: ds.gray, margin: '0 0 12px' }}>{NOTES[sectionKey]}{sectionKey === 'staff' && plan.branches.length > 1 ? ' Staff only see the branch they work at.' : ''}</p>}
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-        <button type="button" style={{ ...disabled(btnP, busy), minHeight: phone ? 52 : 44, width: phone ? '100%' : 'auto', justifyContent: 'center' }} disabled={busy || reading} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
+        <button type="button" style={{ ...disabled(btnP, busy), minHeight: phone ? 52 : 44, width: phone ? '100%' : 'auto', justifyContent: 'center' }} disabled={busy || reading} onClick={save}>{busy ? 'Saving…' : sectionKey === 'rules' ? 'Save rules' : 'Save'}</button>
         {onCancel && <button type="button" style={{ ...btnG, minHeight: 44 }} disabled={busy} onClick={onCancel}>Cancel</button>}
       </div>
     </div>

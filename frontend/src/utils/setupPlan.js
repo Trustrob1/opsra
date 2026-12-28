@@ -47,23 +47,48 @@ export function mergeRows(current, incoming, blank) {
 
 export const MAX_BRANCHES = 10
 
-export const toBranchDraft = (b) => ({ ...b, discount_limit_pct: (b.discount_limit_pct ?? '').toString(), room_types: (b.room_types || []).map(toDraft) })
+// HOTEL-SETUP-GAPS-1: the hotel settings asked in Rules. Money and numbers are text while they are typed.
+const RULE_MONEY = ['ss_price_kobo', 'ss_extra_kobo', 'ss_caution_kobo', 'part_kobo']
+const RULE_NUMBERS = ['ss_hours', 'part_pct', 'cancel_hours', 'stayover_days']
+const RULE_PERCENTS = ['discount_limit_pct', 'vat_pct', 'service_pct']
+export const RULE_KEYS = ['discount_limit_pct', 'require_clean', 'inspect', 'charges', 'vat_pct', 'service_pct', 'charges_inclusive', 'short_stay', 'ss_hours', 'ss_price_kobo',
+  'ss_extra_kobo', 'ss_caution_kobo', 'part_type', 'part_pct', 'part_kobo', 'cancel_hours', 'refund_rule', 'kitchen_screen', 'guest_id', 'stayover_days']
+
+export const toBranchDraft = (b) => ({
+  ...b,
+  ...Object.fromEntries(RULE_MONEY.map((k) => [k, nairaText(b[k])])),
+  ...Object.fromEntries([...RULE_NUMBERS, ...RULE_PERCENTS].map((k) => [k, (b[k] ?? '').toString()])),
+  room_types: (b.room_types || []).map(toDraft),
+})
 
 const percent = (text) => {
   const s = String(text ?? '').replace(/[%\s]/g, '')
   return /^\d+(\.\d{1,2})?$/.test(s) && Number(s) <= 100 ? Number(s) : null
 }
 
-export const fromBranchDraft = (b) => ({ ...b, discount_limit_pct: percent(b.discount_limit_pct), room_types: b.room_types.map(fromDraft) })
+export const fromBranchDraft = (b) => ({
+  ...b,
+  ...Object.fromEntries(RULE_MONEY.map((k) => [k, toKoboOrNull(b[k])])),
+  ...Object.fromEntries(RULE_NUMBERS.map((k) => [k, toCountOrNull(b[k])])),
+  ...Object.fromEntries(RULE_PERCENTS.map((k) => [k, percent(b[k])])),
+  room_types: b.room_types.map(fromDraft),
+})
 
-/** A discount that was typed but can't be read. */
-export const badPercent = (b) => String(b.discount_limit_pct ?? '').trim() !== '' && percent(b.discount_limit_pct) === null
+const typed = (v) => String(v ?? '').trim() !== ''
+
+/** A discount, VAT or service charge that was typed but can't be read. */
+export const badPercent = (b) => RULE_PERCENTS.some((k) => typed(b[k]) && percent(b[k]) === null)
+
+/** A rule amount or whole number that was typed but can't be read. */
+export const badRuleNumber = (b) => RULE_MONEY.some((k) => typed(b[k]) && toKoboOrNull(b[k]) === null) || RULE_NUMBERS.some((k) => typed(b[k]) && toCountOrNull(b[k]) === null)
 
 export function newBranch(all) {
   let n = 1
   while (all.some((b) => b.id === `b${n}`)) n += 1
   return { id: `b${n}`, name: '', city: '', phone: '', address: '', kitchen: false, bar: false, minibars: false, points: [], stock_point: '', check_in_time: '14:00',
-    check_out_time: '12:00', bank_name: '', account_number: '', account_name: '', discount_limit_pct: '', require_clean: true, inspect: true, room_types: [] }
+    check_out_time: '12:00', bank_name: '', account_number: '', account_name: '', discount_limit_pct: '', require_clean: true, inspect: true,
+    charges: false, vat_pct: '', service_pct: '', charges_inclusive: false, short_stay: false, ss_hours: '2', ss_price_kobo: '', ss_extra_kobo: '', ss_caution_kobo: '',
+    part_type: '', part_pct: '', part_kobo: '', cancel_hours: '24', refund_rule: 'full_before_cutoff', kitchen_screen: true, guest_id: '', stayover_days: '0', room_types: [] }
 }
 
 // ── HOTEL-SELL-POINTS-1: sales points and the prices that differ at one ──

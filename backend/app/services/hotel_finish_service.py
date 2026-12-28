@@ -1,0 +1,270 @@
+"""
+app/services/hotel_finish_service.py
+------------------------------------
+HOTEL-SETUP-GAPS-1. "Finish setting up" on Home, for a hotel that set itself up: the list stays until it is done, managers
+see it (their own branches), and its two guided windows: what one room clean uses, and what goes into each dish. Opening
+stock and guests already staying keep their own rules (owner, first 30 days) in the two opening services.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+from app.services import branch_access
+from app.services import folio_service as folio
+from app.services import hospitality_service as hosp
+from app.services import hospitality_stock_service as hs
+from app.services import hotel_opening_service as opening
+from app.services import housekeeping_service as hk
+from app.services import reservation_service as rs
+from app.services import restaurant_service as menu
+
+NOT_TRACKED = "supplies_not_tracked"     # branch ids the owner said keep no count of room supplies
+NO_STOCK = "recipe_none"                 # dish names (lower case) that take nothing from stock
+DISH_OUTLETS = ("restaurant", "room_service")
+
+
+def open_row(db, org_id: str, user: dict) -> Optional[dict]:
+    """The hotel's set-up row for the owner or a manager, once approved. No time limit. None otherwise."""
+    if not (branch_access.is_owner(user) or hosp.can_manage(user)):
+        return None
+    org = rs._rows(db.table("organisations").select("approval_status").eq("id", org_id).limit(1).execute())
+    if not org or org[0].get("approval_status") in ("pending", "rejected"):
+        return None
+    row = opening._plan_row(db, org_id)
+    return row if row and row.get("result") else None
+
+
+def _need(db, org_id: str, user: dict) -> dict:
+    row = open_row(db, org_id, user)
+    if not row:
+        raise hosp.HospError("NOT_AVAILABLE", "Only the owner or a manager can do this, once the hotel is approved.", 403)
+    return row
+
+
+def _keep(db, org_id: str, row: dict, key: str, values: set) -> None:
+    row["result"] = {**(row.get("result") or {}), key: sorted(values)}
+    db.table(opening.PLANS).update({"result": row["result"]}).eq("org_id", org_id).execute()
+
+
+def _mine(db, org_id: str, user: dict) -> list:
+    limit = branch_access.allowed(db, {**user, "org_id": org_id})
+    return [p for p in hosp.list_properties(db, org_id) if limit is None or str(p["id"]) in limit]
+
+
+def _names(props: list) -> str:
+    names = [str(p.get("name") or "") for p in props]
+    return "".join(names) if len(names) < 2 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def _kitchens(db, org_id: str, properties: list) -> list:
+    return [p for p in properties if hosp.get_settings(db, org_id, p["id"]).get("kitchen_stock_location_id")]
+
+
+def dishes(db, org_id: str, row: dict, kitchens: list) -> list:
+    """Food on a kitchen branch's menu with no ingredients yet, one line per name. A bar-only hotel has none."""
+    skip = set((row.get("result") or {}).get(NO_STOCK) or [])
+    sold_as_is = {str(r.get("title") or "").strip().lower() for r in hs._rows_all(db, org_id) if hs.meta(r)["kind"] in ("drink", "shop")}
+    found: dict = {}
+    for prop in kitchens:
+        rows = rs._rows(db.table("menu_items").select("id, name, outlet, is_active").eq("org_id", org_id).eq("property_id", str(prop["id"])).execute())
+        rows = [r for r in rows if r.get("is_active", True) and r.get("outlet") in DISH_OUTLETS]
+        ids = [r["id"] for r in rows]
+        linked = set()
+        for n in range(0, len(ids), 150):
+            linked |= {str(x["menu_item_id"]) for x in rs._rows(db.table("recipe_lines").select("menu_item_id").eq("org_id", org_id).in_("menu_item_id", ids[n:n + 150]).execute())}
+        for r in rows:
+            name = str(r.get("name") or "").strip()
+            key = name.lower()
+            if str(r["id"]) in linked or key in skip or key in sold_as_is:
+                continue
+            d = found.setdefault(key, {"key": key, "name": name, "ids": [], "branches": []})
+            d["ids"].append(str(r["id"]))
+            d["branches"].append(str(prop.get("name") or ""))
+    return sorted(found.values(), key=lambda d: d["key"])
+
+
+def _supplies_left(db, org_id: str, row: dict, properties: list) -> list:
+    off = set((row.get("result") or {}).get(NOT_TRACKED) or [])
+    return [p for p in properties if str(p["id"]) not in off and not hosp.get_settings(db, org_id, p["id"]).get("hk_default_supplies")]
+
+
+# ───────────────────────────── the list on Home ─────────────────────────────
+
+def todo(db, org_id: str, user: dict, row: dict, branches: list, sales: list, opening_open: bool) -> list:
+    """Things that stop selling first. branches/sales: from the opening stock service (empty once its 30 days are over)."""
+    properties = _mine(db, org_id, user)
+    owner = branch_access.is_owner(user)
+    out: list = []
+
+    def add(key, title, text, done, action="", target="", branch="", optional=False):
+        out.append({"key": key, "title": title, "text": text, "done": done, "action": "" if done else action,
+                    "target": target, "branch": branch, "optional": optional})
+
+    if sales:
+        unpriced = [s for s in sales if not s["priced"] and not s["not_sold"]]
+        names = ", ".join(str(s["name"]) for s in unpriced[:3]) + (f" and {len(unpriced) - 3} more" if len(unpriced) > 3 else "")
+        add("prices", f"Add a price for {names}" if unpriced else "Selling prices",
+            "It cannot be sold until it has a price." if unpriced else "Every drink and shop item has one.", not unpriced,
+            "Add price", "prices" if opening_open and owner else "menu")
+    if opening_open and owner:
+        for b in branches:
+            left = 0 if b["counted"] else b["items"]
+            label = b["name"] if len(branches) > 1 else "your hotel"
+            add(f"count:{b['id']}", f"Count the stock in {label}" if left else f"Stock in {label}",
+                "Nothing is counted there yet." if left else "Counted and saved.", not left, "Count now", "count", b["id"])
+    missing = [p for p in properties if not any(a.get("kind") == "bank" and a.get("active") for a in folio.list_accounts(db, org_id, p["id"]))]
+    add("bank", "Add a bank account" if missing else "Bank accounts",
+        f"Guests need it to pay by transfer: {_names(missing)}." if missing else "Every branch has one.",
+        not missing, "Add account", "accounts", str(missing[0]["id"]) if missing else "")
+    if opening_open and owner:
+        closed = bool(row.get("opening_closed_at"))
+        add("guests", "Guests already staying", "Done." if closed else "List anyone in a room since before Opsra.", closed, "List guests", "guests")
+    kitchens = _kitchens(db, org_id, properties)
+    if kitchens:
+        left = dishes(db, org_id, row, kitchens)
+        where = f" {_names(kitchens)}." if len(properties) > 1 else ""
+        add("recipes", "Say what goes into your dishes" if left else "Ingredients of your dishes",
+            f"{len(left)} dish{'' if len(left) == 1 else 'es'} left. Next: {left[0]['name']}.{where}" if left else "Done.",
+            not left, "Add ingredients", "recipes")
+    bare = _supplies_left(db, org_id, row, properties)
+    add("supplies", "Say which supplies a room clean uses" if bare else "Supplies per room clean",
+        (f"{_names(bare)}." if len(properties) > 1 else "Then they are counted down by themselves.") if bare else "Done.",
+        not bare, "Set supplies", "supplies", str(bare[0]["id"]) if bare else "")
+    offline = [p for p in properties if not p.get("online_booking_enabled")]
+    if offline and len(offline) == len(properties):
+        add("online", "Take bookings online", "Guests book and pay on your own page.", False, "Set up", "online", str(offline[0]["id"]), True)
+    return out
+
+
+# ───────────────────────────── what one room clean uses ─────────────────────────────
+
+def _places(db, org_id: str, pid: str) -> list:
+    """Stock places this branch can use: its own and the shared ones."""
+    return [l for l in hs.stock.list_locations(db, org_id)
+            if l.get("is_active", True) and (not l.get("property_id") or str(l["property_id"]) == pid)]
+
+
+def supplies(db, org_id: str, user: dict) -> dict:
+    row = _need(db, org_id, user)
+    off = set((row.get("result") or {}).get(NOT_TRACKED) or [])
+    out = []
+    for p in _mine(db, org_id, user):
+        pid = str(p["id"])
+        s = hosp.get_settings(db, org_id, pid)
+        places = [{"id": str(l["id"]), "name": l.get("name")} for l in _places(db, org_id, pid)]
+        out.append({"id": pid, "name": p.get("name"), "location_id": s.get("hk_stock_location_id"), "locations": places,
+                    "items": hk.list_supplies(db, org_id, pid), "lines": s.get("hk_default_supplies") or [],
+                    "done": bool(s.get("hk_default_supplies")) or pid in off})
+    return {"branches": out}
+
+
+def _count(value: Any, label: str, lo: int, hi: int) -> int:
+    text = str(value if value is not None else "").strip().replace(",", "")
+    if not text.isdigit() or not lo <= int(text) <= hi:
+        raise hosp._bad(f"{label}: enter a whole number from {lo} to {hi}.", "lines")
+    return int(text)
+
+
+def save_supplies(db, org_id: str, user: dict, body: dict) -> dict:
+    """{property_id, location_id, lines:[{product_id|name, per, have}], also:[property ids], none}."""
+    row = _need(db, org_id, user)
+    mine = {str(p["id"]) for p in _mine(db, org_id, user)}
+    pid = str(body.get("property_id") or "")
+    if pid not in mine:
+        raise hosp._missing("Property")
+    also = [str(x) for x in (body.get("also") or []) if str(x) in mine and str(x) != pid]
+    off = set((row.get("result") or {}).get(NOT_TRACKED) or [])
+    if body.get("none"):
+        _keep(db, org_id, row, NOT_TRACKED, off | {pid, *also})
+        return {"saved": 0}
+    lines = body.get("lines") if isinstance(body.get("lines"), list) else []
+    if not 1 <= len(lines) <= 30:
+        raise hosp._bad("Tick at least one item, up to 30.", "lines")
+    place = str(body.get("location_id") or "")
+    chosen = next((l for l in _places(db, org_id, pid) if str(l["id"]) == place), None)
+    if not chosen:
+        raise hosp._bad("Choose where the supplies are kept.", "location_id")
+    known = {str(i["product_id"]): i for i in hk.list_supplies(db, org_id, pid)}
+    by_name = {str(i["label"]).strip().lower(): str(i["product_id"]) for i in known.values()}
+    checked = []        # everything typed is checked before anything is made
+    for ln in lines:
+        ln = ln if isinstance(ln, dict) else {}
+        item = str(ln.get("product_id") or "")
+        name = " ".join(str(ln.get("name") or "").split())[:80]
+        item = item or by_name.get(name.lower(), "")
+        if item and item not in known:
+            raise hosp._missing("Supply")
+        if not item and not name:
+            raise hosp._bad("Give each new item a name.", "lines")
+        label = known[item]["label"] if item else name
+        have = str(ln.get("have") or "").strip()
+        checked.append((item, name, _count(ln.get("per"), f"{label}, in one room", 1, 1000),
+                        _count(have, f"{label}, you have now", 0, 100000) if have else 0))
+    hosp.update_settings(db, org_id, pid, {"hk_stock_location_id": place})
+    saved = []
+    for item, name, per, have in checked:
+        if not item:
+            item = str(hk.create_supply(db, org_id, user.get("id"), pid, {"name": name, "quantity": have or 0})["product_id"])
+        elif have and not int(known[item].get("on_hand") or 0):
+            # only an empty shelf takes a typed number, so a figure already counted is never added to
+            hk.receive_supply(db, org_id, user.get("id"), pid, {"product_id": item, "quantity": have})
+        saved.append({"product_id": item, "variant": "", "quantity": per})
+    hosp.update_settings(db, org_id, pid, {"hk_default_supplies": saved})
+    for other in also:
+        s = hosp.get_settings(db, org_id, other)
+        if s.get("hk_default_supplies"):
+            continue
+        # keep its own place; if none, the shared one chosen here, or its own place of the same name
+        spot = s.get("hk_stock_location_id") or next((str(l["id"]) for l in _places(db, org_id, other)
+                                                      if str(l["id"]) == place or l.get("name") == chosen.get("name")), None)
+        if spot:
+            hosp.update_settings(db, org_id, other, {"hk_stock_location_id": spot, "hk_default_supplies": saved})
+    _keep(db, org_id, row, NOT_TRACKED, off - {pid, *also})
+    return {"saved": len(saved)}
+
+
+# ───────────────────────────── what goes into each dish ─────────────────────────────
+
+def recipes(db, org_id: str, user: dict) -> dict:
+    row = _need(db, org_id, user)
+    kitchens = _kitchens(db, org_id, _mine(db, org_id, user))
+    places = {str(hosp.get_settings(db, org_id, p["id"])["kitchen_stock_location_id"]) for p in kitchens}
+    items = []
+    for r in hs._rows_all(db, org_id):
+        m = hs.meta(r)
+        if m["kind"] != "ingredient" or r.get("is_active") is False or not (r.get("custom_fields") or {}).get("internal_supply"):
+            continue
+        have = sum(int(hs.stock._level(db, org_id, r["id"], "", loc).get("on_hand") or 0) for loc in places)
+        items.append({"product_id": str(r["id"]), "name": r.get("title"), "unit": m["unit"], "on_hand": have})
+    items.sort(key=lambda i: str(i["name"]).lower())
+    return {"dishes": [{k: d[k] for k in ("key", "name", "branches")} for d in dishes(db, org_id, row, kitchens)],
+            "ingredients": items, "property_id": str(kitchens[0]["id"]) if kitchens else ""}
+
+
+def save_recipe(db, org_id: str, user: dict, body: dict) -> dict:
+    """{dish, lines:[{product_id, quantity, unit}], nothing}. Goes on the dish of that name at every kitchen branch without one."""
+    row = _need(db, org_id, user)
+    key = str(body.get("dish") or "").strip().lower()
+    found = next((d for d in dishes(db, org_id, row, _kitchens(db, org_id, _mine(db, org_id, user))) if d["key"] == key), None)
+    if not found:
+        raise hosp._missing("Dish")
+    if body.get("nothing"):
+        _keep(db, org_id, row, NO_STOCK, set((row.get("result") or {}).get(NO_STOCK) or []) | {key})
+        return {"saved": 0}
+    lines = [l for l in (body.get("lines") or []) if isinstance(l, dict) and l.get("product_id")]
+    if not lines:
+        raise hosp._bad("Add at least one ingredient.", "lines")
+    for item_id in found["ids"]:
+        menu.update_item(db, org_id, item_id, {"recipe": lines})
+    return {"saved": len(found["ids"])}
+
+
+def add_ingredient(db, org_id: str, user: dict, body: dict) -> dict:
+    """An ingredient that was not on the uploaded list. No quantity: it is counted on the Stock screen."""
+    _need(db, org_id, user)
+    kitchens = _kitchens(db, org_id, _mine(db, org_id, user))
+    if not kitchens:
+        raise hosp._bad("This hotel has no kitchen.", "name")
+    made = hs.create_item(db, org_id, user.get("id"), kitchens[0]["id"], {"name": body.get("name"), "kind": "ingredient", "unit": body.get("unit") or "pcs"})
+    return {"product_id": made["product_id"], "name": made["label"], "unit": made["unit"], "on_hand": 0}

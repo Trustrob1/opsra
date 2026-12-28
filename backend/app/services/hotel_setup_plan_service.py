@@ -162,6 +162,27 @@ def clean_place_prices(value: Any) -> list:
     return out
 
 
+PART_TYPES = ("", "percent", "fixed", "first_night")
+REFUNDS = ("full_before_cutoff", "deposit_kept", "no_refund")
+
+
+def clean_house_rules(b: dict) -> dict:
+    """HOTEL-SETUP-GAPS-1: the hotel settings set-up now asks about. A list saved before has the standard answers."""
+    part = b.get("part_type") if b.get("part_type") in PART_TYPES else ""
+    hours = _n(b.get("cancel_hours"), 720)
+    return {"charges": bool(b.get("charges")), "vat_pct": _pct(b.get("vat_pct")), "service_pct": _pct(b.get("service_pct")),
+            "charges_inclusive": bool(b.get("charges_inclusive")),
+            "short_stay": bool(b.get("short_stay")), "ss_hours": max(1, _n(b.get("ss_hours"), 23) or 2),
+            "ss_price_kobo": _n(b.get("ss_price_kobo"), MAX_PRICE), "ss_extra_kobo": _n(b.get("ss_extra_kobo"), MAX_PRICE),
+            "ss_caution_kobo": _n(b.get("ss_caution_kobo"), MAX_PRICE),
+            "part_type": part, "part_pct": _n(b.get("part_pct"), 100), "part_kobo": _n(b.get("part_kobo"), MAX_PRICE),
+            "cancel_hours": 24 if hours is None else hours,
+            "refund_rule": b.get("refund_rule") if b.get("refund_rule") in REFUNDS else REFUNDS[0],
+            "kitchen_screen": b.get("kitchen_screen") is not False,
+            "guest_id": b.get("guest_id") if b.get("guest_id") in ("number", "photo") else "",
+            "stayover_days": _n(b.get("stayover_days"), 7) or 0}
+
+
 def clean_branches(value: Any) -> list:
     rows = _rows_in(value, MAX_BRANCHES, "branches") or [{}]
     out, used = [], set()
@@ -180,6 +201,7 @@ def clean_branches(value: Any) -> list:
                     "account_number": re.sub(r"\s+", "", str(b.get("account_number") or ""))[:20],
                     "account_name": _s(b.get("account_name"), 200), "discount_limit_pct": _pct(b.get("discount_limit_pct")),
                     "require_clean": b.get("require_clean") is not False, "inspect": b.get("inspect") is not False,
+                    **clean_house_rules(b),
                     "room_types": clean_room_types(b.get("room_types"))})
     return out
 
@@ -305,6 +327,14 @@ def check(plan: dict) -> dict:
             need("rooms", n, f"{at}{types[n]['name']} is listed twice.", b["id"])
         if b["discount_limit_pct"] is None:
             need("rules", i, f"{at}enter the front desk discount limit (0 for none).", b["id"])
+        if b["charges"] and not (b["vat_pct"] or b["service_pct"]):
+            need("rules", i, f"{at}enter the VAT or service charge, or choose No.", b["id"])
+        if b["short_stay"] and not b["ss_price_kobo"]:
+            need("rules", i, f"{at}enter the short stay price, or choose No.", b["id"])
+        if b["part_type"] == "percent" and not b["part_pct"]:
+            need("rules", i, f"{at}enter the part payment percentage.", b["id"])
+        if b["part_type"] == "fixed" and not b["part_kobo"]:
+            need("rules", i, f"{at}enter the part payment amount.", b["id"])
         for n, point in enumerate(b["points"]):
             if point["staff_mode"] == "chosen" and not point["staff"]:
                 need("points", n, f"{at}{point['name']}: choose who sells there, or let all staff sell.", b["id"])
@@ -586,9 +616,29 @@ def _rules_patch(cur: dict, branch: dict) -> dict:
             patch[key] = branch[key]
     if branch["discount_limit_pct"] and not float(cur.get("staff_discount_limit_pct") or 0):
         patch["staff_discount_limit_pct"] = branch["discount_limit_pct"]
-    for key, field in (("hk_block_checkin", "require_clean"), ("hk_requires_inspection", "inspect")):
+    for key, field in (("hk_block_checkin", "require_clean"), ("hk_requires_inspection", "inspect"), ("kitchen_screen", "kitchen_screen")):
         if not branch[field] and cur.get(key) is not False:
             patch[key] = False
+    lines = [{"name": name, "percent": branch[field], "applies_to": "all", "inclusive": branch["charges_inclusive"]}
+             for name, field in (("VAT", "vat_pct"), ("Service charge", "service_pct")) if branch["charges"] and branch[field]]
+    if lines and not cur.get("charge_lines"):
+        patch["charge_lines"] = lines
+    part = branch["part_type"]
+    if part and not cur.get("deposit_required"):
+        amount = branch["part_pct"] if part == "percent" else branch["part_kobo"] if part == "fixed" else 0
+        if part == "first_night" or amount:
+            patch.update(deposit_required=True, deposit_type=part, deposit_value=amount or 0)
+    hours = cur.get("cancel_cutoff_hours")
+    if (hours is None or int(hours) == 24) and branch["cancel_hours"] != 24:
+        patch["cancel_cutoff_hours"] = branch["cancel_hours"]
+    if str(cur.get("refund_rule") or REFUNDS[0]) == REFUNDS[0] and branch["refund_rule"] != REFUNDS[0]:
+        patch["refund_rule"] = branch["refund_rule"]
+    if branch["guest_id"] and not cur.get("id_details_enabled"):
+        patch["id_details_enabled"] = True
+        if branch["guest_id"] == "photo":
+            patch["id_photo_enabled"] = True
+    if branch["stayover_days"] and not cur.get("stayover_enabled"):
+        patch.update(stayover_enabled=True, stayover_every_days=branch["stayover_days"])
     return patch
 
 
@@ -619,9 +669,29 @@ def _make_bank(db, org_id: str, user_id: str, pid: str, branch: dict, at: str, r
         report.failed.append({"item": f"{at}bank account", "why": _message(exc)})
 
 
-def _make_deposits(db, org_id: str, user: dict, pid: str, types: list, at: str, report: _Report) -> None:
+def _make_short_stay(db, org_id: str, pid: str, branch: dict, at: str, report: _Report) -> None:
+    """One fixed-hours short stay plan, the same price for every room type. A branch that has a plan is left alone."""
+    if not (branch["short_stay"] and branch["ss_price_kobo"]):
+        return
+    from app.services import short_stay_service as short
+    try:
+        if short._plans(db, org_id, pid):
+            report.existing.append(f"{at}short stay prices (already set)")
+            return
+        hours = branch["ss_hours"]
+        plan = short.create_plan(db, org_id, pid, {"name": f"{hours} hour{'' if hours == 1 else 's'}", "mode": "fixed", "hours": hours})
+        short.set_prices(db, org_id, plan["id"], [{"unit_type_id": str(t["id"]), "price_kobo": branch["ss_price_kobo"]}
+                                                  for t in hosp.list_unit_types(db, org_id, pid)])
+        short.save_settings(db, org_id, pid, {"short_stay_enabled": True, "ss_extra_hour_kobo": branch["ss_extra_kobo"] or 0})
+        report.made("Short stay prices")
+    except Exception as exc:
+        logger.warning("setup plan: short stay failed org=%s", org_id, exc_info=True)
+        report.failed.append({"item": f"{at}short stay prices", "why": _message(exc)})
+
+
+def _make_deposits(db, org_id: str, user: dict, pid: str, types: list, at: str, report: _Report, hours_kobo: int = 0) -> None:
     wanted = {t["name"].lower(): t["deposit_kobo"] for t in types if t["deposit_kobo"]}
-    if not wanted:
+    if not wanted and not hours_kobo:
         return
     from app.services import branch_access, hospitality_caution_service as caution
     if not branch_access.is_owner(user):
@@ -631,8 +701,8 @@ def _make_deposits(db, org_id: str, user: dict, pid: str, types: list, at: str, 
         if caution.rules(db, org_id, pid).get("enabled"):
             report.existing.append(f"{at}caution deposits (already set)")
             return
-        by_type = {str(t["id"]): {"night_kobo": wanted[str(t["name"]).lower()], "hours_kobo": 0}
-                   for t in hosp.list_unit_types(db, org_id, pid) if str(t["name"]).lower() in wanted}
+        by_type = {str(t["id"]): {"night_kobo": wanted.get(str(t["name"]).lower(), 0), "hours_kobo": hours_kobo}
+                   for t in hosp.list_unit_types(db, org_id, pid) if hours_kobo or str(t["name"]).lower() in wanted}
         caution.save_rules(db, org_id, pid, {"enabled": True, "mode": "by_type", "by_type": by_type})
         report.made("Caution deposits", len(by_type))
     except Exception as exc:
@@ -864,7 +934,9 @@ def apply_plan(db, org_id: str, user: dict) -> dict:
             at = f"{branch_name(plan, i)}: " if len(plan["branches"]) > 1 else ""
             _make_rules(db, org_id, pid, branch, at, report)
             _make_bank(db, org_id, user["id"], pid, branch, at, report)
-            _make_deposits(db, org_id, user, pid, branch["room_types"], at, report)
+            _make_short_stay(db, org_id, pid, branch, at, report)
+            _make_deposits(db, org_id, user, pid, branch["room_types"], at, report,
+                           (branch["ss_caution_kobo"] or 0) if branch["short_stay"] else 0)
             _make_menu(db, org_id, pid, plan, branch, at, report)
         _make_stock(db, org_id, user["id"], pids, plan, report)
         _make_staff(db, org_id, user, plan, {b["id"]: p for b, p in zip(plan["branches"], pids)}, report)

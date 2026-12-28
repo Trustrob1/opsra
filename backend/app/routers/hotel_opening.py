@@ -4,6 +4,7 @@ app/routers/hotel_opening.py
 HOTEL-OPENING-1. Owner only (checked in the service):
 GET /hospitality/opening, POST .../opening/guests, DELETE .../opening/guests/{id}, POST .../opening/close.
 HOTEL-OPENING-STOCK-1 / 2: GET and POST .../opening/stock, PUT .../opening/stock/draft, POST .../opening/stock/close.
+HOTEL-SETUP-GAPS-1 (owner or manager): GET and POST .../finish/supplies and .../finish/recipes, POST .../finish/ingredient.
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from app.database import get_supabase
 from app.dependencies import get_current_org
 from app.models.common import ok
 from app.services import hospitality_service as hosp
+from app.services import hotel_finish_service as finish_svc
 from app.services import hotel_opening_service as svc
 from app.services import hotel_opening_stock_service as stock_svc
 from app.services import plan_gate_service as plan_gate
@@ -89,3 +91,53 @@ def keep_stock_draft(body: DraftIn, db=Depends(get_supabase), org=Depends(get_cu
 @router.post("/hospitality/opening/stock/close")
 def close_stock(db=Depends(get_supabase), org=Depends(get_current_org)):
     return _run(lambda: stock_svc.close(db, str(org["org_id"]), org))
+
+
+class SuppliesIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    property_id: UUID
+    location_id: str = ""
+    lines: list = []
+    also: list = []
+    none: bool = False
+
+
+class RecipeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    dish: str
+    lines: list = []
+    nothing: bool = False
+
+
+class IngredientIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    unit: str = "pcs"
+
+
+@router.get("/hospitality/finish/supplies")
+def finish_supplies(db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(lambda: finish_svc.supplies(db, str(org["org_id"]), org))
+
+
+@router.post("/hospitality/finish/supplies")
+def save_finish_supplies(body: SuppliesIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(lambda: finish_svc.save_supplies(db, str(org["org_id"]), org, body.model_dump(mode="json")))
+
+
+@router.get("/hospitality/finish/recipes")
+def finish_recipes(db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(lambda: finish_svc.recipes(db, str(org["org_id"]), org))
+
+
+@router.post("/hospitality/finish/recipes")
+def save_finish_recipe(body: RecipeIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(lambda: finish_svc.save_recipe(db, str(org["org_id"]), org, body.model_dump()))
+
+
+@router.post("/hospitality/finish/ingredient")
+def add_finish_ingredient(body: IngredientIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(lambda: finish_svc.add_ingredient(db, str(org["org_id"]), org, body.model_dump()))
