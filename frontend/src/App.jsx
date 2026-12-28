@@ -45,6 +45,7 @@ import axios from 'axios'
 import useAuthStore from './store/authStore'
 import { ds } from './utils/ds'
 import { useIsMobile } from './hooks/useIsMobile'
+import UpdateNotice from './components/UpdateNotice'
 import ErrorBoundary from './components/ErrorBoundary'
 import LeadsPipeline from './modules/leads/LeadsPipeline'
 import LeadProfile   from './modules/leads/LeadProfile'
@@ -402,6 +403,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <AppShell />
+      <UpdateNotice />   {/* UPDATE-NOTICE-1: signed-in staff only, never on the public pages */}
     </ErrorBoundary>
   )
 }
