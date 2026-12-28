@@ -200,21 +200,33 @@ def receiving_account(db, org_id: str, method: Optional[str], bank_account_id: O
     raise inv.InvoiceError("VALIDATION_ERROR", "Choose the account the money was paid into.", 422, "bank_account_id")
 
 
-def set_receipt_account(db, org_id: str, user_id: Optional[str], receipt_id: str, bank_account_id: str) -> dict:
-    """A manager fills in or corrects the account on a saved bank transfer."""
+def set_receipt_account(db, org_id: str, user_id: Optional[str], receipt_id: str,
+                        bank_account_id: Optional[str] = None, paid_at=None) -> dict:
+    """A manager fills in or corrects the account and the date paid on a saved bank transfer."""
     r = get_receipt(db, org_id, receipt_id)
     if r.get("voided_at"):
         raise inv.InvoiceError("INVALID_TRANSITION", "This receipt is void.", 400)
     if r.get("method") != "bank_transfer":
         raise inv.InvoiceError("INVALID_TRANSITION", "Only a bank transfer has an account.", 400)
-    label = receiving_account(db, org_id, "bank_transfer", bank_account_id)
-    if not label:
-        raise inv.InvoiceError("VALIDATION_ERROR", "Add your bank accounts in Invoices > Settings first.", 422,
-                               "bank_account_id")
-    db.table("receipts").update({"payment_account_label": label}).eq("id", r["id"]).eq("org_id", org_id).execute()
+    changes: dict = {}
+    if bank_account_id:
+        label = receiving_account(db, org_id, "bank_transfer", bank_account_id)
+        if not label:
+            raise inv.InvoiceError("VALIDATION_ERROR", "Add your bank accounts in Invoices > Settings first.", 422,
+                                   "bank_account_id")
+        changes["payment_account_label"] = label
+    if paid_at:   # DATE-PAID-1
+        changes["paid_at"] = _paid_at(paid_at)
+    if not changes:
+        raise inv.InvoiceError("VALIDATION_ERROR", "Choose the date or the account to change.", 422, "paid_at")
+    db.table("receipts").update(changes).eq("id", r["id"]).eq("org_id", org_id).execute()
     inv._audit(db, org_id, user_id, "receipt.account_set", r.get("invoice_id") or r["id"],
-               {"receipt": r.get("number"), "account": label, "was": r.get("payment_account_label")})
-    return {"id": r["id"], "payment_account_label": label}
+               {"receipt": r.get("number"), **changes, "was": r.get("payment_account_label"),
+                "was_paid_at": r.get("paid_at")})
+    if "paid_at" in changes:
+        from app.services import invoice_sales_service as sales
+        sales.sync_sale_date(db, org_id, r)
+    return {"id": r["id"], **changes}
 
 
 # ───────────────────────────── record ─────────────────────────────

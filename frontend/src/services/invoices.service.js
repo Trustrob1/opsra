@@ -52,7 +52,7 @@ export const sendDoc = (id, channel, email) => api.post(`/api/v1/invoices/${id}/
 export const recordPayment = (id, body) => api.post(`/api/v1/invoices/${id}/payments`, body).then(d)
 export const listReceipts = (params = {}) => api.get('/api/v1/receipts', { params }).then(d)
 export const createReceipt = (body) => api.post('/api/v1/receipts', body).then(d)
-export const setReceiptAccount = (id, bank_account_id) => api.post(`/api/v1/receipts/${id}/account`, { bank_account_id }).then(d)   // PAID-INTO-1
+export const setReceiptAccount = (id, changes) => api.post(`/api/v1/receipts/${id}/account`, changes).then(d)   // PAID-INTO-1
 export const voidReceipt = (id, reason) => api.post(`/api/v1/receipts/${id}/void`, { reason }).then(d)
 export const getReceiptSendOptions = (id) => api.get(`/api/v1/receipts/${id}/send-options`).then(d)
 export const sendReceipt = (id, channel, email) => api.post(`/api/v1/receipts/${id}/send`, { channel, ...(email ? { email } : {}) }).then(d)

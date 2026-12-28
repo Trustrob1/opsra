@@ -133,12 +133,19 @@ def attach_payments(db, org_id: str, rows: list) -> list:
     for r in rows:
         mine = of_invoice.get(r.get("invoice_id")) or ([single[r["receipt_id"]]] if r.get("receipt_id") in single else [])
         banks = [_bank(x) for x in mine]
+        days = [_lagos(x.get("paid_at")) for x in mine]   # DATE-PAID-1
         out.append({**r,
                     "invoice_no": numbers.get(r.get("invoice_id")) or "",
                     "receipt_no": ", ".join(x.get("number") or "" for x in mine),
+                    "date_paid": days,
                     "bank": _join([b for b, _ in banks]) if banks else NOT_RECORDED,
                     "account_no": _join([n for _, n in banks]) if banks else ""})
     return out
+
+
+def _days(days: Optional[list]) -> str:
+    """The date(s) paid as text: one when they all match, else every one in receipt order."""
+    return _join([_fmt_day(d) for d in days]) if days else NOT_RECORDED
 
 
 def fetch_payments(db, org_id: str, date_from: Optional[str], date_to: Optional[str]) -> list:
@@ -689,15 +696,17 @@ def to_xlsx(report: dict) -> bytes:
     data = [[_excel_date(x.get("sale_date")), _label(x.get("region")), x.get("rep_name") or "",
              x.get("customer_name") or "", x["product"], x["size"], _num(x.get("units")),
              _num(x.get("amount")), x.get("reconciliation_status") or "Pending",
-             x.get("invoice_no") or "", x.get("receipt_no") or "", x.get("bank") or NOT_RECORDED,
+             x.get("invoice_no") or "", x.get("receipt_no") or "",
+             _excel_date(x["date_paid"][0]) if len(set(x.get("date_paid") or [])) == 1 else _days(x.get("date_paid")),
+             x.get("bank") or NOT_RECORDED,
              x.get("account_no") or ""]
             for x in report["sales"]]
     table(ws, r,
-          ["Date", "Region", "Rep", "Customer", "Product", "Size", "Units", "Amount", "Status",
-           "Invoice no.", "Receipt no.", "Bank", "Account number"],
-          data, [DATE_FMT, None, None, None, None, None, UNITS_FMT, NAIRA_FMT, None, None, None, None, None],
-          sum_row("Total", [7, 8], r + 1, r + len(data), 13), autofilter=True, repeat_header=True)
-    widths(ws, [14, 18, 18, 24, 26, 24, 9, 16, 13, 16, 20, 20, 20])
+          ["Sale date", "Region", "Rep", "Customer", "Product", "Size", "Units", "Amount", "Status",
+           "Invoice no.", "Receipt no.", "Date paid", "Bank", "Account number"],
+          data, [DATE_FMT, None, None, None, None, None, UNITS_FMT, NAIRA_FMT, None, None, None, DATE_FMT, None, None],
+          sum_row("Total", [7, 8], r + 1, r + len(data), 14), autofilter=True, repeat_header=True)
+    widths(ws, [14, 18, 18, 24, 26, 24, 9, 16, 13, 16, 20, 18, 20, 20])
 
     # PAID-INTO-1
     ws = new_sheet("By bank account")
@@ -818,13 +827,14 @@ def to_html(report: dict) -> str:
         f"<td>{e(_units(_num(x.get('units'))))}</td><td>{e(_naira(_num(x.get('amount'))))}</td>"
         f"<td class='l'>{e(x.get('reconciliation_status') or 'Pending')}</td>"
         f"<td class='l'>{e(x.get('invoice_no') or '')}<br>{e(x.get('receipt_no') or '')}</td>"
+        f"<td class='l'>{e(_days(x.get('date_paid')))}</td>"
         f"<td class='l'>{e(x.get('bank') or NOT_RECORDED)}<br>{e(x.get('account_no') or '')}</td></tr>"
         for x in report["sales"]
     )
     sales = (f"<h1 class='part'>All sales ({len(report['sales']):,})</h1><table class='small'><thead><tr>"
-             "<th class='l'>Date</th><th class='l'>Region</th><th class='l'>Rep</th><th class='l'>Customer</th>"
+             "<th class='l'>Sale date</th><th class='l'>Region</th><th class='l'>Rep</th><th class='l'>Customer</th>"
              "<th class='l'>Product</th><th class='l'>Size</th><th>Units</th><th>Amount</th>"
-             "<th class='l'>Status</th><th class='l'>Invoice / receipt</th><th class='l'>Paid into</th>"
+             "<th class='l'>Status</th><th class='l'>Invoice / receipt</th><th class='l'>Date paid</th><th class='l'>Paid into</th>"
              f"</tr></thead><tbody>{all_rows}</tbody></table>") if all_rows else ""
     acc_rows = "".join(
         f"<tr><td class='l'>{e(a['bank'])}</td><td class='l'>{e(a['account_no'])}</td>"

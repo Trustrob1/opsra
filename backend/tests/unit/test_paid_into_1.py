@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+from datetime import timedelta
 
 import pytest
 
@@ -94,8 +95,39 @@ def test_report_shows_invoice_receipt_bank_and_account():
     from openpyxl import load_workbook
     wb = load_workbook(io.BytesIO(srs.to_xlsx(report)))
     head = [c.value for c in wb["All sales"][5]]
-    assert head[-4:] == ["Invoice no.", "Receipt no.", "Bank", "Account number"]
-    assert [c.value for c in wb["All sales"][6]][-4:] == [doc["number"], rct["number"], "Taj Bank", "2222222222"]
+    assert head[-5:] == ["Invoice no.", "Receipt no.", "Date paid", "Bank", "Account number"]
+    row = [c.value for c in wb["All sales"][6]][-5:]
+    assert row[:2] + row[3:] == [doc["number"], rct["number"], "Taj Bank", "2222222222"]
+    assert row[2].date() == inv.today()
     assert wb["By bank account"]["D5"].value == 400000
     html = srs.to_html(report)
     assert "Money received by bank account" in html and "2222222222" in html
+
+
+def test_a_manager_can_correct_the_date_paid_and_the_sale_moves():
+    db, main, ids = _setup()
+    rid = _sell(db, RITA, main, bank_account_id=ids[0])["receipt"]["id"]
+    day = inv.today() - timedelta(days=3)
+    out = pay.set_receipt_account(db, ORG, USER, rid, paid_at=day)
+    assert out["paid_at"].startswith(str(day)) and "payment_account_label" not in out
+    assert [x for x in db.rows("receipts") if x["id"] == rid][0]["payment_account_label"] == "Providus Bank · 1111111111"
+    with pytest.raises(inv.InvoiceError):
+        pay.set_receipt_account(db, ORG, USER, rid, paid_at=inv.today() + timedelta(days=5))
+    with pytest.raises(inv.InvoiceError):
+        pay.set_receipt_account(db, ORG, USER, rid)
+
+
+@pytest.mark.parametrize("key", ["invoice_id", "receipt_id"])
+def test_the_sale_date_follows_a_corrected_payment_date(key):
+    from app.services import invoice_sales_service as sales
+    db, main, ids = _setup()
+    rct = _sell(db, RITA, main, bank_account_id=ids[0])["receipt"]
+    if key == "receipt_id":
+        rct["invoice_id"] = None
+        for x in db.rows("receipts"):
+            x["invoice_id"] = None
+    db.table("direct_sales").insert({"org_id": ORG, key: rct["invoice_id" if key == "invoice_id" else "id"],
+                                     "import_source": sales.SOURCE, "sale_date": str(inv.today())}).execute()
+    day = inv.today() - timedelta(days=3)
+    pay.set_receipt_account(db, ORG, USER, rct["id"], paid_at=day)
+    assert [x["sale_date"] for x in db.rows("direct_sales") if x.get(key)] == [str(day)]

@@ -8,11 +8,11 @@ import { useState } from 'react'
 import { Plus, Wallet } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { recordPayment, apiError } from '../../services/invoices.service'
-import { naira, niceDate, todayYmd, METHOD_LABEL, lab, inp, btnP, btnG, disabled } from './invoiceUi'
+import { naira, niceDate, METHOD_LABEL, lab, inp, btnP, btnG, disabled } from './invoiceUi'
 import ReceiptActions from './ReceiptActions'
 import { autoPrint } from './printSlip'   // PRINT-AUTO-1
 import AutoPrintSwitch from './AutoPrintSwitch'
-import PaidInto, { ReceiptAccount, useReceivingAccounts } from './PaidInto'   // PAID-INTO-1
+import PaidInto, { ReceiptAccount, useReceivingAccounts, DatePaid, drawAttention } from './PaidInto'   // PAID-INTO-1
 import { PendingPaymentRow } from './PendingPayments'   // SALE-1
 import WhyDisabled from '../../shared/WhyDisabled'   // HINT-1
 
@@ -25,13 +25,14 @@ export default function PaymentsPanel({ doc, isAdmin, onChanged }) {
   const left = Math.max(0, Number(doc.balance_due || 0) - pending.reduce((s, p) => s + Number(p.amount || 0), 0))
   const open = ['issued', 'part_paid'].includes(doc.status)
   const [adding, setAdding] = useState(false)
-  const [f, setF] = useState({ amount: '', method: 'bank_transfer', bank_account_id: '', paid_at: todayYmd(), reference: '', note: '' })
+  const [f, setF] = useState({ amount: '', method: 'bank_transfer', bank_account_id: '', paid_at: '', reference: '', note: '' })
+  const [tried, setTried] = useState(false)
   const accounts = useReceivingAccounts()
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState(null)
   const set = (patch) => setF((x) => ({ ...x, ...patch }))
 
-  const startAdd = () => { setAdding(true); setMsg(null); set({ amount: String(left), paid_at: todayYmd(), bank_account_id: '' }) }
+  const startAdd = () => { setAdding(true); setMsg(null); setTried(false); set({ amount: String(left), paid_at: '', bank_account_id: '' }) }
   const amount = parseFloat(String(f.amount).replace(/,/g, ''))
   const amountOk = Number.isFinite(amount) && amount > 0 && amount <= left && /^\d+(\.\d{1,2})?$/.test(String(f.amount).replace(/,/g, '').trim())
   const amountWhy = amountOk ? '' : !String(f.amount).trim() ? 'Enter the amount paid.'   // HINT-1
@@ -40,13 +41,17 @@ export default function PaymentsPanel({ doc, isAdmin, onChanged }) {
   const accountWhy = f.method === 'bank_transfer' && accounts.length && !f.bank_account_id ? 'Choose the account the money was paid into.' : ''
 
   const save = async () => {
+    if (accountWhy || !f.paid_at) {   // DATE-PAID-1
+      setTried(true); drawAttention(accountWhy ? 'pay-account' : 'pay-date'); return
+    }
     setBusy(true); setMsg(null)
     try {
       const r = await recordPayment(doc.id, {
         amount: String(amount), method: f.method, bank_account_id: f.method === 'bank_transfer' ? f.bank_account_id || null : null, paid_at: f.paid_at || null,
         reference: f.reference.trim() || null, note: f.note.trim() || null,
       })
-      setAdding(false); setF({ amount: '', method: 'bank_transfer', bank_account_id: '', paid_at: todayYmd(), reference: '', note: '' })
+      setAdding(false); setF({ amount: '', method: 'bank_transfer', bank_account_id: '', paid_at: '', reference: '', note: '' })
+      setTried(false)
       setMsg({ ok: true, text: r?.pending_payment ? 'Saved. It is waiting for an admin to confirm it. The receipt is made once they approve.'
         : r?.fully_paid ? `Receipt ${r.receipt?.number} made. The invoice is now fully paid.` : `Receipt ${r?.receipt?.number} made.` })
       autoPrint(r?.receipt?.id)
@@ -90,18 +95,17 @@ export default function PaymentsPanel({ doc, isAdmin, onChanged }) {
               <select id="pay-method" style={inp} value={f.method} onChange={(e) => set({ method: e.target.value })}>
                 {MANUAL.map((m) => <option key={m} value={m}>{METHOD_LABEL[m]}</option>)}
               </select></div>
-            <PaidInto id="pay-account" accounts={accounts} method={f.method} value={f.bank_account_id} onChange={(v) => set({ bank_account_id: v })} />
-            <div><label style={lab} htmlFor="pay-date">Date paid</label>
-              <input id="pay-date" type="date" style={inp} max={todayYmd()} value={f.paid_at} onChange={(e) => set({ paid_at: e.target.value })} /></div>
+            <PaidInto id="pay-account" accounts={accounts} method={f.method} value={f.bank_account_id} tried={tried} onChange={(v) => set({ bank_account_id: v })} />
+            <DatePaid id="pay-date" value={f.paid_at} tried={tried} onChange={(v) => set({ paid_at: v })} />
             <div><label style={lab} htmlFor="pay-ref">Reference (optional)</label>
               <input id="pay-ref" style={inp} maxLength={200} placeholder="e.g. transfer reference" value={f.reference} onChange={(e) => set({ reference: e.target.value })} /></div>
           </div>
           <div><label style={lab} htmlFor="pay-note">Note on the receipt (optional)</label>
             <input id="pay-note" style={inp} maxLength={500} placeholder={`Payment for invoice ${doc.number}`} value={f.note} onChange={(e) => set({ note: e.target.value })} /></div>
-          <WhyDisabled reason={busy ? '' : amountWhy || accountWhy} style={{ textAlign: 'right' }} />
+          <WhyDisabled reason={busy ? '' : amountWhy} style={{ textAlign: 'right' }} />
           <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
             <button type="button" style={btnG} onClick={() => setAdding(false)}>Cancel</button>
-            <button type="button" style={disabled(btnP, !amountOk || !!accountWhy || busy)} disabled={!amountOk || !!accountWhy || busy} onClick={save}>{busy ? 'Saving…' : doc.payments_need_approval ? 'Send for confirmation' : 'Save and make receipt'}</button>
+            <button type="button" style={disabled(btnP, !amountOk || busy)} disabled={!amountOk || busy} onClick={save}>{busy ? 'Saving…' : doc.payments_need_approval ? 'Send for confirmation' : 'Save and make receipt'}</button>
           </div>
         </div>
       )}

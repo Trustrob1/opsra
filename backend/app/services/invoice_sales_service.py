@@ -305,6 +305,22 @@ def sync_invoice(db, org_id: str, invoice_id: str) -> dict:
         return {"action": "failed"}
 
 
+def sync_sale_date(db, org_id: str, receipt: dict) -> None:
+    """DATE-PAID-1: a corrected payment date moves the sale with it. Refund rows keep their own date. Never raises."""
+    try:
+        q = db.table("receipts").select("paid_at, voided_at").eq("org_id", org_id)
+        invoice_id = receipt.get("invoice_id")
+        found = _rows((q.eq("invoice_id", invoice_id) if invoice_id else q.eq("id", receipt["id"])).execute())
+        last = max((r.get("paid_at") or "" for r in found if not r.get("voided_at")), default="")
+        if not last:
+            return
+        upd = db.table("direct_sales").update({"sale_date": str(_lagos_day(last))}).eq("org_id", org_id)
+        upd = upd.eq("invoice_id", invoice_id) if invoice_id else upd.eq("receipt_id", receipt["id"])
+        upd.eq("import_source", SOURCE).execute()
+    except Exception as exc:  # S14
+        logger.warning("invoice_sales: sale date not moved org=%s receipt=%s: %s", org_id, receipt.get("id"), exc)
+
+
 # ───────────────────────────── standalone receipt ─────────────────────────────
 
 def sync_receipt(db, org_id: str, receipt: dict) -> dict:

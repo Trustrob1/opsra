@@ -177,7 +177,8 @@ class PaymentIn(_Strict):
 
 
 class ReceiptAccountIn(_Strict):
-    bank_account_id: str = Field(..., min_length=1, max_length=40)
+    bank_account_id: Optional[str] = Field(None, min_length=1, max_length=40)
+    paid_at: Optional[date] = None
 
 
 class ReceiptIn(_Strict):
@@ -972,7 +973,7 @@ async def set_receipt_account(receipt_id: UUID, body: ReceiptAccountIn, org: dic
         raise HTTPException(status_code=403, detail={"code": "FORBIDDEN", "message": "Only a manager can change this."})
     org_id, user_id = _ids(org)
     try:
-        return ok(pay.set_receipt_account(db, org_id, user_id, str(receipt_id), body.bank_account_id))
+        return ok(pay.set_receipt_account(db, org_id, user_id, str(receipt_id), body.bank_account_id, body.paid_at))
     except inv.InvoiceError as e:
         return _fail(e)
 
