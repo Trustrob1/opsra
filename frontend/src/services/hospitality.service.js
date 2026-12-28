@@ -68,6 +68,11 @@ export const getReservation    = (rid) => api.get(`/api/v1/hospitality/reservati
 export const moveReservation   = (rid, unit_id, keep_price = false) => api.post(`/api/v1/hospitality/reservations/${rid}/move`, { unit_id, keep_price }).then(d)
 export const getRoomOptions    = (rid, params = {}) => api.get(`/api/v1/hospitality/reservations/${rid}/room-options`, { params }).then(d)
 export const changeDates       = (rid, body) => api.post(`/api/v1/hospitality/reservations/${rid}/dates`, body).then(d)
+// JOIN-STAY-1: the guest's other booked night, moved into the stay they are in
+export const getNextNight      = (rid) => api.get(`/api/v1/hospitality/reservations/${rid}/next-night`).then(d)
+export const addNextNight      = (rid, body) => api.post(`/api/v1/hospitality/reservations/${rid}/next-night`, body).then(d)
+export const askNextNight      = (rid) => api.post(`/api/v1/hospitality/reservations/${rid}/next-night/ask`).then(d)
+export const undoNextNight     = (rid) => api.post(`/api/v1/hospitality/reservations/${rid}/next-night/undo`).then(d)
 export const cancelReservation = (rid, reason) => api.post(`/api/v1/hospitality/reservations/${rid}/cancel`, { reason }).then(d)
 export const markNoShow        = (rid, reason) => api.post(`/api/v1/hospitality/reservations/${rid}/no-show`, { reason }).then(d)
 // ROOMPIN-1: the room PIN. Reception never reads it: 'email' sends it to the booking's email, 'show' returns it once for the screen and the printed slip.

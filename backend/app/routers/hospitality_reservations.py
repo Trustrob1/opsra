@@ -13,6 +13,7 @@ manager. Room blocks and check-in override: managers only. The guest's ID number
   GET  /hospitality/reservations/{id}
   GET  /hospitality/reservations/{id}/room-options?check_in=&check_out=   rooms it can move to, with the new bill
   POST /hospitality/reservations/{id}/move | dates | cancel | check-in | check-out | no-show
+  GET  /hospitality/reservations/{id}/next-night                 POST same | /ask | /undo (manager)   JOIN-STAY-1
   GET  /hospitality/properties/{id}/blocks            POST same (manager)        DELETE /hospitality/blocks/{id} (manager)
 
 S1/S2: org_id only from get_current_org; every id is checked against the org in the service.
@@ -35,6 +36,7 @@ from app.services import guest_list_service as guest_list   # BRANCHES-3c
 from app.services import hosp_statement_service as statements
 from app.services import hospitality_roompin_service as roompin
 from app.services import hospitality_service as hosp
+from app.services import join_stay_service as joins       # JOIN-STAY-1
 from app.services import plan_gate_service as plan_gate
 from app.services import reservation_service as rs
 
@@ -255,6 +257,53 @@ def dates(reservation_id: UUID, body: DatesIn, db=Depends(get_supabase), org=Dep
     try:
         return ok(data=rs.change_dates(db, _org_id(org), _user_id(org), reservation_id, body.check_in, body.check_out,
                                       unit_id=body.unit_id, keep_price=body.keep_price))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+class NextNightIn(_Strict):                                             # JOIN-STAY-1
+    booking_id: UUID
+    unit_id: Optional[UUID] = None
+    price: Optional[Literal["new", "old"]] = None
+
+
+@router.get("/hospitality/reservations/{reservation_id}/next-night")
+def next_night(reservation_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_front_desk(org):
+        return _deny()
+    try:
+        return ok(data=joins.offer(db, _org_id(org), reservation_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/reservations/{reservation_id}/next-night")
+def add_next_night(reservation_id: UUID, body: NextNightIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_front_desk(org):
+        return _deny()
+    try:
+        return ok(data=joins.join(db, _org_id(org), _user_id(org), reservation_id, body.booking_id, body.unit_id, body.price,
+                                  is_manager=hosp.can_manage(org)))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/reservations/{reservation_id}/next-night/ask")
+def ask_next_night(reservation_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not can_front_desk(org):
+        return _deny()
+    try:
+        return ok(data=joins.ask(db, _org_id(org), _user_id(org), reservation_id))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.post("/hospitality/reservations/{reservation_id}/next-night/undo")
+def undo_next_night(reservation_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    if not hosp.can_manage(org):
+        return _deny()
+    try:
+        return ok(data=joins.undo(db, _org_id(org), _user_id(org), reservation_id))
     except hosp.HospError as e:
         return _fail(e)
 

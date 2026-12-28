@@ -29,6 +29,7 @@ import Ic from './BtnIcon'
 import { isHours, stayRange, hoursText } from './shortStayLogic'     // SHORT-STAY-2
 import { addShortStayTime } from '../../services/hospitality.service'
 import { MinibarAsk } from './MinibarCheck'
+import NextNight from './NextNight'   // JOIN-STAY-1
 import RoomOptions from './RoomOptions'
 import CheckOutRefund from './CheckOutRefund'   // REFUND-1
 import LongStayPanel from './LongStayPanel'     // LONG-STAY-1
@@ -380,6 +381,7 @@ export default function ReservationDetail({ id, canAct, canManage, onClose, onCh
             {r && parts && (<>
               {phone ? parts.summary : <section style={{ ...card, padding: 0 }}>{parts.summary}{actionBar}</section>}
               {parts.notices}
+              {canAct && <NextNight r={r} canManage={canManage} phone={phone} onChanged={() => { load(); setMoneyTick((n) => n + 1); setDepTick((n) => n + 1); setCounted((n) => n + 1); onChanged() }} />}
               {r.long_stay && <LongStayPanel r={r} info={long} canAct={canAct} canManage={canManage} onPay={() => ask('pay')} onCharge={() => ask('charge')}
                 onLeaving={() => { setLeaving(''); setErr(''); setMode('leaving') }} onChanged={() => { load(); onChanged() }} />}
               {r && canAct && inHouse && <MinibarAsk key={r.unit_id} reservationId={r.id} onAnswered={onCounted} />}
