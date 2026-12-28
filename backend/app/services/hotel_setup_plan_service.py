@@ -13,6 +13,9 @@ email for a draft left unfinished.
 
 HOTEL-SELL-POINTS-1: "Where you sell" (each branch's sales points: who keeps stock where and who sells) and the prices
 that differ at a point. Both are optional. Creating them uses the Sales points and menu services the screens use.
+
+HOTEL-SETUP-EXCEL-1: a selling price for drinks and shop items in the stock list, and "Update my hotel": while a created
+hotel still waits for approval, the owner is shown what differs from the hotel and can apply exactly that.
 """
 from __future__ import annotations
 
@@ -204,6 +207,9 @@ def clean_stock(value: Any) -> list:
                 amount /= 1000
             row["qty"] = format(amount.normalize(), "f")
             row["qty_unit"] = QTY_UNIT[unit]
+        sell = _n(i.get("sell_price_kobo"), MAX_PRICE)
+        if sell and row["kind"] in ("drink", "shop", ""):
+            row["sell_price_kobo"] = sell
         out.append(row)
     return out
 
@@ -235,6 +241,7 @@ def clean_plan(plan: Any) -> dict:
             point["staff"] = [e for e in point["staff"] if e in works_at and works_at[e] in ("", b["id"])]
     places = {(b["id"], p["name"].lower()) for b in out["branches"] for p in b["points"]}
     items = {m["name"].lower() for m in out["menu"] if m["name"]}
+    items |= {s["name"].lower() for s in out["stock"] if s["name"] and s.get("sell_price_kobo")}
     out["place_prices"] = [r for r in out["place_prices"] if (r["branch"], r["point"].lower()) in places and r["item"].lower() in items]
     return out
 
@@ -571,19 +578,24 @@ def _make_branch(db, org_id: str, plan: dict, i: int, report: _Report) -> str:
     return pid
 
 
+def _rules_patch(cur: dict, branch: dict) -> dict:
+    """The times and rules still at the standard value that the list sets differently."""
+    patch: dict = {}
+    for key, standard in (("check_in_time", "14:00"), ("check_out_time", "12:00")):
+        if str(cur.get(key) or standard)[:5] == standard and branch[key] != standard:
+            patch[key] = branch[key]
+    if branch["discount_limit_pct"] and not float(cur.get("staff_discount_limit_pct") or 0):
+        patch["staff_discount_limit_pct"] = branch["discount_limit_pct"]
+    for key, field in (("hk_block_checkin", "require_clean"), ("hk_requires_inspection", "inspect")):
+        if not branch[field] and cur.get(key) is not False:
+            patch[key] = False
+    return patch
+
+
 def _make_rules(db, org_id: str, pid: str, branch: dict, at: str, report: _Report) -> None:
     """Times and rules go in only where the branch still has the standard value, so later changes are never undone."""
     try:
-        cur = hosp.get_settings(db, org_id, pid)
-        patch: dict = {}
-        for key, standard in (("check_in_time", "14:00"), ("check_out_time", "12:00")):
-            if str(cur.get(key) or standard)[:5] == standard and branch[key] != standard:
-                patch[key] = branch[key]
-        if branch["discount_limit_pct"] and not float(cur.get("staff_discount_limit_pct") or 0):
-            patch["staff_discount_limit_pct"] = branch["discount_limit_pct"]
-        for key, field in (("hk_block_checkin", "require_clean"), ("hk_requires_inspection", "inspect")):
-            if not branch[field] and cur.get(key) is not False:
-                patch[key] = False
+        patch = _rules_patch(hosp.get_settings(db, org_id, pid), branch)
         if patch:
             hosp.update_settings(db, org_id, pid, patch)
     except Exception as exc:
@@ -628,20 +640,31 @@ def _make_deposits(db, org_id: str, user: dict, pid: str, types: list, at: str, 
         report.failed.append({"item": f"{at}caution deposits", "why": _message(exc)})
 
 
+def _menu_wanted(plan: dict, branch: dict) -> list:
+    """What this branch's menu should hold: the menu list, less what it has no kitchen or bar for, then the drinks and shop
+    items that have a selling price in the stock list and are not on the menu list already."""
+    kitchen, bar = _has(plan, branch)
+    room = {"restaurant": kitchen, "bar": bar, "room_service": kitchen or bar or len(plan["branches"]) == 1}
+    out = [{"name": m["name"], "category": m["category"], "outlet": m["outlet"], "price_kobo": m["price_kobo"]}
+           for m in plan["menu"] if room[m["outlet"]]]
+    listed = {m["name"].lower() for m in plan["menu"]}
+    if bar:
+        out += [{"name": s["name"], "category": "", "outlet": "bar", "price_kobo": s["sell_price_kobo"], "needs_prep": False}
+                for s in plan["stock"] if s.get("sell_price_kobo") and s["kind"] in ("drink", "shop") and s["name"].lower() not in listed]
+    return out
+
+
 def _make_menu(db, org_id: str, pid: str, plan: dict, branch: dict, at: str, report: _Report) -> None:
     """The same menu at every branch, less what a branch has no kitchen or bar for."""
     from app.services import restaurant_service as menu
-    kitchen, bar = _has(plan, branch)
     have = {str(r.get("name") or "").lower() for r in
             rs._rows(db.table("menu_items").select("name").eq("org_id", org_id).eq("property_id", pid).execute())}
-    for m in plan["menu"]:
-        if not {"restaurant": kitchen, "bar": bar, "room_service": kitchen or bar or len(plan["branches"]) == 1}[m["outlet"]]:
-            continue
+    for m in _menu_wanted(plan, branch):
         if m["name"].lower() in have:
             report.existing.append(f"{at}menu: {m['name']}")
             continue
         try:
-            menu.create_item(db, org_id, pid, {"name": m["name"], "category": m["category"], "outlet": m["outlet"], "price_kobo": m["price_kobo"]})
+            menu.create_item(db, org_id, pid, m)
             have.add(m["name"].lower())
             report.made("Menu items")
         except Exception as exc:
@@ -856,6 +879,129 @@ def apply_plan(db, org_id: str, user: dict) -> dict:
         if result is not None:
             values["result"] = result
         db.table(TABLE).update(values).eq("org_id", org_id).execute()
+
+
+# ───────────────────────────── update a hotel that is created and still waiting ─────────────────────────────
+
+def _waiting(db, org_id: str) -> bool:
+    rows = rs._rows(db.table("organisations").select("approval_status").eq("id", org_id).limit(1).execute())
+    return bool(rows) and rows[0].get("approval_status") == "pending"
+
+
+def _made_branches(db, org_id: str, plan: dict) -> list:
+    """[(index, branch, property id)] for the lines that are already real branches."""
+    real = {str(p["id"]) for p in hosp.list_properties(db, org_id)}
+    return [(i, b, b["property_id"]) for i, b in enumerate(plan["branches"]) if b["property_id"] in real]
+
+
+def _branch_differences(db, org_id: str, pid: str, branch: dict, name: str, add) -> None:
+    """Room types, rooms, times and rules, bank account and deposits that the list has and the branch does not."""
+    from app.services import folio_service as folio
+    from app.services import hospitality_caution_service as caution
+    types = {str(t["name"]).lower(): t for t in hosp.list_unit_types(db, org_id, pid)}
+    units = rs._rows(db.table("units").select("unit_type_id").eq("org_id", org_id).eq("property_id", pid).execute())
+    for t in branch["room_types"]:
+        old = types.get(t["name"].lower())
+        if not old:
+            add("room_type", t["name"], name, new_count=t["count"])
+            continue
+        have = sum(1 for u in units if str(u.get("unit_type_id")) == str(old["id"]))
+        if have < t["count"]:
+            add("rooms", t["name"], name, old_count=have, new_count=t["count"])
+    if _rules_patch(hosp.get_settings(db, org_id, pid), branch):
+        add("rules", "Times and rules", name)
+    number = branch["account_number"]
+    if branch["bank_name"] and number and not any(str(a.get("account_number")) == number for a in folio.list_accounts(db, org_id, pid)):
+        add("bank", "Bank account", name)
+    if any(t["deposit_kobo"] for t in branch["room_types"]) and not caution.rules(db, org_id, pid).get("enabled"):
+        add("deposit", "Caution deposits", name)
+
+
+def _differences(db, org_id: str, plan: dict, made: list) -> list:
+    """What the list says that the hotel does not. Only additions and prices: nothing is ever removed or renamed."""
+    from app.services import hospitality_stock_service as hs
+    from app.services import sales_points_service as sales
+    out: list = []
+
+    def add(kind: str, item: str, branch: str = "", place: str = "", old=None, new=None, **keep) -> None:
+        out.append({"kind": kind, "item": item, "branch": branch, "place": place, "old_kobo": old, "new_kobo": new, **keep})
+
+    many = len(plan["branches"]) > 1
+    built = {i for i, _, _ in made}
+    for i in range(len(plan["branches"])):
+        if i not in built:
+            add("branch", branch_name(plan, i))
+    emails = {str(u.get("email") or "").lower() for u in rs._rows(db.table("users").select("email").eq("org_id", org_id).execute())}
+    for p in plan["staff"]:
+        if p["email"] not in emails:
+            add("staff", p["name"])
+    for i, branch, pid in made:
+        name = branch_name(plan, i) if many else ""
+        _branch_differences(db, org_id, pid, branch, name, add)
+        rows = {str(r.get("name") or "").lower(): r for r in
+                rs._rows(db.table("menu_items").select("id, name, price_kobo").eq("org_id", org_id).eq("property_id", pid).execute())}
+        for m in _menu_wanted(plan, branch):
+            have = rows.get(m["name"].lower())
+            if not have:
+                add("new", m["name"], name, new=m["price_kobo"])
+            elif m["price_kobo"] and m["price_kobo"] != have.get("price_kobo"):
+                add("price", m["name"], name, old=have.get("price_kobo"), new=m["price_kobo"], id=str(have["id"]))
+        points = {str(r.get("name") or "").lower(): str(r["id"]) for r in sales.rows(db, org_id, pid)}
+        for point in branch["points"]:
+            if point["name"].lower() not in points:
+                add("point", point["name"], name)
+        for r in plan["place_prices"]:
+            if r["branch"] != branch["id"]:
+                continue
+            have, point = rows.get(r["item"].lower()), points.get(r["point"].lower())
+            now: dict = {}
+            if have and point:
+                found = rs._rows(db.table("menu_section_prices").select("price_kobo, not_sold").eq("org_id", org_id)
+                                 .eq("menu_item_id", have["id"]).eq("section_id", point).execute())
+                now = found[0] if found else {}
+                if bool(now.get("not_sold")) == r["not_sold"] and (r["not_sold"] or now.get("price_kobo") == r["price_kobo"]):
+                    continue
+            add("place", r["item"], name, r["point"], old=now.get("price_kobo"), new=r["price_kobo"], not_sold=r["not_sold"],
+                **({"id": str(have["id"]), "section": point} if have and point else {}))
+    stock = {str(r.get("title") or "").lower() for r in hs._rows_all(db, org_id)}
+    for s in plan["stock"]:
+        if s["name"] and s["kind"] and s["name"].lower() not in stock:
+            add("stock", s["name"])
+    return out
+
+
+def changes(db, org_id: str) -> dict:
+    """{applies, changes}. applies = the hotel is created and Opsra has not approved it yet."""
+    plan = get_plan(db, org_id)["plan"]
+    made = _made_branches(db, org_id, plan)
+    if not made or not _waiting(db, org_id):
+        return {"applies": False, "changes": []}
+    found = _differences(db, org_id, plan, made)
+    return {"applies": True, "changes": [{k: v for k, v in c.items() if k not in ("id", "section")} for c in found]}
+
+
+def update_hotel(db, org_id: str, user: dict) -> dict:
+    current = get_plan(db, org_id)
+    plan = current["plan"]
+    made = _made_branches(db, org_id, plan)
+    if not made or not _waiting(db, org_id):
+        raise hosp._bad("Updating from your list is only for a hotel that is created and waiting for approval.", "plan")
+    from app.services import restaurant_service as menu
+    before = _differences(db, org_id, plan, made)
+    done = apply_plan(db, org_id, user)     # adds whatever is missing; refuses an unfinished list or a second press
+    failed = list(done["failed"])
+    for c in before:
+        try:
+            if c["kind"] == "price":
+                menu.update_item(db, org_id, c["id"], {"price_kobo": c["new_kobo"]})
+            elif c["kind"] == "place" and c.get("section"):
+                menu.set_section_prices(db, org_id, c["id"], [{"section_id": c["section"], "price_kobo": c["new_kobo"], "not_sold": c["not_sold"]}])
+        except Exception as exc:
+            logger.warning("setup plan: update failed org=%s", org_id, exc_info=True)
+            failed.append({"item": c["item"], "why": _message(exc)})
+    plan = get_plan(db, org_id)["plan"]     # new branches are real now
+    left = len(_differences(db, org_id, plan, _made_branches(db, org_id, plan)))
+    return {"updated": max(len(before) - left, 0), "left": left, "failed": failed, "notes": done["notes"]}
 
 
 # ───────────────────────────── one reminder for a draft left unfinished ─────────────────────────────

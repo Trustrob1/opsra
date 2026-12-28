@@ -28,7 +28,7 @@ def test_the_sheet_quantity_is_read_and_kept_in_easy_units():
 
 def test_the_template_has_the_column_and_its_sample_rows_are_still_skipped():
     head = sheets.template_csv("stock").decode("utf-8-sig").splitlines()[0]
-    assert head == "Item,Kind,Counted in,Opening qty"
+    assert head == "Item,Kind,Counted in,Opening qty,Selling price"
 
 
 @pytest.mark.parametrize("path", ["/api/v1/hospitality/opening/stock", "/api/v1/hospitality/opening/stock/draft"])

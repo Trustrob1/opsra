@@ -8,7 +8,9 @@ const unwrap = (p) => p.then((r) => r.data?.data ?? r.data)
 
 export const getSetupPlan = () => unwrap(api.get('/api/v1/hospitality/setup-plan'))
 export const saveSetupPlan = (changes) => unwrap(api.put('/api/v1/hospitality/setup-plan', changes))
-export const getSetupTemplate = (section, format) => api.get('/api/v1/hospitality/setup-plan/template', { params: { section, format }, responseType: 'blob' }).then((r) => r.data)
+export const getSetupTemplate = (section, format, mine = false) => api.get('/api/v1/hospitality/setup-plan/template', { params: { section, format, ...(mine ? { mine: true } : {}) }, responseType: 'blob' }).then((r) => r.data)
+export const getSetupChanges = () => unwrap(api.get('/api/v1/hospitality/setup-plan/changes'))
+export const updateFromSetupPlan = () => unwrap(api.post('/api/v1/hospitality/setup-plan/update', {}, { timeout: 120000 }))
 export const readSetupFile = (section, file) => {
   const form = new FormData()
   form.append('file', file)

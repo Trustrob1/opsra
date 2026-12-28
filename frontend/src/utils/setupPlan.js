@@ -15,7 +15,7 @@ export function toCountOrNull(text) {
   return /^\d+$/.test(s) ? Number(s) : null
 }
 
-const MONEY = ['price_kobo', 'deposit_kobo']
+const MONEY = ['price_kobo', 'deposit_kobo', 'sell_price_kobo']
 const COUNTS = ['count', 'start', 'max_guests']
 
 /** Saved rows -> what the inputs hold (text). */
@@ -85,6 +85,35 @@ export const fromPriceMap = (map) => Object.values(map)
   .filter((r) => r.price_kobo || r.not_sold)
 
 export const badPlacePrice = (map) => Object.values(map).some((r) => !r.not_sold && String(r.price).trim() !== '' && !toKoboOrNull(r.price))
+
+// ── HOTEL-SETUP-EXCEL-1 ──
+
+/** Place prices read from a file join what is there: the same place and item is replaced, everything else stays. */
+export const mergePlacePrices = (map, rows) => ({ ...map, ...toPriceMap(rows) })
+
+/** Everything a place can charge for: the menu, then drinks and shop items given a selling price in the stock list. */
+export function sellable(plan) {
+  const menu = (plan.menu || []).filter((m) => m.name)
+  const listed = new Set(menu.map((m) => m.name.toLowerCase()))
+  return [...menu, ...(plan.stock || []).filter((s) => s.name && s.sell_price_kobo && ['drink', 'shop'].includes(s.kind) && !listed.has(s.name.toLowerCase()))
+    .map((s) => ({ name: s.name, price_kobo: s.sell_price_kobo }))]
+}
+
+/** One line of "Check what changed". */
+export function changeText(c) {
+  const money = (k) => (k ? `₦${nairaText(k)}` : 'no price')
+  const at = c.branch ? ` (${c.branch})` : ''
+  if (c.kind === 'new') return `${c.item}${at}: new on the menu, ${money(c.new_kobo)}`
+  if (c.kind === 'price') return `${c.item}${at}: ${money(c.old_kobo)} becomes ${money(c.new_kobo)}`
+  if (c.kind === 'place') return `${c.item} at ${c.place}${at}: ${c.not_sold ? 'not sold there' : `${money(c.new_kobo)}`}`
+  if (c.kind === 'point') return `${c.item}${at}: new sales point`
+  if (c.kind === 'branch') return `${c.item}: new branch`
+  if (c.kind === 'staff') return `${c.item}: new staff member, gets an invite`
+  if (c.kind === 'room_type') return `${c.item}${at}: new room type`
+  if (c.kind === 'rooms') return `${c.item}${at}: ${c.old_count} rooms becomes ${c.new_count}`
+  if (['rules', 'bank', 'deposit'].includes(c.kind)) return `${c.item}${at}: to be added`
+  return `${c.item}: new stock item`
+}
 
 /** A hotel with one branch needs no branch name of its own. */
 export const branchTitle = (plan, i) => plan.branches[i].name || (plan.branches.length === 1 && plan.hotel.name) || `Branch ${i + 1}`

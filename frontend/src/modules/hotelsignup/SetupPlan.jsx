@@ -5,6 +5,8 @@
  * HOTEL-SETUP-PLAN-3 - branches (each with its rooms, rules, times and bank account), the main store, the branch each
  * person works at, and the plan's room limit.
  * HOTEL-SELL-POINTS-1 - where each branch sells (sales points) and the prices that differ there. Both optional.
+ * HOTEL-SETUP-EXCEL-1 - selling prices and place prices by spreadsheet, "Download my list", and "Update my hotel" for a
+ * hotel that is created and still waiting for approval.
  */
 import { useEffect, useRef, useState } from 'react'
 import { Banknote, BedDouble, Boxes, Building2, ChevronLeft, ChevronRight, CircleAlert, CircleCheck, ClipboardCheck, Download, MapPin, Pencil, Plus, Store, Tags, Trash2, Upload, Users, UtensilsCrossed, X } from 'lucide-react'
@@ -14,8 +16,8 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import Loading from '../../components/Loading'
 import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
 import { hospError } from '../../services/hospitality.service'
-import { getSetupPlan, saveSetupPlan, createFromSetupPlan, getSetupTemplate, readSetupFile } from '../../services/hotelSetupPlan.service'
-import { toDraft, fromDraft, badMoney, nairaText, mergeRows, toBranchDraft, fromBranchDraft, badPercent, newBranch, branchTitle, MAX_BRANCHES, toPriceMap, fromPriceMap, badPlacePrice } from '../../utils/setupPlan'
+import { getSetupPlan, saveSetupPlan, createFromSetupPlan, getSetupTemplate, readSetupFile, getSetupChanges, updateFromSetupPlan } from '../../services/hotelSetupPlan.service'
+import { toDraft, fromDraft, badMoney, nairaText, mergeRows, toBranchDraft, fromBranchDraft, badPercent, newBranch, branchTitle, MAX_BRANCHES, toPriceMap, fromPriceMap, badPlacePrice, mergePlacePrices, changeText } from '../../utils/setupPlan'
 import { PointsEditor, PlacePricesEditor } from './SellPoints'
 
 const OUTLETS = [['restaurant', 'Restaurant'], ['bar', 'Bar'], ['room_service', 'Room service']]
@@ -30,8 +32,8 @@ const LISTS = {
   prices: { key: 'room_types', fields: [['price_kobo', 'Price per night (₦)', 'money'], ['deposit_kobo', 'Caution deposit (₦, optional)', 'money']] },
   menu: { key: 'menu', add: 'Add a menu item', blank: { name: '', category: '', outlet: 'restaurant', price_kobo: '' },
     fields: [['name', 'Item'], ['price_kobo', 'Price (₦)', 'money'], ['outlet', 'Sold in', OUTLETS], ['category', 'Group (optional)']] },
-  stock: { key: 'stock', add: 'Add a stock item', blank: { name: '', kind: '', unit: 'pcs', qty: '' },
-    fields: [['name', 'Item'], ['kind', 'Kind', KINDS], ['unit', 'Counted in', UNITS], ['qty', 'Opening qty (pcs, kg or L)']] },
+  stock: { key: 'stock', add: 'Add a stock item', blank: { name: '', kind: '', unit: 'pcs', qty: '', sell_price_kobo: '' },
+    fields: [['name', 'Item'], ['kind', 'Kind', KINDS], ['unit', 'Counted in', UNITS], ['qty', 'Opening qty (pcs, kg or L)'], ['sell_price_kobo', 'Selling price ₦ (optional)', 'money']] },
   staff: { key: 'staff', add: 'Add a person', blank: { name: '', email: '', job: '' },
     fields: [['name', 'Full name'], ['email', 'Email', 'email'], ['job', 'Job', 'jobs']] },
 }
@@ -131,7 +133,8 @@ function table(key, plan, branch) {
   if (key === 'place_prices') return { cols: ['Item', 'Place', 'Price there'], missing: [], rows: (plan.place_prices || []).filter((r) => r.branch === branch.id)
     .map((r) => [r.item, r.point, r.not_sold ? 'Not sold there' : `₦${nairaText(r.price_kobo)}`]) }
   if (key === 'menu') return { cols: ['Item', 'Price', 'Sold in'], rows: plan.menu.map((m) => [m.name || null, m.price_kobo ? `₦${nairaText(m.price_kobo)}` : null, label(OUTLETS, m.outlet)]), missing: ['Add a name', 'Add a price'] }
-  if (key === 'stock') return { cols: ['Item', 'Kind', 'Counted in', 'Opening qty'], rows: plan.stock.map((s) => [s.name || null, s.kind ? label(KINDS, s.kind) : null, label(UNITS, s.unit), s.qty ? `${s.qty} ${s.qty_unit}` : '—']), missing: ['Add a name', 'Choose a kind'] }
+  if (key === 'stock') return { cols: ['Item', 'Kind', 'Counted in', 'Opening qty', 'Selling price'], rows: plan.stock.map((s) => [s.name || null, s.kind ? label(KINDS, s.kind) : null, label(UNITS, s.unit), s.qty ? `${s.qty} ${s.qty_unit}` : '—',
+    s.sell_price_kobo ? `₦${nairaText(s.sell_price_kobo)}` : ['drink', 'shop'].includes(s.kind) ? 'None yet' : 'Not sold']), missing: ['Add a name', 'Choose a kind'] }
   const at = (id) => { const i = plan.branches.findIndex((b) => b.id === id); return i < 0 ? 'All branches' : branchTitle(plan, i) }
   return { cols: ['Name', 'Email', 'Job', ...(many ? ['Works at'] : [])], rows: plan.staff.map((p) => [p.name || null, p.email || null, p.job || null, ...(many ? [at(p.branch)] : [])]), missing: ['Add a name', 'Add an email', 'Choose a job'] }
 }
@@ -192,24 +195,26 @@ function Field({ id, title, type, value, onChange, jobs, warn, bare, placeholder
 
 // ───────────── many items from a spreadsheet (menu and stock) ─────────────
 
-const SHEETS = { menu: 'Columns: Item, Price, Sold in, Group. Excel or CSV, up to 300 items.', stock: 'Columns: Item, Kind, Counted in, Opening qty (optional). Excel or CSV, up to 300 items.' }
+const SHEETS = { menu: 'Columns: Item, Price, Sold in, Group, and one for each place you sell at. Excel or CSV, up to 300 items.', stock: 'Columns: Item, Kind, Counted in, Opening qty, Selling price, and one for each place you sell at. Up to 300 items.' }
 
-function UploadBar({ section, busy, onFile, onError }) {
+function UploadBar({ section, busy, onFile, onError, listed }) {
   const input = useRef(null)
-  const download = () => getSetupTemplate(section, 'xlsx').then((blob) => {
+  const download = (mine) => getSetupTemplate(section, 'xlsx', mine).then((blob) => {
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
-    a.href = url; a.download = `opsra-${section}-template.xlsx`
+    a.href = url; a.download = mine ? `opsra-my-${section}-list.xlsx` : `opsra-${section}-template.xlsx`
     document.body.appendChild(a); a.click(); a.remove()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
-  }).catch(() => onError('The template could not be downloaded. Please try again.'))
+  }).catch(() => onError('The file could not be downloaded. Please try again.'))
   return (
     <div style={{ border: `1px solid ${ds.teal}`, background: ds.mint, borderRadius: 12, padding: 14, display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', marginBottom: 12 }}>
       <div style={{ flex: '1 1 240px' }}>
         <b style={{ color: ds.dark }}>Many items? Use Excel.</b>
         <div style={{ fontSize: 14, color: '#475569', marginTop: 2 }}>{SHEETS[section]}</div>
+        {listed > 0 && <div style={{ fontSize: 14, color: '#475569', marginTop: 4 }}>“My list” already has what you listed. Fill in what is missing and upload it again. Nothing is removed.</div>}
       </div>
-      <button type="button" style={{ ...btnG, minHeight: 44 }} onClick={download}><Download size={15} aria-hidden="true" />Download Excel template</button>
+      {listed > 0 && <button type="button" style={{ ...btnG, minHeight: 44 }} onClick={() => download(true)}><Download size={15} aria-hidden="true" />Download my list</button>}
+      <button type="button" style={{ ...btnG, minHeight: 44 }} onClick={() => download(false)}><Download size={15} aria-hidden="true" />Download Excel template</button>
       <input ref={input} type="file" accept=".xlsx,.csv" aria-label="Choose a spreadsheet" style={{ display: 'none' }} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) onFile(f) }} />
       <button type="button" style={{ ...disabled(btnP, busy), minHeight: 44 }} disabled={busy} onClick={() => input.current?.click()}><Upload size={15} aria-hidden="true" />{busy ? 'Reading…' : 'Upload file'}</button>
     </div>
@@ -221,6 +226,7 @@ function Editor({ sectionKey, plan, jobs, phone, busy, firstFile, addFirst, tab,
   const roomly = sectionKey === 'rooms' || sectionKey === 'prices'
   const selling = sectionKey === 'points' || sectionKey === 'place_prices'
   const [placePrices, setPlacePrices] = useState(() => toPriceMap(plan.place_prices))
+  const [fromFile, setFromFile] = useState(false)      // a file brought prices for places
   const [hotel, setHotel] = useState(plan.hotel)
   const [branches, setBranches] = useState(() => {
     const all = plan.branches.map(toBranchDraft)
@@ -252,7 +258,12 @@ function Editor({ sectionKey, plan, jobs, phone, busy, firstFile, addFirst, tab,
     if (!/\.(xlsx|csv)$/i.test(file.name)) return setErr('Please use a .xlsx or .csv file.')
     setReading(true)
     return readSetupFile(sectionKey, file)
-      .then((r) => { setRows((all) => mergeRows(all, r.rows, list.blank)); setRead({ name: file.name, count: r.rows.length, notes: r.notes }) })
+      .then((r) => {
+        const there = r.place_prices || []
+        setRows((all) => mergeRows(all, r.rows, list.blank))
+        if (there.length) { setPlacePrices((all) => mergePlacePrices(all, there)); setFromFile(true) }
+        setRead({ name: file.name, count: r.rows.length, places: there.length, notes: r.notes })
+      })
       .catch((e) => setErr(hospError(e))).finally(() => setReading(false))
   }
   const started = useRef(false)
@@ -263,7 +274,7 @@ function Editor({ sectionKey, plan, jobs, phone, busy, firstFile, addFirst, tab,
   const lacking = sheet ? rows.filter(needs).length : 0
   const compact = (sheet || sectionKey === 'staff') && !phone      // one line per item on a wide screen
   const fields = list ? fieldsFor(sectionKey, plan) : []
-  const columns = sectionKey === 'menu' ? '2fr 1fr 1.35fr 1fr 40px' : sectionKey === 'staff' ? (plan.branches.length > 1 ? '1.3fr 1.6fr 1fr 1fr 40px' : '1.3fr 1.6fr 1fr 40px') : '2fr 1.2fr 1.2fr 1fr 40px'
+  const columns = sectionKey === 'menu' ? '2fr 1fr 1.35fr 1fr 40px' : sectionKey === 'staff' ? (plan.branches.length > 1 ? '1.3fr 1.6fr 1fr 1fr 40px' : '1.3fr 1.6fr 1fr 40px') : '1.7fr 1.2fr 1.1fr 1fr 1fr 40px'
   const grid = { display: 'grid', gridTemplateColumns: phone ? '1fr' : 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }
   const set = (i, k, v) => setRows((all) => all.map((r, n) => (n === i ? { ...r, [k]: v } : r)))
   // a line nobody typed anything into is dropped rather than reported as missing
@@ -280,16 +291,17 @@ function Editor({ sectionKey, plan, jobs, phone, busy, firstFile, addFirst, tab,
     if (sectionKey === 'rules') return onSave({ main_store: store, branches: branches.map(fromBranchDraft) })
     if (roomly) return onSave({ branches: branches.map((b) => fromBranchDraft({ ...b, room_types: sectionKey === 'rooms' ? typed(b.room_types) : b.room_types })) })
     if (rows.some(badMoney)) return setErr('Write amounts as numbers, for example 35000.')
-    return onSave({ [list.key]: typed(rows).map(fromDraft) })
+    return onSave({ [list.key]: typed(rows).map(fromDraft), ...(fromFile ? { place_prices: fromPriceMap(placePrices) } : {}) })
   }
   const addBranch = () => setBranches((all) => [...all, newBranch(all)])
   return (
     <div style={{ padding: phone ? 0 : 20 }}>
-      {sheet && <UploadBar section={sectionKey} busy={reading} onFile={takeFile} onError={setErr} />}
+      {sheet && <UploadBar section={sectionKey} busy={reading} onFile={takeFile} onError={setErr} listed={plan[sectionKey].length} />}
       {err && <div style={errBox} role="alert">{err}</div>}
       {read && (
         <div role="status" style={{ background: '#E5F4EA', color: '#1B5E36', borderRadius: 10, padding: '10px 14px', fontSize: 14, marginBottom: 12 }}>
           <b>{read.count} item{read.count === 1 ? '' : 's'} read from {read.name}.</b>{' '}
+          {read.places > 0 && `${read.places} price${read.places === 1 ? '' : 's'} for your places read. `}
           {lacking ? `${lacking} need${lacking === 1 ? 's' : ''} ${sectionKey === 'menu' ? 'a price' : 'a kind'}. ` : ''}Check the list, then press Save.
           {read.notes.length > 0 && <ul style={{ margin: '6px 0 0', paddingLeft: 18, color: '#8A5300' }}>{read.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
         </div>)}
@@ -366,7 +378,8 @@ function Editor({ sectionKey, plan, jobs, phone, busy, firstFile, addFirst, tab,
         </div>)}
       {compact && rows.map((r, i) => (
         <div key={i} style={{ display: 'grid', gridTemplateColumns: columns, gap: 10, alignItems: 'center', padding: '6px 8px', borderRadius: 10, background: needs(r) ? '#FFF9EC' : 'transparent' }}>
-          {fields.map(([k, title, type]) => (
+          {fields.map(([k, title, type]) => (k === 'sell_price_kobo' && !['drink', 'shop'].includes(r.kind)
+            ? <span key={k} style={{ fontSize: 14, color: ds.gray }}>Not sold</span> :
             <Field key={k} id={`sp-${sectionKey}-${i}-${k}`} title={title} type={type} jobs={jobs} value={r[k]} bare
               warn={(k === 'price_kobo' && !String(r[k]).trim()) || (k === 'kind' && !r[k])} onChange={(v) => set(i, k, v)} />))}
           <button type="button" style={{ border: 0, background: 'none', color: ds.tealDark, cursor: 'pointer', minHeight: 44, display: 'flex', alignItems: 'center', justifyContent: 'center' }}
@@ -376,7 +389,7 @@ function Editor({ sectionKey, plan, jobs, phone, busy, firstFile, addFirst, tab,
         <div key={i} style={{ ...card, marginBottom: 12 }}>
           {sectionKey === 'prices' && <div style={{ marginBottom: 10 }}><b style={{ color: ds.dark }}>{r.name || `Room type ${i + 1}`}</b><div style={{ fontSize: 13, color: ds.gray }}>{r.count || 0} rooms</div></div>}
           <div style={grid}>
-            {fields.map(([k, title, type]) => (
+            {fields.filter(([k]) => k !== 'sell_price_kobo' || ['drink', 'shop'].includes(r.kind)).map(([k, title, type]) => (
               <Field key={k} id={`sp-${sectionKey}-${i}-${k}`} title={title} type={type} jobs={jobs} value={r[k]} warn={(k === 'price_kobo' && !String(r[k]).trim()) || (k === 'kind' && !r[k])} onChange={(v) => set(i, k, v)} />))}
           </div>
           {list.add && <button type="button" style={{ ...btnG, minHeight: 40, marginTop: 10 }} onClick={() => setRows((all) => all.filter((_, n) => n !== i))} aria-label={`Remove ${r.name || `line ${i + 1}`}`}><Trash2 size={15} aria-hidden="true" />Remove</button>}
@@ -410,7 +423,11 @@ export default function SetupPlan({ awaiting, onDone }) {
   const [tab, setTab] = useState(null)          // the branch being looked at
   const [addFirst, setAddFirst] = useState(false)   // opened from an empty section: start with one blank line
 
-  useEffect(() => { getSetupPlan().then(setData).catch((e) => setErr(hospError(e))) }, [])
+  const [changes, setChanges] = useState(null)    // for a created, waiting hotel: what the list says it does not have yet
+  const [updated, setUpdated] = useState(null)
+
+  const loadChanges = () => getSetupChanges().then((c) => setChanges(c?.applies ? c.changes : null)).catch(() => setChanges(null))
+  useEffect(() => { getSetupPlan().then(setData).catch((e) => setErr(hospError(e))); loadChanges() }, [])
 
   if (!data) return err ? <div style={errBox} role="alert">{err}</div> : <Loading icon="hotel" text="Opening your setup…" />
 
@@ -439,16 +456,39 @@ export default function SetupPlan({ awaiting, onDone }) {
           href={`mailto:${limit.email}?subject=${encodeURIComponent(`More rooms for ${plan.hotel.name}`)}&body=${encodeURIComponent(`Hello Opsra, our setup lists ${limit.listed} rooms and our plan includes ${limit.limit}. Please upgrade our plan.`)}`}>Ask Opsra to upgrade</a>
       </div>
     </div>)
-  const save = (changes) => {
+  const save = (values) => {
     setBusy(true); setErr('')
-    saveSetupPlan(changes).then((d) => { setData(d); setOpen(phone ? null : current.key); setEditing(false); setFile(null) }).catch((e) => setErr(hospError(e))).finally(() => setBusy(false))
+    saveSetupPlan(values).then((d) => { setData(d); setOpen(phone ? null : current.key); setEditing(false); setFile(null); setUpdated(null); loadChanges() }).catch((e) => setErr(hospError(e))).finally(() => setBusy(false))
   }
   const create = () => {
     setBusy(true); setErr('')
-    createFromSetupPlan().then((r) => { setResult(r); setConfirm(false) }).catch((e) => setErr(hospError(e))).finally(() => setBusy(false))
+    createFromSetupPlan().then((r) => { setResult(r); setConfirm(false); loadChanges() }).catch((e) => setErr(hospError(e))).finally(() => setBusy(false))
   }
 
   const box = { ...card, maxWidth: 520, margin: '0 auto' }
+
+  const update = () => {
+    setBusy(true); setErr('')
+    updateFromSetupPlan().then((r) => { setUpdated(r); return loadChanges() }).catch((e) => setErr(hospError(e))).finally(() => setBusy(false))
+  }
+  const changeBox = (changes || updated) && (
+    <div role="region" aria-label="Check what changed" style={{ ...card, marginBottom: 16 }}>
+      {updated && (
+        <div role="status" style={{ background: updated.failed.length || updated.left ? '#FFF1D6' : '#E5F4EA', color: updated.failed.length || updated.left ? '#8A5300' : '#1B5E36', borderRadius: 10, padding: '10px 14px', fontSize: 14, marginBottom: changes ? 12 : 0 }}>
+          <b>{updated.updated} change{updated.updated === 1 ? '' : 's'} made to your hotel.</b>
+          {updated.failed.map((f, i) => <div key={i}>{f.item}: {f.why}</div>)}
+          {updated.notes.map((n) => <div key={n}>{n}</div>)}
+        </div>)}
+      {changes && <>
+        <h2 style={{ margin: '0 0 4px', fontSize: 17, color: ds.dark }}>{changes.length ? 'Check what changed' : 'Your hotel is up to date'}</h2>
+        <p style={{ margin: '0 0 10px', fontSize: 14, color: ds.gray }}>{changes.length ? 'These are in your list but not in your hotel yet. Nothing is removed.' : 'It matches your list.'} Room prices and rules already set are changed on their own screens.</p>
+        {changes.length > 0 && <ul style={{ margin: 0, padding: 0, listStyle: 'none', maxHeight: 320, overflowY: 'auto' }}>
+          {changes.map((c, i) => <li key={i} style={{ padding: '8px 0', borderTop: `1px solid ${ds.border}`, color: ds.dark, fontSize: 15, overflowWrap: 'anywhere' }}>{changeText(c)}</li>)}
+        </ul>}
+        {changes.length > 0 && <><button type="button" style={{ ...disabled(btnP, busy), minHeight: phone ? 52 : 44, width: phone ? '100%' : 'auto', justifyContent: 'center', marginTop: 12 }} disabled={busy} onClick={update}><CircleCheck size={16} aria-hidden="true" />{busy ? 'Updating…' : 'Update my hotel'}</button>
+        <div style={{ fontSize: 13, color: ds.gray, marginTop: 8 }}>Stock quantities still wait until you are approved and confirm them.</div></>}
+      </>}
+    </div>)
 
   if (result) {
     return (
@@ -488,10 +528,10 @@ export default function SetupPlan({ awaiting, onDone }) {
   const heading = (
     <div style={{ marginBottom: 18 }}>
       <h1 style={{ margin: 0, fontSize: phone ? 22 : 26, color: ds.dark }}>Review your hotel setup</h1>
-      <div style={{ fontSize: 15, color: ds.gray, marginTop: 4 }}>This is a draft. Check each section, then create it all at once.</div>
+      <div style={{ fontSize: 15, color: ds.gray, marginTop: 4 }}>{changes ? 'Your hotel is created and waiting for approval. Change your list here, then update your hotel.' : 'This is a draft. Check each section, then create it all at once.'}</div>
     </div>)
 
-  const footer = (
+  const footer = !changes && (
     <div style={{ ...card, display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'center', marginTop: 18 }}>
       {waiting ? <CircleAlert size={24} aria-hidden="true" style={{ color: '#8A5300', flex: '0 0 auto' }} /> : <CircleCheck size={24} aria-hidden="true" style={{ color: '#1B7A43', flex: '0 0 auto' }} />}
       <div style={{ flex: '1 1 220px', minWidth: 0 }}>
@@ -519,7 +559,7 @@ export default function SetupPlan({ awaiting, onDone }) {
     </ul>)
 
   if (phone) {
-    if (!current) return <div>{heading}{limitBox}{sectionList}{footer}</div>
+    if (!current) return <div>{heading}{limitBox}{err && <div style={errBox} role="alert">{err}</div>}{changeBox}{sectionList}{footer}</div>
     return (
       <div>
         <button type="button" onClick={() => pick(null)} style={{ border: 0, background: 'none', padding: 0, minHeight: 44, fontSize: 15, color: ds.tealDark, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}><ChevronLeft size={16} aria-hidden="true" />All sections</button>
@@ -536,6 +576,7 @@ export default function SetupPlan({ awaiting, onDone }) {
     <div>
       {heading}
       {limitBox}
+      {changeBox}
       <div style={{ display: 'flex', gap: 20, alignItems: 'flex-start' }}>
         {sectionList}
         <div style={{ ...card, padding: 0, flex: 1, minWidth: 0 }}>
@@ -548,7 +589,7 @@ export default function SetupPlan({ awaiting, onDone }) {
           {editing
             ? <Editor key={current.key} sectionKey={current.key} plan={plan} jobs={jobs} phone={false} busy={busy} firstFile={file} addFirst={addFirst} tab={tab} onTab={setTab} onSave={save} onRooms={() => pick('rooms')} onGo={pick} onCancel={() => { setEditing(false); setFile(null) }} />
             : <>
-                {SHEETS[current.key] && <div style={{ padding: '16px 20px 0' }}><UploadBar section={current.key} onError={setErr} onFile={(f) => { setOpen(current.key); setFile(f); setAddFirst(false); setEditing(true) }} /></div>}
+                {SHEETS[current.key] && <div style={{ padding: '16px 20px 0' }}><UploadBar section={current.key} listed={plan[current.key].length} onError={setErr} onFile={(f) => { setOpen(current.key); setFile(f); setAddFirst(false); setEditing(true) }} /></div>}
                 <Reading section={current} plan={plan} phone={false} tab={tab} onTab={setTab} onRooms={() => pick('rooms')} onAdd={() => { setOpen(current.key); setFile(null); setAddFirst(true); setEditing(true) }} />{NOTES[current.key] && <div style={{ padding: '16px 20px', fontSize: 14, color: ds.gray }}>{NOTES[current.key]}</div>}</>}
         </div>
       </div>

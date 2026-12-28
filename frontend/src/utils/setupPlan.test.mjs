@@ -55,3 +55,15 @@ test('a price for a place: empty means the normal price, "not sold" keeps no num
   assert.equal(badPlacePrice({ [key]: { ...map[key], price: 'eight' } }), true)
   assert.deepEqual(sellersFor({ staff: [{ email: 'a', job: 'Cashier', branch: '' }, { email: 'b', job: 'Cleaner' }, { email: 'c', job: 'Waiter', branch: 'b2' }] }, 'b1').map((p) => p.email), ['a'])
 })
+
+test('file prices join the typed ones, and stock drinks can be priced at a place', async () => {
+  const m = await import('./setupPlan.js')
+  const had = m.toPriceMap([{ branch: 'b1', point: 'Lounge', item: 'Water', price_kobo: 80000 }])
+  const all = m.mergePlacePrices(had, [{ branch: 'b1', point: 'Lounge', item: 'Yam', not_sold: true }])
+  assert.equal(m.fromPriceMap(all).length, 2)
+  const list = m.sellable({ menu: [{ name: 'Water', price_kobo: 1 }], stock: [{ name: 'water', kind: 'drink', sell_price_kobo: 5 }, { name: 'Malt', kind: 'drink', sell_price_kobo: 5 }, { name: 'Rice', kind: 'ingredient', sell_price_kobo: 5 }] })
+  assert.deepEqual(list.map((x) => x.name), ['Water', 'Malt'])
+  assert.equal(m.changeText({ kind: 'price', item: 'Water', old_kobo: 50000, new_kobo: 60000 }), 'Water: ₦500 becomes ₦600')
+  assert.equal(m.changeText({ kind: 'place', item: 'Yam', place: 'Lounge', not_sold: true }), 'Yam at Lounge: not sold there')
+  assert.equal(m.changeText({ kind: 'rooms', item: 'Std', old_count: 2, new_count: 5 }), 'Std: 2 rooms becomes 5')
+})

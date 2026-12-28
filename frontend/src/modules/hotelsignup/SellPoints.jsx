@@ -7,7 +7,7 @@ import { useState } from 'react'
 import { Plus } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { card, inp, btnG } from '../inventory/stockUi'
-import { nairaText, toKoboOrNull, priceKey, sellersFor, branchTitle, POINT_NAMES, MAX_POINTS } from '../../utils/setupPlan'
+import { nairaText, toKoboOrNull, priceKey, sellersFor, sellable, branchTitle, POINT_NAMES, MAX_POINTS } from '../../utils/setupPlan'
 
 const pill = (on) => ({ minHeight: 44, padding: '0 16px', borderRadius: 999, cursor: 'pointer', fontFamily: ds.fontDm, fontSize: 15, fontWeight: 700,
   border: `1px solid ${on ? ds.tealDark : ds.border}`, background: on ? ds.tealDark : '#fff', color: on ? '#fff' : ds.tealDark })
@@ -116,7 +116,7 @@ export function PointsEditor({ plan, branch, index, first, phone, onPatch }) {
 
 export function PlacePricesEditor({ plan, branch, phone, prices, onPrices, onGo }) {
   const points = branch.points || []
-  const items = plan.menu.filter((m) => m.name)
+  const items = sellable(plan)
   const saved = Object.values(prices).some((r) => r.branch === branch.id && (String(r.price).trim() || r.not_sold))
   const [differs, setDiffers] = useState({})
   const [at, setAt] = useState('')
@@ -187,7 +187,7 @@ export function PlacePricesEditor({ plan, branch, phone, prices, onPrices, onGo 
                 </div>)
             })}
           </div>
-          <div style={{ fontSize: 13, color: ds.gray, marginTop: 8 }}>An empty box means the normal price. You can change any price later on the Menu.</div>
+          <div style={{ fontSize: 13, color: ds.gray, marginTop: 8 }}>An empty box means the normal price. You can change any price later on the Menu. Many items? Use “Download my list” under Menu or Stock and fill the price columns.</div>
         </div>)}
     </div>)
 }

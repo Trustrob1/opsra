@@ -60,18 +60,31 @@ def apply_plan(db=Depends(get_supabase), org=Depends(get_current_org)):
     return _run(org, lambda: svc.apply_plan(db, str(org["org_id"]), org))
 
 
+@router.get("/hospitality/setup-plan/changes")
+def plan_changes(db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(org, lambda: svc.changes(db, str(org["org_id"])))
+
+
+@router.post("/hospitality/setup-plan/update")
+def plan_update(db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(org, lambda: svc.update_hotel(db, str(org["org_id"]), org))
+
+
 @router.get("/hospitality/setup-plan/template")
-def sheet_template(section: Literal["menu", "stock"] = Query(...), format: Literal["xlsx", "csv"] = Query("xlsx"), org=Depends(get_current_org)):
+def sheet_template(section: Literal["menu", "stock"] = Query(...), format: Literal["xlsx", "csv"] = Query("xlsx"),
+                   mine: bool = Query(False), db=Depends(get_supabase), org=Depends(get_current_org)):
     _run(org, lambda: None)     # owner or manager
+    draft = svc.get_plan(db, str(org["org_id"]))["plan"]
     csv_file = format == "csv"
-    data = sheets.template_csv(section) if csv_file else sheets.template_xlsx(section)
+    data = sheets.template_csv(section) if csv_file else sheets.template_xlsx(section, draft, mine)
     media = "text/csv; charset=utf-8" if csv_file else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     return Response(content=data, media_type=media,
                     headers={"Content-Disposition": f'attachment; filename="opsra-{section}-template.{format}"', "Cache-Control": "no-store"})
 
 
 @router.post("/hospitality/setup-plan/read")
-async def sheet_read(section: Literal["menu", "stock"] = Query(...), file: UploadFile = File(...), org=Depends(get_current_org)):
+async def sheet_read(section: Literal["menu", "stock"] = Query(...), file: UploadFile = File(...),
+                     db=Depends(get_supabase), org=Depends(get_current_org)):
     """Reads the file into draft lines. Saves nothing."""
     data = await file.read(filelib.MAX_FILE_BYTES + 1)
-    return _run(org, lambda: sheets.read_file(section, data, file.filename or ""))
+    return _run(org, lambda: sheets.read_file(section, data, file.filename or "", svc.get_plan(db, str(org["org_id"]))["plan"]))
