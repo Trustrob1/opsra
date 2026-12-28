@@ -1131,9 +1131,10 @@ function AppShell() {
     clearAuth()
   }
 
-  // PIN-1: managers look after PINs; everyone else may have one
+  // PIN-1: managers look after PINs. PIN-2: everyone but the owner and admins may have one, managers included
   const pinBoss = hotelManager || user?.roles?.template === 'admin' || ['is_admin', 'manage_users', 'manage_property_settings'].some((k) => user?.roles?.permissions?.[k] === true)
-  const pinStaff = !pinBoss && user?.roles?.template !== 'affiliate_partner'
+  const passwordOnly = ['owner', 'admin'].includes(user?.roles?.template) || user?.roles?.permissions?.is_admin === true
+  const pinStaff = !passwordOnly && user?.roles?.template !== 'affiliate_partner'
   const onPinDevice = !!pinDevice()?.token
   const leave = async (resume) => { setPinResume(resume); await handleLogout(); window.location.reload() }
   const pinMenu = [

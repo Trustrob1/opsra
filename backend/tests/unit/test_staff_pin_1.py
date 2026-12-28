@@ -1,4 +1,4 @@
-"""PIN-1: PIN sign-in only on an approved device; five tries; reset codes work once; managers keep passwords."""
+"""PIN-1: PIN sign-in only on an approved device; five tries; reset codes work once; the owner keeps a password (PIN-2: managers may use a PIN)."""
 import pytest
 
 from app.services import staff_pin_service as pins
@@ -45,13 +45,14 @@ class Db:
 DESK = {"id": "u1", "org_id": "o", "email": "b@x.com", "full_name": "Bridget", "is_active": True,
         "roles": {"template": "customer_success", "permissions": {"front_desk": True}}}
 BOSS = {"id": "m", "org_id": "o", "email": "m@x.com", "full_name": "Jerome", "is_active": True, "roles": {"template": "ops_manager", "permissions": {}}}
+OWNER = {"id": "w", "org_id": "o", "email": "w@x.com", "full_name": "Ugo", "is_active": True, "roles": {"template": "owner", "permissions": {"manage_users": True}}}
 
 
 @pytest.fixture
 def world(monkeypatch):
     monkeypatch.setattr(pins, "mint_session", lambda email: {"access_token": "a", "refresh_token": "r", "user": {"email": email}})
     monkeypatch.setattr(pins.hotel_alerts, "tell", lambda *a, **k: 1)
-    db = Db(users=[dict(DESK), dict(BOSS)], organisations=[{"id": "o", "name": "Feel Good"}], user_properties=[])
+    db = Db(users=[dict(DESK), dict(BOSS), dict(OWNER)], organisations=[{"id": "o", "name": "Feel Good"}], user_properties=[])
     token = pins.approve_device(db, BOSS, "Front desk", None)["device_token"]
     return db, token
 
@@ -62,9 +63,9 @@ def _fails(code, fn, *a):
     assert e.value.code == code
 
 
-def test_only_staff_are_offered_and_only_on_an_approved_device(world):
+def test_the_owner_is_not_offered_and_only_on_an_approved_device(world):
     db, token = world
-    assert [p["name"] for p in pins.people(db, token)["people"]] == ["Bridget"]
+    assert [p["name"] for p in pins.people(db, token)["people"]] == ["Bridget", "Jerome"]
     _fails("DEVICE_REMOVED", pins.people, db, "x" * 40)
     pins.remove_device(db, BOSS, db.t["staff_devices"][0]["id"])
     _fails("DEVICE_REMOVED", pins.people, db, token)
@@ -86,11 +87,30 @@ def test_code_then_pin_then_five_wrong_tries_lock(world):
     _fails("LOCKED", pins.login, db, token, "u1", "482913")
 
 
-def test_easy_pins_and_manager_pins_are_refused(world):
+def test_easy_pins_and_the_owners_pin_are_refused(world):
     db, token = world
     for bad in ("111111", "123456", "654321", "12345", "abcdef"):
         _fails("VALIDATION_ERROR", pins.check_new_pin, bad)
-    _fails("FORBIDDEN", pins.change_mine, db, BOSS, "482913", None)
+    _fails("FORBIDDEN", pins.change_mine, db, OWNER, "482913", None)
     pins.change_mine(db, DESK, "482913", None)
     _fails("WRONG_PIN", pins.change_mine, db, DESK, "771820", "000000")
-    _fails("NOT_FOUND", pins.login, db, token, "m", "482913")
+    _fails("NOT_FOUND", pins.login, db, token, "w", "482913")
+
+
+def test_a_manager_signs_in_with_a_pin(world):
+    db, token = world
+    pins.change_mine(db, BOSS, "482913", None)
+    assert pins.login(db, token, "m", "482913")["access_token"] == "a"
+
+
+def test_only_the_owner_gives_a_manager_a_code(world):
+    db, token = world
+    other = {**BOSS, "id": "m2", "email": "n@x.com", "full_name": "Ngozi"}
+    db.t["users"].append(dict(other))
+    pins.forgot(db, token, "m")
+    rid = db.t["staff_pin_resets"][0]["id"]
+    assert pins.overview(db, other)["requests"] == []
+    _fails("FORBIDDEN", pins.approve, db, other, rid)
+    assert [r["name"] for r in pins.overview(db, OWNER)["requests"]] == ["Jerome"]
+    code = pins.approve(db, OWNER, rid)["code"]
+    assert pins.reset(db, token, "m", code, "482913")["access_token"] == "a"

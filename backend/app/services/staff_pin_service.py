@@ -3,7 +3,8 @@ PIN-1 - staff sign in with a 6-digit PIN on a device the owner or a manager has 
 
 A PIN is only ever accepted together with the device's secret token. Five wrong tries lock it until it is reset. A forgotten
 (or first) PIN is set with a 4-digit code the manager reads out, which works once, for 15 minutes, on the device that asked.
-Owners, managers and anyone who can manage users keep using a password.
+PIN-2: managers may use a PIN too; the owner and admins keep using a password. A manager's code is given by the owner
+or an admin, so that one manager cannot set another's PIN and sign in as them.
 """
 from __future__ import annotations
 
@@ -41,15 +42,25 @@ def _rows(res) -> list:
     return data if isinstance(data, list) else ([data] if isinstance(data, dict) else [])
 
 
+def password_only(user: Optional[dict]) -> bool:
+    """The owner and admins."""
+    role = (user or {}).get("roles") or {}
+    return (role.get("template") or "").lower() in ("owner", "admin") or (role.get("permissions") or {}).get("is_admin") is True
+
+
 def can_use_pin(user: Optional[dict]) -> bool:
     role = (user or {}).get("roles") or {}
-    perms = role.get("permissions") or {}
-    return bool(user) and user.get("is_active") is not False and not hotel_access.is_manager(user) \
-        and perms.get("manage_users") is not True and (role.get("template") or "") != "affiliate_partner"
+    return bool(user) and user.get("is_active") is not False and not password_only(user) \
+        and (role.get("template") or "") != "affiliate_partner"
 
 
 def can_manage(user: Optional[dict]) -> bool:
     return hotel_access.is_manager(user) or ((user or {}).get("roles") or {}).get("permissions", {}).get("manage_users") is True
+
+
+def may_give_code(giver: dict, person: Optional[dict]) -> bool:
+    """A manager's own code comes from the owner or an admin (or from themselves, already signed in)."""
+    return not can_manage(person) or password_only(giver) or str(giver.get("id")) == str((person or {}).get("id"))
 
 
 def _hash_token(token: str) -> str:
@@ -133,7 +144,8 @@ def people(db, token: str) -> dict:
     org = _rows(db.table("organisations").select("name").eq("id", device["org_id"]).limit(1).execute())
     return {"business": org[0]["name"] if org else "", "device_name": device["name"],
             "people": [{"id": u["id"], "name": u.get("full_name") or u.get("email"), "has_pin": str(u["id"]) in pins,
-                        "locked": (pins.get(str(u["id"])) or {}).get("failed_count", 0) >= MAX_TRIES} for u in users]}
+                        "locked": (pins.get(str(u["id"])) or {}).get("failed_count", 0) >= MAX_TRIES,
+                        "manager": can_manage(u)} for u in users]}
 
 
 # ------------------------------------------------------------------ signing in
@@ -202,9 +214,13 @@ def forgot(db, token: str, user_id: str) -> dict:
     made = _rows(db.table("staff_pin_resets").insert({"org_id": device["org_id"], "user_id": user["id"], "device_id": device["id"],
                                                        "status": "waiting", "requested_at": _now().isoformat()}).execute())
     name = user.get("full_name") or user.get("email")
+    owners = None
+    if can_manage(user):   # only the owner or an admin can answer a manager, so only they are told
+        owners = [u["id"] for u in _rows(db.table("users").select(_USER_COLS).eq("org_id", device["org_id"]).eq("is_active", True).execute())
+                  if password_only(u)]
     hotel_alerts.tell(db, device["org_id"], (), f"{name} needs a PIN code",
                       f"{name} asked on {device['name']}. Open your name menu, then Staff PIN sign-in, to approve.",
-                      "staff_pin_reset", "staff-pins", made[0]["id"] if made else None, with_manager=True)
+                      "staff_pin_reset", "staff-pins", made[0]["id"] if made else None, with_manager=owners is None, only=owners)
     return {"requested_at": made[0].get("requested_at") if made else _now().isoformat()}
 
 
@@ -243,18 +259,24 @@ def overview(db, org: dict) -> dict:
         return out
     devices = [d for d in _rows(db.table("staff_devices").select("id, name, property_id, created_at, last_used_at, revoked_at")
                                 .eq("org_id", org["org_id"]).execute()) if not d.get("revoked_at")]
-    names = {str(u["id"]): u.get("full_name") or u.get("email") for u in
-             _rows(db.table("users").select("id, full_name, email").eq("org_id", org["org_id"]).execute())}
+    users = {str(u["id"]): u for u in _rows(db.table("users").select(_USER_COLS).eq("org_id", org["org_id"]).execute())}
+    names = {i: u.get("full_name") or u.get("email") for i, u in users.items()}
     by_device = {str(d["id"]): d["name"] for d in devices}
     waiting = _rows(db.table("staff_pin_resets").select("*").eq("org_id", org["org_id"]).eq("status", "waiting").execute())
     out["devices"] = devices
     out["requests"] = [{"id": r["id"], "name": names.get(str(r["user_id"]), "Staff"), "device": by_device.get(str(r["device_id"]), ""),
-                        "requested_at": r.get("requested_at")} for r in waiting if str(r["device_id"]) in by_device]
+                        "requested_at": r.get("requested_at")} for r in waiting if str(r["device_id"]) in by_device
+                       and may_give_code(org, users.get(str(r["user_id"])))]
     return out
 
 
 def approve(db, org: dict, request_id: str) -> dict:
     _need_manager(org)
+    asked = _rows(db.table("staff_pin_resets").select("user_id").eq("org_id", org["org_id"]).eq("id", request_id).limit(1).execute())
+    if asked:
+        person = _rows(db.table("users").select(_USER_COLS).eq("org_id", org["org_id"]).eq("id", asked[0]["user_id"]).limit(1).execute())
+        if person and not may_give_code(org, person[0]):
+            raise PinError("FORBIDDEN", "Only the owner can give a manager a code.", 403)
     code = f"{secrets.randbelow(10000):04d}"
     done = _rows(db.table("staff_pin_resets").update({"status": "approved", "code_hash": _hash_token(code), "attempts": 0,
                  "approved_by": org["id"], "expires_at": (_now() + timedelta(minutes=CODE_MINUTES)).isoformat()})

@@ -58,6 +58,8 @@ export default function PinSignIn({ onSignedIn, onUseEmail }) {
   }
 
   const firstName = String(who?.name || '').split(' ')[0]
+  const giver = who?.manager ? 'the owner' : 'your manager'
+  const Giver = giver.charAt(0).toUpperCase() + giver.slice(1)
   const msg = error && <p role="alert" style={{ fontSize: 14, color: '#B3261E', textAlign: 'center', margin: '0 0 14px' }}>{error}</p>
   const foot = (children) => <div style={{ display: 'flex', justifyContent: 'center', flexWrap: 'wrap', gap: 8, marginTop: 16 }}>{children}</div>
 
@@ -91,7 +93,7 @@ export default function PinSignIn({ onSignedIn, onUseEmail }) {
   if (step === 'ask') return (
     <div>
       <h1 style={h1}>{who.has_pin ? 'Ask for a PIN reset' : 'Set up your PIN'}</h1>
-      <p style={sub}>{who.locked ? 'Your PIN is locked. ' : ''}Your manager will be told, and will give you a 4-digit code.</p>
+      <p style={sub}>{who.locked ? 'Your PIN is locked. ' : ''}{Giver} will be told, and will give you a 4-digit code.</p>
       {msg}
       <button type="button" style={primary} disabled={busy} onClick={ask}>{who.has_pin ? 'Ask for a PIN reset' : 'Ask for a code'}</button>
       {foot(<><button type="button" style={link} onClick={() => go('code')}>I have my code</button><button type="button" style={link} onClick={names}>Back to names</button></>)}
@@ -100,7 +102,7 @@ export default function PinSignIn({ onSignedIn, onUseEmail }) {
   if (step === 'sent') return (
     <div>
       <h1 style={h1}>Request sent</h1>
-      <p style={sub}>Ask your manager for your code. It works on this device only, for 15 minutes.</p>
+      <p style={sub}>Ask {giver} for your code. It works on this device only, for 15 minutes.</p>
       <button type="button" style={primary} onClick={() => go('code')}>I have my code</button>
       {foot(<button type="button" style={link} onClick={names}>Back to names</button>)}
     </div>)
@@ -108,7 +110,7 @@ export default function PinSignIn({ onSignedIn, onUseEmail }) {
   if (step === 'code') return (
     <form onSubmit={(e) => { e.preventDefault(); if (code.length === 4) go('new') }}>
       <h1 style={h1}>Enter your code</h1>
-      <p style={sub}>The 4 digits your manager gave you.</p>
+      <p style={sub}>The 4 digits {giver} gave you.</p>
       {msg}
       <input aria-label="4-digit code" autoFocus inputMode="numeric" autoComplete="off" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 4))}
         style={{ width: '100%', boxSizing: 'border-box', textAlign: 'center', letterSpacing: '0.4em', fontSize: 28, padding: 12, border: `1.5px solid ${ds.border}`, borderRadius: 14, marginBottom: 14, color: ds.dark, fontFamily: ds.fontDm }} />
