@@ -73,14 +73,14 @@ export default function UpdateNotice() {
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: 17, fontWeight: 700 }}>{busy ? 'Updating Opsra' : 'A new version of Opsra is ready'}</div>
           <div style={{ fontSize: 14, color: ds.gray, marginTop: 2 }}>
-            {busy ? 'This takes a few seconds. Do not close the app.' : 'Save anything you are typing, then update. It takes a few seconds.'}
+            {busy ? 'Downloading the new version. Do not close the app.' : 'Save anything you are typing, then update. It takes a few seconds.'}
           </div>
         </div>
       </div>
       {busy ? (
         <div aria-hidden="true" style={{ height: 8, borderRadius: 999, background: ds.border, marginTop: 14, overflow: 'hidden' }}>
           <style>{'@keyframes opsraUpdate { from { width: 10% } to { width: 95% } }'}</style>
-          <div style={{ height: 8, borderRadius: 999, background: ds.teal, animation: 'opsraUpdate 4s ease-out forwards' }} />
+          <div style={{ height: 8, borderRadius: 999, background: ds.teal, animation: 'opsraUpdate 12s ease-out forwards' }} />
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: isMobile ? 'column' : 'row', gap: 8, marginTop: 14 }}>
