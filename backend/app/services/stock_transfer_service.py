@@ -166,7 +166,8 @@ def _close_if_finished(db, org_id: str, t: dict, user_id: Optional[str]) -> None
         .eq("id", t["id"]).eq("org_id", org_id).eq("status", "in_transit").execute()
 
 
-def receive(db, org_id: str, user_id: Optional[str], transfer_id, lines: list, cancel_rest: bool = False) -> dict:
+def receive(db, org_id: str, user_id: Optional[str], transfer_id, lines: list, cancel_rest: bool = False,
+            notes: Optional[dict] = None) -> dict:
     """lines: [{line_id, quantity}] (quantity 0 = nothing of that line arrived yet). cancel_rest sends the rest back."""
     t = _get(db, org_id, transfer_id)
     if t["status"] != "in_transit":
@@ -191,7 +192,8 @@ def receive(db, org_id: str, user_id: Optional[str], transfer_id, lines: list, c
             raise StockError(*_CHANGED)
         stock.apply(db, org_id, user_id, line["product_id"], line["variant"], t["to_location_id"], "transfer_in",
                     on_hand=qty, transit=-qty, transfer_id=t["id"],
-                    reason=f"Arrived from {names.get(t['from_location_id'], 'another location')}")
+                    reason=f"Arrived from {names.get(t['from_location_id'], 'another location')}"
+                           + (f" ({(notes or {})[line['id']]})" if (notes or {}).get(line['id']) else ""))
     if cancel_rest:
         _cancel_lines(db, org_id, user_id, t, list(by_id.values()), names)
     _close_if_finished(db, org_id, t, user_id)

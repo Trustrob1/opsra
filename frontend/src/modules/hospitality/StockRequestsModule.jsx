@@ -19,6 +19,7 @@ import { byRequest, countRows, moveStatus, natural, when } from './storeLogic'
 import { byMove, moveSlip, receivedSlip, sentSlip } from './slipLogic'
 import { paperWidth, printSlipHtml } from '../invoices/printSlip'
 import { AskedTab, StoreRequestsTab } from './StoreRequests'
+import { AcceptDialog, IncomingMoves, useRepMoves } from './RepMove'     // REP-MOVE-1
 import { getOverview, getProperties, getStoreDeliveries, receiveStore, getStoreMovement, getStoreMovementFile, hospError } from '../../services/hospitality.service'
 
 const tap = { minHeight: 44 }
@@ -161,6 +162,9 @@ export default function StockRequestsModule() {
   const desk = has('front_desk') || has('pos_cashier')
   const canReceive = canManage || desk || has('kitchen')
   const canAsk = !canStock && (desk || has('kitchen'))
+  const [repMoves, loadRepMoves] = useRepMoves(property?.id, canReceive)
+  const [accepting, setAccepting] = useState(null)
+  const toReceive = (list?.length || 0) + repMoves.incoming.length
 
   useEffect(() => { Promise.all([getOverview(), getProperties()]).then(([o, p]) => { setOverview(o); setProperties(p) }).catch((e) => setErr(hospError(e))) }, [])
   const load = useCallback(() => {
@@ -174,7 +178,7 @@ export default function StockRequestsModule() {
 
   const tabs = [
     ...(canStock ? [['store', 'Requests', waiting]] : []),
-    ...(canReceive ? [['receive', `Receive stock${list?.length ? ` (${list.length})` : ''}`]] : []),
+    ...(canReceive ? [['receive', `Receive stock${toReceive ? ` (${toReceive})` : ''}`]] : []),
     ...(canAsk ? [['asked', 'My requests']] : []),
     ['movement', canStock ? 'Movement history' : 'History'],
   ]
@@ -201,7 +205,11 @@ export default function StockRequestsModule() {
       {active === 'store' && <StoreRequestsTab key={property.id} property={property} setErr={setErr} />}
       {active === 'receive' && (delivery
         ? <CountView key={delivery.id} property={property} delivery={delivery} onBack={() => setCounting('')} onDone={(t, s) => { setCounting(''); setMsg(t); setSlip(s); load() }} />
-        : <ToReceive property={property} list={list} onPick={(id) => { setMsg(''); setSlip(''); setCounting(id) }} />)}
+        : <>
+          <IncomingMoves cards={repMoves.incoming} onPick={(c) => { setMsg(''); setSlip(''); setAccepting(c) }} />
+          {(list === null || list.length > 0 || repMoves.incoming.length === 0) && <ToReceive property={property} list={list} onPick={(id) => { setMsg(''); setSlip(''); setCounting(id) }} />}
+        </>)}
+      {accepting && <AcceptDialog property={property} move={accepting} onClose={() => { setAccepting(null); loadRepMoves() }} onDone={(t) => { setAccepting(null); setMsg(t); loadRepMoves() }} />}
       {active === 'asked' && <AskedTab key={property.id} property={property} setErr={setErr} place={has('kitchen') ? 'kitchen' : 'bar'} canBoth={has('kitchen') && desk} />}
       {active === 'movement' && <Movement key={property.id} property={property} setErr={setErr} />}
     </div>)

@@ -27,6 +27,7 @@ from app.services import hospitality_batch_service as hb
 from app.services import hospitality_service as hosp
 from app.services import hospitality_stock_service as hs
 from app.services import hotel_alerts as alerts
+from app.services import sales_points_service as sales_points
 from app.services import stock_branches
 from app.services import stock_transfer_service as transfers
 
@@ -440,13 +441,15 @@ def movement(db, org_id: str, property_id: Any, days: int, places: Optional[set]
     hosp._property(db, org_id, property_id)
     days = max(1, min(int(days or 1), 90))
     locs = hosp._rows(db.table("stock_locations").select("id, name").eq("org_id", org_id).execute())
-    names = {str(r["id"]): r.get("name") for r in locs if stock_branches.shown(r["id"])}
+    every = {str(r["id"]): r.get("name") for r in locs}          # REP-MOVE-1: the other end of a move keeps its name
+    names = {k: v for k, v in every.items() if stock_branches.shown(k)}
     if places is None:
         mine = set(names)
         options = [{"id": k, "name": v} for k, v in sorted(names.items(), key=lambda x: str(x[1]).lower())]
     else:
         kinds = {"bar": "drink", "kitchen": "ingredient"}
         mine = {str(x) for x in (hs.place_for(db, org_id, property_id, kinds[p]) for p in places) if x}
+        mine |= {loc for kind, loc, _n, _p in sales_points.own_places(db, org_id, property_id) if kind in {kinds[p] for p in places}}
         options = []
     if location_id:
         mine &= {str(location_id)}
@@ -462,6 +465,11 @@ def movement(db, org_id: str, property_id: Any, days: int, places: Optional[set]
         lines += hosp._rows(db.table("stock_transfer_lines").select("*").eq("org_id", org_id).in_("transfer_id", ids[n:n + 100]).execute())
         for r in hosp._rows(db.table("store_request_lines").select("*").eq("org_id", org_id).in_("transfer_id", ids[n:n + 100]).execute()):
             asked[str(r["transfer_id"])] = r
+    tallies = {}                                                   # REP-MOVE-1: what the rep at the other end counted
+    for n in range(0, len(ids), 100):
+        for r in hosp._rows(db.table("audit_logs").select("resource_id, new_value").eq("org_id", org_id)
+                            .eq("action", "stock.rep_move_counted").in_("resource_id", [str(i) for i in ids[n:n + 100]]).execute()):
+            tallies[str(r["resource_id"])] = r.get("new_value") or {}
     reqs: dict = {}
     rids = list({r["request_id"] for r in asked.values()})
     for n in range(0, len(rids), 100):
@@ -481,6 +489,10 @@ def movement(db, org_id: str, property_id: Any, days: int, places: Optional[set]
             unit = hs.meta(prod)["unit"] if prod else "pcs"
             sent, got, back = int(ln["quantity"]), int(ln.get("received") or 0), int(ln.get("cancelled") or 0)
             counted = req_line.get("received") if req_line and req_line.get("received_at") else None
+            tally = tallies.get(str(t["id"])) or {}
+            line_tally = next((x for x in tally.get("lines") or [] if str(x.get("line_id")) == str(ln.get("id"))), None)
+            if counted is None and line_tally and got + back < sent:      # short, and the rest still with the manager
+                counted = got
             if counted is not None:
                 status = "short" if int(counted) < sent else "received"
             elif got + back < sent:
@@ -492,11 +504,11 @@ def movement(db, org_id: str, property_id: Any, days: int, places: Optional[set]
             shown = int(counted) if counted is not None else (None if status == "on_way" and not got else got)
             title = (prod or {}).get("title") or "Item"
             rows.append({"id": ln.get("id"), "group": str(req["id"]) if req else None, "at": t.get("sent_at"), "item": f"{title}{' - ' + ln['variant'] if ln.get('variant') else ''}",
-                         "from": names.get(str(t["from_location_id"])) or "Another place", "to": names.get(str(t["to_location_id"])) or "Another place",
+                         "from": every.get(str(t["from_location_id"])) or "Another place", "to": every.get(str(t["to_location_id"])) or "Another place",
                          "sent_label": _lab(sent, unit), "received_label": None if shown is None else _lab(shown, unit),
                          "asked_by": (req or {}).get("asked_name"), "sent_by": people.get(str(t.get("sent_by"))),
-                         "counted_by": req_line.get("received_name") if req_line else None,
-                         "status": status, "reason": (req_line or {}).get("short_reason")})
+                         "counted_by": req_line.get("received_name") if req_line else tally.get("by"),
+                         "status": status, "reason": (req_line or {}).get("short_reason") or (line_tally or {}).get("reason")})
     return {"items": rows, "locations": options, "days": days}
 
 

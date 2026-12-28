@@ -7,6 +7,7 @@ STOREREQ-1 - the kitchen and the bar ask the storekeeper for stock.
   POST /hospitality/properties/{id}/store-requests/lines/{line}/give    all or part of one item
   POST /hospitality/properties/{id}/store-requests/lines/{line}/decline with a reason
   GET  .../store-deliveries  and  POST .../store-requests/receive        STORE-RECEIVE-1: count what arrived
+  GET  .../rep-moves(/options)  POST .../rep-moves(/accept|/take-back)   REP-MOVE-1: reps move stock between sales places
   GET  .../store-movement?days=&location_id=  and .../store-movement.xlsx  moves between places
   GET  /hospitality/properties/{id}/store-stock                         what the main store and the kitchen or bar hold
   GET  /hospitality/properties/{id}/store-report?days=   and   .../store-report.xlsx?days=
@@ -30,6 +31,7 @@ from app.routers.hospitality_restaurant import can_kitchen, can_stock
 from app.services import branch_access
 from app.services import hospitality_service as hosp
 from app.services import plan_gate_service as plan_gate
+from app.services import rep_move_service as rep_moves
 from app.services import store_request_service as store
 
 router = APIRouter(dependencies=[Depends(plan_gate.require("hospitality"))])
@@ -154,6 +156,67 @@ def deliveries(property_id: UUID, db=Depends(get_supabase), org=Depends(get_curr
 def receive(property_id: UUID, body: ReceiveIn, db=Depends(get_supabase), org=Depends(get_current_org)):
     places = my_places(org)
     return _call(bool(places), store.receive, db, _org_id(org), _user_id(org), property_id, places, body.model_dump(mode="json")["lines"])
+
+
+class RepMoveLine(_Strict):
+    product_id: UUID
+    variant: str = Field("", max_length=120)
+    quantity: Num
+
+
+class RepMoveIn(_Strict):
+    from_location_id: UUID
+    to_location_id: UUID
+    lines: List[RepMoveLine] = Field(..., min_length=1, max_length=30)
+
+
+class RepCountLine(_Strict):
+    line_id: UUID
+    quantity: Num
+    reason: Optional[str] = Field(None, max_length=200)
+
+
+class RepAcceptIn(_Strict):
+    transfer_id: UUID                       # in the body: branch_access refuses ids in the address it does not know
+    lines: List[RepCountLine] = Field(..., min_length=1, max_length=30)
+
+
+class RepBackIn(_Strict):
+    transfer_id: UUID
+
+
+def _can_rep_move(org: dict) -> bool:
+    return hosp.can_manage(org) or rep_moves.is_rep(org)
+
+
+def _can_rep_receive(org: dict) -> bool:
+    return _can_rep_move(org) or _perms(org).get("kitchen") is True
+
+
+@router.get("/hospitality/properties/{property_id}/rep-moves/options")
+def rep_move_options(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _call(_can_rep_move(org), rep_moves.options, db, org, property_id)
+
+
+@router.get("/hospitality/properties/{property_id}/rep-moves")
+def rep_moves_waiting(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _call(_can_rep_receive(org), rep_moves.waiting, db, org, property_id)
+
+
+@router.post("/hospitality/properties/{property_id}/rep-moves")
+def rep_move_send(property_id: UUID, body: RepMoveIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _call(_can_rep_move(org), rep_moves.send, db, org, property_id, body.model_dump(mode="json"))
+
+
+@router.post("/hospitality/properties/{property_id}/rep-moves/accept")
+def rep_move_accept(property_id: UUID, body: RepAcceptIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    data = body.model_dump(mode="json")
+    return _call(_can_rep_receive(org), rep_moves.accept, db, org, property_id, data["transfer_id"], data["lines"])
+
+
+@router.post("/hospitality/properties/{property_id}/rep-moves/take-back")
+def rep_move_take_back(property_id: UUID, body: RepBackIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _call(_can_rep_move(org), rep_moves.take_back, db, org, property_id, str(body.transfer_id))
 
 
 @router.get("/hospitality/properties/{property_id}/store-movement")

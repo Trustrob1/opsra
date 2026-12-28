@@ -4,7 +4,7 @@
  * new order), and each person sees only the buttons their job already allows. No new way of selling.
  */
 import { useEffect, useState } from 'react'
-import { BedDouble, CircleDot, PackagePlus, Plus, Shirt, ShoppingBag, UtensilsCrossed } from 'lucide-react'
+import { ArrowRightLeft, BedDouble, CircleDot, PackagePlus, Plus, Shirt, ShoppingBag, UtensilsCrossed } from 'lucide-react'
 import Loading from '../../components/Loading'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
@@ -17,6 +17,7 @@ import { shortStays, leaving, arriving } from './todayLogic'
 import { clockText, minutesOver, overText, isHours } from './shortStayLogic'
 import { tableOrRoom } from './takeLogic'
 import { AskDialog, Chip } from './StoreRequests'     // STOREREQ-2
+import { AcceptDialog, IncomingMoves, MoveDialog, SentMoves, useRepMoves } from './RepMove'     // REP-MOVE-1
 import { chipOf } from './storeLogic'
 import { NewServiceDialog, SetupServices } from './ServiceDesk'     // SERVICES-1
 import AddItemDialog from './AddItemDialog'     // ADD-ITEM-1
@@ -91,6 +92,10 @@ export default function QuickActions() {
   const canAsk = !!overview && (canManage || (!has('storekeeper') && (has('front_desk') || has('pos_cashier'))))     // managers see everyone's requests, staff their own
   const canReceive = !!overview && (has('front_desk') || has('pos_cashier'))
   const property = properties.find((p) => p.id === propertyId)
+  const canMove = !!overview && (canManage || has('front_desk') || has('pos_cashier'))     // REP-MOVE-1
+  const [repMoves, loadRepMoves] = useRepMoves(property?.id, canMove)
+  const [moving, setMoving] = useState(false)
+  const [accepting, setAccepting] = useState(null)
   const [adding, setAdding] = useState('')     // ADD-ITEM-1: '', 'item' or 'import'
   const canAddStock = canManage || has('storekeeper')
   const ready = !!overview && !!property
@@ -132,6 +137,7 @@ export default function QuickActions() {
           <span style={{ flex: 1, minWidth: 0 }}><span style={name}>{coming.length} {coming.length === 1 ? 'item' : 'items'} on the way</span><span style={sub}>Count {coming.length === 1 ? 'it' : 'them'} before you sell.</span></span>
           <button type="button" style={{ ...btnP, minHeight: 44, flex: 'none' }} onClick={() => goHosp('hosp-store')}>Count</button>
         </div>)}
+      <IncomingMoves cards={repMoves.incoming} onPick={(c) => { setSent(''); setAccepting(c) }} />
       <div style={{ display: 'grid', gridTemplateColumns: phone ? 'repeat(2, minmax(0, 1fr))' : 'repeat(auto-fit, minmax(190px, 1fr))', gap: phone ? 10 : 14, marginBottom: 16 }}>
         {canBook && <Action phone={phone} main icon={<BedDouble size={28} />} title="Book a room" hint="Night or short stay" onClick={() => goHosp('hosp-res', { tab: 'new' })} />}
         {canBook && <Action phone={phone} icon={<Shirt size={28} />} title="Laundry and services" hint="For a checked-in guest" onClick={() => { setSent(''); setServing('new') }} />}
@@ -139,8 +145,10 @@ export default function QuickActions() {
         {canSell && hasShop && <Action phone={phone} icon={<ShoppingBag size={28} />} title="Shop items" hint="Toiletries and other goods" onClick={() => sell('Shop items')} />}
         {canSell && coins.length > 0 && <Action phone={phone} icon={<CircleDot size={28} />} title="Game coins" hint={coins.length === 1 ? `${coins[0].name} · ${naira(toNaira(coins[0].price_kobo))}` : `${coins.length} games`} onClick={() => sell('Games')} />}
         {canAsk && <Action phone={phone} icon={<PackagePlus size={28} />} title="Ask the store" hint="Request more stock" onClick={() => { setSent(''); setAsking(true) }} />}
+        {canMove && <Action phone={phone} icon={<ArrowRightLeft size={28} />} title="Move stock" hint="To another front desk" onClick={() => { setSent(''); setMoving(true) }} />}
       </div>
       {sent && <div role="status" style={{ color: ds.tealDark, fontSize: 14, marginBottom: 12 }}>{sent}</div>}
+      <SentMoves property={property} cards={repMoves.sent} onChanged={loadRepMoves} />
       <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start' }}>
         {canBook && (
           <Panel title="Rooms now" note={board ? `${Math.max(0, board.units - board.in_house)} vacant of ${board.units}` : ''}>
@@ -170,6 +178,8 @@ export default function QuickActions() {
             {asked && asked.items.length > 0 && <button type="button" style={{ ...btnG, minHeight: 40, marginTop: 8 }} onClick={() => goHosp('hosp-store')}>See all</button>}
           </Panel>)}
       </div>
+      {moving && <MoveDialog property={property} onClose={() => setMoving(false)} onDone={(t) => { setMoving(false); setSent(t); loadRepMoves() }} />}
+      {accepting && <AcceptDialog property={property} move={accepting} onClose={() => { setAccepting(null); loadRepMoves() }} onDone={(t) => { setAccepting(null); setSent(t); loadRepMoves() }} />}
       {serving === 'new' && <NewServiceDialog property={property} canManage={canManage} onClose={() => setServing('')} onSetup={() => setServing('setup')} onDone={(t) => { setServing(''); setSent(t) }} />}
       {serving === 'setup' && <SetupServices property={property} properties={properties} onClose={() => setServing('')} onDone={() => setServing('new')} />}
       {adding === 'item' && <AddItemDialog property={property} onClose={() => setAdding('')} onDone={(t) => { setAdding(''); setSent(t) }}

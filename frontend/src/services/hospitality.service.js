@@ -375,6 +375,11 @@ export const cancelStoreLine     = (id, line) => api.post(`${P(id)}/store-reques
 export const getStoreReport      = (id, days = 7) => api.get(`${P(id)}/store-report`, { params: { days } }).then(d)
 export const getStoreDeliveries  = (id) => api.get(`${P(id)}/store-deliveries`).then(d)
 export const receiveStore        = (id, lines) => api.post(`${P(id)}/store-requests/receive`, { lines }).then(d)
+export const getRepMoves         = (id) => api.get(`${P(id)}/rep-moves`).then(d)   // REP-MOVE-1
+export const getRepMoveOptions   = (id) => api.get(`${P(id)}/rep-moves/options`).then(d)
+export const sendRepMove         = (id, body) => api.post(`${P(id)}/rep-moves`, body).then(d)
+export const acceptRepMove       = (id, body) => api.post(`${P(id)}/rep-moves/accept`, body).then(d)
+export const takeBackRepMove     = (id, transfer_id) => api.post(`${P(id)}/rep-moves/take-back`, { transfer_id }).then(d)
 export const getStoreMovement    = (id, days = 1, location = '') => api.get(`${P(id)}/store-movement`, { params: { days, ...(location ? { location_id: location } : {}) } }).then(d)
 export const getStoreMovementFile = (id, days = 1, location = '') => api.get(`${P(id)}/store-movement.xlsx`, { params: { days, ...(location ? { location_id: location } : {}) }, responseType: 'blob' }).then((r) => r.data)
 export const getStoreReportFile  = (id, days = 7) => api.get(`${P(id)}/store-report.xlsx`, { params: { days }, responseType: 'blob' }).then((r) => r.data)
