@@ -30,7 +30,7 @@ import ReturnsPanel from './ReturnsPanel'   // RETURNS-1
 import RegionSelect from './RegionSelect'   // INV-SALES-2
 import { useRegions, lastRegion } from './useRegions'
 import StockPanel from './StockPanel'   // STOCK-2
-import { useStock, startLocation, rememberLocation, useAvailability } from './useStock'
+import { useStock, startLocation, rememberLocation, useAvailability, useStockDetail } from './useStock'
 import ShortStockDialog from './ShortStockDialog'   // STOCK-2b
 import PendingStock from './PendingStock'
 
@@ -40,6 +40,20 @@ const toLine = (it) => ({ key: newKey(), product_id: it.product_id || null, desc
   variant: it.variant || '', sizes: Array.isArray(it.sizes) ? it.sizes : null })   // INV-SALES-2: size picked + the product's sizes
 const num = (v) => { const n = parseFloat(String(v ?? '').replace(/,/g, '')); return Number.isFinite(n) ? n : 0 }
 const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100
+
+// SPLIT-STOCK-1: a line may be taken from another location. The choice lives on the form until the invoice is issued
+// (a saved draft does not keep it), so it is carried over, by position, each time the draft is saved.
+const kept = (l) => l.description.trim() || l.product_id || num(l.unit_price) > 0
+function carrySources(prev, next) {
+  const before = (prev?.items || []).filter(kept)
+  return { ...next, items: next.items.map((l, i) => (before[i]?.source_id && before[i].product_id === l.product_id
+    && before[i].variant === l.variant ? { ...l, source_id: before[i].source_id } : l)) }
+}
+const sourcesFor = (doc, form) => {
+  const lines = (form.items || []).filter(kept)
+  return Object.fromEntries((doc.items || []).map((it, i) => [it.id, lines[i]?.source_id])
+    .filter(([, loc]) => loc && loc !== form.location_id))
+}
 
 function fromDoc(doc) {
   return {
@@ -76,7 +90,7 @@ function payload(f) {
     lead_id: f.lead_id || null,
     customer_name: opt(f.customer_name), customer_phone: opt(f.customer_phone),
     customer_email: opt(f.customer_email), customer_address: opt(f.customer_address),
-    items: f.items.filter((l) => l.description.trim() || l.product_id || num(l.unit_price) > 0).map((l) => ({
+    items: f.items.filter(kept).map((l) => ({
       ...(l.product_id ? { product_id: l.product_id } : {}),
       description: l.description.trim() || null,
       quantity: String(num(l.quantity) || 0),
@@ -160,7 +174,7 @@ export default function InvoiceEditor({ docId: startId = null, initial = null, o
           const d = await createDoc({ doc_type: type, lead_id: initial.lead_id })
           if (!live) return
           autoMade.current = true
-          setDocId(d.id); setDoc(d); setForm(fromDoc(d))
+          setDocId(d.id); setDoc(d); setForm((p) => carrySources(p, fromDoc(d)))
           onChanged?.()
         } else {
           setForm({ doc_type: type, lead_id: null, customer_name: '', customer_phone: '', customer_email: '', customer_address: '',
@@ -205,11 +219,11 @@ export default function InvoiceEditor({ docId: startId = null, initial = null, o
     const body = payload(form)
     if (docId) {
       const d = await updateDoc(docId, body)
-      setDoc(d); setForm(fromDoc(d))
+      setDoc(d); setForm((p) => carrySources(p, fromDoc(d)))
       return d
     }
     const d = await createDoc({ doc_type: form.doc_type, ...body })
-    setDocId(d.id); setDoc(d); setForm(fromDoc(d))
+    setDocId(d.id); setDoc(d); setForm((p) => carrySources(p, fromDoc(d)))
     return d
   }
 
@@ -231,7 +245,13 @@ export default function InvoiceEditor({ docId: startId = null, initial = null, o
       let saved = null
       try {
         saved = await saveDraft()
-        const issued = await issueDoc(saved.id)
+        const chosen = sourcesFor(saved, form)   // SPLIT-STOCK-1
+        let issued
+        if (Object.keys(chosen).length) {
+          const chk = await getStockCheck(saved.id)
+          if (!chk.can_approve) { await afterStock(await requestStock(saved.id, chosen, null)); return }
+          issued = await issueDoc(saved.id, chosen)
+        } else issued = await issueDoc(saved.id)
         autoMade.current = false; dirty.current = false
         setDoc(issued); setForm(fromDoc(issued)); onChanged?.()
       } catch (e) {
@@ -239,7 +259,9 @@ export default function InvoiceEditor({ docId: startId = null, initial = null, o
         if (errorCode(e) === 'STOCK_SHORT' && saved) {
           try {
             const chk = await getStockCheck(saved.id)
-            if (chk?.short) setShort(chk); else setErr(apiError(e))
+            const chosen = sourcesFor(saved, form)   // lines already sent elsewhere are not asked about again
+            const lines = (chk?.lines || []).map((l) => (chosen[l.item_id] ? { ...l, short: false } : l))
+            if (lines.some((l) => l.short)) setShort({ ...chk, lines, chosen }); else setErr(apiError(e))
           } catch { setErr(apiError(e)) }
         } else setErr(apiError(e))
       } finally { setBusy('') }
@@ -250,8 +272,8 @@ export default function InvoiceEditor({ docId: startId = null, initial = null, o
     try { await load(d.id) } catch { setDoc(d); setForm(fromDoc(d)) }
     onChanged?.()
   }
-  const issueFrom = (sources) => run('issue', async () => { await afterStock(await issueDoc(docId, sources)) })
-  const requestFrom = (sources, note) => run('issue', async () => { await afterStock(await requestStock(docId, sources, note || null)) })
+  const issueFrom = (sources) => run('issue', async () => { await afterStock(await issueDoc(docId, { ...short?.chosen, ...sources })) })
+  const requestFrom = (sources, note) => run('issue', async () => { await afterStock(await requestStock(docId, { ...short?.chosen, ...sources }, note || null)) })
   const onDelete = () => run('delete', async () => {
     if (!window.confirm(`Delete this draft ${TYPE_LABEL[form.doc_type].toLowerCase()}? This can't be undone.`)) return
     if (docId) await deleteDoc(docId)
@@ -380,6 +402,8 @@ function DraftForm({ form, set, settings, preview, isNew, isMobile, regions, sto
   const kind0 = form.doc_type
   const stockOn = kind0 === 'invoice' && !!stock?.enabled && stock.locations.length > 0
   const avail = useAvailability(stockOn, form.location_id, form.items.filter((l) => l.product_id).map((l) => l.product_id))
+  const detail = useStockDetail(stockOn, form.location_id, form.items.filter((l) => l.product_id).map((l) => l.product_id))
+  const othersFor = (l, size) => detail?.[l.product_id]?.[size ?? '']?.others || []
   const leftFor = (l, size) => (avail ? Number(avail[l.product_id]?.[size ?? ''] ?? 0) : null)
   const locName = stock?.locations.find((x) => x.id === form.location_id)?.name || 'this location'
   const grid2 = { display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 12 }
@@ -395,7 +419,7 @@ function DraftForm({ form, set, settings, preview, isNew, isMobile, regions, sto
     const size = (l.sizes || []).find((s) => s.title === title)
     let desc = l.description
     if (l.variant && desc.endsWith(` - ${l.variant}`)) desc = desc.slice(0, -(l.variant.length + 3))
-    setLine(l.key, { variant: title, description: desc, ...(size && size.price != null ? { unit_price: String(size.price) } : {}) })
+    setLine(l.key, { variant: title, source_id: '', description: desc, ...(size && size.price != null ? { unit_price: String(size.price) } : {}) })
   }
   const kind = form.doc_type
 
@@ -473,18 +497,34 @@ function DraftForm({ form, set, settings, preview, isNew, isMobile, regions, sto
                   <option value="">Choose the size</option>
                   {l.sizes.map((s) => {
                     const left = stockOn ? leftFor(l, s.title) : null
-                    return <option key={s.title} value={s.title} disabled={left !== null && left <= 0 && s.title !== l.variant}>
-                      {s.title}{s.price != null ? ` · ${naira(s.price)}` : ''}{left === null ? '' : left > 0 ? ` · ${left} left` : ' · sold out'}
+                    return <option key={s.title} value={s.title} disabled={left !== null && left <= 0 && s.title !== l.variant && !othersFor(l, s.title).length}>
+                      {s.title}{s.price != null ? ` · ${naira(s.price)}` : ''}{left === null ? '' : left > 0 ? ` · ${left} left` : othersFor(l, s.title).length ? ` · none at ${locName}` : ' · sold out'}
                     </option>
                   })}
                 </select>
               )}
               {stockOn && l.product_id && (!l.sizes?.length || l.variant) && leftFor(l, l.sizes?.length ? l.variant : '') !== null && (() => {
-                const left = leftFor(l, l.sizes?.length ? l.variant : '')
+                const size = l.sizes?.length ? l.variant : ''
+                const here = leftFor(l, size)
+                const others = othersFor(l, size)
+                const from = others.find((o) => o.location_id === l.source_id)
+                const left = from ? from.available : here
+                const where = from ? from.name : locName
                 const short = num(l.quantity) > left
-                return <small style={{ color: short ? ds.red : ds.gray }}>
-                  {left <= 0 ? `None left at ${locName}` : short ? `Only ${left} left at ${locName}` : `${left} left at ${locName}`}
-                </small>
+                return (<>
+                  <small style={{ color: short ? ds.red : ds.gray }}>
+                    {left <= 0 ? `None left at ${where}` : short ? `Only ${left} left at ${where}` : `${left} left at ${where}`}
+                  </small>
+                  {others.length > 0 && (
+                    <label style={{ ...lab, display: 'flex', gap: 6, alignItems: 'center', margin: 0 }}>Take this item from
+                      <select style={{ ...inp, width: 'auto', flex: 1 }} value={from ? l.source_id : ''} onChange={(e) => setLine(l.key, { source_id: e.target.value })}>
+                        <option value="">{locName} ({here} left)</option>
+                        {others.map((o) => <option key={o.location_id} value={o.location_id}>{o.name} ({o.available} left)</option>)}
+                      </select>
+                    </label>
+                  )}
+                  {from && <small style={{ color: ds.gray }}>Needs an admin&apos;s approval, unless you can approve stock yourself.</small>}
+                </>)
               })()}
             </div>
             <input style={inp} inputMode="decimal" aria-label={`Line ${i + 1} quantity`} value={l.quantity} onChange={(e) => setLine(l.key, { quantity: e.target.value })} />
