@@ -14,6 +14,7 @@ import DiscountBox from './DiscountBox'
 import { discountKobo } from './discountLogic'
 import { NOTE_CHIPS, hasChip, toggleChip, menuGroup, maxOf, cartTotal, nothingToMake } from './takeLogic'
 import { getMenu, getFloor, createOrder, addOrderLine, sendOrder, deleteOrder, setOrderDiscount, settleOrder, hospError, toNaira } from '../../services/hospitality.service'
+import CoinAskDialog from './CoinAsk'     // COINS-1
 
 const money = (kobo) => naira(toNaira(kobo))
 const centre = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, boxSizing: 'border-box' }
@@ -36,6 +37,8 @@ export default function NewSale({ property, info, point, points = [], onPoint, p
   const [fail, setFail] = useState('')
   const [discount, setDiscount] = useState(null)          // { percent | amount_kobo, reason, ask }
   const [discounting, setDiscounting] = useState(false)
+  const [askCoins, setAskCoins] = useState(false)          // COINS-1: sold out, ask the store
+  const [coinMsg, setCoinMsg] = useState('')
   const pointId = String(point?.id || '')
 
   useEffect(() => {
@@ -232,12 +235,18 @@ export default function NewSale({ property, info, point, points = [], onPoint, p
                   style={{ textAlign: 'left', font: 'inherit', minHeight: 92, borderRadius: 12, padding: 12, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 6, cursor: out ? 'not-allowed' : 'pointer', opacity: out ? 0.6 : 1, border: `1px solid ${n ? ds.teal : ds.border}`, background: out ? '#F6F6F7' : n ? '#F5F8FF' : '#fff', color: ds.dark }}>
                   <span style={{ fontWeight: 700, fontSize: 14.5 }}>{m.name}</span>
                   <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                    <span style={{ color: ds.gray }}>{money(m.price_kobo)}{out ? ' · Out' : m.stock_status === 'low' ? ` · ${m.portions} left` : ''}</span>
+                    <span style={{ color: ds.gray }}>{money(m.price_kobo)}{m.coin ? (out ? ' · None left' : ` · ${m.portions} left`) : out ? ' · Out' : m.stock_status === 'low' ? ` · ${m.portions} left` : ''}</span>
                     {n > 0 && <strong style={{ color: ds.teal }}>× {n}</strong>}
                   </span>
                 </button>)
             })}
           </div>}
+        {shown.filter((m) => m.coin && m.stock_status === 'out').slice(0, 1).map((m) => (
+          <div key="coins" style={{ marginTop: 10, background: '#EAF1FD', borderRadius: 12, padding: 12, display: 'grid', gap: 8, color: ds.dark }}>
+            <span>The game coins are finished. Send the used coins to the main store to get {m.coin.batch} more.</span>
+            <button type="button" style={{ ...btnP, ...centre, minHeight: 46 }} onClick={() => { setCoinMsg(''); setAskCoins(true) }}>Ask for {m.coin.batch} more</button>
+          </div>))}
+        {coinMsg && <div role="status" style={{ marginTop: 10, color: ds.tealDark, fontSize: 14 }}>{coinMsg}</div>}
       </div>
     </div>)
 
@@ -252,6 +261,7 @@ export default function NewSale({ property, info, point, points = [], onPoint, p
 
   const body = (
     <>
+      {askCoins && <CoinAskDialog property={property} onClose={() => setAskCoins(false)} onDone={(t) => { setAskCoins(false); setCoinMsg(t) }} />}
       {fail && <div style={errBox} role="alert">{fail}</div>}
       {phone ? (review ? orderPanel : <>{menuPanel}{phoneBar}</>)
         : <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(300px, 390px)', gap: 14, ...(inline ? { alignItems: 'start' } : { flex: 1, minHeight: 0, gridTemplateRows: 'minmax(0, 1fr)' }) }}>

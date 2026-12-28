@@ -1,7 +1,7 @@
 /**
  * frontend/src/modules/hospitality/GamesModule.jsx
  * GAMES-1 - Games (snooker and the like): each branch's games and their prices. A game is sold on the normal order screen under
- * "Games" and counted on its own line in reports, never as food or drink. No stock, no recipe, no kitchen or bar ticket.
+ * "Games" and counted on its own line in reports, never as food or drink. No kitchen or bar ticket. Only a game coin takes stock (COINS-1).
  */
 import { useCallback, useEffect, useState } from 'react'
 import { Dices } from 'lucide-react'
@@ -11,6 +11,7 @@ import { useIsMobile } from '../../hooks/useIsMobile'
 import { card, lab, inp, btnP, btnG, errBox, disabled } from '../inventory/stockUi'
 import { getProperties, getMenu, createMenuItem, updateMenuItem, hospError, toKobo, toNaira } from '../../services/hospitality.service'
 import { useBranch } from './branchStore'
+import GameCoins from './GameCoins'     // COINS-1
 
 const tap = { minHeight: 48 }
 const clean = (v) => v.replace(/[^0-9]/g, '')
@@ -57,6 +58,7 @@ function Games({ property }) {
           <div style={{ width: 150 }}><label style={lab} htmlFor="g-price">Price (₦)</label><input id="g-price" inputMode="numeric" style={{ ...inp, ...tap }} value={shown(f.price)} onChange={(e) => setF({ ...f, price: clean(e.target.value) })} /></div>
           <button type="submit" style={disabled({ ...btnP, ...tap }, busy || !ready)} disabled={busy || !ready}>Add game</button>
         </form>)}
+      {games && <GameCoins property={property} games={games} onSetup={() => load().catch((e) => setErr(hospError(e)))} />}
     </div>)
 }
 

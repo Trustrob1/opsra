@@ -29,6 +29,7 @@ from app.routers.hospitality import _deny, _fail
 from app.routers.hospitality_reservations import _org_id, _perms, _user_id
 from app.routers.hospitality_restaurant import can_kitchen, can_stock
 from app.services import branch_access
+from app.services import coin_service as coins
 from app.services import hospitality_service as hosp
 from app.services import plan_gate_service as plan_gate
 from app.services import rep_move_service as rep_moves
@@ -47,6 +48,8 @@ class AskLine(_Strict):
     product_id: UUID
     quantity: Num
     unit: Optional[Literal["pcs", "g", "kg", "ml", "l", "pack"]] = None
+    used_sent: Optional[Num] = None          # COINS-1: used game coins going back with the request
+    used_reason: Optional[str] = Field(None, max_length=200)
 
 
 class AskIn(_Strict):
@@ -58,6 +61,8 @@ class AskIn(_Strict):
 class GiveIn(_Strict):
     quantity: Optional[Num] = None          # empty = all of it
     unit: Optional[Literal["pcs", "g", "kg", "ml", "l", "pack"]] = None
+    used_received: Optional[Num] = None     # COINS-1: used game coins the storekeeper counted
+    used_reason: Optional[str] = Field(None, max_length=200)
 
 
 class ChangeIn(_Strict):
@@ -156,6 +161,54 @@ def deliveries(property_id: UUID, db=Depends(get_supabase), org=Depends(get_curr
 def receive(property_id: UUID, body: ReceiveIn, db=Depends(get_supabase), org=Depends(get_current_org)):
     places = my_places(org)
     return _call(bool(places), store.receive, db, _org_id(org), _user_id(org), property_id, places, body.model_dump(mode="json")["lines"])
+
+
+class CoinDesk(_Strict):
+    property_id: UUID
+    menu_item_id: UUID
+    hide: List[UUID] = Field(default_factory=list, max_length=20)
+    quantity: Num = 0
+
+
+class CoinSetupIn(_Strict):
+    batch: Num = 30
+    store_qty: Num = 0
+    desks: List[CoinDesk] = Field(..., min_length=1, max_length=50)
+
+
+class CoinAddIn(_Strict):
+    quantity: Num
+
+
+class CoinRemoveIn(_Strict):
+    where: Literal["store", "desk", "out"]
+    quantity: Num
+    reason: str = Field(..., min_length=3, max_length=200)
+
+
+@router.get("/hospitality/properties/{property_id}/coins/desk")
+def coin_desk(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _call(can_ask(org), coins.desk, db, _org_id(org), property_id)
+
+
+@router.get("/hospitality/properties/{property_id}/coins")
+def coin_status(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _call(can_stock(org), coins.status, db, _org_id(org), property_id)
+
+
+@router.post("/hospitality/properties/{property_id}/coins/setup")
+def coin_setup(property_id: UUID, body: CoinSetupIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _call(hosp.can_manage(org), coins.setup, db, _org_id(org), _user_id(org), property_id, body.model_dump(mode="json"))
+
+
+@router.post("/hospitality/properties/{property_id}/coins/add")
+def coin_add(property_id: UUID, body: CoinAddIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _call(hosp.can_manage(org), coins.add, db, _org_id(org), _user_id(org), property_id, body.quantity)
+
+
+@router.post("/hospitality/properties/{property_id}/coins/remove")
+def coin_remove(property_id: UUID, body: CoinRemoveIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _call(hosp.can_manage(org), coins.remove, db, _org_id(org), _user_id(org), property_id, body.model_dump(mode="json"))
 
 
 class RepMoveLine(_Strict):

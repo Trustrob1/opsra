@@ -294,6 +294,10 @@ def _check_portions(db, org_id: str, menu_item_id: Any, wanted: int, name: str, 
     p = shaped.get("portions")
     if p is None:
         return
+    coin = shaped.get("coin")
+    if coin and (p <= 0 or wanted > p):
+        raise hosp.HospError("STOCK_SHORT", "No game coins left at this desk. Ask the store for more." if p <= 0 else
+                             f"Only {p} game {'coin' if p == 1 else 'coins'} left at this desk.", 422, "quantity")
     if p <= 0:
         raise hosp.HospError("STOCK_SHORT", f"{name} is out: {shaped.get('limited_by') or 'an ingredient'} has run out.", 422, "quantity")
     if wanted > p:

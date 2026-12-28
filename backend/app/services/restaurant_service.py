@@ -20,7 +20,7 @@ from app.services import sales_points_service as sp
 
 logger = logging.getLogger(__name__)
 
-OUTLETS = ("restaurant", "bar", "room_service", "games")   # GAMES-1: games have no recipe, no stock and nothing to prepare
+OUTLETS = ("restaurant", "bar", "room_service", "games")   # GAMES-1: games have nothing to prepare; only a game coin (COINS-1) takes stock
 OUTLET_KIND_PLACE = {"restaurant": "ingredient", "room_service": "ingredient", "bar": "drink"}
 LOW_PORTIONS = 5
 MAX_PRICE = 1_000_000_000
@@ -381,12 +381,20 @@ def _shape(row: dict, lines: list, names: dict, units: dict, avail: dict) -> dic
             "portions": portions, "stock_status": status, "limited_by": short if status in ("out", "low") else None}
 
 
-def _context(db, org_id: str, property_id: str, menu_ids: list, point: Optional[dict] = None, shop: Optional[set] = None) -> tuple:
+def _mark_coin(view: dict, lines: list, coins: dict) -> None:
+    hit = next((str(l["product_id"]) for l in lines if str(l["product_id"]) in coins), None)
+    view["coin"] = {"product_id": hit, "batch": coins[hit]} if hit else None
+
+
+def _context(db, org_id: str, property_id: str, menu_ids: list, point: Optional[dict] = None, shop: Optional[set] = None,
+             coins: Optional[dict] = None) -> tuple:
     lines = rs._rows(db.table("recipe_lines").select("*").eq("org_id", org_id).in_("menu_item_id", menu_ids).execute()) if menu_ids else []
     all_items = {str(r["id"]): r for r in hs._rows_all(db, org_id)}
     names = {k: v.get("title") for k, v in all_items.items()}
     if shop is not None:             # QUICK-1: the caller wants to know which stock items are shop goods
         shop.update(k for k, v in all_items.items() if hs.meta(v)["kind"] == "shop")
+    if coins is not None:            # COINS-1: stock items that are game coins, with how many a desk holds
+        coins.update({k: int(v["custom_fields"]["token_batch"]) for k, v in all_items.items() if (v.get("custom_fields") or {}).get("token_batch")})
     units = {k: hs.meta(v)["unit"] for k, v in all_items.items()}
     s = hosp.get_settings(db, org_id, property_id)
 
@@ -417,14 +425,16 @@ def list_menu(db, org_id: str, property_id: Any, include_inactive: bool = False,
     rows = [r for r in rows if include_inactive or r.get("is_active", True)]
     point = get_section(db, org_id, prop["id"], section_id) if section_id else None
     shop: set = set()
-    lines, names, units, avail = _context(db, org_id, str(prop["id"]), [r["id"] for r in rows], point, shop)
+    coins: dict = {}
+    lines, names, units, avail = _context(db, org_id, str(prop["id"]), [r["id"] for r in rows], point, shop, coins)
     prices = _prices(db, org_id, [r["id"] for r in rows])
     costing = _costing(db, org_id, lines) if with_cost else None
     out = []
     for r in rows:
         mine = [l for l in lines if l["menu_item_id"] == r["id"]]
         v = _shape(r, mine, names, units, avail[r["outlet"]])
-        v["is_shop"] = bool(mine) and all(str(l["product_id"]) in shop for l in mine)
+        v["is_shop"] = r["outlet"] != "games" and bool(mine) and all(str(l["product_id"]) in shop for l in mine)
+        _mark_coin(v, mine, coins)
         if costing:
             _add_costs(v, costing)
         v["section_prices"] = prices.get(str(r["id"]), {})
@@ -443,7 +453,9 @@ def get_item(db, org_id: str, item_id: Any, point: Optional[dict] = None) -> dic
     rows = rs._rows(db.table("menu_items").select("*").eq("org_id", org_id).eq("id", str(item_id)).limit(1).execute())
     if not rows:
         raise hosp._missing("Menu item")
-    lines, names, units, avail = _context(db, org_id, rows[0]["property_id"], [rows[0]["id"]], point)
+    coins: dict = {}
+    lines, names, units, avail = _context(db, org_id, rows[0]["property_id"], [rows[0]["id"]], point, None, coins)
     out = _shape(rows[0], lines, names, units, avail[rows[0]["outlet"]])
+    _mark_coin(out, lines, coins)
     out["section_prices"] = _prices(db, org_id, [rows[0]["id"]]).get(str(rows[0]["id"]), {})
     return out

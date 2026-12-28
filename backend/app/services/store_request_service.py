@@ -23,6 +23,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
+from app.services import coin_service as coins
 from app.services import hospitality_batch_service as hb
 from app.services import hospitality_service as hosp
 from app.services import hospitality_stock_service as hs
@@ -106,6 +107,7 @@ def ask(db, org_id: str, user_id: Optional[str], property_id: Any, body: dict) -
         raise hosp._bad(f"Ask for 1 to {MAX_LINES} items.", "lines")
     prods = _products(db, org_id)
     merged: dict = {}
+    coin_info: dict = {}
     for ln in raw:
         pid = str(ln.get("product_id") or "")
         prod = prods.get(pid)
@@ -114,6 +116,12 @@ def ask(db, org_id: str, user_id: Optional[str], property_id: Any, body: dict) -
         m = hs.meta(prod)
         if m["kind"] != PLACE_KIND[place] and not (place == "bar" and m["kind"] == "shop"):      # SHOP-1
             raise hosp._bad(f"{prod.get('title')} is not an item the {place} asks for.", "product_id")
+        if coins.batch_of(prod):                                    # COINS-1: always a full batch, only when sold out
+            if pid in coin_info:
+                raise hosp._bad("Ask for game coins once.", "lines")
+            coin_info[pid] = coins.check_ask(db, org_id, property_id, place, prod, ln)
+            merged[pid] = {"prod": prod, "m": m, "asked": coins.batch_of(prod)}
+            continue
         qty = _qty(prod, m, ln.get("quantity"), ln.get("unit"))
         if pid in merged:
             merged[pid]["asked"] += qty
@@ -127,6 +135,9 @@ def ask(db, org_id: str, user_id: Optional[str], property_id: Any, body: dict) -
     lines = [{"id": str(uuid.uuid4()), "org_id": org_id, "request_id": req_id, "product_id": pid, "label": str(v["prod"].get("title") or "Item")[:120],
               "unit": v["m"]["unit"], "asked": v["asked"], "given": 0, "status": "waiting"} for pid, v in merged.items()]
     db.table("store_request_lines").insert(lines).execute()
+    for x in lines:
+        if x["product_id"] in coin_info:
+            coins.remember_ask(db, org_id, user_id, x["product_id"], x["id"], coin_info[x["product_id"]])
     first = lines[0]
     more = len(lines) - 1
     alerts.tell(db, org_id, (), f"{_place_name(db, org_id, property_id, place)} asks for {first['label']}",
@@ -169,6 +180,20 @@ def _fetch(db, org_id: str, property_id: Any, since: Optional[str] = None, user_
     return [(r, ln) for r in reqs for ln in sorted(by.get(r["id"], []), key=lambda x: x["label"].lower())]
 
 
+def _add_coins(db, org_id: str, items: list) -> None:
+    """COINS-1: on a coin request, how many used coins came with it."""
+    if not items:
+        return
+    prod = coins.product(db, org_id)
+    if not prod or not any(str(x["product_id"]) == str(prod["id"]) for x in items):
+        return
+    sent = coins.asks(db, org_id, prod["id"])
+    for x in items:
+        if str(x["product_id"]) == str(prod["id"]):
+            info = sent.get(str(x["line_id"])) or {}
+            x["coins"] = {"used_sent": int(info.get("used_sent") or 0), "expected": int(info.get("expected") or 0), "reason": info.get("reason")}
+
+
 def list_requests(db, org_id: str, user_id: Optional[str], property_id: Any, scope: str, can_give: bool, days: int = 14) -> dict:
     if scope not in SCOPES:
         raise hosp._bad("Choose open, mine or all.", "scope")
@@ -184,6 +209,7 @@ def list_requests(db, org_id: str, user_id: Optional[str], property_id: Any, sco
         except hosp.HospError:
             has = None                      # no main store chosen yet: the screen shows no figure
     items = [_view(r, ln, None if has is None else has.get(str(ln["product_id"]), 0)) for r, ln in pairs]
+    _add_coins(db, org_id, items)
     waiting = sum(1 for _, ln in pairs if ln["status"] == "waiting")
     return {"items": items, "waiting": waiting, "can_give": can_give}
 
@@ -268,19 +294,31 @@ def give(db, org_id: str, user_id: Optional[str], property_id: Any, line_id: Any
     if src == dst:
         raise hosp._bad("The main store and the kitchen or bar are the same stock place. Choose different ones in the hotel settings.", "quantity")
     have = hs.available_map(db, org_id, src, [ln["product_id"]]).get(str(ln["product_id"]), 0)
+    back = coins.count_back(db, org_id, property_id, prod, ln["id"], body) if coins.batch_of(prod) else None     # COINS-1
+    if back:
+        have += back["received"]                 # the used coins go into the main store first
+        coins.cap_check(db, org_id, dst, [(ln["product_id"], qty)])
     if qty > have:
         raise hosp._bad(f"The main store has only {_lab(have, ln['unit'])} of {ln['label']}.", "quantity")
     who = _name(db, org_id, user_id)
     status = "given" if qty == ln["asked"] else "part"
     _claim(db, org_id, ln, {"status": status, "given": qty, "answered_by": user_id, "answered_name": who, "answered_at": _now()})
+    returned = 0
     try:
+        if back:
+            coins.take_back(db, org_id, user_id, src, prod, back["received"])
+            returned = back["received"]
         sent = hs._stock_call(transfers.send, db, org_id, user_id, {
             "from_location_id": src, "to_location_id": dst, "note": f"{_place_name(db, org_id, property_id, req['place'])} asked: {ln['label']}",
             "lines": [{"product_id": ln["product_id"], "variant": "", "quantity": qty}]})
     except Exception:
         db.table("store_request_lines").update({"status": "waiting", "given": 0, "answered_by": None, "answered_name": None, "answered_at": None}) \
             .eq("org_id", org_id).eq("id", ln["id"]).execute()
+        if returned:
+            coins.take_back(db, org_id, user_id, src, prod, returned, "remove")
         raise
+    if back:
+        coins.record_back(db, org_id, user_id, property_id, prod, ln["id"], back)
     db.table("store_request_lines").update({"transfer_id": sent["id"]}).eq("org_id", org_id).eq("id", ln["id"]).execute()
     _tell_asker(db, org_id, req, user_id)
     return {"line_id": ln["id"], "status": status, "given": qty, "given_label": _lab(qty, ln["unit"])}
@@ -322,6 +360,8 @@ def change(db, org_id: str, user_id: Optional[str], property_id: Any, line_id: A
     prod = _products(db, org_id).get(str(ln["product_id"]))
     if not prod:
         raise hosp._missing("Item")
+    if coins.batch_of(prod):
+        raise hosp._bad("Game coins are always asked for as a full set. Cancel the request if you don't want it.", "quantity")
     qty = _qty(prod, hs.meta(prod), body.get("quantity"), body.get("unit"))
     if qty <= 0:
         raise hosp._bad("Enter how many you need, or cancel the item.", "quantity")
@@ -542,7 +582,9 @@ def store_stock(db, org_id: str, property_id: Any) -> list:
         has = hs.available_map(db, org_id, store, [i["product_id"] for i in items])
     except hosp.HospError:
         store, has = None, {}
+    coin = coins.product(db, org_id)
     for i in items:
+        i["coin"] = bool(coin) and str(i["product_id"]) == str(coin["id"])
         n = None if store is None else has.get(str(i["product_id"]), 0)
         i["store_on_hand"] = n
         i["store_label"] = None if n is None else hs.label_qty(n, i["unit"]) + (" pcs" if i["unit"] == "pcs" else "")

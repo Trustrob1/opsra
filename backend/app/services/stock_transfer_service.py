@@ -106,6 +106,8 @@ def send(db, org_id: str, user_id: Optional[str], body: dict) -> dict:
             raise StockError("VALIDATION_ERROR", "The same item is listed twice.", 422, f"lines.{n}")
         seen.add((prod["id"], variant))
         plan.append((prod, variant, stock._qty(ln.get("quantity"), f"lines.{n}.quantity")))
+    from app.services import coin_service                  # COINS-1: a selling place holds only so many game coins
+    coin_service.cap_check(db, org_id, dst["id"], [(p["id"], q) for p, _v, q in plan])
     note = " ".join(str(body.get("note") or "").split())[:300] or None
     t = _rows(db.table("stock_transfers").insert({
         "org_id": org_id, "from_location_id": src["id"], "to_location_id": dst["id"], "status": "in_transit",

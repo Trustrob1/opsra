@@ -64,7 +64,7 @@ export function AskDialog({ property, place: first, canBoth, preset, onClose, on
     }).catch((e) => setFail(hospError(e)))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [property.id])
-  const choices = (items || []).filter((i) => i.kind === kind || (kind === 'drink' && i.kind === 'shop'))   // SHOP-1
+  const choices = (items || []).filter((i) => !i.coin && (i.kind === kind || (kind === 'drink' && i.kind === 'shop')))   // SHOP-1; COINS-1: coins are asked for on the sale screen
   const find = (id) => items?.find((i) => i.product_id === id)
   const change = (key, patch) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)))
   const pick = (key, id) => { const it = find(id); change(key, { product_id: id, unit: it ? unitsFor(it)[0][0] : '' }) }
@@ -140,7 +140,7 @@ function EditLine({ property, line, onDone }) {
   return (
     <span style={{ display: 'grid', gap: 6 }}>
       {mode === '' && <span style={row}>
-        <button type="button" style={small} onClick={open}>Change quantity</button>
+        {!line.coins && <button type="button" style={small} onClick={open}>Change quantity</button>}
         <button type="button" style={{ ...small, color: '#9B1C1C' }} onClick={() => { setFail(''); setMode('cancel') }}>Cancel item</button></span>}
       {mode === 'change' && <span style={row}>
         <input aria-label={`How many ${line.label}`} inputMode="decimal" autoFocus style={{ ...inp, width: 90, minHeight: 36, boxSizing: 'border-box' }} value={qty} onChange={(e) => setQty(num(e.target.value, true))} />
@@ -187,7 +187,10 @@ export function MyRequests({ property, setErr, reload = 0 }) {
 /* ------------------------------------------------------------------ storekeeper */
 function GivePanel({ property, line, phone, onClose, onDone }) {
   const places = usePlaces(property.id)
-  const [q, u] = natural(giveMost(line), line.unit)
+  const coins = line.coins                                    // COINS-1: used coins come in before new ones go out
+  const [used, setUsed] = useState(coins ? String(coins.used_sent) : '')
+  const [usedWhy, setUsedWhy] = useState('')
+  const [q, u] = natural(giveMost(coins && line.main_has !== null ? { ...line, main_has: line.main_has + coins.used_sent } : line), line.unit)
   const [qty, setQty] = useState(q)
   const [unit, setUnit] = useState(u)
   const [reason, setReason] = useState('')
@@ -195,7 +198,9 @@ function GivePanel({ property, line, phone, onClose, onDone }) {
   const [fail, setFail] = useState('')
   const units = unitsFor(line)
   const go = async (fn, text) => { setBusy(true); setFail(''); try { await fn(); onDone(text) } catch (e) { setFail(hospError(e)); setBusy(false) } }
-  const canGive = Number(qty) > 0 && line.main_has !== 0
+  const usedShort = !!coins && Number(used || 0) < coins.used_sent
+  const canGive = Number(qty) > 0 && (coins ? (!coins.used_sent || used !== '') && (!usedShort || usedWhy.trim() !== '') : line.main_has !== 0)
+  const extra = coins ? { used_received: Number(used || 0), ...(usedShort ? { used_reason: usedWhy.trim() } : {}) } : {}
   const body = (
     <div style={{ display: 'grid', gap: 12 }}>
       <Fail text={fail} />
@@ -204,12 +209,19 @@ function GivePanel({ property, line, phone, onClose, onDone }) {
         <div style={{ flex: 1, background: '#F6F7FA', borderRadius: 10, padding: 10 }}><div style={{ color: ds.gray, fontSize: 12.5 }}>Main store has</div><b style={{ color: line.main_has === 0 ? '#B42318' : ds.dark }}>{line.main_has_label ?? 'Not set'}</b></div>
       </div>
       {line.note && <div style={{ fontSize: 13.5, color: ds.gray }}>Note: {line.note}</div>}
+      {coins && (coins.used_sent > 0 || coins.expected > 0) && <div style={{ display: 'grid', gap: 8, border: `1px solid ${ds.border}`, borderRadius: 10, padding: 10 }}>
+        <div style={{ fontSize: 13.5, color: ds.gray }}>Used coins sent back: <b style={{ color: ds.dark }}>{coins.used_sent}</b>{coins.reason ? ` · ${coins.reason}` : ''}</div>
+        <div><label style={lab} htmlFor="gv-used">Used coins you received and counted</label>
+          <input id="gv-used" inputMode="numeric" style={{ ...inp, ...tap, width: 130, boxSizing: 'border-box' }} value={used} onChange={(e) => setUsed(num(e.target.value, false))} /></div>
+        {usedShort && <div><label style={lab} htmlFor="gv-why">Why is it less than {coins.used_sent}?</label>
+          <input id="gv-why" style={{ ...inp, ...tap, width: '100%', boxSizing: 'border-box' }} maxLength={200} value={usedWhy} onChange={(e) => setUsedWhy(e.target.value)} /></div>}
+      </div>}
       <div><label style={lab} htmlFor="gv-q">How much to give</label>
         <div style={{ display: 'flex', gap: 8 }}>
           <input id="gv-q" inputMode="decimal" style={{ ...inp, ...tap, width: 130, boxSizing: 'border-box' }} value={qty} onChange={(e) => setQty(num(e.target.value, true))} />
           <select aria-label="Unit" style={{ ...inp, ...tap, width: 130 }} value={unit} onChange={(e) => setUnit(e.target.value)}>{units.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div></div>
       <button type="button" style={disabled({ ...btnP, ...tap }, busy || !canGive)} disabled={busy || !canGive}
-        onClick={() => go(() => giveStoreLine(property.id, line.line_id, { quantity: qty, unit }), `Gave ${qty} ${unit === 'pack' ? 'pack' : unit} of ${line.label} to ${the(places[line.place])}.`)}>Give {qty || '…'} {unit} to {the(places[line.place])}</button>
+        onClick={() => go(() => giveStoreLine(property.id, line.line_id, { quantity: qty, unit, ...extra }), `Gave ${qty} ${unit === 'pack' ? 'pack' : unit} of ${line.label} to ${the(places[line.place])}.`)}>Give {qty || '…'} {unit} to {the(places[line.place])}</button>
       <div style={{ fontSize: 13, fontWeight: 700, color: ds.gray }}>Or decline, and say why</div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{REASONS.map((r) => <button key={r} type="button" style={pill(reason === r)} onClick={() => setReason(r)}>{r}</button>)}</div>
       <input aria-label="Reason" style={{ ...inp, ...tap, width: '100%', boxSizing: 'border-box' }} maxLength={200} placeholder="Reason" value={reason} onChange={(e) => setReason(e.target.value)} />
@@ -244,7 +256,7 @@ export function StoreRequestsTab({ property, setErr, onCount }) {
   }
   const list = (d?.items || []).filter((l) => scope === 'all' || l.status === 'waiting')
   const live = pick && list.find((l) => l.line_id === pick)
-  const enough = (l) => l.main_has !== null && l.main_has >= l.asked
+  const enough = (l) => !l.coins && l.main_has !== null && l.main_has >= l.asked     // coins need counting, so no one-tap give
   const grid = 'minmax(130px,1.6fr) 100px 140px 170px'
   const groups = byRequest(list)                                     // PRINT-STOCK-1: one block per request, each can be printed
   const waitingLines = list.filter((l) => l.status === 'waiting')

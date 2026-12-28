@@ -348,7 +348,9 @@ def receive_item(db, org_id: str, user_id: Optional[str], property_id: Any, body
     if not prod:
         raise hosp._missing("Item")
     m = meta(prod)
-    if body.get("point_id"):
+    if (prod.get("custom_fields") or {}).get("token_batch"):
+        loc = main_store(db, org_id, property_id)        # COINS-1: new coins go to the main store, never straight to a desk
+    elif body.get("point_id"):
         loc = _own(db, org_id, property_id, body["point_id"]).get(m["kind"])
         if not loc:
             raise hosp._bad("That sales point does not keep this kind of stock itself.", "point_id")
