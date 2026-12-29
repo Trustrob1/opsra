@@ -389,6 +389,9 @@ export const takeBackRepMove     = (id, transfer_id) => api.post(`${P(id)}/rep-m
 export const getStoreMovement    = (id, days = 1, location = '') => api.get(`${P(id)}/store-movement`, { params: { days, ...(location ? { location_id: location } : {}) } }).then(d)
 export const getStoreMovementFile = (id, days = 1, location = '') => api.get(`${P(id)}/store-movement.xlsx`, { params: { days, ...(location ? { location_id: location } : {}) }, responseType: 'blob' }).then((r) => r.data)
 export const getStoreReportFile  = (id, days = 7) => api.get(`${P(id)}/store-report.xlsx`, { params: { days }, responseType: 'blob' }).then((r) => r.data)
+// STOCK-SHEET-1: the daily stock sheet
+export const getStockSheet = (id, date = '', location = '') => api.get(`${P(id)}/stock-sheet`, { params: { ...(date ? { date } : {}), ...(location ? { location_id: location } : {}) } }).then(d)
+export const getStockSheetFile = (id, date = '', location = '') => api.get(`${P(id)}/stock-sheet.xlsx`, { params: { ...(date ? { date } : {}), ...(location ? { location_id: location } : {}) }, responseType: 'blob' }).then((r) => r.data)
 export const getOrderHistory = (pid, params) => api.get(`/api/v1/hospitality/properties/${pid}/order-history`, { params }).then(d)
 
 // BOOKING-FLOW-1: several rooms, payment, discount limit and manager approval (backend: routers/hospitality_booking_flow.py)

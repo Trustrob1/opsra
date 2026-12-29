@@ -21,6 +21,7 @@ import { paperWidth, printSlipHtml } from '../invoices/printSlip'
 import { AskedTab, StoreRequestsTab } from './StoreRequests'
 import { AcceptDialog, IncomingMoves, useRepMoves } from './RepMove'     // REP-MOVE-1
 import { getOverview, getProperties, getStoreDeliveries, receiveStore, getStoreMovement, getStoreMovementFile, hospError } from '../../services/hospitality.service'
+import StockSheet from './StockSheet'
 
 const tap = { minHeight: 44 }
 const gray = { color: ds.gray, fontSize: 13.5 }
@@ -181,6 +182,7 @@ export default function StockRequestsModule() {
     ...(canReceive ? [['receive', `Receive stock${toReceive ? ` (${toReceive})` : ''}`]] : []),
     ...(canAsk ? [['asked', 'My requests']] : []),
     ['movement', canStock ? 'Movement history' : 'History'],
+    ...(canStock || canReceive ? [['sheet', 'Daily stock sheet']] : []),                // STOCK-SHEET-1
   ]
   const active = tabs.some(([k]) => k === tab) ? tab : tabs[0][0]           // answering comes first
   const delivery = list?.find((g) => g.id === counting)
@@ -212,6 +214,7 @@ export default function StockRequestsModule() {
       {accepting && <AcceptDialog property={property} move={accepting} onClose={() => { setAccepting(null); loadRepMoves() }} onDone={(t) => { setAccepting(null); setMsg(t); loadRepMoves() }} />}
       {active === 'asked' && <AskedTab key={property.id} property={property} setErr={setErr} place={has('kitchen') ? 'kitchen' : 'bar'} canBoth={has('kitchen') && desk} />}
       {active === 'movement' && <Movement key={property.id} property={property} setErr={setErr} />}
+      {active === 'sheet' && <StockSheet key={property.id} property={property} />}
     </div>)
 }
 
