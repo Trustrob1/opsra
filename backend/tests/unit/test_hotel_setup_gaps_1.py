@@ -178,3 +178,24 @@ def test_a_dish_already_done_can_be_opened_and_changed(hotel):
     assert made[-1][2] == [{"product_id": "rice", "quantity": "200", "unit": "g"}]
     finish.save_recipe(db, "o1", OWNER, {"dish": "jollof rice", "edit": True, "nothing": True})
     assert made[-1][2] == []
+
+
+def test_a_place_in_use_cannot_be_removed_and_another_can(monkeypatch):
+    from app.services import hotel_finish_service as fs
+    places = [{"id": "bar", "name": "Bar", "property_id": "p1", "is_active": True},
+              {"id": "linen", "name": "Linen room", "property_id": "p1", "is_active": True}]
+    changed, saved = [], []
+    monkeypatch.setattr(fs, "_need", lambda *a: {})
+    monkeypatch.setattr(fs, "_mine", lambda *a: [{"id": "p1"}])
+    monkeypatch.setattr(fs.hosp, "list_properties", lambda *a: [{"id": "p1"}])
+    monkeypatch.setattr(fs.hosp, "get_settings", lambda *a: {"bar_stock_location_id": "bar", "hk_stock_location_id": "linen"})
+    monkeypatch.setattr(fs.hosp, "update_settings", lambda d, o, p, body: saved.append(body))
+    monkeypatch.setattr(fs.hs.stock, "list_locations", lambda *a, **k: places)
+    monkeypatch.setattr(fs.hs.stock, "update_location", lambda d, o, i, body: changed.append((i, body)))
+    with pytest.raises(fs.hosp.HospError):
+        fs.remove_place(None, "o", {}, "p1", "bar")
+    assert not changed
+    fs.remove_place(None, "o", {}, "p1", "linen")
+    assert changed == [("linen", {"is_active": False})] and saved == [{"hk_stock_location_id": None}]
+    with pytest.raises(fs.hosp.HospError):
+        fs.remove_place(None, "o", {}, "p1", "someone-elses")

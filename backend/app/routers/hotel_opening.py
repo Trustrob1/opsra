@@ -161,6 +161,28 @@ def hide_finish_list(body: FinishListIn, db=Depends(get_supabase), org=Depends(g
     return _run(lambda: finish_svc.set_hidden(db, str(org["org_id"]), org, body.hidden))
 
 
+class PlaceIn(BaseModel):          # SETUP-EDIT-4
+    model_config = ConfigDict(extra="forbid")
+
+    property_id: UUID
+    name: str
+
+
+@router.post("/hospitality/finish/place")
+def add_finish_place(body: PlaceIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(lambda: finish_svc.add_place(db, str(org["org_id"]), org, str(body.property_id), body.name))
+
+
+@router.patch("/hospitality/finish/place/{place_id}")
+def rename_finish_place(place_id: UUID, body: PlaceIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(lambda: finish_svc.rename_place(db, str(org["org_id"]), org, str(body.property_id), str(place_id), body.name))
+
+
+@router.delete("/hospitality/finish/place/{place_id}")
+def remove_finish_place(place_id: UUID, property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(lambda: finish_svc.remove_place(db, str(org["org_id"]), org, str(property_id), str(place_id)))
+
+
 @router.get("/hospitality/finish/supplies")
 def finish_supplies(db=Depends(get_supabase), org=Depends(get_current_org)):
     return _run(lambda: finish_svc.supplies(db, str(org["org_id"]), org))

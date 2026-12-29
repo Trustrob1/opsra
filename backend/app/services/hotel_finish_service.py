@@ -206,6 +206,65 @@ def supplies(db, org_id: str, user: dict) -> dict:
     return {"branches": out}
 
 
+# ───────────────────────────── SETUP-EDIT-4: the branch's stock places ─────────────────────────────
+
+_USED_FOR = {"store_stock_location_id": "main store", "kitchen_stock_location_id": "kitchen", "bar_stock_location_id": "bar"}
+
+
+def _branch(db, org_id: str, user: dict, pid: str) -> str:
+    _need(db, org_id, user)
+    if not any(str(p["id"]) == pid for p in _mine(db, org_id, user)):
+        raise hosp._missing("Property")
+    return pid
+
+
+def _own_place(db, org_id: str, user: dict, pid: str, place_id: str) -> dict:
+    loc = next((l for l in _places(db, org_id, _branch(db, org_id, user, pid)) if str(l["id"]) == place_id), None)
+    if not loc:
+        raise hosp._missing("Place")
+    if not loc.get("property_id") and len(_mine(db, org_id, user)) < len(hosp.list_properties(db, org_id)):
+        raise hosp._bad("This place is shared by all branches, so only someone who works at all of them can change it.", "place")
+    return loc
+
+
+def _place_list(db, org_id: str, pid: str) -> list:
+    return [{"id": str(l["id"]), "name": l.get("name")} for l in _places(db, org_id, pid)]
+
+
+def add_place(db, org_id: str, user: dict, pid: str, name: Any) -> dict:
+    _branch(db, org_id, user, pid)
+    text = " ".join(str(name or "").split())
+    old = next((l for l in hs.stock.list_locations(db, org_id) if not l.get("is_active", True)
+                and str(l.get("name") or "").strip().lower() == text.lower() and str(l.get("property_id") or "") == pid), None)
+    if old:      # removed earlier: bring it back rather than refuse the name
+        made = hs._stock_call(hs.stock.update_location, db, org_id, old["id"], {"is_active": True})
+    else:
+        made = hs._stock_call(hs.stock.create_location, db, org_id, {"name": text, "property_id": pid, "needs_approval": False})
+    return {"places": _place_list(db, org_id, pid), "added": str(made["id"])}
+
+
+def rename_place(db, org_id: str, user: dict, pid: str, place_id: str, name: Any) -> dict:
+    loc = _own_place(db, org_id, user, pid, place_id)
+    hosp.autopick_places(db, org_id, loc)     # settings point at the place itself before its name changes
+    hs._stock_call(hs.stock.update_location, db, org_id, loc["id"], {"name": name})
+    return {"places": _place_list(db, org_id, pid)}
+
+
+def remove_place(db, org_id: str, user: dict, pid: str, place_id: str) -> dict:
+    loc = _own_place(db, org_id, user, pid, place_id)
+    props = [str(p["id"]) for p in hosp.list_properties(db, org_id)]
+    settings = {p: hosp.get_settings(db, org_id, p) for p in props}
+    for s in settings.values():
+        for key, word in _USED_FOR.items():
+            if str(s.get(key) or "") == place_id:
+                raise hosp._bad(f"{loc.get('name')} is set as your {word}. You can rename it, or choose another {word} in Setup first.", "place")
+    hs._stock_call(hs.stock.update_location, db, org_id, loc["id"], {"is_active": False})   # refused while it holds stock
+    for p, s in settings.items():
+        if str(s.get("hk_stock_location_id") or "") == place_id:
+            hosp.update_settings(db, org_id, p, {"hk_stock_location_id": None})
+    return {"places": _place_list(db, org_id, pid)}
+
+
 def _count(value: Any, label: str, lo: int, hi: int) -> int:
     text = str(value if value is not None else "").strip().replace(",", "")
     if not text.isdigit() or not lo <= int(text) <= hi:

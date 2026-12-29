@@ -9,6 +9,7 @@ import Loading from '../../components/Loading'
 import { inp, btnP, btnG, errBox, disabled } from '../inventory/stockUi'
 import { getFinishSupplies, saveFinishSupplies, hospError } from '../../services/hospitality.service'
 import FinishWindow from './FinishWindow'
+import EditPlaces from './EditPlaces'   // SETUP-EDIT-4
 import { supplyRows, supplySummary, whole } from './finishLogic'
 
 const link = { border: 0, background: 'none', padding: 0, minHeight: 44, cursor: 'pointer', color: ds.tealDark, fontWeight: 700, fontSize: 14, fontFamily: ds.fontDm }
@@ -41,6 +42,12 @@ export default function RoomSupplies({ start, phone, onClose }) {
   }, [])   // eslint-disable-line react-hooks/exhaustive-deps
 
   const branch = branches?.find((b) => b.id === id)
+  // SETUP-EDIT-4: the places changed; keep what has been typed below, only refresh the dropdown (a new place is picked)
+  const placesChanged = async (places, added) => {
+    const next = (await getFinishSupplies()).branches   // a shared place changes for the other branches too
+    setBranches(next)
+    setPlace((now) => added || (places.some((l) => l.id === now) ? now : startPlace({ locations: places })))
+  }
   const others = (branches || []).filter((b) => b.id !== id && !b.done)
   const set = (key, changes) => setRows((all) => all.map((r) => (r.key === key ? { ...r, ...changes } : r)))
   const summary = supplySummary(rows)
@@ -84,6 +91,7 @@ export default function RoomSupplies({ start, phone, onClose }) {
           <select aria-label="Where are they kept?" style={{ ...inp, minHeight: 44, width: '100%', fontSize: 15 }} value={place} onChange={(e) => setPlace(e.target.value)}>
             {branch.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
           </select>
+          <EditPlaces key={branch.id} propertyId={branch.id} places={branch.locations} onChanged={placesChanged} />
           <Step n={2}>What goes into one room?</Step>
           <div>
             {!phone && (
