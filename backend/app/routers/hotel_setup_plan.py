@@ -16,6 +16,7 @@ from app.database import get_supabase
 from app.dependencies import get_current_org
 from app.models.common import ok
 from app.services import hospitality_service as hosp
+from app.services import hotel_setup_live_service as live
 from app.services import hotel_setup_plan_service as svc
 from app.services import hotel_setup_sheet_service as sheets
 from app.services import catalog_import_service as filelib
@@ -68,6 +69,33 @@ def plan_changes(db=Depends(get_supabase), org=Depends(get_current_org)):
 @router.post("/hospitality/setup-plan/update")
 def plan_update(db=Depends(get_supabase), org=Depends(get_current_org)):
     return _run(org, lambda: svc.update_hotel(db, str(org["org_id"]), org))
+
+
+# SETUP-REOPEN-1: the same form after approval, filled from the hotel. Owner only (checked in the service).
+
+@router.get("/hospitality/setup-live")
+def read_live(db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(org, lambda: live.get_live(db, str(org["org_id"]), org))
+
+
+@router.put("/hospitality/setup-live")
+def save_live(body: PlanIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(org, lambda: live.save_live(db, str(org["org_id"]), org, body.model_dump(exclude_none=True)))
+
+
+@router.delete("/hospitality/setup-live")
+def discard_live(db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(org, lambda: live.discard(db, str(org["org_id"]), org))
+
+
+@router.get("/hospitality/setup-live/changes")
+def live_changes(db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(org, lambda: live.check_changes(db, str(org["org_id"]), org))
+
+
+@router.post("/hospitality/setup-live/update")
+def live_update(db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(org, lambda: live.update(db, str(org["org_id"]), org))
 
 
 @router.get("/hospitality/setup-plan/template")

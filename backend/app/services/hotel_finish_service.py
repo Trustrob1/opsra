@@ -132,7 +132,8 @@ def todo(db, org_id: str, user: dict, row: dict, branches: list, sales: list, op
         out.append({"key": key, "title": title, "text": text, "done": done, "action": "Edit" if done else action,   # FINISH-EDIT-1: done lines can be changed
                     "target": target, "branch": branch, "optional": group == EXTRA, "group": group, "more": more})
 
-    add("setup", "Set up when you signed up", "Branches, rooms and prices, rules and staff.", True, target="rooms")
+    add("setup", "Set up when you signed up", "Branches, rooms and prices, rules and staff.", True,
+        target="signup" if owner else "rooms")          # SETUP-REOPEN-1: the owner gets the sign-up form again
 
     if sales:
         unpriced = [s for s in sales if not s["priced"] and not s["not_sold"]]

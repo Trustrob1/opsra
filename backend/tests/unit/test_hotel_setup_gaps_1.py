@@ -164,7 +164,7 @@ def test_the_list_can_be_put_away_and_brought_back(hotel):
 
 def test_done_lines_can_be_edited(hotel):
     todo = _todo(hotel[0], OWNER)
-    assert todo["setup"]["action"] == "Edit" and todo["setup"]["target"] == "rooms"
+    assert todo["setup"]["action"] == "Edit" and todo["setup"]["target"] == "signup"      # SETUP-REOPEN-1
     assert all(t["action"] == "Edit" and t["target"] for t in todo.values() if t["done"])
 
 

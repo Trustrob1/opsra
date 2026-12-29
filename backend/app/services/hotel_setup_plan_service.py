@@ -99,8 +99,13 @@ def clean_hotel(value: Any) -> dict:
     return {"name": _s(v.get("name"), 120), "kind": "shortlet" if v.get("kind") == "shortlet" else "hotel"}
 
 
+def _ref(row: dict) -> dict:
+    """SETUP-REOPEN-1: a line read from the live hotel keeps which record it is."""
+    return {"ref": _s(row.get("ref"), 40)} if row.get("ref") else {}
+
+
 def clean_room_types(value: Any) -> list:
-    return [{"name": _s(t.get("name"), 80), "count": _n(t.get("count"), 500), "prefix": _s(t.get("prefix"), 10),
+    return [{**_ref(t), "name": _s(t.get("name"), 80), "count": _n(t.get("count"), 500), "prefix": _s(t.get("prefix"), 10),
              "start": _n(t.get("start"), 99999), "floor": _s(t.get("floor"), 20), "max_guests": _n(t.get("max_guests"), 50),
              "price_kobo": _n(t.get("price_kobo"), MAX_PRICE), "deposit_kobo": _n(t.get("deposit_kobo"), MAX_PRICE)}
             for t in _rows_in(value, hosp.MAX_TYPES, "room_types")]
@@ -131,7 +136,7 @@ def clean_points(value: Any) -> list:
             continue
         seen.add(name.lower())
         staff = p.get("staff") if isinstance(p.get("staff"), list) else []
-        out.append({"name": name, "stock": "own" if p.get("stock") == "own" else "main",
+        out.append({**_ref(p), "name": name, "stock": "own" if p.get("stock") == "own" else "main",
                     "staff_mode": "chosen" if p.get("staff_mode") == "chosen" else "all",
                     "staff": list(dict.fromkeys(e for e in (_s(x, 255).lower() for x in staff[:MAX_STAFF]) if e))})
     return out
@@ -207,7 +212,7 @@ def clean_branches(value: Any) -> list:
 
 
 def clean_menu(value: Any) -> list:
-    return [{"name": _s(m.get("name"), 80), "category": _s(m.get("category"), 40),
+    return [{**_ref(m), "name": _s(m.get("name"), 80), "category": _s(m.get("category"), 40),
              "outlet": m.get("outlet") if m.get("outlet") in OUTLETS else "restaurant",
              "price_kobo": _n(m.get("price_kobo"), MAX_PRICE)} for m in _rows_in(value, MAX_MENU, "menu")]
 
@@ -220,7 +225,7 @@ def clean_stock(value: Any) -> list:
     out = []
     for i in _rows_in(value, MAX_STOCK, "stock"):
         unit = i.get("unit") if i.get("unit") in UNITS else "pcs"
-        row = {"name": _s(i.get("name"), 80), "kind": i.get("kind") if i.get("kind") in KINDS else "", "unit": unit}
+        row = {**_ref(i), "name": _s(i.get("name"), 80), "kind": i.get("kind") if i.get("kind") in KINDS else "", "unit": unit}
         # HOTEL-OPENING-STOCK-1: how much they have. Only kept here; it is recorded after approval, once confirmed
         qty = str(i.get("qty") or "").strip()
         if _QTY.match(qty) and qty.strip("0.,"):
@@ -237,8 +242,8 @@ def clean_stock(value: Any) -> list:
 
 
 def clean_staff(value: Any) -> list:
-    return [{"name": _s(p.get("name"), 80), "email": _s(p.get("email"), 255).lower(),
-             "job": p.get("job") if p.get("job") in JOBS else "", "branch": _s(p.get("branch"), 12)} for p in _rows_in(value, MAX_STAFF, "staff")]
+    return [{**_ref(p), "name": _s(p.get("name"), 80), "email": _s(p.get("email"), 255).lower(),
+             "job": p.get("job") if p.get("job") in JOBS else _s(p.get("job"), 60) if p.get("ref") else "", "branch": _s(p.get("branch"), 12)} for p in _rows_in(value, MAX_STAFF, "staff")]
 
 
 CLEANERS = {"hotel": clean_hotel, "main_store": lambda v: "shared" if v == "shared" else "own", "branches": clean_branches,

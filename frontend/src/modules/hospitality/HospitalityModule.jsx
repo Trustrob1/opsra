@@ -129,6 +129,7 @@ export default function HospitalityModule({ signup, onSetup }) {
   const openGuests = () => getOpening().then((o) => { setOpening(o); setShowOpening(true) }).catch((e) => setErr(hospError(e)))
   const doNext = (t) => {
     window.scrollTo?.(0, 0)
+    if (t.target === 'signup') return onSetup?.()      // SETUP-REOPEN-1
     // SETUP-EDIT-1: changing something already done opens the form it was filled in on
     if (t.done && t.target === 'accounts') { if (t.branch) useBranchStore.getState().setBranch(t.branch); setBankEdit(true); setSetupTab('accounts'); setSetup(true); return }
     if (t.done && t.target === 'stock') return openStock({ step: 0, branch: t.branch, edit: 'count' })
