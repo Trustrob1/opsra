@@ -6,7 +6,7 @@
 import { useBranch, useBranchStore } from './branchStore'
 import Loading from '../../components/Loading'
 import { useCallback, useEffect, useState } from 'react'
-import { Settings, Hotel, Globe, CreditCard, SlidersHorizontal, ChevronLeft, Plus, BedDouble, Boxes } from 'lucide-react'
+import { Settings, Hotel, Globe, CreditCard, SlidersHorizontal, ChevronLeft, Plus, BedDouble, Boxes, ListChecks } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { card, btnG, errBox } from '../inventory/stockUi'
@@ -186,6 +186,9 @@ export default function HospitalityModule({ signup, onSetup }) {
         <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
           {opening?.available && !setup && <button type="button" style={btnG} onClick={openGuests}><BedDouble size={16} aria-hidden="true" />Guests already staying</button>}
           {stockStart?.waiting && !setup && <button type="button" style={btnG} onClick={() => openStock()}><Boxes size={16} aria-hidden="true" />Opening stock</button>}
+          {/* SETUP-EXTRAS-3: a hidden set-up list is one press away on Home */}
+          {canManage && !setup && signup?.approval !== 'pending' && stockStart?.todo_hidden && plan.length > 0 && (
+            <button type="button" style={btnG} onClick={() => hideList(false)}><ListChecks size={16} aria-hidden="true" />Set-up list</button>)}
           {canManage && !setup && !showAll && <button type="button" style={btnG} onClick={() => setSetup(true)}><Settings size={16} aria-hidden="true" />Setup</button>}
           {canManage && !overview.limited && <button type="button" style={btnG} onClick={() => setWizard(true)}><Plus size={16} aria-hidden="true" />Add a property</button>}
         </div>
