@@ -85,6 +85,7 @@ export default function SetupReopen({ start, onDone }) {
 
   const heading = (
     <div style={{ marginBottom: 18 }}>
+      <button type="button" onClick={onDone} style={{ border: 0, background: 'none', padding: 0, marginBottom: 6, minHeight: 44, fontSize: 15, fontFamily: ds.fontDm, color: ds.tealDark, cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }}><ChevronLeft size={16} aria-hidden="true" />Back to Home</button>
       <h1 style={{ margin: 0, fontSize: phone ? 22 : 26, color: ds.dark }}>Your hotel setup</h1>
       <div style={{ fontSize: 15, color: ds.gray, marginTop: 4 }}>This is what you have now. Change what you need. Nothing changes until you check it and press Update my hotel.</div>
     </div>)
