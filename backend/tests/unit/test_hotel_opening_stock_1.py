@@ -286,3 +286,21 @@ def test_an_item_with_no_saved_count_cannot_be_changed(db, monkeypatch):
     _count_rice(db, monkeypatch)
     out = svc.save(db, ORG, BOSS, [], [], [{"property_id": P1, "product_id": "rothmans", "counts": {"bar1": "5"}}])
     assert out["changed"] == 0 and out["failed"]
+
+
+def test_an_item_not_on_the_list_can_be_added_and_counted(db, monkeypatch):
+    out = _count_rice(db, monkeypatch)
+    assert "consumable" in next(b for b in out["branches"] if b["id"] == P1)["keeps"]
+
+    def create(d, org, user, pid, body):
+        assert "quantity" not in body and body["unit"] == "pcs"
+        db.tables["products"].append(_item("soap", body["name"], body["kind"]))
+        return {"product_id": "soap"}
+
+    monkeypatch.setattr(svc.hs, "create_item", create)
+    out = svc.add_item(db, ORG, BOSS, {"property_id": P1, "name": "Soap", "kind": "consumable"})
+    assert out["added"] == "soap"
+    branch = next(b for b in out["branches"] if b["id"] == P1)
+    assert any(i["product_id"] == "soap" for g in branch["groups"] for i in g["items"])
+    with pytest.raises(hosp.HospError):
+        svc.add_item(db, ORG, BOSS, {"property_id": P1, "name": "X", "kind": "games"})

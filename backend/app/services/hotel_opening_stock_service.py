@@ -183,7 +183,8 @@ def _branches(db, org_id: str, recorded: set, saved_branches: set) -> list:
             lines.sort(key=lambda x: str(x["name"]).lower())
             groups.append({"key": key, "places": [{"id": x, "name": names.get(x) or "Stock place"} for x in locs], "items": lines})
         out.append({"id": pid, "name": prop.get("name"), "groups": groups, "items": sum(len(g["items"]) for g in groups),
-                    "has_store": any(i["store"] for g in groups + saved for i in g["items"]), "counted": counted, "saved": saved})
+                    "has_store": any(i["store"] for g in groups + saved for i in g["items"]), "counted": counted, "saved": saved,
+                    "keeps": [k for k in ("drink", "shop", "ingredient", "consumable") if places.get(k)]})
     return out
 
 
@@ -527,6 +528,19 @@ def save(db, org_id: str, user: dict, lines: list, sales: Optional[list] = None,
     failed += _link(db, org_id, recorded, not_sold, typed)
     failed += _price_at_points(db, org_id, at_points)
     return {"saved": saved, "changed": changed, "priced": len(typed), "failed": failed, **status(db, org_id, user)}
+
+
+def add_item(db, org_id: str, user: dict, body: dict) -> dict:
+    """SETUP-EDIT-2: an item that was not on the list. No quantity here: it is counted and saved with the rest."""
+    _need_open(db, org_id, user)
+    pid = str(body.get("property_id") or "")
+    rs._property(db, org_id, pid)
+    kind = str(body.get("kind") or "")
+    if kind not in ("drink", "shop", "ingredient", "consumable"):
+        raise hosp._bad("Choose what type of item this is.", "kind")
+    made = hs.create_item(db, org_id, user.get("id"), pid,
+                          {"name": body.get("name"), "kind": kind, "unit": body.get("unit") if kind == "ingredient" else "pcs"})
+    return {"added": made["product_id"], **status(db, org_id, user)}
 
 
 def keep_draft(db, org_id: str, user: dict, draft: dict) -> dict:

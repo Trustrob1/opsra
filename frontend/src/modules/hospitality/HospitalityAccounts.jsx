@@ -37,7 +37,7 @@ export default function HospitalityAccounts({ property, canManage, editFirst, on
     const body = { kind: f.kind, label: f.label.trim() || null, bank_name: f.bank_name.trim() || null, account_name: f.account_name.trim() || null, account_number: f.account_number.trim() || null }
     return editing
       ? run(() => updatePaymentAccount(editing, { label: body.label, bank_name: body.bank_name, account_name: body.account_name, account_number: body.account_number }), () => { setEditing(null); setF(EMPTY); onSaved?.() })
-      : run(() => createPaymentAccount(property.id, body), () => setF(EMPTY))
+      : run(() => createPaymentAccount(property.id, body), () => { setF(EMPTY); onSaved?.() })
   }
   const startEdit = (a) => { setEditing(a.id); setErr(''); setField(''); setF({ kind: a.kind, label: a.label || '', bank_name: a.bank_name || '', account_name: a.account_name || '', account_number: a.account_number || '' }) }
 
@@ -83,7 +83,7 @@ export default function HospitalityAccounts({ property, canManage, editFirst, on
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 14 }}>
             <button type="button" style={disabled(btnP, busy)} disabled={busy} onClick={save}>{busy ? 'Saving…' : editing ? 'Save changes' : isBank ? 'Add bank account' : 'Add terminal'}</button>
-            {editing && <button type="button" style={btnG} onClick={() => { setEditing(null); setF(EMPTY); setErr('') }}>Cancel</button>}
+            {editing && <button type="button" style={btnG} onClick={() => { setEditing(null); setF(EMPTY); setErr('') }}>{fill ? 'Add another account instead' : 'Cancel'}</button>}
           </div>
         </section>)}
     </div>

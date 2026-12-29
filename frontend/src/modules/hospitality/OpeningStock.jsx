@@ -7,6 +7,7 @@ import { Fragment, useState } from 'react'
 import { Check, ChevronLeft, ChevronRight, CircleAlert, Clock, Lightbulb, X } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import { card, inp, btnP, btnG, errBox, disabled } from '../inventory/stockUi'
+import AddOpeningItem from './AddOpeningItem'   // SETUP-EDIT-2
 import { addOpeningStock, closeOpeningStock, keepOpeningDraft, hospError } from '../../services/hospitality.service'
 import { STORE, keyOf, isBad, amount, boxesOf, boxValue, stockLines, saleLines, bigWeight, priceOf, placePriceOf, editBranch, changeLines } from './openingStockLogic'
 
@@ -49,6 +50,7 @@ export default function OpeningStock({ data, phone, start, onData, onDone }) {
   const before = steps[steps.indexOf(step) - 1]
   const after = steps[steps.indexOf(step) + 1]
   const nextBranch = branches[branches.findIndex((b) => b.id === branch?.id) + 1]
+  const seller = (data.branches || []).find((b) => (b.keeps || []).some((k) => k === 'drink' || k === 'shop'))
 
   const save = async () => {
     if (bad) return setErr('Write numbers only, for example 25.')
@@ -206,6 +208,7 @@ export default function OpeningStock({ data, phone, start, onData, onDone }) {
                   border: `1px solid ${b.id === branch.id ? ds.tealDark : ds.border}`, background: b.id === branch.id ? ds.tealDark : '#fff', color: b.id === branch.id ? '#fff' : ds.tealDark }}>{b.name}</button>)}
             </div>)}
           {branch.groups.map(countGroup)}
+          <div><AddOpeningItem key={branch.id} propertyId={branch.id} kinds={branch.keeps || []} phone={phone} onAdded={onData} /></div>
           {!showCost && !edit && <button type="button" style={link} onClick={() => setShowCost(true)}>Add what you paid (optional)</button>}
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
             <button type="button" style={{ ...btnP, ...main }} onClick={() => { if (nextBranch && !bad) { setTab(nextBranch.id); window.scrollTo?.(0, 0) } else go(after) }}>
@@ -223,6 +226,7 @@ export default function OpeningStock({ data, phone, start, onData, onDone }) {
         <div style={card}>
           {branches.length > 1 || (data.branches || []).length > 1 ? <div style={{ fontSize: 14, color: ds.gray, marginBottom: 8 }}>A price typed here is used at every branch.</div> : null}
           {sales.map(priceRow)}
+          <div><AddOpeningItem propertyId={seller?.id} kinds={(seller?.keeps || []).filter((k) => k === 'drink' || k === 'shop')} phone={phone} onAdded={onData} /></div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
             <button type="button" style={{ ...btnP, ...main }} onClick={() => go(after)}>Next: check and save<ChevronRight size={18} aria-hidden="true" /></button>
             {before !== undefined

@@ -60,6 +60,15 @@ def close(db=Depends(get_supabase), org=Depends(get_current_org)):
     return _run(lambda: svc.close(db, str(org["org_id"]), org))
 
 
+class ItemIn(BaseModel):          # SETUP-EDIT-2
+    model_config = ConfigDict(extra="forbid")
+
+    property_id: str
+    name: str
+    kind: str
+    unit: str = "pcs"
+
+
 class StockIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -71,6 +80,11 @@ class StockIn(BaseModel):
 @router.get("/hospitality/opening/stock")
 def opening_stock(db=Depends(get_supabase), org=Depends(get_current_org)):
     return _run(lambda: stock_svc.status(db, str(org["org_id"]), org))
+
+
+@router.post("/hospitality/opening/item")
+def add_opening_item(body: ItemIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(lambda: stock_svc.add_item(db, str(org["org_id"]), org, body.model_dump()))
 
 
 @router.post("/hospitality/opening/stock")
