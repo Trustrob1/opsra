@@ -10,6 +10,7 @@ import { card, inp, btnP, btnG, errBox, disabled } from '../inventory/stockUi'
 import AddOpeningItem from './AddOpeningItem'   // SETUP-EDIT-2
 import EditOpeningItem, { EditIcon } from './EditOpeningItem'   // SETUP-EDIT-3
 import EditPlaces from './EditPlaces'   // SETUP-EDIT-5
+import OpeningSheet from './OpeningSheet'   // SETUP-COUNT-XL-1
 import { addOpeningStock, closeOpeningStock, keepOpeningDraft, hospError, getOpeningStock, createSection, updateSection } from '../../services/hospitality.service'
 import { STORE, keyOf, isBad, amount, boxesOf, boxValue, stockLines, saleLines, bigWeight, priceOf, placePriceOf, editBranch, changeLines } from './openingStockLogic'
 
@@ -40,6 +41,7 @@ export default function OpeningStock({ data, phone, start, onData, onDone }) {
   const [showCost, setShowCost] = useState(!!Object.keys(draft.costs || {}).length)
   const [busy, setBusy] = useState(false)
   const [editing, setEditing] = useState('')          // the line whose pencil is open
+  const [sheets, setSheets] = useState({})            // SETUP-COUNT-XL-1: branch -> what its uploaded sheet filled in
   const [err, setErr] = useState('')
   const branch = branches.find((b) => b.id === tab) || branches[0]
   const lines = stockLines(branches, counts, costs)
@@ -54,6 +56,24 @@ export default function OpeningStock({ data, phone, start, onData, onDone }) {
   const after = steps[steps.indexOf(step) + 1]
   const nextBranch = branches[branches.findIndex((b) => b.id === branch?.id) + 1]
   const seller = (data.branches || []).find((b) => (b.keeps || []).some((k) => k === 'drink' || k === 'shop'))
+
+  // SETUP-COUNT-XL-1: the sheet's numbers go into the boxes; nothing is saved
+  const fromSheet = (r) => {
+    setCounts((all) => {
+      const next = { ...all }
+      for (const [pid, boxes] of Object.entries(r.counts)) next[keyOf(branch.id, pid)] = { ...all[keyOf(branch.id, pid)], ...boxes }
+      return next
+    })
+    setSheets((all) => ({ ...all, [branch.id]: r }))
+    setErr('')
+  }
+  const sheetStyle = (item, c) => {
+    const r = sheets[branch.id]
+    if (!r?.counts[item.product_id]) return null
+    const value = String(boxValue(counts, branch, item, c) ?? '').trim()
+    if ((!value || edit === 'count') && r.flagged.some(([p, x]) => p === item.product_id && x === c)) return { border: '2px solid #C77700', background: '#FFF8EA' }
+    return value ? { background: '#EEF6FF' } : null
+  }
 
   // SETUP-EDIT-5: a place was renamed, added or removed; what has been typed stays
   const reload = async () => onData(await getOpeningStock())
@@ -107,7 +127,7 @@ export default function OpeningStock({ data, phone, start, onData, onDone }) {
             const key = keyOf(branch.id, item.product_id)
             const warn = mine.map((c) => bigWeight(item.unit, boxValue(counts, branch, item, c))).find(Boolean)
             const box = (c) => (
-              <input aria-label={`${placeName(group, c)}, ${item.name} (${item.unit})`} inputMode="decimal" placeholder="0" style={{ ...cell, ...(bigWeight(item.unit, boxValue(counts, branch, item, c)) ? { borderColor: '#C98A12', background: '#FFF9EC' } : {}) }}
+              <input aria-label={`${placeName(group, c)}, ${item.name} (${item.unit})`} inputMode="decimal" placeholder="0" style={{ ...cell, ...(bigWeight(item.unit, boxValue(counts, branch, item, c)) ? { borderColor: '#C98A12', background: '#FFF9EC' } : {}) , ...sheetStyle(item, c) }}
                 value={boxValue(counts, branch, item, c)} onChange={(e) => setCounts((all) => ({ ...all, [key]: { ...all[key], [c]: e.target.value } }))} />)
             const name = (
               <div style={{ display: 'flex', gap: 4, alignItems: 'center', minWidth: 0 }}>
@@ -228,6 +248,7 @@ export default function OpeningStock({ data, phone, start, onData, onDone }) {
                 style={{ minHeight: 40, padding: '0 14px', borderRadius: 999, cursor: 'pointer', fontWeight: 700, fontSize: 14, fontFamily: ds.fontDm,
                   border: `1px solid ${b.id === branch.id ? ds.tealDark : ds.border}`, background: b.id === branch.id ? ds.tealDark : '#fff', color: b.id === branch.id ? '#fff' : ds.tealDark }}>{b.name}</button>)}
             </div>)}
+          <OpeningSheet key={`sheet-${branch.id}`} branch={branch} edit={edit === 'count'} result={sheets[branch.id]} onRead={fromSheet} />
           {branch.groups.map(countGroup)}
           {stockPlaces(branch).length > 0 && <div><EditPlaces key={`places-${branch.id}`} propertyId={branch.id} places={stockPlaces(branch)} onChanged={reload} title="Rename these places" renameOnly /></div>}
           <div><AddOpeningItem key={branch.id} propertyId={branch.id} kinds={branch.keeps || []} phone={phone} onAdded={onData} /></div>

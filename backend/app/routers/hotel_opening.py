@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from pydantic import BaseModel, ConfigDict
 
 from app.database import get_supabase
@@ -20,6 +20,7 @@ from app.models.common import ok
 from app.services import hospitality_service as hosp
 from app.services import hotel_finish_service as finish_svc
 from app.services import hotel_opening_service as svc
+from app.services import hotel_opening_sheet_service as sheet_svc
 from app.services import hotel_opening_stock_service as stock_svc
 from app.services import plan_gate_service as plan_gate
 
@@ -81,6 +82,22 @@ class StockIn(BaseModel):
     lines: list
     sales: list = []
     changes: list = []          # SETUP-EDIT-1: saved counts the owner is changing
+
+
+@router.get("/hospitality/opening/stock/sheet")          # SETUP-COUNT-XL-1
+def count_sheet(property_id: UUID, edit: bool = False, db=Depends(get_supabase), org=Depends(get_current_org)):
+    try:
+        name, data = sheet_svc.sheet(db, str(org["org_id"]), org, str(property_id), edit)
+    except hosp.HospError as exc:
+        raise HTTPException(exc.status, detail={"code": exc.code, "message": exc.message, "field": getattr(exc, "field", None)})
+    return Response(content=data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@router.post("/hospitality/opening/stock/sheet/read")
+async def read_count_sheet(property_id: UUID, edit: bool = False, file: UploadFile = File(...), db=Depends(get_supabase), org=Depends(get_current_org)):
+    data = await file.read(2 * 1024 * 1024 + 1)          # one byte over is enough to refuse it
+    return _run(lambda: sheet_svc.read(db, str(org["org_id"]), org, str(property_id), data, file.filename or "", edit))
 
 
 @router.get("/hospitality/opening/stock")

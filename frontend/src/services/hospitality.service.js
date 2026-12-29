@@ -467,6 +467,9 @@ export const addShortStayTime      = (rid, hours) => api.post(`/api/v1/hospitali
 // HOTEL-SETUP-GAPS-1: the two guided windows of "Finish setting up" (owner or manager)
 export const setFinishListHidden = (hidden) => api.post('/api/v1/hospitality/finish/list', { hidden }).then(d)
 export const markFinishExtra     = (key) => api.post('/api/v1/hospitality/finish/extra', { key }).then(d)   // SETUP-EXTRAS-1
+// SETUP-COUNT-XL-1: the count of one branch by spreadsheet
+export const getOpeningSheet     = (property_id, edit) => api.get('/api/v1/hospitality/opening/stock/sheet', { params: { property_id, ...(edit ? { edit: true } : {}) }, responseType: 'blob' }).then((r) => r.data)
+export const readOpeningSheet    = (property_id, file, edit) => { const form = new FormData(); form.append('file', file); return api.post('/api/v1/hospitality/opening/stock/sheet/read', form, { params: { property_id, ...(edit ? { edit: true } : {}) } }).then(d) }
 export const getFinishSupplies   = () => api.get('/api/v1/hospitality/finish/supplies').then(d)
 export const saveFinishSupplies  = (body) => api.post('/api/v1/hospitality/finish/supplies', body).then(d)
 export const addFinishPlace      = (property_id, name) => api.post('/api/v1/hospitality/finish/place', { property_id, name }).then(d)
