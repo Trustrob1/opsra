@@ -161,6 +161,17 @@ def hide_finish_list(body: FinishListIn, db=Depends(get_supabase), org=Depends(g
     return _run(lambda: finish_svc.set_hidden(db, str(org["org_id"]), org, body.hidden))
 
 
+class FinishExtraIn(BaseModel):    # SETUP-EXTRAS-1
+    model_config = ConfigDict(extra="forbid")
+
+    key: str
+
+
+@router.post("/hospitality/finish/extra")
+def finish_extra(body: FinishExtraIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(lambda: finish_svc.mark_extra(db, str(org["org_id"]), org, body.key))
+
+
 class PlaceIn(BaseModel):          # SETUP-EDIT-4
     model_config = ConfigDict(extra="forbid")
 

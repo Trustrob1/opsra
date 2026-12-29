@@ -30,6 +30,7 @@ import OpeningStock from './OpeningStock'   // HOTEL-OPENING-STOCK-1
 import FinishSetup from './FinishSetup'     // HOTEL-OPENING-STOCK-2
 import RoomSupplies from './RoomSupplies'   // HOTEL-SETUP-GAPS-1
 import DishIngredients from './DishIngredients'
+import ExtraGuide from './ExtraGuide'         // SETUP-EXTRAS-1
 import { wantAccounts, accountsWanted, clearWanted } from './bankLogic'
 
 const PLAN_NAMES = { hotel_starter: 'Starter', hotel_operations: 'Operations', hotel_complete: 'Complete' }
@@ -140,9 +141,7 @@ export default function HospitalityModule({ signup, onSetup }) {
     if (t.target === 'guests') return openGuests()
     if (t.target === 'accounts') return addBank(t.branch)
     if (t.target === 'supplies' || t.target === 'recipes') return setGuide(t)
-    if (t.target === 'online' || t.target === 'settings') { if (t.branch) useBranchStore.getState().setBranch(t.branch); setSetupTab(t.target); setSetup(true); return }
-    if (t.target === 'hr') return goHosp('hr')
-    if (t.target === 'accounts-books') return goHosp('accounts')
+    if (t.target === 'guide') return setGuide(t)      // SETUP-EXTRAS-1: each extra has its own short steps
     fix(t.target)
   }
   const plan = stockStart?.todo || []
@@ -198,6 +197,7 @@ export default function HospitalityModule({ signup, onSetup }) {
         <FinishSetup todo={plan} hidden={!!stockStart.todo_hidden} planName={planName} phone={isMobile} onGo={doNext} onHide={() => hideList(true)} />)}
       {guide?.target === 'supplies' && <RoomSupplies start={guide.branch} phone={isMobile} onClose={closeGuide} />}
       {guide?.target === 'recipes' && <DishIngredients edit={!!guide.done} phone={isMobile} onClose={closeGuide} />}
+      {guide?.target === 'guide' && <ExtraGuide item={guide} properties={properties} phone={isMobile} onClose={closeGuide} />}
 
       {showAll ? <BranchesOverview /> : setup && canManage ? (
         <div>

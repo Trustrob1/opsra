@@ -23,6 +23,8 @@ from app.services import restaurant_service as menu
 NOT_TRACKED = "supplies_not_tracked"     # branch ids the owner said keep no count of room supplies
 NO_STOCK = "recipe_none"                 # dish names (lower case) that take nothing from stock
 DISH_OUTLETS = ("restaurant", "room_service")
+EXTRAS_DONE = "extras_done"              # SETUP-EXTRAS-1: optional extras finished in their guided window
+GUIDED_EXTRAS = ("qr", "kitchen", "hr", "accounting", "low")   # online booking ticks itself when it is turned on
 HIDDEN = "finish_hidden"              # FINISH-GROUPS-1: the list was put away once everything compulsory was done
 NOW, SOON, EXTRA = "now", "soon", "optional"
 
@@ -120,6 +122,17 @@ def set_hidden(db, org_id: str, user: dict, value: bool) -> dict:
     return {"hidden": bool(value)}
 
 
+def mark_extra(db, org_id: str, user: dict, key: str) -> dict:
+    """SETUP-EXTRAS-1: the owner pressed Finish in one of the guided windows, so its line is ticked."""
+    row = _need(db, org_id, user)
+    if key not in GUIDED_EXTRAS:
+        raise hosp._bad("That set-up step was not found.", "key")
+    done = sorted(set((row.get("result") or {}).get(EXTRAS_DONE) or []) | {key})
+    row["result"] = {**(row.get("result") or {}), EXTRAS_DONE: done}
+    db.table(opening.PLANS).update({"result": row["result"]}).eq("org_id", org_id).execute()
+    return {"done": done}
+
+
 def todo(db, org_id: str, user: dict, row: dict, branches: list, sales: list, opening_open: bool) -> list:
     """Things that stop selling first. branches/sales: from the opening stock service (empty once its 30 days are over)."""
     properties = _mine(db, org_id, user)
@@ -127,6 +140,7 @@ def todo(db, org_id: str, user: dict, row: dict, branches: list, sales: list, op
     out: list = []
 
     has = _has(db, org_id)
+    finished = set((row.get("result") or {}).get(EXTRAS_DONE) or [])   # SETUP-EXTRAS-1
 
     def add(key, title, text, done, action="", target="", branch="", group=NOW, more=False):
         out.append({"key": key, "title": title, "text": text, "done": done, "action": "Edit" if done else action,   # FINISH-EDIT-1: done lines can be changed
@@ -170,18 +184,18 @@ def todo(db, org_id: str, user: dict, row: dict, branches: list, sales: list, op
         offline = [p for p in properties if not p.get("online_booking_enabled")]
         if properties:
             on = len(offline) < len(properties)
-            add("online", "Online booking", "Done." if on else "Guests book and pay on your own page.", on, "Set up", "online",
+            add("online", "Online booking", "Done." if on else "Guests book and pay on your own page.", on, "Set up", "guide",
                 str(offline[0]["id"]) if offline else "", EXTRA)
     first = str(properties[0]["id"]) if properties else ""
     if has("hotel_guest_qr"):
-        add("qr", "Guest QR ordering", "Guests order from their room or table.", False, "Set up", "online", first, EXTRA)
+        add("qr", "Guest QR ordering", "Guests order from their room or table.", "qr" in finished, "Set up", "guide", first, EXTRA)
     if kitchens and has("hotel_kitchen_screen"):
-        add("kitchen", "Kitchen screen", "Orders show in the kitchen as they come in.", False, "Set up", "settings", str(kitchens[0]["id"]), EXTRA, True)
+        add("kitchen", "Kitchen screen", "Orders show in the kitchen as they come in.", "kitchen" in finished, "Set up", "guide", str(kitchens[0]["id"]), EXTRA, True)
     if has("hotel_hr"):
-        add("hr", "HR", "Staff records, roster, leave and attendance.", False, "Open", "hr", "", EXTRA, True)
+        add("hr", "HR", "Staff records, roster, leave and attendance.", "hr" in finished, "Set up", "guide", "", EXTRA, True)
     if has("hotel_accounting"):
-        add("accounting", "Accounting", "Expenses, petty cash, supplier bills and money reports.", False, "Open", "accounts-books", "", EXTRA, True)
-    add("low", "Low-stock warnings", "Be told before an item runs out.", False, "Open", "stock", "", EXTRA, True)
+        add("accounting", "Accounting", "Expenses, petty cash, supplier bills and money reports.", "accounting" in finished, "Set up", "guide", "", EXTRA, True)
+    add("low", "Low-stock warnings", "Be told before an item runs out.", "low" in finished, "Set up", "guide", "", EXTRA, True)
     return out
 
 

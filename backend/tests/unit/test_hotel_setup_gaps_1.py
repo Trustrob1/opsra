@@ -199,3 +199,18 @@ def test_a_place_in_use_cannot_be_removed_and_another_can(monkeypatch):
     assert changed == [("linen", {"is_active": False})] and saved == [{"hk_stock_location_id": None}]
     with pytest.raises(fs.hosp.HospError):
         fs.remove_place(None, "o", {}, "p1", "someone-elses")
+
+
+# ───────────────────────────── SETUP-EXTRAS-1 ─────────────────────────────
+
+def test_finishing_a_guided_window_ticks_its_line(hotel):
+    db = hotel[0]
+    before = _todo(db, OWNER)
+    assert all(before[k]["target"] == "guide" and not before[k]["done"] for k in ("qr", "hr", "accounting", "low"))
+    finish.mark_extra(db, "o1", MANAGER, "hr")
+    assert finish.mark_extra(db, "o1", OWNER, "low") == {"done": ["hr", "low"]}
+    after = _todo(db, OWNER)
+    assert after["hr"]["done"] and after["hr"]["action"] == "Edit" and after["low"]["done"] and not after["qr"]["done"]
+    for bad_user, key in ((CLERK, "hr"), (OWNER, "online")):
+        with pytest.raises(hosp.HospError):
+            finish.mark_extra(db, "o1", bad_user, key)

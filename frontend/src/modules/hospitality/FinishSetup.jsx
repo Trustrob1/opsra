@@ -20,7 +20,7 @@ export default function FinishSetup({ todo, hidden, planName, phone, onGo, onHid
   const extras = list.filter((t) => t.optional)
   const done = counted.filter((t) => t.done).length
   const complete = done === counted.length
-  if (!counted.length || (complete && (hidden || !extras.some((t) => !t.done)))) return null
+  if (!counted.length || (complete && hidden)) return null
 
   const first = counted.find((t) => !t.done)
   const button = { display: 'inline-flex', gap: 8, alignItems: 'center', justifyContent: 'center', minHeight: 44, width: phone ? '100%' : 170, whiteSpace: 'nowrap' }
