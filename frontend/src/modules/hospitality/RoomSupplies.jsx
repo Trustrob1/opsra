@@ -7,9 +7,10 @@ import { Plus } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import Loading from '../../components/Loading'
 import { inp, btnP, btnG, errBox, disabled } from '../inventory/stockUi'
-import { getFinishSupplies, saveFinishSupplies, hospError } from '../../services/hospitality.service'
+import { getFinishSupplies, saveFinishSupplies, renameFinishItem, deleteFinishItem, hospError } from '../../services/hospitality.service'
 import FinishWindow from './FinishWindow'
 import EditPlaces from './EditPlaces'   // SETUP-EDIT-4
+import EditOpeningItem, { EditIcon } from './EditOpeningItem'   // SETUP-EDIT-5
 import { supplyRows, supplySummary, whole } from './finishLogic'
 
 const link = { border: 0, background: 'none', padding: 0, minHeight: 44, cursor: 'pointer', color: ds.tealDark, fontWeight: 700, fontSize: 14, fontFamily: ds.fontDm }
@@ -31,6 +32,7 @@ export default function RoomSupplies({ start, phone, onClose }) {
   const [place, setPlace] = useState('')
   const [rows, setRows] = useState([])
   const [also, setAlso] = useState([])
+  const [editing, setEditing] = useState('')          // the item whose pencil is open
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const open = (list, pid) => {
@@ -51,6 +53,13 @@ export default function RoomSupplies({ start, phone, onClose }) {
   const others = (branches || []).filter((b) => b.id !== id && !b.done)
   const set = (key, changes) => setRows((all) => all.map((r) => (r.key === key ? { ...r, ...changes } : r)))
   const summary = supplySummary(rows)
+  // SETUP-EDIT-5: an item was renamed or deleted; the numbers typed on the other lines stay
+  const itemChanged = async () => {
+    const next = (await getFinishSupplies()).branches
+    const names = new Map((next.find((b) => b.id === id)?.items || []).map((i) => [String(i.product_id), i.label]))
+    setBranches(next)
+    setRows((all) => all.filter((r) => !r.product_id || names.has(String(r.product_id))).map((r) => (r.product_id ? { ...r, name: names.get(String(r.product_id)) } : r)))
+  }
 
   const send = async (body) => {
     setBusy(true); setErr('')
@@ -106,8 +115,10 @@ export default function RoomSupplies({ start, phone, onClose }) {
                   {own
                     ? <input aria-label="Item name" placeholder="Item name" style={{ ...cell, textAlign: 'left' }} value={r.name} onChange={(e) => set(r.key, { name: e.target.value })} />
                     : <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}><b style={{ fontSize: 15, color: ds.dark }}>{r.name}</b>{r.product_id && <div style={{ fontSize: 13, color: ds.gray }}>From your list</div>}</div>}
+                  {r.product_id && <EditIcon name={r.name} onClick={() => setEditing(editing === r.key ? '' : r.key)} />}
                 </div>)
-              if (!r.on) return <div key={r.key} style={{ borderTop: `1px solid ${ds.border}`, padding: '6px 0' }}>{head}</div>
+              const panel = editing === r.key && <EditOpeningItem item={r} rename={renameFinishItem} remove={deleteFinishItem} onData={itemChanged} onClose={() => setEditing('')} />
+              if (!r.on) return <div key={r.key} style={{ borderTop: `1px solid ${ds.border}`, padding: '6px 0' }}>{head}{panel}</div>
               const per = <input aria-label={`${r.name}: used in one room`} inputMode="numeric" placeholder="Type number" style={cell} value={r.per} onChange={(e) => set(r.key, { per: e.target.value })} />
               const have = r.counted
                 ? <input aria-label={`${r.name}: how many you have now`} readOnly style={{ ...cell, background: '#F7F8FA', color: ds.gray }} value={r.counted} />
@@ -117,8 +128,13 @@ export default function RoomSupplies({ start, phone, onClose }) {
                 <div key={r.key} style={{ borderTop: `1px solid ${ds.border}`, padding: '6px 0 10px' }}>
                   {head}
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 4 }}><label style={word}>In one room{per}</label><label style={word}>You have now{have}</label></div>
+                  {panel}
                 </div>
-              ) : <div key={r.key} style={{ borderTop: `1px solid ${ds.border}`, padding: '6px 0', display: 'grid', gridTemplateColumns: columns, gap: 12, alignItems: 'center' }}>{head}{per}{have}</div>
+              ) : (
+                <div key={r.key} style={{ borderTop: `1px solid ${ds.border}`, padding: '6px 0' }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: columns, gap: 12, alignItems: 'center' }}>{head}{per}{have}</div>
+                  {panel}
+                </div>)
             })}
           </div>
           <button type="button" style={{ ...btnG, minHeight: 44, alignSelf: 'flex-start' }} onClick={() => setRows((all) => [...all, { key: `new-${all.length}`, product_id: '', name: '', on: true, per: '', have: '', counted: 0, custom: true }])}>

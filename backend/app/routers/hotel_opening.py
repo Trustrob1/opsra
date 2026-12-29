@@ -183,6 +183,16 @@ def remove_finish_place(place_id: UUID, property_id: UUID, db=Depends(get_supaba
     return _run(lambda: finish_svc.remove_place(db, str(org["org_id"]), org, str(property_id), str(place_id)))
 
 
+@router.patch("/hospitality/finish/item/{product_id}")
+def rename_finish_item(product_id: UUID, body: ItemName, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(lambda: stock_svc.finish_rename_item(db, str(org["org_id"]), org, str(product_id), body.name))
+
+
+@router.delete("/hospitality/finish/item/{product_id}")
+def delete_finish_item(product_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(lambda: stock_svc.finish_delete_item(db, str(org["org_id"]), org, str(product_id)))
+
+
 @router.get("/hospitality/finish/supplies")
 def finish_supplies(db=Depends(get_supabase), org=Depends(get_current_org)):
     return _run(lambda: finish_svc.supplies(db, str(org["org_id"]), org))

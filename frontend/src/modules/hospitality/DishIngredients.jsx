@@ -7,8 +7,9 @@ import { Plus, Trash2 } from 'lucide-react'
 import { ds } from '../../utils/ds'
 import Loading from '../../components/Loading'
 import { inp, btnP, btnG, errBox, disabled } from '../inventory/stockUi'
-import { getFinishRecipes, saveFinishRecipe, addFinishIngredient, hospError } from '../../services/hospitality.service'
+import { getFinishRecipes, saveFinishRecipe, addFinishIngredient, renameFinishItem, deleteFinishItem, hospError } from '../../services/hospitality.service'
 import FinishWindow from './FinishWindow'
+import EditOpeningItem, { EditIcon } from './EditOpeningItem'   // SETUP-EDIT-5
 import { platesText, UNITS_FOR } from './finishLogic'
 
 const link = { border: 0, background: 'none', padding: 0, minHeight: 44, cursor: 'pointer', color: ds.tealDark, fontWeight: 700, fontSize: 14, fontFamily: ds.fontDm }
@@ -22,6 +23,7 @@ export default function DishIngredients({ phone, onClose, edit }) {
   const [at, setAt] = useState(0)          // skipped dishes stay behind this one
   const [done, setDone] = useState(0)
   const [rows, setRows] = useState([blank(0)])
+  const [editing, setEditing] = useState(null)   // SETUP-EDIT-5: the line whose pencil is open
   const [own, setOwn] = useState(null)     // an ingredient that is not on the list, while it is typed
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
@@ -80,6 +82,13 @@ export default function DishIngredients({ phone, onClose, edit }) {
     setBusy(false)
   }
 
+  // SETUP-EDIT-5: an ingredient was renamed or deleted; the amounts typed stay
+  const itemChanged = async () => {
+    const fresh = (await getFinishRecipes(edit)).ingredients
+    setData((now) => ({ ...now, ingredients: fresh }))
+    setRows((all) => all.map((r) => (r.product_id && !fresh.some((i) => i.product_id === r.product_id) ? { ...r, product_id: '' } : r)))
+  }
+
   const plates = data ? platesText(rows, items) : ''
   return (
     <FinishWindow title={dish ? `What goes into ${dish.name}` : 'What goes into your dishes'} sub={dish ? `One plate · Dish ${at + done + 1} of ${total}` : ''} phone={phone} onClose={onClose}>
@@ -97,17 +106,21 @@ export default function DishIngredients({ phone, onClose, edit }) {
               const item = items.find((i) => i.product_id === r.product_id)
               return (
                 <div key={r.key} style={{ display: 'grid', gridTemplateColumns: phone ? '1fr 1fr 44px' : '1fr 110px 110px 44px', gap: 8, alignItems: 'center' }}>
-                  <select aria-label={`Ingredient ${n + 1}`} style={{ ...field, gridColumn: phone ? '1 / -1' : 'auto' }} value={r.product_id}
+                  <div style={{ display: 'flex', gap: 4, alignItems: 'center', minWidth: 0, gridColumn: phone ? '1 / -1' : 'auto' }}>
+                  <select aria-label={`Ingredient ${n + 1}`} style={{ ...field, flex: 1, minWidth: 0 }} value={r.product_id}
                     onChange={(e) => set(r.key, { product_id: e.target.value, unit: items.find((i) => i.product_id === e.target.value)?.unit || r.unit })}>
                     <option value="">Choose…</option>
                     {items.map((i) => <option key={i.product_id} value={i.product_id}>{i.name}</option>)}
                   </select>
+                  {item && <EditIcon name={item.name} onClick={() => setEditing(editing === r.key ? null : r.key)} />}
+                  </div>
                   <input aria-label={`Amount of ingredient ${n + 1}`} inputMode="decimal" placeholder="How much" style={field} value={r.quantity} onChange={(e) => set(r.key, { quantity: e.target.value })} />
                   <select aria-label={`Unit of ingredient ${n + 1}`} style={field} value={r.unit} onChange={(e) => set(r.key, { unit: e.target.value })}>
                     {UNITS_FOR[item?.unit || { kg: 'g', l: 'ml' }[r.unit] || r.unit].map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                   </select>
                   <button type="button" aria-label={`Remove ingredient ${n + 1}`} disabled={rows.length === 1} onClick={() => setRows((all) => all.filter((x) => x.key !== r.key))}
                     style={{ ...disabled(btnG, rows.length === 1), width: 44, minHeight: 44, padding: 0, justifyContent: 'center' }}><Trash2 size={16} aria-hidden="true" /></button>
+                  {editing === r.key && item && <div style={{ gridColumn: '1 / -1' }}><EditOpeningItem item={item} rename={renameFinishItem} remove={deleteFinishItem} onData={itemChanged} onClose={() => setEditing(null)} /></div>}
                 </div>)
             })}
           </div>

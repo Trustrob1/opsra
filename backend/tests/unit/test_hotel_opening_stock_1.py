@@ -344,3 +344,14 @@ def test_a_counted_item_can_be_deleted_until_it_is_used(db, monkeypatch):
     svc.delete_item(db, ORG, BOSS, "rice")
     assert gone == ["rice"]
     assert next(r for r in db.tables["stock_levels"] if r["location_id"] == "kitchen1")["on_hand"] == 0
+
+
+def test_deleting_from_the_supplies_window_takes_it_off_the_usual_supplies(db, monkeypatch):
+    _menu_edits(db, monkeypatch)
+    saved, gone = [], []
+    monkeypatch.setattr(svc.finish, "_need", lambda *a: {})
+    monkeypatch.setattr(svc.hosp, "get_settings", lambda *a: {"hk_default_supplies": [{"product_id": "rice"}, {"product_id": "soap"}]})
+    monkeypatch.setattr(svc.hosp, "update_settings", lambda d, o, p, body: saved.append(body))
+    monkeypatch.setattr(svc.hs, "archive_item", lambda d, o, u, pid: gone.append(pid))
+    svc.finish_delete_item(db, ORG, BOSS, "rice")
+    assert gone == ["rice"] and saved and all(x == {"hk_default_supplies": [{"product_id": "soap"}]} for x in saved)

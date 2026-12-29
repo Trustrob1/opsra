@@ -197,7 +197,7 @@ def _points(db, org_id: str, properties: list) -> list:
         for r in sp.rows(db, org_id, prop["id"]):
             if r.get("is_active", True):
                 name = f"{r.get('name')} · {prop.get('name')}" if len(properties) > 1 else r.get("name")
-                out.append({"id": str(r["id"]), "name": name, "property_id": str(prop["id"])})
+                out.append({"id": str(r["id"]), "name": name, "short": r.get("name"), "property_id": str(prop["id"])})
     return out
 
 
@@ -560,19 +560,42 @@ def _menu_named(db, org_id: str, title: str) -> list:
 
 def rename_item(db, org_id: str, user: dict, product_id: str, name: Any) -> dict:
     _need_open(db, org_id, user)
+    _rename(db, org_id, user, product_id, name)
+    return status(db, org_id, user)
+
+
+def finish_rename_item(db, org_id: str, user: dict, product_id: str, name: Any) -> dict:
+    """SETUP-EDIT-5: the same from the room supplies and dish ingredients windows (owner or manager, no time limit)."""
+    finish._need(db, org_id, user)
+    return {"name": _rename(db, org_id, user, product_id, name)}
+
+
+def _rename(db, org_id: str, user: dict, product_id: str, name: Any) -> str:
     prod = _item_row(db, org_id, product_id)
     old = _title(prod)
     on_menu = _menu_named(db, org_id, old) if hs.meta(prod)["kind"] in _SELLABLE else []
     done = hs.update_item(db, org_id, user.get("id"), product_id, {"name": name})
     for row in on_menu:          # the menu is matched to stock by name, so it is renamed with it
         menu.update_item(db, org_id, row["id"], {"name": done["label"]})
-    return status(db, org_id, user)
+    return done["label"]
 
 
 def delete_item(db, org_id: str, user: dict, product_id: str) -> dict:
     """An item that should not be there. Refused once it has been sold, moved or used; its set-up figures are taken out
     and it is archived, so the history stays and it can be restored from Stock."""
     _need_open(db, org_id, user)
+    _delete(db, org_id, user, product_id)
+    return status(db, org_id, user)
+
+
+def finish_delete_item(db, org_id: str, user: dict, product_id: str) -> dict:
+    """SETUP-EDIT-5: as above, and it also leaves the usual room supplies, which these windows are there to change."""
+    finish._need(db, org_id, user)
+    _delete(db, org_id, user, product_id, leave_supplies=True)
+    return {"deleted": str(product_id)}
+
+
+def _delete(db, org_id: str, user: dict, product_id: str, leave_supplies: bool = False) -> None:
     prod = _item_row(db, org_id, product_id)
     name, pid = prod.get("title"), str(prod["id"])
     ids = [str(r["id"]) for r in rs._rows(db.table("stock_items").select("id").eq("org_id", org_id).eq("product_id", pid).execute())]
@@ -580,7 +603,7 @@ def delete_item(db, org_id: str, user: dict, product_id: str) -> dict:
         moves = _paged(db.table("stock_moves").select("id, reason").eq("org_id", org_id).in_("item_id", ids))
         if any(not str(m.get("reason") or "").startswith((NOTE, "Starting stock")) for m in moves):
             raise hosp._bad(f"{name} has already been sold, moved or used, so it can't be deleted here. Set its count to 0 instead.", "product_id")
-    if hs._hk_uses(db, org_id, pid):
+    if not leave_supplies and hs._hk_uses(db, org_id, pid):
         raise hosp._bad(f"{name} is in your room supplies list. Take it out there first.", "product_id")
     own = _menu_named(db, org_id, _title(prod)) if hs.meta(prod)["kind"] in _SELLABLE else []
     mine = {str(r["id"]) for r in own}
@@ -594,8 +617,13 @@ def delete_item(db, org_id: str, user: dict, product_id: str) -> dict:
                            on_hand=-qty, reason=f"{NOTE}: {name} (deleted)")
     for row in own:
         menu.update_item(db, org_id, row["id"], {"recipe": [], "is_active": False})
+    if leave_supplies:
+        for prop in hosp.list_properties(db, org_id):
+            usual = hosp.get_settings(db, org_id, prop["id"]).get("hk_default_supplies") or []
+            kept = [x for x in usual if str(x.get("product_id")) != pid]
+            if len(kept) != len(usual):
+                hosp.update_settings(db, org_id, prop["id"], {"hk_default_supplies": kept})
     hs.archive_item(db, org_id, user.get("id"), pid)
-    return status(db, org_id, user)
 
 
 def keep_draft(db, org_id: str, user: dict, draft: dict) -> dict:

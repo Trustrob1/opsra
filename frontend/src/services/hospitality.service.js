@@ -471,6 +471,8 @@ export const saveFinishSupplies  = (body) => api.post('/api/v1/hospitality/finis
 export const addFinishPlace      = (property_id, name) => api.post('/api/v1/hospitality/finish/place', { property_id, name }).then(d)
 export const renameFinishPlace   = (property_id, id, name) => api.patch(`/api/v1/hospitality/finish/place/${id}`, { property_id, name }).then(d)
 export const removeFinishPlace   = (property_id, id) => api.delete(`/api/v1/hospitality/finish/place/${id}`, { params: { property_id } }).then(d)
+export const renameFinishItem    = (id, name) => api.patch(`/api/v1/hospitality/finish/item/${id}`, { name }).then(d)
+export const deleteFinishItem    = (id) => api.delete(`/api/v1/hospitality/finish/item/${id}`).then(d)
 export const getFinishRecipes    = (edit = false) => api.get('/api/v1/hospitality/finish/recipes', { params: edit ? { edit: true } : {} }).then(d)
 export const saveFinishRecipe    = (body) => api.post('/api/v1/hospitality/finish/recipes', body).then(d)
 export const addFinishIngredient = (body) => api.post('/api/v1/hospitality/finish/ingredient', body).then(d)

@@ -16,7 +16,9 @@ export function EditIcon({ name, onClick }) {
     </button>)
 }
 
-export default function EditOpeningItem({ item, onData, onClose }) {
+const DELETE_NOTE = 'It leaves your lists and menu at every branch, and its count is removed. Its history is kept.'
+
+export default function EditOpeningItem({ item, onData, onClose, rename: renameIt = renameOpeningItem, remove = deleteOpeningItem }) {
   const [name, setName] = useState(item.name)
   const [asking, setAsking] = useState(false)          // "are you sure" before deleting
   const [busy, setBusy] = useState(false)
@@ -24,17 +26,17 @@ export default function EditOpeningItem({ item, onData, onClose }) {
   const red = '#9B2C2C'
   const run = async (fn) => {
     setBusy(true); setErr('')
-    try { onData(await fn()); onClose() } catch (e) { setErr(hospError(e)); setBusy(false) }
+    try { await onData(await fn()); onClose() } catch (e) { setErr(hospError(e)); setBusy(false) }
   }
-  const rename = () => (name.trim() ? run(() => renameOpeningItem(item.product_id, name.trim())) : setErr('Type the item’s name.'))
+  const rename = () => (name.trim() ? run(() => renameIt(item.product_id, name.trim())) : setErr('Type the item’s name.'))
   return (
     <div style={{ border: `1px solid ${ds.border}`, borderRadius: 12, padding: 12, margin: '8px 0', display: 'grid', gap: 10, maxWidth: 560 }}>
       {err && <div role="alert" style={{ ...errBox, marginBottom: 0 }}>{err}</div>}
       {asking ? (
         <>
-          <div style={{ fontSize: 14, color: ds.dark, lineHeight: 1.45 }}><b>Delete {item.name}?</b> It leaves your lists and menu at every branch, and its count is removed. Its history is kept.</div>
+          <div style={{ fontSize: 14, color: ds.dark, lineHeight: 1.45 }}><b>Delete {item.name}?</b> {DELETE_NOTE}</div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" style={{ ...disabled(btnP, busy), background: red, minHeight: 44 }} disabled={busy} onClick={() => run(() => deleteOpeningItem(item.product_id))}>{busy ? 'Deleting…' : `Delete ${item.name}`}</button>
+            <button type="button" style={{ ...disabled(btnP, busy), background: red, minHeight: 44 }} disabled={busy} onClick={() => run(() => remove(item.product_id))}>{busy ? 'Deleting…' : `Delete ${item.name}`}</button>
             <button type="button" style={{ ...btnG, minHeight: 44 }} disabled={busy} onClick={() => { setAsking(false); setErr('') }}>Keep it</button>
           </div>
         </>

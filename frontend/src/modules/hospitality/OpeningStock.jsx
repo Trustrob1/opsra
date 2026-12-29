@@ -9,7 +9,8 @@ import { ds } from '../../utils/ds'
 import { card, inp, btnP, btnG, errBox, disabled } from '../inventory/stockUi'
 import AddOpeningItem from './AddOpeningItem'   // SETUP-EDIT-2
 import EditOpeningItem, { EditIcon } from './EditOpeningItem'   // SETUP-EDIT-3
-import { addOpeningStock, closeOpeningStock, keepOpeningDraft, hospError } from '../../services/hospitality.service'
+import EditPlaces from './EditPlaces'   // SETUP-EDIT-5
+import { addOpeningStock, closeOpeningStock, keepOpeningDraft, hospError, getOpeningStock, createSection, updateSection } from '../../services/hospitality.service'
 import { STORE, keyOf, isBad, amount, boxesOf, boxValue, stockLines, saleLines, bigWeight, priceOf, placePriceOf, editBranch, changeLines } from './openingStockLogic'
 
 const STEPS = ['Count', 'Selling prices', 'Check and save']
@@ -53,6 +54,15 @@ export default function OpeningStock({ data, phone, start, onData, onDone }) {
   const after = steps[steps.indexOf(step) + 1]
   const nextBranch = branches[branches.findIndex((b) => b.id === branch?.id) + 1]
   const seller = (data.branches || []).find((b) => (b.keeps || []).some((k) => k === 'drink' || k === 'shop'))
+
+  // SETUP-EDIT-5: a place was renamed, added or removed; what has been typed stays
+  const reload = async () => onData(await getOpeningStock())
+  const SELLING = {
+    add: (pid, name) => createSection(pid, { name }),
+    rename: (_, sid, name) => updateSection(sid, { name }),
+    remove: (_, sid) => updateSection(sid, { is_active: false }),
+  }
+  const stockPlaces = (b) => [...new Map(b.groups.flatMap((g) => g.places).map((p) => [p.id, p])).values()]
 
   const save = async () => {
     if (bad) return setErr('Write numbers only, for example 25.')
@@ -219,6 +229,7 @@ export default function OpeningStock({ data, phone, start, onData, onDone }) {
                   border: `1px solid ${b.id === branch.id ? ds.tealDark : ds.border}`, background: b.id === branch.id ? ds.tealDark : '#fff', color: b.id === branch.id ? '#fff' : ds.tealDark }}>{b.name}</button>)}
             </div>)}
           {branch.groups.map(countGroup)}
+          {stockPlaces(branch).length > 0 && <div><EditPlaces key={`places-${branch.id}`} propertyId={branch.id} places={stockPlaces(branch)} onChanged={reload} title="Rename these places" renameOnly /></div>}
           <div><AddOpeningItem key={branch.id} propertyId={branch.id} kinds={branch.keeps || []} phone={phone} onAdded={onData} /></div>
           {!showCost && !edit && <button type="button" style={link} onClick={() => setShowCost(true)}>Add what you paid (optional)</button>}
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
@@ -237,6 +248,10 @@ export default function OpeningStock({ data, phone, start, onData, onDone }) {
         <div style={card}>
           {branches.length > 1 || (data.branches || []).length > 1 ? <div style={{ fontSize: 14, color: ds.gray, marginBottom: 8 }}>A price typed here is used at every branch.</div> : null}
           {sales.map(priceRow)}
+          {sales.length > 0 && (data.branches || []).map((b) => (
+            <div key={`sell-${b.id}`}><EditPlaces propertyId={b.id} actions={SELLING} onChanged={reload}
+              places={points.filter((p) => p.property_id === b.id).map((p) => ({ id: p.id, name: p.short || p.name }))}
+              title={`Add, rename or remove a selling place${data.branches.length > 1 ? ` at ${b.name}` : ''}`} /></div>))}
           <div><AddOpeningItem propertyId={seller?.id} kinds={(seller?.keeps || []).filter((k) => k === 'drink' || k === 'shop')} phone={phone} onAdded={onData} /></div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
             <button type="button" style={{ ...btnP, ...main }} onClick={() => go(after)}>Next: check and save<ChevronRight size={18} aria-hidden="true" /></button>
