@@ -39,6 +39,7 @@ from app.services import hospitality_stock_levels_service as hlv           # STO
 from app.services import hospitality_recon_service as recon
 from app.services import hospitality_stock_report_service as hsr
 from app.services import stock_sheet_service as sheets                 # STOCK-SHEET-1
+from app.services import shift_count_service as shifts                 # SHIFT-COUNT-1
 from app.services import inventory_service as stock
 from app.services import kitchen_service as kitchen
 from app.services import plan_gate_service as plan_gate
@@ -112,6 +113,20 @@ class MenuIn(_Strict):
 class RoomOrdersIn(_Strict):
     food_point_id: Optional[UUID] = None
     drinks_point_id: Optional[UUID] = None
+
+
+class ShiftStartIn(_Strict):
+    location_id: str = Field(max_length=40)
+
+
+class ShiftLineIn(_Strict):
+    line_id: str = Field(max_length=40)
+    counted: Optional[int] = Field(None, ge=0, le=1_000_000)
+    note: Optional[str] = Field(None, max_length=200)
+
+
+class ShiftAcceptIn(_Strict):
+    note: Optional[str] = Field(None, max_length=300)
 
 
 class MoveStockIn(_Strict):
@@ -613,6 +628,48 @@ def _sheet(org, db, property_id, on, location_id):
     if not (see_all or any(p.get(k) is True for k in ("front_desk", "pos_cashier", "kitchen"))):
         return None
     return sheets.sheet(db, org, property_id, on, location_id, see_all)
+
+
+# SHIFT-COUNT-1: the end of shift count. Reps count and accept at their own place; managers and storekeeper see all.
+def _shift(org, run):
+    p = _perms(org)
+    see_all = can_stock(org)
+    if not (see_all or any(p.get(k) is True for k in ("front_desk", "pos_cashier", "kitchen"))):
+        return _deny()
+    try:
+        return ok(data=run(see_all))
+    except hosp.HospError as e:
+        return _fail(e)
+
+
+@router.get("/hospitality/properties/{property_id}/shift-counts")
+def shift_counts(property_id: UUID, days: int = Query(7, ge=1, le=90), db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _shift(org, lambda all_: shifts.overview(db, org, property_id, all_, days))
+
+
+@router.post("/hospitality/properties/{property_id}/shift-counts")
+def shift_start(property_id: UUID, body: ShiftStartIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _shift(org, lambda all_: shifts.start(db, org, property_id, body.location_id, all_))
+
+
+@router.get("/hospitality/properties/{property_id}/shift-counts/{count_id}")
+def shift_count(property_id: UUID, count_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _shift(org, lambda all_: shifts.detail(db, org, property_id, count_id, all_))
+
+
+@router.put("/hospitality/properties/{property_id}/shift-counts/{count_id}/lines")
+def shift_line(property_id: UUID, count_id: UUID, body: ShiftLineIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _shift(org, lambda all_: shifts.save_line(db, org, count_id, body.line_id, body.counted, body.note))
+
+
+@router.post("/hospitality/properties/{property_id}/shift-counts/{count_id}/send")
+def shift_send(property_id: UUID, count_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _shift(org, lambda all_: shifts.send(db, org, count_id))
+
+
+@router.post("/hospitality/properties/{property_id}/shift-counts/{count_id}/accept")
+def shift_accept(property_id: UUID, count_id: UUID, body: ShiftAcceptIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _shift(org, lambda all_: shifts.accept(db, org, count_id, body.note))
 
 
 @router.get("/hospitality/properties/{property_id}/stock-sheet")

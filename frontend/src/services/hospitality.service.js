@@ -392,6 +392,13 @@ export const getStoreReportFile  = (id, days = 7) => api.get(`${P(id)}/store-rep
 // STOCK-SHEET-1: the daily stock sheet
 export const getStockSheet = (id, date = '', location = '') => api.get(`${P(id)}/stock-sheet`, { params: { ...(date ? { date } : {}), ...(location ? { location_id: location } : {}) } }).then(d)
 export const getStockSheetFile = (id, date = '', location = '') => api.get(`${P(id)}/stock-sheet.xlsx`, { params: { ...(date ? { date } : {}), ...(location ? { location_id: location } : {}) }, responseType: 'blob' }).then((r) => r.data)
+// SHIFT-COUNT-1: the count at the end of a shift
+export const getShiftCounts = (id, days = 7) => api.get(`${P(id)}/shift-counts`, { params: { days } }).then(d)
+export const getShiftCount = (id, count) => api.get(`${P(id)}/shift-counts/${count}`).then(d)
+export const startShiftCount = (id, location) => api.post(`${P(id)}/shift-counts`, { location_id: location }).then(d)
+export const saveShiftLine = (id, count, body) => api.put(`${P(id)}/shift-counts/${count}/lines`, body).then(d)
+export const sendShiftCount = (id, count) => api.post(`${P(id)}/shift-counts/${count}/send`).then(d)
+export const acceptShiftCount = (id, count, note = '') => api.post(`${P(id)}/shift-counts/${count}/accept`, note ? { note } : {}).then(d)
 export const getOrderHistory = (pid, params) => api.get(`/api/v1/hospitality/properties/${pid}/order-history`, { params }).then(d)
 
 // BOOKING-FLOW-1: several rooms, payment, discount limit and manager approval (backend: routers/hospitality_booking_flow.py)

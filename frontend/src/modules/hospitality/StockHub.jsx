@@ -24,6 +24,7 @@ import { LevelsDialog } from './StockLevels'
 import { ExpiryPanel } from './StockExtras'
 import { TrailPanel } from './StockReports'
 import StockSheet from './StockSheet'
+import ShiftCounts from './ShiftCounts'
 import { Dialog } from './BookingScreenParts'
 import { ListFrame, Pager, Dot } from './listUi'
 import { headRow, bodyRow, clip } from './listStyles'
@@ -109,7 +110,7 @@ function ItemPanel({ property, item, cols, canPrice, phone, onClose, onSaved, on
 
 export default function StockHub({ property }) {
   const phone = useIsMobile()
-  const [view, setView] = useState('list')              // list | count | kitchen | tools | sheet
+  const [view, setView] = useState('list')              // list | count | kitchen | tools | sheet | shift
   const [stock, setStock] = useState(null)
   const [items, setItems] = useState([])
   const [menus, setMenus] = useState([])
@@ -157,6 +158,7 @@ export default function StockHub({ property }) {
         {err && <div role="alert" style={errBox}>{err}</div>}
         {view === 'count' && <StockCount locations={locations} onChanged={load} />}
         {view === 'sheet' && <StockSheet property={property} />}
+        {view === 'shift' && <ShiftCounts property={property} />}
         {view === 'kitchen' && <StockTab property={property} canStock canManage={canSettings} setErr={setErr} onGoMenu={() => goHosp('hosp-rb', { tab: 'menu' })} />}
         {view === 'tools' && <InventoryModule />}
       </div>)
@@ -184,6 +186,7 @@ export default function StockHub({ property }) {
           <input aria-label="Find a stock item" placeholder="Find anything…" value={q} maxLength={60} onChange={(e) => { setQ(e.target.value); setPage(1) }} style={{ ...inp, width: '100%', boxSizing: 'border-box', paddingLeft: 36 }} />
         </div>
         <button type="button" style={{ ...btnG, minHeight: 44 }} onClick={() => setView('sheet')}>Daily stock sheet</button>
+        <button type="button" style={{ ...btnG, minHeight: 44 }} onClick={() => setView('shift')}>Shift counts</button>
         <Drop label="More" icon={<MoreHorizontal size={15} aria-hidden="true" />} width={270}>
           {(shut) => <div style={{ display: 'grid' }}>{more.map(([t, run]) => <button key={t} type="button" style={{ ...link, color: ds.dark, textAlign: 'left', padding: '0 10px', minHeight: 42 }} onClick={() => { shut(); run() }}>{t}</button>)}</div>}
         </Drop>
