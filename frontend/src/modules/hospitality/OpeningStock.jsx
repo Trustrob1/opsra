@@ -8,6 +8,7 @@ import { Check, ChevronLeft, ChevronRight, CircleAlert, Clock, Lightbulb, X } fr
 import { ds } from '../../utils/ds'
 import { card, inp, btnP, btnG, errBox, disabled } from '../inventory/stockUi'
 import AddOpeningItem from './AddOpeningItem'   // SETUP-EDIT-2
+import EditOpeningItem, { EditIcon } from './EditOpeningItem'   // SETUP-EDIT-3
 import { addOpeningStock, closeOpeningStock, keepOpeningDraft, hospError } from '../../services/hospitality.service'
 import { STORE, keyOf, isBad, amount, boxesOf, boxValue, stockLines, saleLines, bigWeight, priceOf, placePriceOf, editBranch, changeLines } from './openingStockLogic'
 
@@ -37,6 +38,7 @@ export default function OpeningStock({ data, phone, start, onData, onDone }) {
   const [prices, setPrices] = useState(draft.prices || {})
   const [showCost, setShowCost] = useState(!!Object.keys(draft.costs || {}).length)
   const [busy, setBusy] = useState(false)
+  const [editing, setEditing] = useState('')          // the line whose pencil is open
   const [err, setErr] = useState('')
   const branch = branches.find((b) => b.id === tab) || branches[0]
   const lines = stockLines(branches, counts, costs)
@@ -97,7 +99,11 @@ export default function OpeningStock({ data, phone, start, onData, onDone }) {
             const box = (c) => (
               <input aria-label={`${placeName(group, c)}, ${item.name} (${item.unit})`} inputMode="decimal" placeholder="0" style={{ ...cell, ...(bigWeight(item.unit, boxValue(counts, branch, item, c)) ? { borderColor: '#C98A12', background: '#FFF9EC' } : {}) }}
                 value={boxValue(counts, branch, item, c)} onChange={(e) => setCounts((all) => ({ ...all, [key]: { ...all[key], [c]: e.target.value } }))} />)
-            const name = <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}><b style={{ color: ds.dark }}>{item.name}</b><div style={{ fontSize: 13, color: ds.gray }}>counted in {UNIT[item.unit] || item.unit}</div></div>
+            const name = (
+              <div style={{ display: 'flex', gap: 4, alignItems: 'center', minWidth: 0 }}>
+                <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}><b style={{ color: ds.dark }}>{item.name}</b><div style={{ fontSize: 13, color: ds.gray }}>counted in {UNIT[item.unit] || item.unit}</div></div>
+                <EditIcon name={item.name} onClick={() => setEditing(editing === key ? '' : key)} />
+              </div>)
             return (
               <div key={key} style={{ borderTop: `1px solid ${ds.border}`, padding: '8px 0' }}>
                 {phone ? (
@@ -110,6 +116,7 @@ export default function OpeningStock({ data, phone, start, onData, onDone }) {
                 ) : (
                   <div style={grid}>{name}{cols.map((c) => <Fragment key={c}>{mine.includes(c) ? box(c) : <span />}</Fragment>)}</div>
                 )}
+                {editing === key && <EditOpeningItem item={item} onData={onData} onClose={() => setEditing('')} />}
                 {warn && <div style={{ display: 'flex', gap: 8, color: '#8A5300', fontSize: 13, marginTop: 6 }}><CircleAlert size={16} aria-hidden="true" style={{ flex: '0 0 auto' }} />{warn}</div>}
                 {showCost && (
                   <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13, color: ds.gray, marginTop: 6 }}>Paid ₦ for one {item.unit === 'pcs' ? 'piece' : item.unit}
@@ -126,9 +133,12 @@ export default function OpeningStock({ data, phone, start, onData, onDone }) {
     const put = (v) => setPrices((all) => ({ ...all, [s.product_id]: { ...all[s.product_id], ...v } }))
     return (
       <div key={s.product_id} style={{ display: 'flex', gap: 10, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', padding: '12px 0', borderTop: `1px solid ${ds.border}` }}>
-        <div style={{ flex: `1 1 ${phone ? '100%' : '280px'}`, minWidth: 0, overflowWrap: 'anywhere' }}>
-          <b style={{ color: ds.dark }}>{s.name}</b>
-          <div style={{ fontSize: 13, color: ds.gray }}>{KIND[s.kind]} · {off ? 'you do not sell it' : s.on_menu ? 'already on your menu' : 'not on sale yet'}</div>
+        <div style={{ flex: `1 1 ${phone ? '100%' : '280px'}`, display: 'flex', gap: 4, alignItems: 'center', minWidth: 0 }}>
+          <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+            <b style={{ color: ds.dark }}>{s.name}</b>
+            <div style={{ fontSize: 13, color: ds.gray }}>{KIND[s.kind]} · {off ? 'you do not sell it' : s.on_menu ? 'already on your menu' : 'not on sale yet'}</div>
+          </div>
+          <EditIcon name={s.name} onClick={() => setEditing(editing === s.product_id ? '' : s.product_id)} />
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
           {!off && <>
@@ -146,6 +156,7 @@ export default function OpeningStock({ data, phone, start, onData, onDone }) {
                   value={placePriceOf(s, prices, p.id)} onChange={(e) => put({ places: { ...t.places, [p.id]: e.target.value } })} />
               </label>))}
           </div>)}
+        {editing === s.product_id && <div style={{ flex: '1 1 100%' }}><EditOpeningItem item={s} onData={onData} onClose={() => setEditing('')} /></div>}
       </div>)
   }
 

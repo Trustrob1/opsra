@@ -69,6 +69,12 @@ class ItemIn(BaseModel):          # SETUP-EDIT-2
     unit: str = "pcs"
 
 
+class ItemName(BaseModel):          # SETUP-EDIT-3
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+
+
 class StockIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -85,6 +91,16 @@ def opening_stock(db=Depends(get_supabase), org=Depends(get_current_org)):
 @router.post("/hospitality/opening/item")
 def add_opening_item(body: ItemIn, db=Depends(get_supabase), org=Depends(get_current_org)):
     return _run(lambda: stock_svc.add_item(db, str(org["org_id"]), org, body.model_dump()))
+
+
+@router.patch("/hospitality/opening/item/{product_id}")
+def rename_opening_item(product_id: UUID, body: ItemName, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(lambda: stock_svc.rename_item(db, str(org["org_id"]), org, str(product_id), body.name))
+
+
+@router.delete("/hospitality/opening/item/{product_id}")
+def delete_opening_item(product_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(lambda: stock_svc.delete_item(db, str(org["org_id"]), org, str(product_id)))
 
 
 @router.post("/hospitality/opening/stock")

@@ -29,6 +29,8 @@ export const closeOpening        = () => api.post('/api/v1/hospitality/opening/c
 // HOTEL-OPENING-STOCK-1: what the hotel has in stock when it starts (owner only)
 export const getOpeningStock     = () => api.get('/api/v1/hospitality/opening/stock').then(d)
 export const addOpeningItem      = (body) => api.post('/api/v1/hospitality/opening/item', body).then(d)
+export const renameOpeningItem   = (id, name) => api.patch(`/api/v1/hospitality/opening/item/${id}`, { name }).then(d)
+export const deleteOpeningItem   = (id) => api.delete(`/api/v1/hospitality/opening/item/${id}`).then(d)
 export const addOpeningStock     = (lines, sales = [], changes = []) => api.post('/api/v1/hospitality/opening/stock', { lines, sales, changes }).then(d)
 export const keepOpeningDraft    = (draft) => api.put('/api/v1/hospitality/opening/stock/draft', { draft }).then(d)
 export const closeOpeningStock   = () => api.post('/api/v1/hospitality/opening/stock/close').then(d)

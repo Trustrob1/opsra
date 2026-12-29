@@ -543,6 +543,61 @@ def add_item(db, org_id: str, user: dict, body: dict) -> dict:
     return {"added": made["product_id"], **status(db, org_id, user)}
 
 
+# ───────────────────────────── SETUP-EDIT-3: correct or delete an item ─────────────────────────────
+
+def _item_row(db, org_id: str, product_id: str) -> dict:
+    row = next((r for r in hs._rows_all(db, org_id) if str(r["id"]) == str(product_id)), None)
+    if not row:
+        raise hosp._missing("Item")
+    return row
+
+
+def _menu_named(db, org_id: str, title: str) -> list:
+    """Every branch's menu item of this name (games aside): the one a drink or shop item is sold as."""
+    rows = rs._rows(db.table("menu_items").select("id, name, outlet, is_active").eq("org_id", org_id).execute())
+    return [r for r in rows if _title({"title": r.get("name")}) == title and r.get("outlet") != "games"]
+
+
+def rename_item(db, org_id: str, user: dict, product_id: str, name: Any) -> dict:
+    _need_open(db, org_id, user)
+    prod = _item_row(db, org_id, product_id)
+    old = _title(prod)
+    on_menu = _menu_named(db, org_id, old) if hs.meta(prod)["kind"] in _SELLABLE else []
+    done = hs.update_item(db, org_id, user.get("id"), product_id, {"name": name})
+    for row in on_menu:          # the menu is matched to stock by name, so it is renamed with it
+        menu.update_item(db, org_id, row["id"], {"name": done["label"]})
+    return status(db, org_id, user)
+
+
+def delete_item(db, org_id: str, user: dict, product_id: str) -> dict:
+    """An item that should not be there. Refused once it has been sold, moved or used; its set-up figures are taken out
+    and it is archived, so the history stays and it can be restored from Stock."""
+    _need_open(db, org_id, user)
+    prod = _item_row(db, org_id, product_id)
+    name, pid = prod.get("title"), str(prod["id"])
+    ids = [str(r["id"]) for r in rs._rows(db.table("stock_items").select("id").eq("org_id", org_id).eq("product_id", pid).execute())]
+    if ids:
+        moves = _paged(db.table("stock_moves").select("id, reason").eq("org_id", org_id).in_("item_id", ids))
+        if any(not str(m.get("reason") or "").startswith((NOTE, "Starting stock")) for m in moves):
+            raise hosp._bad(f"{name} has already been sold, moved or used, so it can't be deleted here. Set its count to 0 instead.", "product_id")
+    if hs._hk_uses(db, org_id, pid):
+        raise hosp._bad(f"{name} is in your room supplies list. Take it out there first.", "product_id")
+    own = _menu_named(db, org_id, _title(prod)) if hs.meta(prod)["kind"] in _SELLABLE else []
+    mine = {str(r["id"]) for r in own}
+    used = {str(r["menu_item_id"]) for r in rs._rows(db.table("recipe_lines").select("menu_item_id").eq("org_id", org_id).eq("product_id", pid).execute())}
+    if used - mine:
+        raise hosp._bad(f"{name} is in a dish's ingredients. Take it out there first.", "product_id")
+    for level in (rs._rows(db.table("stock_levels").select("location_id, on_hand").eq("org_id", org_id).in_("item_id", ids).execute()) if ids else []):
+        qty = int(level.get("on_hand") or 0)
+        if qty:
+            hs._stock_call(hs.stock.apply, db, org_id, user.get("id"), pid, "", str(level["location_id"]), "adjust",
+                           on_hand=-qty, reason=f"{NOTE}: {name} (deleted)")
+    for row in own:
+        menu.update_item(db, org_id, row["id"], {"recipe": [], "is_active": False})
+    hs.archive_item(db, org_id, user.get("id"), pid)
+    return status(db, org_id, user)
+
+
 def keep_draft(db, org_id: str, user: dict, draft: dict) -> dict:
     """"Finish later": what was typed waits, on any device. Nothing becomes stock or goes on sale."""
     row = _need_open(db, org_id, user)

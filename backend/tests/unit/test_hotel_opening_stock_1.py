@@ -304,3 +304,43 @@ def test_an_item_not_on_the_list_can_be_added_and_counted(db, monkeypatch):
     assert any(i["product_id"] == "soap" for g in branch["groups"] for i in g["items"])
     with pytest.raises(hosp.HospError):
         svc.add_item(db, ORG, BOSS, {"property_id": P1, "name": "X", "kind": "games"})
+
+
+def _menu_edits(db, monkeypatch):
+    done = []
+    monkeypatch.setattr(svc.hs, "_hk_uses", lambda *a: False)
+
+    def update(d, org, item_id, body):
+        done.append((item_id, body))
+        next(r for r in db.tables["menu_items"] if r["id"] == item_id).update({k: v for k, v in body.items() if k != "recipe"})
+
+    monkeypatch.setattr(svc.menu, "update_item", update)
+    return done
+
+
+def test_renaming_a_drink_renames_it_on_the_menu_too(db, monkeypatch):
+    done = _menu_edits(db, monkeypatch)
+
+    def rename(d, org, user, pid, body):
+        next(r for r in db.tables["products"] if r["id"] == pid)["title"] = body["name"]
+        return {"label": body["name"]}
+
+    monkeypatch.setattr(svc.hs, "update_item", rename)
+    out = svc.rename_item(db, ORG, BOSS, "water", "Table Water")
+    assert [b for _, b in done] == [{"name": "Table Water"}] * 2
+    assert next(s for s in out["sales"] if s["product_id"] == "water")["price"] == "500"
+
+
+def test_a_counted_item_can_be_deleted_until_it_is_used(db, monkeypatch):
+    _menu_edits(db, monkeypatch)
+    _count_rice(db, monkeypatch)
+    gone = []
+    monkeypatch.setattr(svc.hs, "archive_item", lambda d, org, user, pid: gone.append(pid))
+    db.tables["stock_moves"].append({"id": "sale", "org_id": ORG, "item_id": "si-rice", "location_id": "kitchen1", "d_on_hand": -1, "reason": "Sold"})
+    with pytest.raises(hosp.HospError):
+        svc.delete_item(db, ORG, BOSS, "rice")
+    assert not gone
+    db.tables["stock_moves"].pop()
+    svc.delete_item(db, ORG, BOSS, "rice")
+    assert gone == ["rice"]
+    assert next(r for r in db.tables["stock_levels"] if r["location_id"] == "kitchen1")["on_hand"] == 0
