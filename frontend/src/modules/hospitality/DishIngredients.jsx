@@ -15,8 +15,9 @@ const link = { border: 0, background: 'none', padding: 0, minHeight: 44, cursor:
 const field = { ...inp, width: '100%', minHeight: 44, boxSizing: 'border-box', fontSize: 15 }
 const KINDS = [['g', 'Weight (g, kg)'], ['ml', 'Liquid (ml, litres)'], ['pcs', 'Pieces']]
 const blank = (n) => ({ key: n, product_id: '', quantity: '', unit: 'g' })
+const savedRows = (d) => (d.lines?.length ? d.lines.map((l, n) => ({ key: n, ...l })) : [blank(0)])
 
-export default function DishIngredients({ phone, onClose }) {
+export default function DishIngredients({ phone, onClose, edit }) {
   const [data, setData] = useState(null)
   const [at, setAt] = useState(0)          // skipped dishes stay behind this one
   const [done, setDone] = useState(0)
@@ -25,7 +26,11 @@ export default function DishIngredients({ phone, onClose }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   useEffect(() => {
-    getFinishRecipes().then((r) => (r.dishes.length ? setData(r) : onClose())).catch((e) => setErr(hospError(e)))
+    getFinishRecipes(edit).then((r) => {
+      if (!r.dishes.length) return onClose()
+      setData(r)
+      if (edit) setRows(savedRows(r.dishes[0]))
+    }).catch((e) => setErr(hospError(e)))
   }, [])   // eslint-disable-line react-hooks/exhaustive-deps
 
   const dish = data?.dishes[at]
@@ -34,12 +39,18 @@ export default function DishIngredients({ phone, onClose }) {
   const after = data?.dishes[at + 1]
   const set = (key, changes) => setRows((all) => all.map((r) => (r.key === key ? { ...r, ...changes } : r)))
   const clear = () => { setRows([blank(0)]); setOwn(null); setErr('') }
-  const skip = () => { if (!after) return onClose(); clear(); setAt(at + 1) }
+  const skip = () => { if (!after) return onClose(); clear(); setAt(at + 1); if (edit) setRows(savedRows(after)) }
+  const pick = (n) => { clear(); setAt(n); setRows(savedRows(data.dishes[n])) }
 
   const send = async (body) => {
     setBusy(true); setErr('')
     try {
-      await saveFinishRecipe({ dish: dish.key, ...body })
+      await saveFinishRecipe({ dish: dish.key, ...body, ...(edit ? { edit: true } : {}) })
+      if (edit) {          // SETUP-EDIT-1: the dish stays on the list, with what was just saved
+        setData({ ...data, dishes: data.dishes.map((d) => (d.key === dish.key ? { ...d, lines: body.lines || [], differs: false } : d)) })
+        setBusy(false)
+        return skip()
+      }
       const left = data.dishes.filter((d) => d.key !== dish.key)
       if (at >= left.length) return onClose()
       setData({ ...data, dishes: left }); setDone(done + 1); clear()
@@ -76,6 +87,11 @@ export default function DishIngredients({ phone, onClose }) {
       {!dish ? (!err && <Loading icon="hotel" text="Opening…" />) : (
         <>
           <p style={{ margin: 0, fontSize: 14, color: ds.gray, lineHeight: 1.45 }}>Say how much of each item one plate uses. Opsra takes it out of the kitchen stock each time the dish is sold.</p>
+          {edit && data.dishes.length > 1 && (
+            <select aria-label="Dish to change" style={field} value={at} onChange={(e) => pick(Number(e.target.value))}>
+              {data.dishes.map((d, n) => <option key={d.key} value={n}>{d.name}</option>)}
+            </select>)}
+          {dish.differs && <p style={{ margin: 0, fontSize: 14, color: '#8A5300' }}>Your branches do not match for this dish. Saving makes them the same.</p>}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
             {rows.map((r, n) => {
               const item = items.find((i) => i.product_id === r.product_id)
@@ -110,7 +126,7 @@ export default function DishIngredients({ phone, onClose }) {
           <button type="button" style={{ ...disabled(btnP, busy), minHeight: 52, justifyContent: 'center', alignSelf: phone ? 'stretch' : 'flex-end' }} disabled={busy} onClick={save}>
             {busy ? 'Saving…' : after ? `Save and go to ${after.name}` : 'Save'}</button>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-            <button type="button" style={link} disabled={busy} onClick={skip}>Skip for now</button>
+            <button type="button" style={link} disabled={busy} onClick={skip}>{!edit ? 'Skip for now' : after ? 'Next, without saving' : 'Close'}</button>
             <button type="button" style={link} disabled={busy} onClick={() => send({ nothing: true })}>Takes nothing from stock</button>
           </div>
         </>)}

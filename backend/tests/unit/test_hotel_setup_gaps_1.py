@@ -166,3 +166,15 @@ def test_done_lines_can_be_edited(hotel):
     todo = _todo(hotel[0], OWNER)
     assert todo["setup"]["action"] == "Edit" and todo["setup"]["target"] == "rooms"
     assert all(t["action"] == "Edit" and t["target"] for t in todo.values() if t["done"])
+
+
+def test_a_dish_already_done_can_be_opened_and_changed(hotel):
+    db, _settings, made = hotel
+    db.rows["recipe_lines"].append({"org_id": "o1", "menu_item_id": "m1", "product_id": "rice", "quantity": 150})
+    dishes = {d["name"]: d for d in finish.recipes(db, "o1", OWNER, True)["dishes"]}
+    assert dishes["Jollof rice"]["lines"][0]["quantity"] == "150"
+    assert dishes["Fried rice"]["lines"] == []
+    finish.save_recipe(db, "o1", OWNER, {"dish": "jollof rice", "edit": True, "lines": [{"product_id": "rice", "quantity": "200", "unit": "g"}]})
+    assert made[-1][2] == [{"product_id": "rice", "quantity": "200", "unit": "g"}]
+    finish.save_recipe(db, "o1", OWNER, {"dish": "jollof rice", "edit": True, "nothing": True})
+    assert made[-1][2] == []

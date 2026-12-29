@@ -65,6 +65,7 @@ class StockIn(BaseModel):
 
     lines: list
     sales: list = []
+    changes: list = []          # SETUP-EDIT-1: saved counts the owner is changing
 
 
 @router.get("/hospitality/opening/stock")
@@ -74,7 +75,7 @@ def opening_stock(db=Depends(get_supabase), org=Depends(get_current_org)):
 
 @router.post("/hospitality/opening/stock")
 def add_stock(body: StockIn, db=Depends(get_supabase), org=Depends(get_current_org)):
-    return _run(lambda: stock_svc.save(db, str(org["org_id"]), org, body.lines, body.sales))
+    return _run(lambda: stock_svc.save(db, str(org["org_id"]), org, body.lines, body.sales, body.changes))
 
 
 class DraftIn(BaseModel):
@@ -109,6 +110,7 @@ class RecipeIn(BaseModel):
     dish: str
     lines: list = []
     nothing: bool = False
+    edit: bool = False          # SETUP-EDIT-1: changing a dish already done
 
 
 class IngredientIn(BaseModel):
@@ -140,8 +142,8 @@ def save_finish_supplies(body: SuppliesIn, db=Depends(get_supabase), org=Depends
 
 
 @router.get("/hospitality/finish/recipes")
-def finish_recipes(db=Depends(get_supabase), org=Depends(get_current_org)):
-    return _run(lambda: finish_svc.recipes(db, str(org["org_id"]), org))
+def finish_recipes(edit: bool = False, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(lambda: finish_svc.recipes(db, str(org["org_id"]), org, edit))
 
 
 @router.post("/hospitality/finish/recipes")

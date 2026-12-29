@@ -12,7 +12,7 @@ export const boxesOf = (branch, item) => [...item.places, ...(item.store ? [STOR
 /** What a box shows: what was typed, else the sheet's number in the first box. */
 export function boxValue(counts, branch, item, box) {
   const typed = counts[keyOf(branch.id, item.product_id)]?.[box]
-  return typed ?? (box === boxesOf(branch, item)[0] ? item.sheet_qty : '')
+  return typed ?? item.saved?.[box] ?? (box === boxesOf(branch, item)[0] ? item.sheet_qty : '')
 }
 
 /** Every item with a quantity above 0 in any box, in every branch. */
@@ -21,6 +21,7 @@ export function stockLines(branches, counts, costs = {}) {
   for (const b of branches || []) {
     for (const g of b.groups) {
       for (const item of g.items) {
+        if (item.saved) continue            // SETUP-EDIT-1: already counted, see changeLines
         const got = {}
         for (const box of boxesOf(b, item)) {
           const v = text(boxValue(counts, b, item, box))
@@ -29,6 +30,38 @@ export function stockLines(branches, counts, costs = {}) {
         if (!Object.keys(got).length) continue
         const cost = text(costs[keyOf(b.id, item.product_id)])
         out.push({ property_id: b.id, product_id: item.product_id, unit: item.unit, counts: got, ...(cost ? { cost } : {}) })
+      }
+    }
+  }
+  return out
+}
+
+/** SETUP-EDIT-1: one branch as it is opened again - what was counted before and what never was, without sheet numbers. */
+export function editBranch(branch) {
+  const groups = []
+  for (const key of ['sell', 'ingredient', 'consumable']) {
+    const parts = [...(branch.saved || []), ...(branch.groups || [])].filter((g) => g.key === key)
+    if (!parts.length) continue
+    const places = [...new Map(parts.flatMap((g) => g.places).map((p) => [p.id, p])).values()]
+    const items = parts.flatMap((g) => g.items).map((i) => ({ ...i, sheet_qty: '' })).sort((a, b) => a.name.localeCompare(b.name))
+    groups.push({ key, places, items })
+  }
+  return { ...branch, groups, items: groups.reduce((n, g) => n + g.items.length, 0) }
+}
+
+/** SETUP-EDIT-1: the saved figures that were typed over. An emptied box means none. */
+export function changeLines(branches, counts) {
+  const out = []
+  for (const b of branches || []) {
+    for (const g of b.groups) {
+      for (const item of g.items) {
+        if (!item.saved) continue
+        const got = {}
+        for (const box of boxesOf(b, item)) {
+          const typed = counts[keyOf(b.id, item.product_id)]?.[box]
+          if (typed !== undefined && amount(typed) !== amount(item.saved[box])) got[box] = text(typed) || '0'
+        }
+        if (Object.keys(got).length) out.push({ property_id: b.id, product_id: item.product_id, unit: item.unit, counts: got })
       }
     }
   }

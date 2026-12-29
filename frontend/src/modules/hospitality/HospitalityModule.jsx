@@ -66,6 +66,7 @@ export default function HospitalityModule({ signup, onSetup }) {
   const [stockAt, setStockAt] = useState(null)           // HOTEL-OPENING-STOCK-2: which step and branch to open at
   const [done, setDone] = useState('')                   // what was just saved, said on Home
   const [guide, setGuide] = useState(null)               // HOTEL-SETUP-GAPS-1: the open "Finish setting up" window
+  const [bankEdit, setBankEdit] = useState(false)        // SETUP-EDIT-1: the bank form opens filled in
   const isMobile = useIsMobile()
   const onlineOpen = useHotelHas('hotel_online_booking')   // PLAN-HOTEL-1
   const qrOpen = useHotelHas('hotel_guest_qr')
@@ -128,9 +129,10 @@ export default function HospitalityModule({ signup, onSetup }) {
   const openGuests = () => getOpening().then((o) => { setOpening(o); setShowOpening(true) }).catch((e) => setErr(hospError(e)))
   const doNext = (t) => {
     window.scrollTo?.(0, 0)
-    // FINISH-EDIT-1: changing something already done opens where it is kept
-    if (t.done && t.target === 'accounts') { setSetupTab('accounts'); setSetup(true); return }
-    if (t.done && t.target === 'stock') { useBranchStore.getState().setBranch(t.branch); return goHosp('hosp-stock') }
+    // SETUP-EDIT-1: changing something already done opens the form it was filled in on
+    if (t.done && t.target === 'accounts') { if (t.branch) useBranchStore.getState().setBranch(t.branch); setBankEdit(true); setSetupTab('accounts'); setSetup(true); return }
+    if (t.done && t.target === 'stock') return openStock({ step: 0, branch: t.branch, edit: 'count' })
+    if (t.done && t.target === 'prices') return openStock({ step: 1, edit: 'prices' })
     if (t.done && t.target === 'menu') return goHosp('hosp-rb', { tab: 'menu' })
     if (t.target === 'prices') return openStock({ step: 1 })
     if (t.target === 'count') return openStock({ step: 0, branch: t.branch })
@@ -194,12 +196,12 @@ export default function HospitalityModule({ signup, onSetup }) {
       {!setup && canManage && signup?.approval !== 'pending' && plan.length > 0 && (
         <FinishSetup todo={plan} hidden={!!stockStart.todo_hidden} planName={planName} phone={isMobile} onGo={doNext} onHide={() => hideList(true)} />)}
       {guide?.target === 'supplies' && <RoomSupplies start={guide.branch} phone={isMobile} onClose={closeGuide} />}
-      {guide?.target === 'recipes' && <DishIngredients phone={isMobile} onClose={closeGuide} />}
+      {guide?.target === 'recipes' && <DishIngredients edit={!!guide.done} phone={isMobile} onClose={closeGuide} />}
 
       {showAll ? <BranchesOverview /> : setup && canManage ? (
         <div>
           <div style={{ marginBottom: 14 }}>
-            <button type="button" onClick={() => setSetup(false)} style={{ ...btnG, minHeight: 40 }}><ChevronLeft size={16} aria-hidden="true" />Back to {property ? property.name : 'hotel'}</button>
+            <button type="button" onClick={() => { setSetup(false); setBankEdit(false) }} style={{ ...btnG, minHeight: 40 }}><ChevronLeft size={16} aria-hidden="true" />Back to {property ? property.name : 'hotel'}</button>
           </div>
           <h2 style={{ margin: '0 0 12px', fontSize: 20, color: ds.dark }}>Setup</h2>
           <div style={{ display: 'flex', gap: 20, alignItems: 'flex-start', flexDirection: isMobile ? 'column' : 'row' }}>
@@ -221,7 +223,8 @@ export default function HospitalityModule({ signup, onSetup }) {
               {property && setupTab === 'settings' && <HospitalitySettings key={property.id} property={property} canManage={canManage} />}
               {property && setupTab === 'online' && !onlineOpen && !qrOpen && <LockedFeature feature="hotel_online_booking" />}
               {property && setupTab === 'online' && (onlineOpen || qrOpen) && <OnlineBooking key={property.id} property={property} canManage={canManage} />}
-              {property && setupTab === 'accounts' && <HospitalityAccounts key={property.id} property={property} canManage={canManage} />}
+              {property && setupTab === 'accounts' && <HospitalityAccounts key={property.id} property={property} canManage={canManage} editFirst={bankEdit}
+                onSaved={bankEdit ? () => { setBankEdit(false); setSetup(false); setDone('Bank account saved.'); load() } : undefined} />}
             </div>
           </div>
         </div>

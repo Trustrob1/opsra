@@ -28,7 +28,7 @@ export const removeOpeningGuest  = (rid) => api.delete(`/api/v1/hospitality/open
 export const closeOpening        = () => api.post('/api/v1/hospitality/opening/close').then(d)
 // HOTEL-OPENING-STOCK-1: what the hotel has in stock when it starts (owner only)
 export const getOpeningStock     = () => api.get('/api/v1/hospitality/opening/stock').then(d)
-export const addOpeningStock     = (lines, sales = []) => api.post('/api/v1/hospitality/opening/stock', { lines, sales }).then(d)
+export const addOpeningStock     = (lines, sales = [], changes = []) => api.post('/api/v1/hospitality/opening/stock', { lines, sales, changes }).then(d)
 export const keepOpeningDraft    = (draft) => api.put('/api/v1/hospitality/opening/stock/draft', { draft }).then(d)
 export const closeOpeningStock   = () => api.post('/api/v1/hospitality/opening/stock/close').then(d)
 // HOTEL-CHECKS-1: what is checked before approval, and the practice booking and order
@@ -465,6 +465,6 @@ export const addShortStayTime      = (rid, hours) => api.post(`/api/v1/hospitali
 export const setFinishListHidden = (hidden) => api.post('/api/v1/hospitality/finish/list', { hidden }).then(d)
 export const getFinishSupplies   = () => api.get('/api/v1/hospitality/finish/supplies').then(d)
 export const saveFinishSupplies  = (body) => api.post('/api/v1/hospitality/finish/supplies', body).then(d)
-export const getFinishRecipes    = () => api.get('/api/v1/hospitality/finish/recipes').then(d)
+export const getFinishRecipes    = (edit = false) => api.get('/api/v1/hospitality/finish/recipes', { params: edit ? { edit: true } : {} }).then(d)
 export const saveFinishRecipe    = (body) => api.post('/api/v1/hospitality/finish/recipes', body).then(d)
 export const addFinishIngredient = (body) => api.post('/api/v1/hospitality/finish/ingredient', body).then(d)

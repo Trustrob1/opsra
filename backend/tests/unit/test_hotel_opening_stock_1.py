@@ -52,6 +52,10 @@ class _Q:
         self.filters.append(lambda r: str(r.get(col)) == str(val))
         return self
 
+    def like(self, col, pattern):
+        self.filters.append(lambda r: str(r.get(col) or "").startswith(pattern.rstrip("%")))
+        return self
+
     def in_(self, col, vals):
         wanted = {str(v) for v in vals}
         self.filters.append(lambda r: str(r.get(col)) in wanted)
@@ -125,6 +129,8 @@ def db(monkeypatch):
         if not any(r["id"] == key for r in d.tables["stock_items"]):
             d.tables["stock_items"].append({"id": key, "org_id": ORG, "product_id": line["product_id"], "variant": ""})
         d.tables["stock_levels"].append({"org_id": ORG, "item_id": key, "location_id": body["location_id"], "on_hand": line["quantity"]})
+        d.tables.setdefault("stock_moves", []).append({"id": f"m{next(_ids)}", "org_id": ORG, "item_id": key, "location_id": body["location_id"],
+                                                       "d_on_hand": line["quantity"], "reason": body.get("note")})
         return {"lines": [{"on_hand": line["quantity"]}]}
 
     monkeypatch.setattr(svc.hs.stock, "receive", receive)
@@ -226,3 +232,57 @@ def test_a_price_for_one_place_is_saved_on_the_menu_item(db, monkeypatch):
     assert calls == [(f"water-{P1}", [{"section_id": "lounge", "price_kobo": 80000}])]
     with pytest.raises(hosp.HospError):
         svc.save(db, ORG, BOSS, [], [{"product_id": "water", "places": {"somewhere": "800"}}])
+
+
+# ───────────── SETUP-EDIT-1: opening a saved count again ─────────────
+
+def _apply(d):
+    def apply(db, org, user, item, variant, loc, kind, **kw):
+        key = f"si-{item}"
+        level = next(r for r in d.tables["stock_levels"] if r["item_id"] == key and r["location_id"] == loc) if any(
+            r["item_id"] == key and r["location_id"] == loc for r in d.tables["stock_levels"]) else None
+        if level is None:
+            level = {"org_id": ORG, "item_id": key, "location_id": loc, "on_hand": 0}
+            d.tables["stock_levels"].append(level)
+        level["on_hand"] += kw["on_hand"]
+        d.tables["stock_moves"].append({"id": f"m{next(_ids)}", "org_id": ORG, "item_id": key, "location_id": loc,
+                                        "d_on_hand": kw["on_hand"], "reason": kw["reason"]})
+        return {}
+    return apply
+
+
+def _saved(out, branch, product):
+    b = next(x for x in out["branches"] if x["id"] == branch)
+    return next(i for g in b["saved"] for i in g["items"] if i["product_id"] == product)
+
+
+def _count_rice(db, monkeypatch):
+    monkeypatch.setattr(svc.hs.stock, "apply", _apply(db))
+    return svc.save(db, ORG, BOSS, [{"property_id": P1, "product_id": "rice", "unit": "kg", "counts": {"kitchen1": "25"}}])
+
+
+def test_a_saved_count_is_shown_again_and_only_the_difference_moves(db, monkeypatch):
+    out = _count_rice(db, monkeypatch)
+    assert _saved(out, P1, "rice")["saved"] == {"kitchen1": "25"}
+    level = next(r for r in db.tables["stock_levels"] if r["location_id"] == "kitchen1")
+    level["on_hand"] -= 4000                                          # 4 kg cooked since the count
+    change = [{"property_id": P1, "product_id": "rice", "unit": "kg", "counts": {"kitchen1": "27.5"}}]
+    out = svc.save(db, ORG, BOSS, [], [], change)
+    assert out["changed"] == 1 and not out["failed"]
+    assert level["on_hand"] == 23500                                  # 21 kg left + 2.5 kg
+    assert _saved(out, P1, "rice")["saved"] == {"kitchen1": "27.5"}
+    assert svc.save(db, ORG, BOSS, [], [], change)["changed"] == 0    # saving twice adds nothing
+
+
+def test_a_count_cannot_go_down_past_what_is_left(db, monkeypatch):
+    _count_rice(db, monkeypatch)
+    next(r for r in db.tables["stock_levels"] if r["location_id"] == "kitchen1")["on_hand"] = 1000
+    out = svc.save(db, ORG, BOSS, [], [], [{"property_id": P1, "product_id": "rice", "unit": "kg", "counts": {"kitchen1": "10"}}])
+    assert out["changed"] == 0 and "Count stock" in out["failed"][0]["why"]
+    assert _saved(out, P1, "rice")["saved"] == {"kitchen1": "25"}
+
+
+def test_an_item_with_no_saved_count_cannot_be_changed(db, monkeypatch):
+    _count_rice(db, monkeypatch)
+    out = svc.save(db, ORG, BOSS, [], [], [{"property_id": P1, "product_id": "rothmans", "counts": {"bar1": "5"}}])
+    assert out["changed"] == 0 and out["failed"]

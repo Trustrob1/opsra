@@ -12,14 +12,19 @@ import { getPaymentAccounts, createPaymentAccount, updatePaymentAccount, hospErr
 const EMPTY = { kind: 'bank', label: '', bank_name: '', account_name: '', account_number: '' }
 const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 10, alignItems: 'end' }
 
-export default function HospitalityAccounts({ property, canManage }) {
+export default function HospitalityAccounts({ property, canManage, editFirst, onSaved }) {
   const [rows, setRows] = useState(null)
   const [err, setErr] = useState('')
   const [field, setField] = useState('')
   const [busy, setBusy] = useState(false)
   const [f, setF] = useState(EMPTY)
   const [editing, setEditing] = useState(null)   // account id being renamed
+  const [fill] = useState(!!editFirst)          // SETUP-EDIT-1: opened from "Edit" on the set-up list
   const load = useCallback(() => { getPaymentAccounts(property.id).then(setRows).catch((e) => setErr(hospError(e))) }, [property.id])
+  useEffect(() => {
+    if (!fill) return
+    getPaymentAccounts(property.id).then((all) => { const a = all.find((x) => x.active && x.kind === 'bank'); if (a) startEdit(a) }).catch(() => {})
+  }, [fill, property.id])
   useEffect(() => { load() }, [load])
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }))
   const bad = (k) => (field === k ? { borderColor: '#C53030' } : {})
@@ -31,7 +36,7 @@ export default function HospitalityAccounts({ property, canManage }) {
   const save = () => {
     const body = { kind: f.kind, label: f.label.trim() || null, bank_name: f.bank_name.trim() || null, account_name: f.account_name.trim() || null, account_number: f.account_number.trim() || null }
     return editing
-      ? run(() => updatePaymentAccount(editing, { label: body.label, bank_name: body.bank_name, account_name: body.account_name, account_number: body.account_number }), () => { setEditing(null); setF(EMPTY) })
+      ? run(() => updatePaymentAccount(editing, { label: body.label, bank_name: body.bank_name, account_name: body.account_name, account_number: body.account_number }), () => { setEditing(null); setF(EMPTY); onSaved?.() })
       : run(() => createPaymentAccount(property.id, body), () => setF(EMPTY))
   }
   const startEdit = (a) => { setEditing(a.id); setErr(''); setField(''); setF({ kind: a.kind, label: a.label || '', bank_name: a.bank_name || '', account_name: a.account_name || '', account_number: a.account_number || '' }) }

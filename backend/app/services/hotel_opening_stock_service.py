@@ -96,11 +96,44 @@ def _countable(row: dict) -> bool:
     return not (m["prepared"] or m["track_expiry"])
 
 
+def _opening_figures(db, org_id: str) -> dict:
+    """SETUP-EDIT-1: (item, place) -> what the set-up count put there, in base units. Later changes to the count are
+    recorded under the same note, so the sum is always the figure the owner last saved."""
+    items = {str(r["id"]): str(r.get("product_id"))
+             for r in _paged(db.table("stock_items").select("id, product_id, variant").eq("org_id", org_id)) if not r.get("variant")}
+    out: dict = {}
+    for m in _paged(db.table("stock_moves").select("id, item_id, location_id, d_on_hand, reason").eq("org_id", org_id)
+                    .like("reason", f"{NOTE}%")):
+        item = items.get(str(m.get("item_id")))
+        if item:
+            key = (item, str(m.get("location_id")))
+            out[key] = out.get(key, 0) + int(m.get("d_on_hand") or 0)
+    return out
+
+
+def _paged(query) -> list:
+    out: list = []
+    query = query.order("id")
+    while True:
+        page = rs._rows(query.range(len(out), len(out) + 999).execute())
+        out += page
+        if len(page) < 1000:
+            return out
+
+
+def _as_typed(qty: int, unit: str, base: str) -> str:
+    """A base-unit figure written in the unit the owner types."""
+    if unit.lower() == base.lower():
+        return str(qty)
+    return f"{qty / 1000:.3f}".rstrip("0").rstrip(".")
+
+
 def _branches(db, org_id: str, recorded: set, saved_branches: set) -> list:
     sheet = _from_sheet(_plan(db, org_id))
     items = [r for r in hs._rows_all(db, org_id) if _countable(r)]
     ids = [str(r["id"]) for r in items]
     names = _location_names(db, org_id)
+    figures = _opening_figures(db, org_id)
     out = []
     stores: set = set()        # a store two branches share is counted once, under the first of them
     for n, prop in enumerate(hosp.list_properties(db, org_id)):
@@ -111,12 +144,27 @@ def _branches(db, org_id: str, recorded: set, saved_branches: set) -> list:
         stores.add(places[STORE])
         in_store = {str(k) for k, v in hs.available_map(db, org_id, store, ids).items() if v} if store else set()
         counted = pid in saved_branches or bool(done) or any(k.startswith(f"{pid}:") for k in recorded)
-        groups = []
+        groups, saved = [], []
         for key, kinds in GROUPS:
             locs: list = []
             for kind in kinds:
                 locs += [x for x in places.get(kind) or [] if x not in locs and x != places[STORE]]
-            lines = []
+            lines, kept_lines = [], []
+            for r in items:          # SETUP-EDIT-1: what was counted before, so it can be opened again and changed
+                m = hs.meta(r)
+                if m["kind"] not in kinds:
+                    continue
+                mine = [x for x in places.get(m["kind"]) or [] if x != places[STORE]]
+                unit = _EASY_UNIT.get(m["unit"], m["unit"])
+                got = {box: _as_typed(figures[(str(r["id"]), loc)], unit, m["unit"])
+                       for box, loc in [(x, x) for x in mine] + ([(STORE, store)] if store else [])
+                       if (str(r["id"]), loc) in figures}
+                if got:
+                    kept_lines.append({"product_id": str(r["id"]), "name": r.get("title"), "kind": m["kind"], "unit": unit,
+                                       "places": mine, "store": bool(store), "sheet_qty": "", "saved": got})
+            if kept_lines:
+                kept_lines.sort(key=lambda x: str(x["name"]).lower())
+                saved.append({"key": key, "places": [{"id": x, "name": names.get(x) or "Stock place"} for x in locs], "items": kept_lines})
             for r in items:
                 m = hs.meta(r)
                 if m["kind"] not in kinds or str(r["id"]) in done or f'{pid}:{r["id"]}' in recorded:
@@ -135,7 +183,7 @@ def _branches(db, org_id: str, recorded: set, saved_branches: set) -> list:
             lines.sort(key=lambda x: str(x["name"]).lower())
             groups.append({"key": key, "places": [{"id": x, "name": names.get(x) or "Stock place"} for x in locs], "items": lines})
         out.append({"id": pid, "name": prop.get("name"), "groups": groups, "items": sum(len(g["items"]) for g in groups),
-                    "has_store": any(i["store"] for g in groups for i in g["items"]), "counted": counted})
+                    "has_store": any(i["store"] for g in groups + saved for i in g["items"]), "counted": counted, "saved": saved})
     return out
 
 
@@ -335,15 +383,64 @@ def _receive(db, org_id: str, user_id: Any, location_id: str, name: str, item: s
     hs._stock_call(hs.stock.receive, db, org_id, user_id, {"location_id": location_id, "note": f"{NOTE}: {name}", "lines": [line]})
 
 
-def save(db, org_id: str, user: dict, lines: list, sales: Optional[list] = None) -> dict:
+def _check_changes(db, org_id: str, changes: list, products: dict, recorded: set) -> tuple:
+    """SETUP-EDIT-1: ([(item, name, place, new figure)], failed). Nothing is changed here."""
+    figures = _opening_figures(db, org_id)
+    ready, failed = [], []
+    for line in changes:
+        line = line if isinstance(line, dict) else {}
+        pid, item = str(line.get("property_id") or ""), str(line.get("product_id") or "")
+        name = (products.get(item) or {}).get("title") or "Item"
+        try:
+            rs._property(db, org_id, pid)
+            if item not in products:
+                raise hosp._missing("Item")
+            where = _places(db, org_id, pid)
+            m = hs.meta(products[item])
+            mine = list(where.get(m["kind"]) or []) + ([where[STORE]] if where[STORE] else [])
+            if f"{pid}:{item}" not in recorded and not any((item, x) in figures for x in mine):
+                raise hosp._bad("This item has no saved count here yet.", "counts")
+            unit = str(line.get("unit") or m["unit"])
+            for key, value in (line.get("counts") if isinstance(line.get("counts"), dict) else {}).items():
+                loc = where[STORE] if key == STORE else key if key in (where.get(m["kind"]) or []) else None
+                if not loc:
+                    raise hosp._bad("That place does not keep this kind of stock.", "counts")
+                text = str(value or "").strip()
+                new = hs.to_base(text, unit, m["unit"]) if text.strip("0.,") else 0
+                if new != figures.get((item, loc), 0):
+                    ready.append((item, name, loc, new, new - figures.get((item, loc), 0)))
+        except hosp.HospError as exc:
+            failed.append({"item": name, "why": exc.message})
+    return ready, failed
+
+
+def _change(db, org_id: str, user_id: Any, ready: list, failed: list) -> int:
+    """Only the difference moves, so sales and moves since the first count stay as they are."""
+    done: set = set()
+    for item, name, loc, _new, diff in ready:
+        level = hs.stock._level(db, org_id, item, "", loc)
+        free = int(level.get("on_hand") or 0) - int(level.get("held") or 0) - int(level.get("sold_pending") or 0)
+        if diff < 0 and free < -diff:
+            failed.append({"item": name, "why": "Some of it has already been sold, used or moved. Use Count stock to say what is there now."})
+            continue
+        try:
+            hs._stock_call(hs.stock.apply, db, org_id, user_id, item, "", loc, "adjust", on_hand=diff, reason=f"{NOTE}: {name} (changed)")
+            done.add(item)
+        except Exception as exc:
+            logger.warning("opening stock not changed org=%s item=%s", org_id, item, exc_info=True)
+            failed.append({"item": name, "why": getattr(exc, "message", None) or "Could not be changed. Please try again."})
+    return len(done)
+
+
+def save(db, org_id: str, user: dict, lines: list, sales: Optional[list] = None, changes: Optional[list] = None) -> dict:
     """lines: [{property_id, product_id, unit, counts: {place id or "store": quantity}, cost}];
     sales: [{product_id, price, not_sold, places: {point id: price}}]. Everything typed is checked before anything is saved."""
     row = _need_open(db, org_id, user)
     result = row.get("result") or {}
     recorded = set(result.get(RECORDED) or [])
     not_sold = set(result.get(NOT_SOLD) or [])
-    lines, sales = lines or [], sales or []
-    if len(lines) > MAX_LINES or len(sales) > MAX_LINES:
+    lines, sales, changes = lines or [], sales or [], changes or []
+    if len(lines) > MAX_LINES or len(sales) > MAX_LINES or len(changes) > MAX_LINES:
         raise hosp._bad("That is too many at once.", "lines")
     products = {str(r["id"]): r for r in hs._rows_all(db, org_id)}
 
@@ -400,8 +497,11 @@ def save(db, org_id: str, user: dict, lines: list, sales: Optional[list] = None)
         except hosp.HospError as exc:
             failed.append({"item": name, "why": exc.message})
 
+    changing, not_changed = _check_changes(db, org_id, changes, products, recorded) if changes else ([], [])
+    failed += not_changed
+
     saved = 0
-    if ready:
+    if ready or changing:
         hs._stock_call(hs.stock._require_on, db, org_id)
     for pid, item, name, moves, cost in ready:
         if f"{pid}:{item}" in recorded:
@@ -421,10 +521,12 @@ def save(db, org_id: str, user: dict, lines: list, sales: Optional[list] = None)
             _keep(db, org_id, row, {RECORDED: sorted(recorded)})      # after every item, so a stopped save is remembered
 
     counted = set(result.get(COUNTED) or []) | {pid for pid, *_ in ready if any(k.startswith(f"{pid}:") for k in recorded)}
-    _keep(db, org_id, row, {NOT_SOLD: sorted(not_sold), DRAFT: None, COUNTED: sorted(counted)})
+    changed = _change(db, org_id, user.get("id"), changing, failed)
+    # changing a saved count leaves a half-typed "finish later" list alone
+    _keep(db, org_id, row, {NOT_SOLD: sorted(not_sold), COUNTED: sorted(counted), **({} if changes and not lines else {DRAFT: None})})
     failed += _link(db, org_id, recorded, not_sold, typed)
     failed += _price_at_points(db, org_id, at_points)
-    return {"saved": saved, "priced": len(typed), "failed": failed, **status(db, org_id, user)}
+    return {"saved": saved, "changed": changed, "priced": len(typed), "failed": failed, **status(db, org_id, user)}
 
 
 def keep_draft(db, org_id: str, user: dict, draft: dict) -> dict:

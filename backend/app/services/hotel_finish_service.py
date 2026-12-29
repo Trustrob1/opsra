@@ -64,7 +64,7 @@ def _kitchens(db, org_id: str, properties: list) -> list:
     return [p for p in properties if hosp.get_settings(db, org_id, p["id"]).get("kitchen_stock_location_id")]
 
 
-def dishes(db, org_id: str, row: dict, kitchens: list) -> list:
+def dishes(db, org_id: str, row: dict, kitchens: list, everything: bool = False) -> list:
     """Food on a kitchen branch's menu with no ingredients yet, one line per name. A bar-only hotel has none."""
     skip = set((row.get("result") or {}).get(NO_STOCK) or [])
     sold_as_is = {str(r.get("title") or "").strip().lower() for r in hs._rows_all(db, org_id) if hs.meta(r)["kind"] in ("drink", "shop")}
@@ -79,7 +79,7 @@ def dishes(db, org_id: str, row: dict, kitchens: list) -> list:
         for r in rows:
             name = str(r.get("name") or "").strip()
             key = name.lower()
-            if str(r["id"]) in linked or key in skip or key in sold_as_is:
+            if key in sold_as_is or (not everything and (str(r["id"]) in linked or key in skip)):
                 continue
             d = found.setdefault(key, {"key": key, "name": name, "ids": [], "branches": []})
             d["ids"].append(str(r["id"]))
@@ -159,7 +159,7 @@ def todo(db, org_id: str, user: dict, row: dict, branches: list, sales: list, op
         left = dishes(db, org_id, row, kitchens)
         where = f" {_names(kitchens)}." if len(properties) > 1 else ""
         add("recipes", "Dish ingredients", f"Kitchen stock goes down when a dish is sold. {len(left)} left, next: {left[0]['name']}.{where}"
-            if left else "Done.", not left, "Set up", "recipes" if left else "menu", group=EXTRA)
+            if left else "Done.", not left, "Set up", "recipes", group=EXTRA)
     if has("hotel_housekeeping"):
         bare = _supplies_left(db, org_id, row, properties)
         add("supplies", "Room supplies per clean", ("Towels, soap and tissue count down by themselves."
@@ -273,7 +273,22 @@ def save_supplies(db, org_id: str, user: dict, body: dict) -> dict:
 
 # ───────────────────────────── what goes into each dish ─────────────────────────────
 
-def recipes(db, org_id: str, user: dict) -> dict:
+def _saved_lines(db, org_id: str, found: list, units: dict) -> None:
+    """SETUP-EDIT-1: put each dish's saved ingredients on it, and say when its branches do not match."""
+    ids = [i for d in found for i in d["ids"]]
+    lines: dict = {}
+    for n in range(0, len(ids), 150):
+        for x in rs._rows(db.table("recipe_lines").select("menu_item_id, product_id, quantity").eq("org_id", org_id)
+                          .in_("menu_item_id", ids[n:n + 150]).execute()):
+            lines.setdefault(str(x["menu_item_id"]), []).append(
+                {"product_id": str(x["product_id"]), "quantity": f'{float(x.get("quantity") or 0):g}', "unit": units.get(str(x["product_id"]), "pcs")})
+    for d in found:
+        each = [sorted(lines.get(i, []), key=lambda ln: ln["product_id"]) for i in d["ids"]]
+        d["lines"] = next((e for e in each if e), [])
+        d["differs"] = any(e != each[0] for e in each)
+
+
+def recipes(db, org_id: str, user: dict, edit: bool = False) -> dict:
     row = _need(db, org_id, user)
     kitchens = _kitchens(db, org_id, _mine(db, org_id, user))
     places = {str(hosp.get_settings(db, org_id, p["id"])["kitchen_stock_location_id"]) for p in kitchens}
@@ -285,25 +300,37 @@ def recipes(db, org_id: str, user: dict) -> dict:
         have = sum(int(hs.stock._level(db, org_id, r["id"], "", loc).get("on_hand") or 0) for loc in places)
         items.append({"product_id": str(r["id"]), "name": r.get("title"), "unit": m["unit"], "on_hand": have})
     items.sort(key=lambda i: str(i["name"]).lower())
-    return {"dishes": [{k: d[k] for k in ("key", "name", "branches")} for d in dishes(db, org_id, row, kitchens)],
+    found = dishes(db, org_id, row, kitchens, edit)
+    if edit:
+        _saved_lines(db, org_id, found, {i["product_id"]: i["unit"] for i in items})
+    keys = ("key", "name", "branches") + (("lines", "differs") if edit else ())
+    return {"dishes": [{k: d[k] for k in keys} for d in found],
             "ingredients": items, "property_id": str(kitchens[0]["id"]) if kitchens else ""}
 
 
 def save_recipe(db, org_id: str, user: dict, body: dict) -> dict:
-    """{dish, lines:[{product_id, quantity, unit}], nothing}. Goes on the dish of that name at every kitchen branch without one."""
+    """{dish, lines:[{product_id, quantity, unit}], nothing, edit}. Goes on the dish of that name at every kitchen branch without
+    one; with edit, at every kitchen branch."""
     row = _need(db, org_id, user)
     key = str(body.get("dish") or "").strip().lower()
-    found = next((d for d in dishes(db, org_id, row, _kitchens(db, org_id, _mine(db, org_id, user))) if d["key"] == key), None)
+    found = next((d for d in dishes(db, org_id, row, _kitchens(db, org_id, _mine(db, org_id, user)), bool(body.get("edit")))
+                  if d["key"] == key), None)
     if not found:
         raise hosp._missing("Dish")
     if body.get("nothing"):
         _keep(db, org_id, row, NO_STOCK, set((row.get("result") or {}).get(NO_STOCK) or []) | {key})
+        if body.get("edit"):
+            for item_id in found["ids"]:
+                menu.update_item(db, org_id, item_id, {"recipe": []})
         return {"saved": 0}
     lines = [l for l in (body.get("lines") or []) if isinstance(l, dict) and l.get("product_id")]
     if not lines:
         raise hosp._bad("Add at least one ingredient.", "lines")
     for item_id in found["ids"]:
         menu.update_item(db, org_id, item_id, {"recipe": lines})
+    skipped = set((row.get("result") or {}).get(NO_STOCK) or [])
+    if key in skipped:
+        _keep(db, org_id, row, NO_STOCK, skipped - {key})
     return {"saved": len(found["ids"])}
 
 

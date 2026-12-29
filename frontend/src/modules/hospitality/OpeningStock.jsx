@@ -8,7 +8,7 @@ import { Check, ChevronLeft, ChevronRight, CircleAlert, Clock, Lightbulb, X } fr
 import { ds } from '../../utils/ds'
 import { card, inp, btnP, btnG, errBox, disabled } from '../inventory/stockUi'
 import { addOpeningStock, closeOpeningStock, keepOpeningDraft, hospError } from '../../services/hospitality.service'
-import { STORE, keyOf, isBad, amount, boxesOf, boxValue, stockLines, saleLines, bigWeight, priceOf, placePriceOf } from './openingStockLogic'
+import { STORE, keyOf, isBad, amount, boxesOf, boxValue, stockLines, saleLines, bigWeight, priceOf, placePriceOf, editBranch, changeLines } from './openingStockLogic'
 
 const STEPS = ['Count', 'Selling prices', 'Check and save']
 const GROUP = {
@@ -21,20 +21,25 @@ const UNIT = { pcs: 'pieces', kg: 'kg', L: 'litres', g: 'grams', ml: 'ml' }
 const link = { background: 'none', border: 0, padding: '8px 0', minHeight: 40, cursor: 'pointer', color: ds.tealDark, fontWeight: 700, fontSize: 14, fontFamily: ds.fontDm }
 
 export default function OpeningStock({ data, phone, start, onData, onDone }) {
-  const branches = (data.branches || []).filter((b) => b.items)
-  const sales = data.sales || []
+  const edit = start?.edit           // SETUP-EDIT-1: 'count' (one branch) or 'prices', opened again from the Home list
+  const branches = edit === 'prices' ? [] : edit === 'count'
+    ? (data.branches || []).filter((b) => b.id === start.branch).map(editBranch).filter((b) => b.items)
+    : (data.branches || []).filter((b) => b.items)
+  const sales = edit === 'count' ? [] : data.sales || []
   const points = data.points || []
   const steps = [branches.length ? 0 : null, sales.length ? 1 : null, 2].filter((s) => s !== null)
+  const draft = edit ? {} : data.draft || {}
   const [step, setStep] = useState(steps.includes(start?.step) ? start.step : steps[0])
   const [tab, setTab] = useState(branches.find((b) => b.id === start?.branch)?.id || branches[0]?.id)
-  const [counts, setCounts] = useState(data.draft?.counts || {})
-  const [costs, setCosts] = useState(data.draft?.costs || {})
-  const [prices, setPrices] = useState(data.draft?.prices || {})
-  const [showCost, setShowCost] = useState(!!Object.keys(data.draft?.costs || {}).length)
+  const [counts, setCounts] = useState(draft.counts || {})
+  const [costs, setCosts] = useState(draft.costs || {})
+  const [prices, setPrices] = useState(draft.prices || {})
+  const [showCost, setShowCost] = useState(!!Object.keys(draft.costs || {}).length)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const branch = branches.find((b) => b.id === tab) || branches[0]
   const lines = stockLines(branches, counts, costs)
+  const changes = edit === 'count' ? changeLines(branches, counts) : []
   const sold = saleLines(sales, prices)
   const bad = [...Object.values(counts).flatMap((c) => Object.values(c)), ...Object.values(costs), ...Object.values(prices).flatMap((p) => [p.price, ...Object.values(p.places || {})])].some(isBad)
 
@@ -47,12 +52,13 @@ export default function OpeningStock({ data, phone, start, onData, onDone }) {
 
   const save = async () => {
     if (bad) return setErr('Write numbers only, for example 25.')
+    if (edit && !lines.length && !changes.length && !sold.length) return onDone('Nothing was changed.')
     setBusy(true); setErr('')
     try {
-      const r = await addOpeningStock(lines, sold)
+      const r = await addOpeningStock(lines, sold, changes)
       onData(r); setCounts({}); setCosts({}); setPrices({})
       if (r.failed?.length) { setErr(r.failed.map((f) => `${f.item}: ${f.why}`).join(' ')); setBusy(false); return }
-      onDone(r.saved ? `Stock saved. ${r.saved} ${r.saved === 1 ? 'item' : 'items'} added.` : 'Saved.')
+      onDone(edit ? 'Changes saved.' : r.saved ? `Stock saved. ${r.saved} ${r.saved === 1 ? 'item' : 'items'} added.` : 'Saved.')
     } catch (e) { setErr(hospError(e)); setBusy(false) }
   }
   const later = async () => {
@@ -149,15 +155,16 @@ export default function OpeningStock({ data, phone, start, onData, onDone }) {
 
   const counted = (b) => {
     const byPlace = {}
-    for (const l of lines.filter((x) => x.property_id === b.id)) {
+    for (const l of [...changes, ...lines].filter((x) => x.property_id === b.id)) {
       const group = b.groups.find((g) => g.items.some((i) => i.product_id === l.product_id))
       const item = group.items.find((i) => i.product_id === l.product_id)
       for (const [box, qty] of Object.entries(l.counts)) {
         const name = placeName(group, box)
-        ;(byPlace[name] = byPlace[name] || []).push(`${item.name} ${amount(qty).toLocaleString('en-NG')}${item.unit === 'pcs' ? '' : ` ${item.unit}`}`)
+        const was = item.saved ? `${amount(item.saved[box]).toLocaleString('en-NG')} to ` : ''
+        ;(byPlace[name] = byPlace[name] || []).push(`${item.name} ${was}${amount(qty).toLocaleString('en-NG')}${item.unit === 'pcs' ? '' : ` ${item.unit}`}`)
       }
     }
-    return Object.entries(byPlace).map(([p, list]) => `${p}: ${list.join(', ')}`).join(' · ') || 'Nothing counted. You can add it later.'
+    return Object.entries(byPlace).map(([p, list]) => `${p}: ${list.join(', ')}`).join(' · ') || (edit ? 'Nothing changed.' : 'Nothing counted. You can add it later.')
   }
   const priceText = sales.map((s) => {
     const p = priceOf(s, prices)
@@ -169,8 +176,8 @@ export default function OpeningStock({ data, phone, start, onData, onDone }) {
   return (
     <div style={{ display: 'grid', gap: 14 }}>
       <div>
-        <h2 style={{ margin: 0, fontSize: 22, color: ds.dark }}>Set up your stock</h2>
-        <div style={{ fontSize: 14, color: ds.gray, marginTop: 2 }}>{steps.length} short {steps.length === 1 ? 'step' : 'steps'}. Nothing is saved to stock until the last one.</div>
+        <h2 style={{ margin: 0, fontSize: 22, color: ds.dark }}>{edit === 'count' ? 'Change your count' : edit === 'prices' ? 'Change your selling prices' : 'Set up your stock'}</h2>
+        <div style={{ fontSize: 14, color: ds.gray, marginTop: 2 }}>{steps.length} short {steps.length === 1 ? 'step' : 'steps'}. Nothing {edit ? 'changes' : 'is saved to stock'} until the last one.</div>
       </div>
       <ol style={{ display: 'flex', gap: 10, alignItems: 'center', listStyle: 'none', margin: 0, padding: 0 }}>
         {steps.map((s, i) => {
@@ -186,8 +193,11 @@ export default function OpeningStock({ data, phone, start, onData, onDone }) {
       </ol>
       {err && <div role="alert" style={errBox}>{err}</div>}
 
+      {edit === 'count' && !branch && <div style={card}>Nothing has been counted here to change.</div>}
+
       {step === 0 && branch && <>
-        {todo(`Count what is in ${branch.name} today`, 'Your sheet numbers are already filled in. Type what is at each place, and anything spare. Leave a box empty if you have none.')}
+        {edit ? todo(`What you saved for ${branch.name}`, 'Change only what was wrong. Sales and moves since then are kept.')
+          : todo(`Count what is in ${branch.name} today`, 'Your sheet numbers are already filled in. Type what is at each place, and anything spare. Leave a box empty if you have none.')}
         <div style={card}>
           {branches.length > 1 && (
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -196,13 +206,15 @@ export default function OpeningStock({ data, phone, start, onData, onDone }) {
                   border: `1px solid ${b.id === branch.id ? ds.tealDark : ds.border}`, background: b.id === branch.id ? ds.tealDark : '#fff', color: b.id === branch.id ? '#fff' : ds.tealDark }}>{b.name}</button>)}
             </div>)}
           {branch.groups.map(countGroup)}
-          {!showCost && <button type="button" style={link} onClick={() => setShowCost(true)}>Add what you paid (optional)</button>}
+          {!showCost && !edit && <button type="button" style={link} onClick={() => setShowCost(true)}>Add what you paid (optional)</button>}
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
             <button type="button" style={{ ...btnP, ...main }} onClick={() => { if (nextBranch && !bad) { setTab(nextBranch.id); window.scrollTo?.(0, 0) } else go(after) }}>
               {nextBranch ? `Next: count ${nextBranch.name}` : after === 1 ? 'Next: selling prices' : 'Next: check and save'}<ChevronRight size={18} aria-hidden="true" /></button>
-            <button type="button" style={{ ...btnG, ...main }} disabled={busy} onClick={later}><Clock size={18} aria-hidden="true" />Finish later</button>
+            {edit
+              ? <button type="button" style={{ ...btnG, ...main }} onClick={() => onDone('')}><X size={18} aria-hidden="true" />Cancel</button>
+              : <button type="button" style={{ ...btnG, ...main }} disabled={busy} onClick={later}><Clock size={18} aria-hidden="true" />Finish later</button>}
           </div>
-          <div style={{ fontSize: 13, color: ds.gray, marginTop: 8 }}>What you have typed is kept if you finish later.</div>
+          {!edit && <div style={{ fontSize: 13, color: ds.gray, marginTop: 8 }}>What you have typed is kept if you finish later.</div>}
         </div>
       </>}
 
@@ -215,24 +227,25 @@ export default function OpeningStock({ data, phone, start, onData, onDone }) {
             <button type="button" style={{ ...btnP, ...main }} onClick={() => go(after)}>Next: check and save<ChevronRight size={18} aria-hidden="true" /></button>
             {before !== undefined
               ? <button type="button" style={{ ...btnG, ...main }} onClick={() => go(before)}><ChevronLeft size={18} aria-hidden="true" />Back to count</button>
-              : <button type="button" style={{ ...btnG, ...main }} disabled={busy} onClick={later}><Clock size={18} aria-hidden="true" />Finish later</button>}
+              : edit ? <button type="button" style={{ ...btnG, ...main }} onClick={() => onDone('')}><X size={18} aria-hidden="true" />Cancel</button>
+                : <button type="button" style={{ ...btnG, ...main }} disabled={busy} onClick={later}><Clock size={18} aria-hidden="true" />Finish later</button>}
           </div>
           <div style={{ fontSize: 13, color: ds.gray, marginTop: 8 }}>No price yet? Leave it empty and we will remind you on Home.</div>
         </div>
       </>}
 
       {step === 2 && <>
-        {todo('Check, then save', 'This puts each count in the place you typed it under and puts priced items on sale. If something is wrong afterwards, use Correct in Stock.')}
+        {todo('Check, then save', edit === 'count' ? 'Stock goes up or down by the difference only.' : edit ? 'The new prices are used from the next sale.' : 'This puts each count in the place you typed it under and puts priced items on sale. If something is wrong afterwards, use Correct in Stock.')}
         <div style={card}>
           {branches.map((b) => summary(b.name, counted(b), () => { setTab(b.id); go(0) }))}
           {sales.length > 0 && summary('Selling prices', priceText, () => go(1))}
-          {branches.length > 0 && summary('What you paid', Object.values(costs).some(amount) ? 'Added.' : 'Not added. It is optional.', () => { setShowCost(true); go(0) }, 'Add')}
+          {!edit && branches.length > 0 && summary('What you paid', Object.values(costs).some(amount) ? 'Added.' : 'Not added. It is optional.', () => { setShowCost(true); go(0) }, 'Add')}
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
-            <button type="button" style={{ ...disabled(btnP, busy), ...main }} disabled={busy} onClick={save}><Check size={18} aria-hidden="true" />{busy ? 'Saving…' : 'Save my stock'}</button>
+            <button type="button" style={{ ...disabled(btnP, busy), ...main }} disabled={busy} onClick={save}><Check size={18} aria-hidden="true" />{busy ? 'Saving…' : edit ? 'Save changes' : 'Save my stock'}</button>
             {before !== undefined && <button type="button" style={{ ...btnG, ...main }} disabled={busy} onClick={() => go(before)}><ChevronLeft size={18} aria-hidden="true" />Back</button>}
-            <button type="button" style={{ ...btnG, ...main }} disabled={busy} onClick={skip}><X size={18} aria-hidden="true" />Skip for now</button>
+            <button type="button" style={{ ...btnG, ...main }} disabled={busy} onClick={edit ? () => onDone('') : skip}><X size={18} aria-hidden="true" />{edit ? 'Cancel' : 'Skip for now'}</button>
           </div>
-          <div style={{ fontSize: 13, color: ds.gray, marginTop: 8 }}>Saved once. It will not be added twice.</div>
+          {!edit && <div style={{ fontSize: 13, color: ds.gray, marginTop: 8 }}>Saved once. It will not be added twice.</div>}
         </div>
       </>}
     </div>

@@ -39,3 +39,12 @@ test('a price typed for one place only is sent', () => {
   assert.deepEqual(saleLines([{ product_id: 'w', price: '500' }], { w: { places: { l: '800', m: '' } } }), [{ product_id: 'w', places: { l: '800' } }])
   assert.equal(placePriceOf({ product_id: 'w', places: { l: '700' } }, {}, 'l'), '700')
 })
+
+test('a count opened again sends only what was typed over, and an emptied box means none', async () => {
+  const { editBranch, changeLines, stockLines } = await import('./openingStockLogic.js')
+  const branch = editBranch({ id: 'b', name: 'Annex', groups: [], saved: [{ key: 'sell', places: [{ id: 'bar', name: 'Bar' }], items: [
+    { product_id: 'p', name: 'Rothmans', unit: 'pcs', places: ['bar'], store: true, sheet_qty: '', saved: { bar: '23', store: '44' } }] }] })
+  assert.deepEqual(changeLines([branch], {}), [])
+  assert.deepEqual(changeLines([branch], { 'b:p': { bar: '25', store: '' } }), [{ property_id: 'b', product_id: 'p', unit: 'pcs', counts: { bar: '25', store: '0' } }])
+  assert.deepEqual(stockLines([branch], { 'b:p': { bar: '25' } }), [])
+})
