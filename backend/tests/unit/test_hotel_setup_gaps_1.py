@@ -214,3 +214,12 @@ def test_finishing_a_guided_window_ticks_its_line(hotel):
     for bad_user, key in ((CLERK, "hr"), (OWNER, "online")):
         with pytest.raises(hosp.HospError):
             finish.mark_extra(db, "o1", bad_user, key)
+
+
+def test_stock_is_listed_before_selling_prices(hotel):
+    db = hotel[0]
+    out = finish.todo(db, "o1", OWNER, finish.open_row(db, "o1", OWNER), [{"id": "p1", "name": "Annex", "items": 3, "counted": False}],
+                      [{"name": "Trophy", "priced": False, "not_sold": False}], True)
+    keys = [t["key"] for t in out]
+    assert keys.index("count:p1") < keys.index("prices")
+    assert {t["group"] for t in out if t["key"] in ("count:p1", "prices")} == {"soon"}

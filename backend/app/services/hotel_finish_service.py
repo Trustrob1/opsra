@@ -134,7 +134,7 @@ def mark_extra(db, org_id: str, user: dict, key: str) -> dict:
 
 
 def todo(db, org_id: str, user: dict, row: dict, branches: list, sales: list, opening_open: bool) -> list:
-    """Things that stop selling first. branches/sales: from the opening stock service (empty once its 30 days are over)."""
+    """In the order they are done. branches/sales: from the opening stock service (empty once its 30 days are over)."""
     properties = _mine(db, org_id, user)
     owner = branch_access.is_owner(user)
     out: list = []
@@ -149,18 +149,19 @@ def todo(db, org_id: str, user: dict, row: dict, branches: list, sales: list, op
     add("setup", "Set up when you signed up", "Branches, rooms and prices, rules and staff.", True,
         target="signup" if owner else "rooms")          # SETUP-REOPEN-1: the owner gets the sign-up form again
 
-    if sales:
-        unpriced = [s for s in sales if not s["priced"] and not s["not_sold"]]
-        names = ", ".join(str(s["name"]) for s in unpriced[:3]) + (f" and {len(unpriced) - 3} more" if len(unpriced) > 3 else "")
-        add("prices", f"Add a price for {names}" if unpriced else "Selling prices",
-            "It cannot be sold until it has a price." if unpriced else "Every drink and shop item has one.", not unpriced,
-            "Add price", "prices" if opening_open and owner else "menu")
+    # SETUP-ORDER-1: stock first, then prices - the same order as the guided steps
     if opening_open and owner:
         for b in branches:
             left = 0 if b["counted"] else b["items"]
             label = b["name"] if len(branches) > 1 else "your hotel"
             add(f"count:{b['id']}", f"Count the stock in {label}" if left else f"Stock in {label}",
                 f"Nothing is counted there yet.{_days_left(row)}" if left else "Counted and saved.", not left, "Count now", "count" if left else "stock", b["id"], SOON)
+    if sales:
+        unpriced = [s for s in sales if not s["priced"] and not s["not_sold"]]
+        names = ", ".join(str(s["name"]) for s in unpriced[:3]) + (f" and {len(unpriced) - 3} more" if len(unpriced) > 3 else "")
+        add("prices", f"Add a price for {names}" if unpriced else "Selling prices",
+            "It cannot be sold until it has a price." if unpriced else "Every drink and shop item has one.", not unpriced,
+            "Add price", "prices" if opening_open and owner else "menu", group=SOON if opening_open and owner else NOW)
     missing = [p for p in properties if not any(a.get("kind") == "bank" and a.get("active") for a in folio.list_accounts(db, org_id, p["id"]))]
     add("bank", "Add a bank account" if missing else "Bank accounts",
         f"Guests need it to pay by transfer: {_names(missing)}." if missing else "Every branch has one.",
