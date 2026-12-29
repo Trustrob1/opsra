@@ -35,7 +35,7 @@ export default function FinishSetup({ todo, hidden, planName, phone, onGo, onHid
         <b style={{ color: ds.dark }}>{t.title}</b>
         <div style={{ fontSize: 14, color: ds.gray }}>{t.text}</div>
       </div>
-      {t.action && <button type="button" onClick={() => onGo(t)} style={{ ...(t === first ? btnP : btnG), ...button }}>
+      {t.action && <button type="button" aria-label={t.done ? `Edit ${t.title}` : undefined} onClick={() => onGo(t)} style={{ ...(t === first ? btnP : btnG), ...button }}>
         {t.action}<ChevronRight size={16} aria-hidden="true" /></button>}
     </div>)
 
@@ -83,7 +83,7 @@ export default function FinishSetup({ todo, hidden, planName, phone, onGo, onHid
             {tick}
             <div style={words}>
               <b style={{ color: ds.dark }}>Everything compulsory is done</b>
-              <div style={{ fontSize: 14, color: ds.gray }}>The list below is only extras. Tap Show to see what was done.</div>
+              <div style={{ fontSize: 14, color: ds.gray }}>The list below is only extras. Tap Show to see or change what was done.</div>
             </div>
             <button type="button" aria-expanded={showDone} onClick={() => setShowDone(!showDone)} style={{ ...btnG, ...button }}>{showDone ? 'Hide' : 'Show'}</button>
           </div>

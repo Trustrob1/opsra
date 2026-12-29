@@ -129,10 +129,10 @@ def todo(db, org_id: str, user: dict, row: dict, branches: list, sales: list, op
     has = _has(db, org_id)
 
     def add(key, title, text, done, action="", target="", branch="", group=NOW, more=False):
-        out.append({"key": key, "title": title, "text": text, "done": done, "action": "" if done else action,
+        out.append({"key": key, "title": title, "text": text, "done": done, "action": "Edit" if done else action,   # FINISH-EDIT-1: done lines can be changed
                     "target": target, "branch": branch, "optional": group == EXTRA, "group": group, "more": more})
 
-    add("setup", "Set up when you signed up", "Branches, rooms and prices, rules and staff.", True)
+    add("setup", "Set up when you signed up", "Branches, rooms and prices, rules and staff.", True, target="rooms")
 
     if sales:
         unpriced = [s for s in sales if not s["priced"] and not s["not_sold"]]
@@ -145,7 +145,7 @@ def todo(db, org_id: str, user: dict, row: dict, branches: list, sales: list, op
             left = 0 if b["counted"] else b["items"]
             label = b["name"] if len(branches) > 1 else "your hotel"
             add(f"count:{b['id']}", f"Count the stock in {label}" if left else f"Stock in {label}",
-                f"Nothing is counted there yet.{_days_left(row)}" if left else "Counted and saved.", not left, "Count now", "count", b["id"], SOON)
+                f"Nothing is counted there yet.{_days_left(row)}" if left else "Counted and saved.", not left, "Count now", "count" if left else "stock", b["id"], SOON)
     missing = [p for p in properties if not any(a.get("kind") == "bank" and a.get("active") for a in folio.list_accounts(db, org_id, p["id"]))]
     add("bank", "Add a bank account" if missing else "Bank accounts",
         f"Guests need it to pay by transfer: {_names(missing)}." if missing else "Every branch has one.",
@@ -159,7 +159,7 @@ def todo(db, org_id: str, user: dict, row: dict, branches: list, sales: list, op
         left = dishes(db, org_id, row, kitchens)
         where = f" {_names(kitchens)}." if len(properties) > 1 else ""
         add("recipes", "Dish ingredients", f"Kitchen stock goes down when a dish is sold. {len(left)} left, next: {left[0]['name']}.{where}"
-            if left else "Done.", not left, "Set up", "recipes", group=EXTRA)
+            if left else "Done.", not left, "Set up", "recipes" if left else "menu", group=EXTRA)
     if has("hotel_housekeeping"):
         bare = _supplies_left(db, org_id, row, properties)
         add("supplies", "Room supplies per clean", ("Towels, soap and tissue count down by themselves."

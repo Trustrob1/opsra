@@ -75,6 +75,11 @@ export default function RoomSupplies({ start, phone, onClose }) {
       {!branch ? (!err && <Loading icon="hotel" text="Opening…" />) : (
         <>
           <p style={{ margin: 0, fontSize: 14, color: ds.gray, lineHeight: 1.45 }}>Opsra takes these out of stock each time a room is cleaned. List only things that get used up. Leave out towels and sheets, because they come back from the wash.</p>
+          {branches.length > 1 && (
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              {branches.map((b) => <button key={b.id} type="button" aria-pressed={b.id === id} disabled={busy} onClick={() => { setErr(''); open(branches, b.id) }}
+                style={{ ...(b.id === id ? btnP : btnG), minHeight: 44 }}>{b.name}</button>)}
+            </div>)}
           <Step n={1}>Where are they kept?</Step>
           <select aria-label="Where are they kept?" style={{ ...inp, minHeight: 44, width: '100%', fontSize: 15 }} value={place} onChange={(e) => setPlace(e.target.value)}>
             {branch.locations.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}

@@ -160,3 +160,9 @@ def test_the_list_can_be_put_away_and_brought_back(hotel):
     assert not finish.hidden(finish.open_row(db, "o1", OWNER))
     with pytest.raises(hosp.HospError):
         finish.set_hidden(db, "o1", CLERK, True)
+
+
+def test_done_lines_can_be_edited(hotel):
+    todo = _todo(hotel[0], OWNER)
+    assert todo["setup"]["action"] == "Edit" and todo["setup"]["target"] == "rooms"
+    assert all(t["action"] == "Edit" and t["target"] for t in todo.values() if t["done"])

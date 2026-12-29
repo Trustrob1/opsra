@@ -127,6 +127,11 @@ export default function HospitalityModule({ signup, onSetup }) {
   const openStock = (at) => getOpeningStock().then((s) => { setStockStart(s); setStockAt(at || null); setDone(''); setShowStock(true) }).catch((e) => setErr(hospError(e)))
   const openGuests = () => getOpening().then((o) => { setOpening(o); setShowOpening(true) }).catch((e) => setErr(hospError(e)))
   const doNext = (t) => {
+    window.scrollTo?.(0, 0)
+    // FINISH-EDIT-1: changing something already done opens where it is kept
+    if (t.done && t.target === 'accounts') { setSetupTab('accounts'); setSetup(true); return }
+    if (t.done && t.target === 'stock') { useBranchStore.getState().setBranch(t.branch); return goHosp('hosp-stock') }
+    if (t.done && t.target === 'menu') return goHosp('hosp-rb', { tab: 'menu' })
     if (t.target === 'prices') return openStock({ step: 1 })
     if (t.target === 'count') return openStock({ step: 0, branch: t.branch })
     if (t.target === 'guests') return openGuests()
