@@ -148,13 +148,37 @@ def test_take_back_before_it_is_accepted(biz):
     assert "already" in refused(rm.take_back, db, faith, "p1", moved["transfer_id"])
 
 
-def test_the_kitchen_accepts_what_is_sent_to_it_and_other_moves_stay_out(biz):
+def test_the_kitchen_accepts_what_is_sent_to_it_and_nobody_else(biz):
     db, _ = biz
     send(db, 2, dst=KIT, pid=P2)
     assert rm.waiting(db, cook, "p1")["incoming"][0]["to_name"] == "Kitchen"
     from app.services import stock_transfer_service as transfers
-    transfers.send(db, ORG, BOSS, {"from_location_id": MAIN, "to_location_id": DESK1, "lines": [{"product_id": P1, "quantity": 1}]})
-    assert rm.waiting(db, faith, "p1")["incoming"] == []                    # a manager's own move is not a rep move
+
+
+def by_hand(db, to=DESK1, qty=1):
+    from app.services import stock_transfer_service as transfers
+    return transfers.send(db, ORG, BOSS, {"from_location_id": MAIN, "to_location_id": to, "lines": [{"product_id": P1, "quantity": qty}]})
+
+
+def test_a_move_sent_by_hand_is_counted_and_accepted_at_the_desk(biz):
+    db, _ = biz
+    moved = by_hand(db)
+    w = rm.waiting(db, faith, "p1")
+    assert w["incoming"][0]["from_name"] == "Main store" and w["sent"] == []
+    assert rm.waiting(db, boss, "p1")["incoming"] == []                     # not by the one who sent it
+    refused(rm.take_back, db, faith, "p1", moved["id"])
+    count(db, 1, user=faith, prop="p1")
+    assert have(db, P1, DESK1) == (12, 0) and have(db, P1, MAIN) == (11, 0)
+    assert rm.waiting(db, faith, "p1")["incoming"] == []
+
+
+def test_stock_given_for_a_request_is_left_to_its_own_screen(biz):
+    db, _ = biz
+    moved = by_hand(db)
+    db.table("store_request_lines").insert({"org_id": ORG, "transfer_id": moved["id"]}).execute()
+    assert rm.waiting(db, faith, "p1")["incoming"] == []
+    refused(rm.accept, db, faith, "p1", moved["id"], [])
+    assert have(db, P1, DESK1) == (11, 1)
 
 
 def test_routes_allow_reps_and_refuse_others(biz):

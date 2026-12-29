@@ -4,6 +4,8 @@ REP-MOVE-1 - a sales rep moves stock from their own sales place to another one, 
 "Sales place" = a front desk, bar or kitchen stock place of any branch. The main store and warehouses are never one:
 reps cannot send from them or to them. Every number moves through stock_transfer_service, so the stock history shows
 who sent what and who received it. Which moves are rep moves, and what was counted, is kept in audit_logs.
+MANUAL-MOVE-1: a move a manager or storekeeper sends by hand to a sales place is counted and accepted there the same way.
+Stock given out for a request is not one of these: the desk counts that on its own delivery slip.
 """
 from __future__ import annotations
 
@@ -155,6 +157,15 @@ def _marks(db, org_id: str, ids: list) -> tuple:
     return sent, counted
 
 
+def _asked(db, org_id: str, ids: list) -> set:
+    """Which of these moves answer a stock request."""
+    out = set()
+    for n in range(0, len(ids), 100):
+        out |= {str(r["transfer_id"]) for r in hosp._rows(db.table("store_request_lines").select("transfer_id").eq("org_id", org_id)
+                                                            .in_("transfer_id", ids[n:n + 100]).execute())}
+    return out
+
+
 def waiting(db, org_ctx: dict, property_id: Any) -> dict:
     """incoming: to count and accept here. sent: left this person's place and not accepted yet."""
     org_id, me = str(org_ctx["org_id"]), str(org_ctx.get("id") or "")
@@ -169,7 +180,8 @@ def waiting(db, org_ctx: dict, property_id: Any) -> dict:
     moves = [t for t in moves if str(t["to_location_id"]) in inbound or str(t["from_location_id"]) in outbound]
     ids = [str(t["id"]) for t in moves]
     rep, counted = _marks(db, org_id, ids)
-    moves = [t for t in moves if str(t["id"]) in rep]
+    asked = _asked(db, org_id, ids)
+    moves = [t for t in moves if str(t["id"]) not in asked]
     if not moves:
         return empty
     lines = []
@@ -199,7 +211,7 @@ def waiting(db, org_ctx: dict, property_id: Any) -> dict:
                 "short": done}
         if str(t["to_location_id"]) in inbound and str(t.get("sent_by")) != me and not done:
             out["incoming"].append(card)
-        if str(t["from_location_id"]) in outbound:
+        if str(t["from_location_id"]) in outbound and str(t["id"]) in rep:       # only a rep's own move can be taken back
             out["sent"].append(card)
     return out
 
@@ -273,23 +285,24 @@ def send(db, org_ctx: dict, property_id: Any, body: dict) -> dict:
     return {"transfer_id": moved["id"], "to_name": moved.get("to_name"), "units": moved.get("units")}
 
 
-def _rep_move(db, org_id: str, transfer_id: Any) -> tuple:
+def _open_move(db, org_id: str, transfer_id: Any, reps_only: bool = False) -> tuple:
+    """(the move, was it sent by a rep)."""
     t = hosp._rows(db.table("stock_transfers").select("*").eq("org_id", org_id).eq("id", str(transfer_id)).limit(1).execute())
     rep, counted = _marks(db, org_id, [str(transfer_id)])
-    if not t or str(transfer_id) not in rep:
+    if not t or (reps_only and str(transfer_id) not in rep) or _asked(db, org_id, [str(transfer_id)]):
         raise hosp._missing("Stock move")
     if t[0].get("status") != "in_transit":
         raise hosp.HospError("INVALID_TRANSITION", "This stock has already been accepted or taken back.", 409)
     if str(transfer_id) in counted:
         raise hosp.HospError("INVALID_TRANSITION", "This stock has already been counted. A manager sorts out what is missing.", 409)
-    return t[0], counted
+    return t[0], str(transfer_id) in rep
 
 
 def accept(db, org_ctx: dict, property_id: Any, transfer_id: Any, body: list) -> dict:
     """body: [{line_id, quantity, reason}] - what was counted, for every line."""
     org_id, me = str(org_ctx["org_id"]), str(org_ctx.get("id") or "")
     hosp._property(db, org_id, property_id)
-    t, _ = _rep_move(db, org_id, transfer_id)
+    t, by_rep = _open_move(db, org_id, transfer_id)
     places = sales_places(db, org_id)
     if str(t["to_location_id"]) not in receive_places(db, org_ctx, property_id, places):
         raise hosp.HospError("FORBIDDEN", "Only the people at the receiving place can accept this.", 403)
@@ -328,7 +341,7 @@ def accept(db, org_ctx: dict, property_id: Any, transfer_id: Any, body: list) ->
         hs._stock_call(transfers.receive, db, org_id, me, t["id"], plan, False, notes)
     _record(db, org_id, me, COUNTED, t["id"], {"by": who, "lines": record})
     if shorts:
-        db.table("stock_transfers").update({"note": f"Moved by a sales rep. Short: {'; '.join(shorts)} - counted by {who}"[:600]}) \
+        db.table("stock_transfers").update({"note": f"{'Moved by a sales rep' if by_rep else (t.get('note') or 'Sent by hand')}. Short: {'; '.join(shorts)} - counted by {who}"[:600]}) \
             .eq("org_id", org_id).eq("id", t["id"]).execute()
         try:
             alerts.tell(db, org_id, (), "Stock short on arrival", "; ".join(shorts)[:900], "hotel_store_short", "hosp-store", t["id"],
@@ -341,7 +354,7 @@ def accept(db, org_ctx: dict, property_id: Any, transfer_id: Any, body: list) ->
 def take_back(db, org_ctx: dict, property_id: Any, transfer_id: Any) -> dict:
     org_id, me = str(org_ctx["org_id"]), str(org_ctx.get("id") or "")
     hosp._property(db, org_id, property_id)
-    t, _ = _rep_move(db, org_id, transfer_id)
+    t, _ = _open_move(db, org_id, transfer_id, reps_only=True)
     if str(t["from_location_id"]) not in from_places(db, org_ctx, property_id, sales_places(db, org_id)):
         raise hosp.HospError("FORBIDDEN", "Only the people at the sending place can take this back.", 403)
     hs._stock_call(transfers.cancel, db, org_id, me, t["id"])
