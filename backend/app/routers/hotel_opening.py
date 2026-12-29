@@ -118,6 +118,17 @@ class IngredientIn(BaseModel):
     unit: str = "pcs"
 
 
+class FinishListIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    hidden: bool
+
+
+@router.post("/hospitality/finish/list")
+def hide_finish_list(body: FinishListIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(lambda: finish_svc.set_hidden(db, str(org["org_id"]), org, body.hidden))
+
+
 @router.get("/hospitality/finish/supplies")
 def finish_supplies(db=Depends(get_supabase), org=Depends(get_current_org)):
     return _run(lambda: finish_svc.supplies(db, str(org["org_id"]), org))

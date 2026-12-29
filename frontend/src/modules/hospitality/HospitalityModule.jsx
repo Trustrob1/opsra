@@ -10,7 +10,7 @@ import { Settings, Hotel, Globe, CreditCard, SlidersHorizontal, ChevronLeft, Plu
 import { ds } from '../../utils/ds'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { card, btnG, errBox } from '../inventory/stockUi'
-import { getOverview, getProperties, hospError, isoToday, niceDay, getOpening, getOpeningStock } from '../../services/hospitality.service'
+import { getOverview, getProperties, hospError, isoToday, niceDay, getOpening, getOpeningStock, setFinishListHidden } from '../../services/hospitality.service'
 import HospitalityOnboarding from './HospitalityOnboarding'
 import HospitalityRooms from './HospitalityRooms'
 import HospitalitySettings from './HospitalitySettings'
@@ -19,7 +19,7 @@ import { HospitalityDashboard } from './HospitalityDashboard'   // HOSP-7b
 import BranchesOverview from './BranchesOverview'   // BRANCHES-4a
 import OnlineBooking from './OnlineBooking'
 import LockedFeature from '../billing/LockedFeature'   // PLAN-HOTEL-1
-import { useHotelHas } from '../../utils/hotelPlan'
+import { useHotelHas, useHotelPlan } from '../../utils/hotelPlan'
 import { readScreen, writeScreen } from '../../utils/screenCache'   // DASH-SPEED-1
 
 import OpeningGuests from './OpeningGuests'   // HOTEL-OPENING-1
@@ -31,6 +31,8 @@ import FinishSetup from './FinishSetup'     // HOTEL-OPENING-STOCK-2
 import RoomSupplies from './RoomSupplies'   // HOTEL-SETUP-GAPS-1
 import DishIngredients from './DishIngredients'
 import { wantAccounts, accountsWanted, clearWanted } from './bankLogic'
+
+const PLAN_NAMES = { hotel_starter: 'Starter', hotel_operations: 'Operations', hotel_complete: 'Complete' }
 
 // UI-REDESIGN-3: everything that is set up once lives behind one Setup button.
 const SETUP_GROUPS = [
@@ -67,6 +69,7 @@ export default function HospitalityModule({ signup, onSetup }) {
   const isMobile = useIsMobile()
   const onlineOpen = useHotelHas('hotel_online_booking')   // PLAN-HOTEL-1
   const qrOpen = useHotelHas('hotel_guest_qr')
+  const hotelPlan = useHotelPlan()
   const pad = { padding: isMobile ? 16 : 28, fontFamily: ds.fontDm }
 
   const load = useCallback(() => {
@@ -129,9 +132,14 @@ export default function HospitalityModule({ signup, onSetup }) {
     if (t.target === 'guests') return openGuests()
     if (t.target === 'accounts') return addBank(t.branch)
     if (t.target === 'supplies' || t.target === 'recipes') return setGuide(t)
-    if (t.target === 'online') { useBranchStore.getState().setBranch(t.branch); setSetupTab('online'); setSetup(true); return }
+    if (t.target === 'online' || t.target === 'settings') { if (t.branch) useBranchStore.getState().setBranch(t.branch); setSetupTab(t.target); setSetup(true); return }
+    if (t.target === 'hr') return goHosp('hr')
+    if (t.target === 'accounts-books') return goHosp('accounts')
     fix(t.target)
   }
+  const plan = stockStart?.todo || []
+  const planName = PLAN_NAMES[hotelPlan?.tier] || ''
+  const hideList = (hidden) => setFinishListHidden(hidden).then(() => setStockStart((s) => ({ ...s, todo_hidden: hidden }))).catch((e) => setErr(hospError(e)))
   const closeGuide = () => { setGuide(null); getOpeningStock().then(setStockStart).catch(() => {}) }
   const bankWarning = canManage && signup !== null && signup?.approval !== 'pending' && properties.length > 0
     ? <BankWarning properties={properties} phone={isMobile} onAdd={addBank} /> : null
@@ -178,8 +186,8 @@ export default function HospitalityModule({ signup, onSetup }) {
 
       {!setup && bankWarning}
       {!setup && done && <div role="status" style={{ background: '#E5F4EA', color: '#1B7A43', borderRadius: 12, padding: '12px 14px', fontSize: 14, fontWeight: 700, marginBottom: 14 }}>{done}</div>}
-      {!setup && canManage && signup?.approval !== 'pending' && stockStart?.todo?.length > 0 && (
-        <FinishSetup todo={onlineOpen ? stockStart.todo : stockStart.todo.filter((t) => t.key !== 'online')} phone={isMobile} onGo={doNext} />)}
+      {!setup && canManage && signup?.approval !== 'pending' && plan.length > 0 && (
+        <FinishSetup todo={plan} hidden={!!stockStart.todo_hidden} planName={planName} phone={isMobile} onGo={doNext} onHide={() => hideList(true)} />)}
       {guide?.target === 'supplies' && <RoomSupplies start={guide.branch} phone={isMobile} onClose={closeGuide} />}
       {guide?.target === 'recipes' && <DishIngredients phone={isMobile} onClose={closeGuide} />}
 
@@ -199,6 +207,8 @@ export default function HospitalityModule({ signup, onSetup }) {
                       style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%', textAlign: 'left', minHeight: 44, padding: '0 12px', border: 0, borderRadius: 10, cursor: 'pointer', fontFamily: ds.fontDm,
                         background: setupTab === id ? ds.mint : 'transparent', fontSize: 15, fontWeight: setupTab === id ? 700 : 500, color: ds.dark }}>{Icon && <Icon size={18} aria-hidden="true" style={{ flex: '0 0 auto', color: setupTab === id ? ds.tealDark : ds.gray }} />}{label}</button>))}
                 </div>))}
+              {stockStart?.todo_hidden && plan.length > 0 && (
+                <button type="button" onClick={() => { hideList(false); setSetup(false) }} style={{ ...btnG, width: '100%', minHeight: 44, marginTop: 10 }}>Show the set-up list</button>)}
             </nav>
             <div style={{ flex: 1, minWidth: 0, width: isMobile ? '100%' : undefined }}>
               {!property && <div style={card}>No property yet. Use “Add a property” to start.</div>}

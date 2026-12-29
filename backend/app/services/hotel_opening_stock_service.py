@@ -292,14 +292,14 @@ def status(db, org_id: str, user: dict) -> dict:
         if not kept:
             return nothing
         sales = _sales(db, org_id, set((kept.get("result") or {}).get(NOT_SOLD) or []))
-        return {**nothing, "todo": _list(db, org_id, user, kept, [], sales, False)}
+        return {**nothing, "todo": _list(db, org_id, user, kept, [], sales, False), "todo_hidden": finish.hidden(kept)}
     result = row.get("result") or {}
     branches = _branches(db, org_id, set(result.get(RECORDED) or []), set(result.get(COUNTED) or []))
     sales = _sales(db, org_id, set(result.get(NOT_SOLD) or []))
     waiting = any(b["items"] and not b["counted"] for b in branches) or any(not s["priced"] and not s["not_sold"] for s in sales)
     return {"available": True, "banner": waiting and not result.get(CLOSED), "waiting": waiting, "branches": branches,
             "sales": sales, "points": _points(db, org_id, hosp.list_properties(db, org_id)) if sales else [],
-            "todo": _list(db, org_id, user, row, branches, sales, True), "draft": result.get(DRAFT)}
+            "todo": _list(db, org_id, user, row, branches, sales, True), "todo_hidden": finish.hidden(row), "draft": result.get(DRAFT)}
 
 
 def _list(db, org_id: str, user: dict, row: dict, branches: list, sales: list, opening_open: bool) -> list:

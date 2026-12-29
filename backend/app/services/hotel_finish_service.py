@@ -7,13 +7,14 @@ stock and guests already staying keep their own rules (owner, first 30 days) in 
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from app.services import branch_access
 from app.services import folio_service as folio
 from app.services import hospitality_service as hosp
 from app.services import hospitality_stock_service as hs
+from app.services import hotel_plan_service as plans
 from app.services import hotel_opening_service as opening
 from app.services import housekeeping_service as hk
 from app.services import reservation_service as rs
@@ -22,6 +23,8 @@ from app.services import restaurant_service as menu
 NOT_TRACKED = "supplies_not_tracked"     # branch ids the owner said keep no count of room supplies
 NO_STOCK = "recipe_none"                 # dish names (lower case) that take nothing from stock
 DISH_OUTLETS = ("restaurant", "room_service")
+HIDDEN = "finish_hidden"              # FINISH-GROUPS-1: the list was put away once everything compulsory was done
+NOW, SOON, EXTRA = "now", "soon", "optional"
 
 
 def open_row(db, org_id: str, user: dict) -> Optional[dict]:
@@ -91,15 +94,45 @@ def _supplies_left(db, org_id: str, row: dict, properties: list) -> list:
 
 # ───────────────────────────── the list on Home ─────────────────────────────
 
+def _has(db, org_id: str):
+    """What the hotel's plan opens. A business the plan rules do not apply to has everything."""
+    st = plans.state(db, org_id)
+    return lambda key: st is None or key in st["features"]
+
+
+def _days_left(row: dict) -> str:
+    try:
+        opened = datetime.fromisoformat(str(row["opening_opened_at"]).replace("Z", "+00:00"))
+        left = max((opened + timedelta(days=opening.WINDOW_DAYS) - datetime.now(timezone.utc)).days, 1)
+    except (KeyError, TypeError, ValueError):
+        return ""
+    return f" {left} day{'' if left == 1 else 's'} left."
+
+
+def hidden(row: dict) -> bool:
+    return bool((row.get("result") or {}).get(HIDDEN))
+
+
+def set_hidden(db, org_id: str, user: dict, value: bool) -> dict:
+    row = _need(db, org_id, user)
+    row["result"] = {**(row.get("result") or {}), HIDDEN: bool(value)}
+    db.table(opening.PLANS).update({"result": row["result"]}).eq("org_id", org_id).execute()
+    return {"hidden": bool(value)}
+
+
 def todo(db, org_id: str, user: dict, row: dict, branches: list, sales: list, opening_open: bool) -> list:
     """Things that stop selling first. branches/sales: from the opening stock service (empty once its 30 days are over)."""
     properties = _mine(db, org_id, user)
     owner = branch_access.is_owner(user)
     out: list = []
 
-    def add(key, title, text, done, action="", target="", branch="", optional=False):
+    has = _has(db, org_id)
+
+    def add(key, title, text, done, action="", target="", branch="", group=NOW, more=False):
         out.append({"key": key, "title": title, "text": text, "done": done, "action": "" if done else action,
-                    "target": target, "branch": branch, "optional": optional})
+                    "target": target, "branch": branch, "optional": group == EXTRA, "group": group, "more": more})
+
+    add("setup", "Set up when you signed up", "Branches, rooms and prices, rules and staff.", True)
 
     if sales:
         unpriced = [s for s in sales if not s["priced"] and not s["not_sold"]]
@@ -112,7 +145,7 @@ def todo(db, org_id: str, user: dict, row: dict, branches: list, sales: list, op
             left = 0 if b["counted"] else b["items"]
             label = b["name"] if len(branches) > 1 else "your hotel"
             add(f"count:{b['id']}", f"Count the stock in {label}" if left else f"Stock in {label}",
-                "Nothing is counted there yet." if left else "Counted and saved.", not left, "Count now", "count", b["id"])
+                f"Nothing is counted there yet.{_days_left(row)}" if left else "Counted and saved.", not left, "Count now", "count", b["id"], SOON)
     missing = [p for p in properties if not any(a.get("kind") == "bank" and a.get("active") for a in folio.list_accounts(db, org_id, p["id"]))]
     add("bank", "Add a bank account" if missing else "Bank accounts",
         f"Guests need it to pay by transfer: {_names(missing)}." if missing else "Every branch has one.",
@@ -120,20 +153,34 @@ def todo(db, org_id: str, user: dict, row: dict, branches: list, sales: list, op
     if opening_open and owner:
         closed = bool(row.get("opening_closed_at"))
         add("guests", "Guests already staying", "Done." if closed else "List anyone in a room since before Opsra.", closed, "List guests", "guests")
+    # Optional extras: only what the plan opens. None of them counts towards the set-up.
     kitchens = _kitchens(db, org_id, properties)
     if kitchens:
         left = dishes(db, org_id, row, kitchens)
         where = f" {_names(kitchens)}." if len(properties) > 1 else ""
-        add("recipes", "Say what goes into your dishes" if left else "Ingredients of your dishes",
-            f"{len(left)} dish{'' if len(left) == 1 else 'es'} left. Next: {left[0]['name']}.{where}" if left else "Done.",
-            not left, "Add ingredients", "recipes")
-    bare = _supplies_left(db, org_id, row, properties)
-    add("supplies", "Say which supplies a room clean uses" if bare else "Supplies per room clean",
-        (f"{_names(bare)}." if len(properties) > 1 else "Then they are counted down by themselves.") if bare else "Done.",
-        not bare, "Set supplies", "supplies", str(bare[0]["id"]) if bare else "")
-    offline = [p for p in properties if not p.get("online_booking_enabled")]
-    if offline and len(offline) == len(properties):
-        add("online", "Take bookings online", "Guests book and pay on your own page.", False, "Set up", "online", str(offline[0]["id"]), True)
+        add("recipes", "Dish ingredients", f"Kitchen stock goes down when a dish is sold. {len(left)} left, next: {left[0]['name']}.{where}"
+            if left else "Done.", not left, "Set up", "recipes", group=EXTRA)
+    if has("hotel_housekeeping"):
+        bare = _supplies_left(db, org_id, row, properties)
+        add("supplies", "Room supplies per clean", ("Towels, soap and tissue count down by themselves."
+            + (f" {_names(bare)}." if len(properties) > 1 else "")) if bare else "Done.",
+            not bare, "Set up", "supplies", str(bare[0]["id"]) if bare else "", EXTRA)
+    if has("hotel_online_booking"):
+        offline = [p for p in properties if not p.get("online_booking_enabled")]
+        if properties:
+            on = len(offline) < len(properties)
+            add("online", "Online booking", "Done." if on else "Guests book and pay on your own page.", on, "Set up", "online",
+                str(offline[0]["id"]) if offline else "", EXTRA)
+    first = str(properties[0]["id"]) if properties else ""
+    if has("hotel_guest_qr"):
+        add("qr", "Guest QR ordering", "Guests order from their room or table.", False, "Set up", "online", first, EXTRA)
+    if kitchens and has("hotel_kitchen_screen"):
+        add("kitchen", "Kitchen screen", "Orders show in the kitchen as they come in.", False, "Set up", "settings", str(kitchens[0]["id"]), EXTRA, True)
+    if has("hotel_hr"):
+        add("hr", "HR", "Staff records, roster, leave and attendance.", False, "Open", "hr", "", EXTRA, True)
+    if has("hotel_accounting"):
+        add("accounting", "Accounting", "Expenses, petty cash, supplier bills and money reports.", False, "Open", "accounts-books", "", EXTRA, True)
+    add("low", "Low-stock warnings", "Be told before an item runs out.", False, "Open", "stock", "", EXTRA, True)
     return out
 
 

@@ -86,8 +86,8 @@ def _todo(db, user, opening_open=False):
 def test_a_manager_sees_the_list_with_no_time_limit_and_a_clerk_does_not(hotel):
     db = hotel[0]
     todo = _todo(db, MANAGER)
-    assert todo["recipes"]["text"] == "2 dishes left. Next: Fried rice. Annex."
-    assert todo["supplies"]["text"] == "Annex and Refinery Road." and todo["online"]["optional"]
+    assert todo["recipes"]["text"] == "Kitchen stock goes down when a dish is sold. 2 left, next: Fried rice. Annex."
+    assert todo["supplies"]["text"].endswith("Annex and Refinery Road.") and todo["online"]["optional"]
     assert "guests" not in todo                                    # guests already staying stays with the owner, 30 days
     assert finish.open_row(db, "o1", CLERK) is None
     with pytest.raises(hosp.HospError):
@@ -128,3 +128,35 @@ def test_dishes_are_done_one_at_a_time(hotel):
     assert made == [("recipe", "m1", [{"product_id": "rice", "quantity": "150", "unit": "g"}])]
     db.rows["recipe_lines"].append({"org_id": "o1", "menu_item_id": "m1", "product_id": "rice"})
     assert finish.recipes(db, "o1", OWNER)["dishes"] == [] and _todo(db, OWNER)["recipes"]["done"]
+
+
+# ───────────────────────────── FINISH-GROUPS-1 ─────────────────────────────
+
+def test_only_the_compulsory_groups_count_and_extras_are_optional(hotel):
+    todo = _todo(hotel[0], OWNER)
+    assert {k for k, t in todo.items() if not t["optional"]} == {"setup", "bank"}
+    assert all(todo[k]["group"] == "optional" for k in ("recipes", "supplies", "online", "qr", "hr", "accounting", "low"))
+
+
+def test_stock_counts_are_due_within_the_window(hotel):
+    db = hotel[0]
+    row = finish.open_row(db, "o1", OWNER)
+    row["opening_opened_at"] = "2000-01-01T00:00:00+00:00"
+    out = finish.todo(db, "o1", OWNER, row, [{"id": "p1", "name": "Annex", "items": 3, "counted": False}], [], True)
+    count = next(t for t in out if t["key"] == "count:p1")
+    assert count["group"] == "soon" and count["text"] == "Nothing is counted there yet. 1 day left."
+
+
+def test_extras_follow_the_plan(hotel, monkeypatch):
+    monkeypatch.setattr(finish.plans, "state", lambda db, org: {"features": {"hospitality", "inventory"}})
+    assert {k for k, t in _todo(hotel[0], OWNER).items() if t["optional"]} == {"recipes", "low"}
+
+
+def test_the_list_can_be_put_away_and_brought_back(hotel):
+    db = hotel[0]
+    assert finish.set_hidden(db, "o1", MANAGER, True) == {"hidden": True}
+    assert finish.hidden(finish.open_row(db, "o1", OWNER))
+    finish.set_hidden(db, "o1", OWNER, False)
+    assert not finish.hidden(finish.open_row(db, "o1", OWNER))
+    with pytest.raises(hosp.HospError):
+        finish.set_hidden(db, "o1", CLERK, True)

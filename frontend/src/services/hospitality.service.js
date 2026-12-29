@@ -452,6 +452,7 @@ export const getShortStayRooms     = (id, params) => api.get(`${P(id)}/short-sta
 export const createShortStay       = (id, body) => api.post(`${P(id)}/short-stay/bookings`, body).then(d)
 export const addShortStayTime      = (rid, hours) => api.post(`/api/v1/hospitality/reservations/${rid}/add-time`, { hours }).then(d)
 // HOTEL-SETUP-GAPS-1: the two guided windows of "Finish setting up" (owner or manager)
+export const setFinishListHidden = (hidden) => api.post('/api/v1/hospitality/finish/list', { hidden }).then(d)
 export const getFinishSupplies   = () => api.get('/api/v1/hospitality/finish/supplies').then(d)
 export const saveFinishSupplies  = (body) => api.post('/api/v1/hospitality/finish/supplies', body).then(d)
 export const getFinishRecipes    = () => api.get('/api/v1/hospitality/finish/recipes').then(d)
