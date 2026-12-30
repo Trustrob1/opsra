@@ -5,7 +5,7 @@ just the page shown, so nothing is silently cut off.
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable, Optional
 
 from app.services import hospitality_activity_service as act
@@ -114,15 +114,61 @@ def _lagos_day(value: Any) -> str:
         return str(value or "")[:10]
 
 
+def _receipt_numbers(db, org_id: str, rows: list) -> dict:
+    """HISTORY-FIND-1: receipt id -> receipt number, for the orders given."""
+    ids = sorted({str(r["receipt_id"]) for r in rows if r.get("receipt_id")})
+    out: dict = {}
+    for i in range(0, len(ids), IDS):
+        part = ids[i:i + IDS]
+        for x in fetch_all(lambda: db.table("receipts").select("id,number").eq("org_id", org_id).in_("id", part).order("id")):
+            out[str(x["id"])] = x.get("number")
+    return out
+
+
+def _date(value: Any, field: str) -> Optional[str]:
+    if not value:
+        return None
+    try:
+        return date.fromisoformat(str(value)).isoformat()
+    except ValueError:
+        raise orders._bad("Choose a valid date.", field)
+
+
+def _sold(rows: list, lines_by: dict, needle: str) -> list:
+    """HISTORY-FIND-1: for each item whose name matches the search, how many are on these orders and for how much.
+    Cancelled orders and lines are left out; a complimentary line counts but costs nothing."""
+    out: dict = {}
+    for r in rows:
+        if r.get("status") == "void":
+            continue
+        for ln in lines_by.get(str(r["id"]), []):
+            name = str(ln.get("name") or "")
+            if ln.get("status") == "void" or needle not in name.lower():
+                continue
+            row = out.setdefault(name, {"name": name, "quantity": 0, "amount_kobo": 0})
+            qty = int(ln.get("quantity") or 0)
+            row["quantity"] += qty
+            if not ln.get("comp"):
+                row["amount_kobo"] += max(0, qty * int(ln.get("price_kobo") or 0) - int(ln.get("discount_kobo") or 0))
+    return sorted(out.values(), key=lambda x: (-x["quantity"], x["name"]))[:5]
+
+
 def history_page(db, org_id: str, property_id: Any, acc: sp.Access = sp.ALL, status: str = "all", days: Any = 7, point_id: Any = None,
-                 q: str = "", page: Any = 1, page_size: Any = 25, export: bool = False, via: Any = None) -> dict:
-    """days = 0 means every order ever taken. via='elsewhere' keeps only orders rung up from another sales point (TRAIL-2)."""
+                 q: str = "", page: Any = 1, page_size: Any = 25, export: bool = False, via: Any = None,
+                 date_from: Any = None, date_to: Any = None) -> dict:
+    """days = 0 means every order ever taken. via='elsewhere' keeps only orders rung up from another sales point (TRAIL-2).
+    HISTORY-FIND-1: date_from / date_to (Lagos dates, both included) replace days; q also matches receipt numbers and item names."""
     prop = hosp._property(db, org_id, property_id)
     if status not in HISTORY:
         raise orders._bad("Choose all, open, paid, room or cancelled.", "status")
     pid = str(prop["id"])
     days = max(0, min(int(days if days is not None else 7), 3650))
     since = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat() if days else None
+    date_from, date_to = _date(date_from, "date_from"), _date(date_to, "date_to")
+    if date_from and date_to and date_from > date_to:
+        date_from, date_to = date_to, date_from
+    if date_from or date_to:
+        since = (date.fromisoformat(date_from) - timedelta(days=2)).isoformat() if date_from else None
 
     def build():
         query = db.table("pos_orders").select("*").eq("org_id", org_id).eq("property_id", pid)
@@ -131,6 +177,10 @@ def history_page(db, org_id: str, property_id: Any, acc: sp.Access = sp.ALL, sta
         return query.order("opened_at", desc=True).order("id")
 
     rows = [r for r in fetch_all(build) if sp.order_allowed(acc, r)]
+    if date_from:
+        rows = [r for r in rows if _lagos_day(r.get("opened_at")) >= date_from]
+    if date_to:
+        rows = [r for r in rows if _lagos_day(r.get("opened_at")) <= date_to]
     wanted = {"open": "open", "paid": "paid", "room": "charged", "cancelled": "void"}.get(status)
     if wanted:
         rows = [r for r in rows if r.get("status") == wanted]
@@ -143,13 +193,20 @@ def history_page(db, org_id: str, property_id: Any, acc: sp.Access = sp.ALL, sta
         rows = [r for r in rows if from_of.get(str(r["id"]))]
     names = act._names(db, org_id, {r.get("opened_by") for r in rows} | {r.get("settled_by") for r in rows})
     needle = (q or "").strip().lower()
-    rows = [r for r in rows if _matches(r, needle, " ".join(names.get(str(r.get(k)), "") for k in ("opened_by", "settled_by")))]
+    found_lines: dict = {}
+    if needle:
+        found_lines = _lines_by_order(db, org_id, sorted(str(r["id"]) for r in rows)) if rows else {}
+        numbers = _receipt_numbers(db, org_id, rows)
+        rows = [r for r in rows
+                if _matches(r, needle, " ".join([*(names.get(str(r.get(k)), "") for k in ("opened_by", "settled_by")), str(numbers.get(str(r.get("receipt_id"))) or "")]))
+                or any(needle in str(ln.get("name") or "").lower() for ln in found_lines.get(str(r["id"]), []) if ln.get("status") != "void")]
     rows.sort(key=lambda r: str(r.get("opened_at")), reverse=True)
     p, size, start = _page_args(page, page_size, len(rows))
     shown = rows if export else rows[start:start + size]
     # an open order's total comes from its lines; a closed one keeps the figure it was closed with
     need = {str(r["id"]) for r in base if r.get("status") == "open"} | {str(r["id"]) for r in shown}
     by = _lines_by_order(db, org_id, sorted(need)) if need else {}
+    receipt_no = _receipt_numbers(db, org_id, shown)
     s = hosp.get_settings(db, org_id, prop["id"])
     totals = {}
     for r in base:
@@ -170,12 +227,16 @@ def history_page(db, org_id: str, property_id: Any, acc: sp.Access = sp.ALL, sta
         lines = by.get(key, [])
         live = [ln for ln in lines if ln.get("status") != "void"]
         listed = live or (lines if r.get("status") == "void" else [])
+        if needle:                                                      # the items searched for come first, so they are seen
+            listed = sorted(listed, key=lambda x: needle not in str(x.get("name") or "").lower())
         items.append({**_label(r), "total_kobo": totals[key], "state": state_of(lines) if r.get("status") == "open" else r.get("status"),
                       "items": [f"{x['quantity']} × {x['name']}" for x in listed][:None if export else 6], "line_count": len(listed),
                       "taken_by": names.get(str(r.get("opened_by"))), "closed_by": names.get(str(r.get("settled_by"))) if r.get("status") != "open" else None,
+                      "receipt_number": receipt_no.get(str(r.get("receipt_id"))),
                       "void_reason": r.get("void_reason"), "day": _lagos_day(r.get("opened_at")), "rung_up_from": from_of.get(key)})
     return {"items": items, "total": len(rows), "total_kobo": sum(totals[str(r["id"])] for r in rows if r.get("status") != "void"),
             "days": {d: day_sums[d] for d in {i["day"] for i in items}}, "page": p, "page_size": size,
+            "sold": _sold(rows, found_lines, needle) if needle else [],
             "by_point": by_point(pts, base, totals, from_of)}
 
 
