@@ -392,9 +392,13 @@ def deliveries(db, org_id: str, property_id: Any, places: set) -> dict:
     if not places:
         return {"items": []}
     since = (datetime.now(timezone.utc) - timedelta(days=90)).isoformat()
-    pairs = [(r, ln) for r, ln in _fetch(db, org_id, property_id, since)
-             if r["place"] in places and ln.get("transfer_id") and not ln.get("received_at")]
-    moves = _transfers(db, org_id, list({str(ln["transfer_id"]) for _, ln in pairs}))
+    all_pairs = [(r, ln) for r, ln in _fetch(db, org_id, property_id, since)
+                 if r["place"] in places and ln.get("transfer_id")]
+    pairs = [(r, ln) for r, ln in all_pairs if not ln.get("received_at")]
+    counted_short = [(r, ln) for r, ln in all_pairs                     # SHORT-LEFT-1: counted short, the rest still on the way
+                     if ln.get("received_at") and float(ln.get("received") or 0) < float(ln.get("given") or 0)]
+    pairs_all = pairs + counted_short
+    moves = _transfers(db, org_id, list({str(ln["transfer_id"]) for _, ln in pairs_all}))
     items = []
     for r, ln in pairs:
         t = moves.get(str(ln["transfer_id"]))
@@ -403,7 +407,50 @@ def deliveries(db, org_id: str, property_id: Any, places: set) -> dict:
         items.append({"request_id": r["id"], "line_id": ln["id"], "place": r["place"], "label": ln["label"], "unit": ln["unit"],
                       "sent": ln["given"], "sent_label": _lab(ln["given"], ln["unit"]), "asked_by": r.get("asked_name"),
                       "sent_by": ln.get("answered_name"), "sent_at": ln.get("answered_at")})
-    return {"items": items}
+    short = []
+    for r, ln in counted_short:
+        t = moves.get(str(ln["transfer_id"]))
+        if not t or t.get("status") != "in_transit":
+            continue
+        left = _left_over(ln)
+        short.append({"line_id": ln["id"], "place": r["place"], "label": ln["label"], "left_label": _lab(left, ln["unit"]),
+                      "sent_label": _lab(ln["given"], ln["unit"]), "received_label": _lab(ln["received"], ln["unit"]),
+                      "counted_by": ln.get("received_name"), "reason": ln.get("short_reason"), "sent_at": ln.get("answered_at")})
+    return {"items": items, "short": short}
+
+
+def _left_over(ln: dict):
+    left = round(float(ln["given"]) - float(ln.get("received") or 0), 3)
+    return int(left) if left == int(left) else left
+
+
+def settle_short(db, org_id: str, user_id: Optional[str], property_id: Any, places: set, line_id: Any,
+                 action: str, may_send_back: bool) -> dict:
+    """SHORT-LEFT-1: a delivery was counted short. The missing part either turned up (receive it) or goes back to the store."""
+    req, ln = _line(db, org_id, property_id, line_id)
+    if action == "back":
+        if not may_send_back:
+            raise hosp.HospError("FORBIDDEN", "Only a manager or the storekeeper can send it back.", 403)
+    elif req["place"] not in places:
+        raise hosp.HospError("FORBIDDEN", "Only the people who asked for this can receive it.", 403)
+    done = hosp.HospError("INVALID_TRANSITION", f"{ln['label']} has already been dealt with.", 409)
+    if not ln.get("transfer_id") or not ln.get("received_at"):
+        raise done
+    t = _transfers(db, org_id, [str(ln["transfer_id"])]).get(str(ln["transfer_id"]))
+    if not t or t.get("status") != "in_transit":
+        raise done
+    tline = hosp._rows(db.table("stock_transfer_lines").select("*").eq("org_id", org_id).eq("transfer_id", t["id"]).execute())[0]
+    left = int(tline["quantity"]) - int(tline.get("received") or 0) - int(tline.get("cancelled") or 0)
+    if left <= 0:
+        raise done
+    if action == "back":
+        hs._stock_call(transfers.receive, db, org_id, user_id, t["id"], [], True)
+    else:
+        hs._stock_call(transfers.receive, db, org_id, user_id, t["id"], [{"line_id": tline["id"], "quantity": left}])
+        hb.moved(db, org_id, t["from_location_id"], t["to_location_id"], ln["product_id"], left)
+        db.table("store_request_lines").update({"received": ln["given"], "short_reason": None}) \
+            .eq("org_id", org_id).eq("id", ln["id"]).execute()
+    return {"action": action, "left": left}
 
 
 def receive(db, org_id: str, user_id: Optional[str], property_id: Any, places: set, body: list) -> dict:

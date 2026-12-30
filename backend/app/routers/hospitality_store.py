@@ -157,6 +157,18 @@ def deliveries(property_id: UUID, db=Depends(get_supabase), org=Depends(get_curr
     return _call(bool(places), store.deliveries, db, _org_id(org), property_id, places)
 
 
+class SettleIn(_Strict):
+    action: Literal["arrived", "back"]
+
+
+@router.post("/hospitality/properties/{property_id}/store-requests/lines/{line_id}/settle-short")
+def settle_short(property_id: UUID, line_id: UUID, body: SettleIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    places = my_places(org)                                              # SHORT-LEFT-1
+    may_back = can_stock(org) or hosp.can_manage(org)
+    return _call(bool(places) or may_back, store.settle_short, db, _org_id(org), _user_id(org), property_id, places,
+                 line_id, body.action, may_back)
+
+
 @router.post("/hospitality/properties/{property_id}/store-requests/receive")
 def receive(property_id: UUID, body: ReceiveIn, db=Depends(get_supabase), org=Depends(get_current_org)):
     places = my_places(org)

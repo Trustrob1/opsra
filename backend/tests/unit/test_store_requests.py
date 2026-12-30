@@ -52,8 +52,13 @@ def shop(env, monkeypatch):
                                                             "quantity": line["quantity"], "received": 0, "cancelled": 0})
         return {"id": tid, "to": body["to_location_id"], "lines": [{"id": f"l{len(moved)}", **line}]}
 
-    def receive(db_, org, user, tid, lines):
+    def receive(db_, org, user, tid, lines, cancel_rest=False):
         _, to, pid, _q, _n = moved[int(tid[1:]) - 1]
+        if cancel_rest:                                                   # SHORT-LEFT-1: the rest goes back
+            tline = next(r for r in db.t["stock_transfer_lines"] if r["transfer_id"] == tid)
+            tline["cancelled"] = tline["quantity"] - tline["received"]
+            next(t for t in db.t["stock_transfers"] if t["id"] == tid)["status"] = "done"
+            return
         qty = lines[0]["quantity"]
         tline = next(r for r in db.t["stock_transfer_lines"] if r["transfer_id"] == tid)
         tline["received"] += qty
@@ -292,6 +297,48 @@ def test_short_needs_a_reason_and_the_managers_are_told(shop):
     assert "received 5" in told[-1][1] and "one broken" in told[-1][1] and told[-1][2] == [GIVER]
     row = ss.movement(db, ORG, prop["id"], 1, None)["items"][0]
     assert row["status"] == "short" and row["received_label"] == "5 pcs" and row["reason"] == "one broken"
+
+
+def short_beer(db, prop):
+    db.t["stock_locations"] = [{"id": x, "org_id": ORG, "name": n, "is_active": True} for x, n in ((MAIN, "Main store"), (BAR, "Front desk"))]
+    line = sent_beer(db, prop, 6)
+    count(db, prop, line, 5, "kept one aside")
+    return line
+
+
+def settle(db, prop, line, action, places=("bar",), back=False):
+    return ss.settle_short(db, ORG, ASKER, prop["id"], set(places), line, action, back)
+
+
+def test_the_missing_part_of_a_short_delivery_stays_listed_until_it_arrives(shop):   # SHORT-LEFT-1
+    db, prop, *_ = shop
+    line = short_beer(db, prop)
+    left = ss.deliveries(db, ORG, prop["id"], {"bar"})
+    assert left["items"] == [] and [(x["line_id"], x["left_label"], x["reason"]) for x in left["short"]] == [(line, "1 pcs", "kept one aside")]
+    assert ss.deliveries(db, ORG, prop["id"], {"kitchen"})["short"] == []
+    before = level(db, BEER, BAR)["on_hand"]
+    with pytest.raises(hosp.HospError):
+        settle(db, prop, line, "arrived", places=("kitchen",))
+    assert settle(db, prop, line, "arrived") == {"action": "arrived", "left": 1}
+    assert level(db, BEER, BAR)["on_hand"] == before + 1
+    assert ss.deliveries(db, ORG, prop["id"], {"bar"})["short"] == []
+    row = ss.movement(db, ORG, prop["id"], 1, None)["items"][0]
+    assert row["status"] == "received" and row["received_label"] == "6 pcs"
+    with pytest.raises(hosp.HospError):
+        settle(db, prop, line, "arrived")
+
+
+def test_only_a_manager_or_storekeeper_sends_the_missing_part_back(shop):   # SHORT-LEFT-1
+    db, prop, *_ = shop
+    line = short_beer(db, prop)
+    before = level(db, BEER, BAR)["on_hand"]
+    with pytest.raises(hosp.HospError) as e:
+        settle(db, prop, line, "back")
+    assert e.value.code == "FORBIDDEN"
+    assert settle(db, prop, line, "back", back=True) == {"action": "back", "left": 1}
+    assert level(db, BEER, BAR)["on_hand"] == before
+    assert ss.deliveries(db, ORG, prop["id"], {"bar"})["short"] == []
+    assert ss.movement(db, ORG, prop["id"], 1, None)["items"][0]["status"] == "short"
 
 
 def test_movement_for_staff_is_their_own_place_only(shop):

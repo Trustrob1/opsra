@@ -384,6 +384,7 @@ export const cancelStoreLine     = (id, line) => api.post(`${P(id)}/store-reques
 export const getStoreReport      = (id, days = 7) => api.get(`${P(id)}/store-report`, { params: { days } }).then(d)
 export const getStoreDeliveries  = (id) => api.get(`${P(id)}/store-deliveries`).then(d)
 export const receiveStore        = (id, lines) => api.post(`${P(id)}/store-requests/receive`, { lines }).then(d)
+export const settleShort         = (id, line, action) => api.post(`${P(id)}/store-requests/lines/${line}/settle-short`, { action }).then(d)   // SHORT-LEFT-1
 export const getRepMoves         = (id) => api.get(`${P(id)}/rep-moves`).then(d)   // REP-MOVE-1
 export const getRepMoveOptions   = (id) => api.get(`${P(id)}/rep-moves/options`).then(d)
 export const sendRepMove         = (id, body) => api.post(`${P(id)}/rep-moves`, body).then(d)

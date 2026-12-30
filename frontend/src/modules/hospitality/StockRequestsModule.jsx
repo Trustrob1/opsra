@@ -20,7 +20,7 @@ import { byMove, moveSlip, receivedSlip, sentSlip } from './slipLogic'
 import { paperWidth, printSlipHtml } from '../invoices/printSlip'
 import { AskedTab, StoreRequestsTab } from './StoreRequests'
 import { AcceptDialog, IncomingMoves, useRepMoves } from './RepMove'     // REP-MOVE-1
-import { getOverview, getProperties, getStoreDeliveries, receiveStore, getStoreMovement, getStoreMovementFile, getShiftCounts, hospError } from '../../services/hospitality.service'
+import { getOverview, getProperties, getStoreDeliveries, receiveStore, settleShort, getStoreMovement, getStoreMovementFile, getShiftCounts, hospError } from '../../services/hospitality.service'
 import StockSheet from './StockSheet'
 import ShiftCounts from './ShiftCounts'
 
@@ -68,6 +68,33 @@ function CountView({ property, delivery, onBack, onDone }) {
           <div style={gray}>The owner and manager are told about the difference.</div>
         </div>)}
       <button type="button" style={disabled({ ...btnP, minHeight: 50, fontSize: 16 }, busy || !ready || over)} disabled={busy || !ready || over} onClick={send}>Receive</button>
+    </div>)
+}
+
+// SHORT-LEFT-1: counted short, so the rest is still on the way until someone says where it is
+function ShortLeft({ property, rows, canBack, onDone, setErr }) {
+  const [busy, setBusy] = useState('')
+  const act = async (r, action) => {
+    const q = action === 'back' ? `Send ${r.left_label} of ${r.label} back to the main store?` : `Has ${r.left_label} of ${r.label} arrived? It will be added to your stock.`
+    if (!window.confirm(q)) return
+    setBusy(r.line_id)
+    try {
+      await settleShort(property.id, r.line_id, action)
+      onDone(action === 'back' ? 'Sent back to the main store.' : 'Received. It is now in your stock.')
+    } catch (e) { setErr(hospError(e)) } finally { setBusy('') }
+  }
+  return (
+    <div style={{ display: 'grid', gap: 10, maxWidth: 560, marginBottom: 10 }}>
+      {rows.map((r) => (
+        <div key={r.line_id} style={{ ...card, padding: 14, display: 'grid', gap: 8 }}>
+          <b style={{ color: '#9B1C1C' }}>{r.label}: {r.left_label} still not received</b>
+          <div style={{ fontSize: 14, color: ds.gray }}>Sent {r.sent_label} · {r.received_label} received{r.counted_by ? ` by ${r.counted_by}` : ''} · {when(r.sent_at)}
+            {r.reason && <><br />Reason given: {r.reason}</>}</div>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button type="button" style={disabled({ ...btnP, minHeight: 46, flex: 1 }, !!busy)} disabled={!!busy} onClick={() => act(r, 'arrived')}>It has arrived</button>
+            {canBack && <button type="button" style={disabled({ ...btnG, minHeight: 46 }, !!busy)} disabled={!!busy} onClick={() => act(r, 'back')}>Send back to store</button>}
+          </div>
+        </div>))}
     </div>)
 }
 
@@ -153,6 +180,7 @@ export default function StockRequestsModule() {
   const [msg, setMsg] = useState('')
   const [slip, setSlip] = useState('')          // PRINT-STOCK-1: the received slip, offered right after receiving
   const [list, setList] = useState(null)
+  const [shortLeft, setShortLeft] = useState([])                                     // SHORT-LEFT-1
   const [counting, setCounting] = useState('')
   const has = (k) => useAuthStore.getState().hasPermission(k)
   const setBranch = useBranchStore((s) => s.setBranch)
@@ -166,7 +194,7 @@ export default function StockRequestsModule() {
   const canAsk = !canStock && (desk || has('kitchen'))
   const [repMoves, loadRepMoves] = useRepMoves(property?.id, canReceive)
   const [accepting, setAccepting] = useState(null)
-  const toReceive = (list?.length || 0) + repMoves.incoming.length
+  const toReceive = (list?.length || 0) + shortLeft.length + repMoves.incoming.length
   const [toAccept, setToAccept] = useState(0)                                         // SHIFT-COUNT-1: counts waiting for me
   const loadCounts = useCallback(() => {
     if (property?.id) getShiftCounts(property.id, 2).then((d) => setToAccept(d.counts.filter((c) => c.to_accept).length)).catch(() => {})
@@ -176,7 +204,7 @@ export default function StockRequestsModule() {
   useEffect(() => { Promise.all([getOverview(), getProperties()]).then(([o, p]) => { setOverview(o); setProperties(p) }).catch((e) => setErr(hospError(e))) }, [])
   const load = useCallback(() => {
     if (!property?.id || !canReceive) return
-    getStoreDeliveries(property.id).then((d) => setList(byDelivery(d.items))).catch((e) => setErr(hospError(e)))
+    getStoreDeliveries(property.id).then((d) => { setList(byDelivery(d.items)); setShortLeft(d.short || []) }).catch((e) => setErr(hospError(e)))
   }, [property?.id, canReceive])
   useEffect(() => { setList(null); setCounting(''); load(); const t = setInterval(() => { if (document.visibilityState === 'visible') load() }, 30000); return () => clearInterval(t) }, [load])
 
@@ -216,7 +244,8 @@ export default function StockRequestsModule() {
         ? <CountView key={delivery.id} property={property} delivery={delivery} onBack={() => setCounting('')} onDone={(t, s) => { setCounting(''); setMsg(t); setSlip(s); load() }} />
         : <>
           <IncomingMoves cards={repMoves.incoming} onPick={(c) => { setMsg(''); setSlip(''); setAccepting(c) }} />
-          {(list === null || list.length > 0 || repMoves.incoming.length === 0) && <ToReceive property={property} list={list} onPick={(id) => { setMsg(''); setSlip(''); setCounting(id) }} />}
+          {shortLeft.length > 0 && <ShortLeft property={property} rows={shortLeft} canBack={canStock} setErr={setErr} onDone={(m) => { setMsg(m); load() }} />}
+          {(list === null || list.length > 0 || (repMoves.incoming.length === 0 && shortLeft.length === 0)) && <ToReceive property={property} list={list} onPick={(id) => { setMsg(''); setSlip(''); setCounting(id) }} />}
         </>)}
       {accepting && <AcceptDialog property={property} move={accepting} onClose={() => { setAccepting(null); loadRepMoves() }} onDone={(t) => { setAccepting(null); setMsg(t); loadRepMoves() }} />}
       {active === 'asked' && <AskedTab key={property.id} property={property} setErr={setErr} place={has('kitchen') ? 'kitchen' : 'bar'} canBoth={has('kitchen') && desk} />}
