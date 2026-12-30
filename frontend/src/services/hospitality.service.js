@@ -234,7 +234,7 @@ export const writeOffBatch     = (bid) => api.post(`/api/v1/hospitality/stock-ba
 // HOSP-5b: stock value, wastage, where an item went, stocktakes
 export const getStockValue       = (id) => api.get(`${P(id)}/stock-report/value`).then(d)
 export const getWastage          = (id, days = 30) => api.get(`${P(id)}/stock-report/wastage`, { params: { days } }).then(d)
-export const getStockTrail       = (id, productId, days = 90) => api.get(`${P(id)}/stock-report/trail`, { params: { product_id: productId, days } }).then(d)
+export const getStockTrail       = (id, productId, from, to, location = '') => api.get(`${P(id)}/stock-report/trail`, { params: { product_id: productId, date_from: from, date_to: to, ...(location ? { location_id: location } : {}) } }).then(d)
 export const getStocktakes       = (id) => api.get(`${P(id)}/stocktakes`).then(d)
 export const startStocktake      = (id, kind, pointId = null) => api.post(`${P(id)}/stocktakes`, { kind, ...(pointId ? { point_id: pointId } : {}) }).then(d)
 export const getStocktake        = (id, cid) => api.get(`${P(id)}/stocktakes/${cid}`).then(d)
@@ -393,8 +393,9 @@ export const getStoreMovement    = (id, days = 1, location = '') => api.get(`${P
 export const getStoreMovementFile = (id, days = 1, location = '') => api.get(`${P(id)}/store-movement.xlsx`, { params: { days, ...(location ? { location_id: location } : {}) }, responseType: 'blob' }).then((r) => r.data)
 export const getStoreReportFile  = (id, days = 7) => api.get(`${P(id)}/store-report.xlsx`, { params: { days }, responseType: 'blob' }).then((r) => r.data)
 // STOCK-SHEET-1: the daily stock sheet
-export const getStockSheet = (id, date = '', location = '') => api.get(`${P(id)}/stock-sheet`, { params: { ...(date ? { date } : {}), ...(location ? { location_id: location } : {}) } }).then(d)
-export const getStockSheetFile = (id, date = '', location = '') => api.get(`${P(id)}/stock-sheet.xlsx`, { params: { ...(date ? { date } : {}), ...(location ? { location_id: location } : {}) }, responseType: 'blob' }).then((r) => r.data)
+const sheetParams = (from, to, location) => ({ ...(from ? { date_from: from } : {}), ...(to ? { date: to } : {}), ...(location ? { location_id: location } : {}) })
+export const getStockSheet = (id, from = '', to = '', location = '') => api.get(`${P(id)}/stock-sheet`, { params: sheetParams(from, to, location) }).then(d)
+export const getStockSheetFile = (id, from = '', to = '', location = '') => api.get(`${P(id)}/stock-sheet.xlsx`, { params: sheetParams(from, to, location), responseType: 'blob' }).then((r) => r.data)
 // SHIFT-COUNT-1: the count at the end of a shift
 export const getShiftCounts = (id, days = 7) => api.get(`${P(id)}/shift-counts`, { params: { days } }).then(d)
 export const getShiftCount = (id, count) => api.get(`${P(id)}/shift-counts/${count}`).then(d)

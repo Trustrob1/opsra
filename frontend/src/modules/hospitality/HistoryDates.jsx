@@ -1,6 +1,7 @@
 /**
  * HISTORY-FIND-1 - the period button on Order history: ready-made periods, or pick a From and To day on a calendar.
- * On a phone it opens as a sheet from the bottom.
+ * On a phone it opens as a sheet from the bottom. HISTORY-FIND-2: also used by the stock sheet and item history, which pass
+ * the periods they offer, and align='left' when the button sits on the left.
  */
 import { useEffect, useRef, useState } from 'react'
 import { Calendar, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react'
@@ -11,7 +12,7 @@ import { PERIODS, lagosDay, periodLabel, monthCells, moveMonth, tapDay } from '.
 const dayText = (d) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' }) : 'Tap a day')
 const arrow = { width: 36, height: 36, border: `1px solid ${ds.border}`, borderRadius: 9, background: '#fff', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', padding: 0 }
 
-export default function HistoryDates({ period, onChange, phone }) {
+export default function HistoryDates({ period, onChange, phone, periods, align = 'right' }) {
   const today = lagosDay()
   const [open, setOpen] = useState(false)
   const [picking, setPicking] = useState(false)
@@ -42,14 +43,14 @@ export default function HistoryDates({ period, onChange, phone }) {
       <div style={{ border: `1px solid ${ds.border}`, borderRadius: 8, padding: '7px 10px', fontSize: 13.5, whiteSpace: 'nowrap', color: value ? ds.dark : ds.gray }}>{dayText(value)}</div></div>)
   const panel = phone
     ? { position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: ds.z.modal, maxHeight: '85vh', overflowY: 'auto', borderRadius: '16px 16px 0 0', boxShadow: '0 -12px 44px rgba(16,24,40,.3)' }
-    : { position: 'absolute', right: 0, top: 'calc(100% + 6px)', zIndex: 20, width: picking ? 450 : 170, display: 'flex', borderRadius: 14, boxShadow: '0 18px 44px rgba(16,24,40,.18)', overflow: 'hidden' }
+    : { position: 'absolute', [align]: 0, top: 'calc(100% + 6px)', zIndex: 20, width: picking ? 450 : 170, display: 'flex', borderRadius: 14, boxShadow: '0 18px 44px rgba(16,24,40,.18)', overflow: 'hidden' }
   return (
     <div ref={box} style={{ position: 'relative', flex: 'none' }} onKeyDown={(e) => { if (open && e.key === 'Escape') { e.stopPropagation(); setOpen(false) } }}>
       <button type="button" style={outline(period.key === 'pick')} aria-expanded={open} onClick={toggle}><Calendar size={15} aria-hidden="true" />{periodLabel(period)}<ChevronDown size={14} aria-hidden="true" /></button>
       {open && (
         <div role="dialog" aria-label="Period" style={{ ...panel, background: '#fff', border: `1px solid ${ds.border}` }}>
           <div style={{ display: 'flex', flexDirection: phone ? 'row' : 'column', flexWrap: phone ? 'wrap' : 'nowrap', gap: 2, padding: 10, flex: 'none', width: phone ? 'auto' : picking ? 130 : '100%', boxSizing: 'border-box', borderRight: !phone && picking ? `1px solid ${ds.border}` : 0 }}>
-            {PERIODS.map(([key, text]) => (
+            {PERIODS.filter(([key]) => !periods || periods.includes(key)).map(([key, text]) => (
               <button key={key} type="button" aria-pressed={current === key} onClick={() => choose(key)}
                 style={{ minHeight: phone ? 40 : 34, padding: '0 10px', border: 0, borderRadius: 8, cursor: 'pointer', textAlign: 'left', background: current === key ? BLUE_SOFT : 'none', color: current === key ? BLUE_INK : ds.dark, fontFamily: ds.fontDm, fontSize: 13.5, fontWeight: current === key ? 700 : 600 }}>{text}</button>))}
           </div>

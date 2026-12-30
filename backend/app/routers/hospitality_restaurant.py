@@ -617,17 +617,18 @@ def report_wastage(property_id: UUID, days: int = Query(30, ge=1, le=366), db=De
 
 
 @router.get("/hospitality/properties/{property_id}/stock-report/trail")
-def report_trail(property_id: UUID, product_id: UUID = Query(...), days: int = Query(90, ge=1, le=366), db=Depends(get_supabase), org=Depends(get_current_org)):
-    return _guarded(hsr.trail, org, db, _org_id(org), property_id, product_id, days)
+def report_trail(property_id: UUID, product_id: UUID = Query(...), days: int = Query(90, ge=1, le=366), date_from: Optional[date] = Query(None), date_to: Optional[date] = Query(None),
+                 location_id: Optional[UUID] = Query(None), db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _guarded(hsr.trail, org, db, _org_id(org), property_id, product_id, days, date_from, date_to, location_id)
 
 
 # STOCK-SHEET-1: the daily stock sheet. Managers and the storekeeper see every place; reps and the kitchen their own.
-def _sheet(org, db, property_id, on, location_id):
+def _sheet(org, db, property_id, on, location_id, date_from=None):
     p = _perms(org)
     see_all = can_stock(org)
     if not (see_all or any(p.get(k) is True for k in ("front_desk", "pos_cashier", "kitchen"))):
         return None
-    return sheets.sheet(db, org, property_id, on, location_id, see_all)
+    return sheets.sheet(db, org, property_id, on, location_id, see_all, date_from)
 
 
 # SHIFT-COUNT-1: the end of shift count. Reps count and accept at their own place; managers and storekeeper see all.
@@ -674,9 +675,9 @@ def shift_accept(property_id: UUID, count_id: UUID, body: ShiftAcceptIn, db=Depe
 
 @router.get("/hospitality/properties/{property_id}/stock-sheet")
 def stock_sheet(property_id: UUID, on: Optional[date] = Query(None, alias="date"), location_id: Optional[str] = Query(None, max_length=40),
-                db=Depends(get_supabase), org=Depends(get_current_org)):
+                date_from: Optional[date] = Query(None), db=Depends(get_supabase), org=Depends(get_current_org)):
     try:
-        data = _sheet(org, db, property_id, on, location_id)
+        data = _sheet(org, db, property_id, on, location_id, date_from)
     except hosp.HospError as e:
         return _fail(e)
     return _deny() if data is None else ok(data=data)
@@ -684,9 +685,9 @@ def stock_sheet(property_id: UUID, on: Optional[date] = Query(None, alias="date"
 
 @router.get("/hospitality/properties/{property_id}/stock-sheet.xlsx")
 def stock_sheet_xlsx(property_id: UUID, on: Optional[date] = Query(None, alias="date"), location_id: Optional[str] = Query(None, max_length=40),
-                     db=Depends(get_supabase), org=Depends(get_current_org)):
+                     date_from: Optional[date] = Query(None), db=Depends(get_supabase), org=Depends(get_current_org)):
     try:
-        data = _sheet(org, db, property_id, on, location_id)
+        data = _sheet(org, db, property_id, on, location_id, date_from)
     except hosp.HospError as e:
         return _fail(e)
     if data is None:

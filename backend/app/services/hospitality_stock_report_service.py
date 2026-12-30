@@ -242,35 +242,80 @@ def wastage(db, org_id: str, property_id: Any, days: Any = 30, with_cost: bool =
 
 
 # ── where it went ───────────────────────────────────────────────────────────────────────────────
-def trail(db, org_id: str, property_id: Any, product_id: Any, days: Any = 90) -> dict:
-    """For one item: what came in, what went out and why, and how much is left (the '120 bottles' view)."""
+def _all_moves(db, org_id: str, item_ids: list, since: datetime) -> list:
+    """Every move of these items from `since` on, newest first, read 1,000 at a time."""
+    out: list = []
+    start = 0
+    while item_ids:
+        part = _rows(db.table("stock_moves").select("*").eq("org_id", org_id).in_("item_id", item_ids)
+                     .gte("created_at", since.astimezone(timezone.utc).isoformat()).order("created_at", desc=True).order("id").range(start, start + 999).execute())
+        out.extend(part)
+        if len(part) < 1000:
+            break
+        start += 1000
+    out.sort(key=lambda m: _when(m.get("created_at")) or since, reverse=True)
+    return out
+
+
+def trail(db, org_id: str, property_id: Any, product_id: Any, days: Any = 90, date_from: Any = None, date_to: Any = None, location_id: Any = None) -> dict:
+    """For one item: what came in, what went out and why, and how much was left (the '120 bottles' view).
+    HISTORY-FIND-2: for the last `days`, or the Lagos dates date_from to date_to; for one place or all of them. Every move carries the
+    balance after it, worked back from what is in stock now, so the lines always agree with the totals."""
     sc = _scope(db, org_id, property_id)
     pid = str(product_id)
     if pid not in sc["products"]:
         raise hosp.HospError("NOT_FOUND", "That stock item was not found.", 404)
     ids = [i for i, it in sc["items"].items() if str(it["product_id"]) == pid]
     unit = _unit(sc, pid)
-    since = _since(days)
-    moves = [m for m in _moves(db, org_id, ids, since, 1000) if _num(m.get("d_on_hand"))]
-    now = 0
-    for loc in {x[1] for x in sc["all_places"]}:
-        lv = _rows(db.table("stock_levels").select("on_hand").eq("org_id", org_id).eq("location_id", str(loc)).in_("item_id", ids).execute()) if ids else []
-        now += sum(_num(x.get("on_hand")) for x in lv)
+    wat = timezone(timedelta(hours=1))
+    today = datetime.now(wat).date()
+    end = None
+    if date_from or date_to:
+        first = min(date_from or date_to, date_to or today)
+        last = max(date_from or date_to, date_to or today)
+        if last > today or (today - first).days > MAX_DAYS:
+            raise hosp._bad("Choose dates in the last 12 months, up to today.", "date_from")
+        since = datetime(first.year, first.month, first.day, tzinfo=wat)
+        end = datetime(last.year, last.month, last.day, tzinfo=wat) + timedelta(days=1)
+    else:
+        since = _since(days)
+        first, last = since.astimezone(wat).date(), today
+    levels = _rows(db.table("stock_levels").select("on_hand, location_id").eq("org_id", org_id).in_("item_id", ids).execute()) if ids else []
+    every = [m for m in _all_moves(db, org_id, ids, since) if _num(m.get("d_on_hand"))]
+    names_of = {str(r["id"]): r.get("name") for r in _rows(db.table("stock_locations").select("id, name").eq("org_id", org_id).execute())}
+    known = {str(x.get("location_id")) for x in levels} | {str(m.get("location_id")) for m in every}
+    if location_id:
+        here = str(location_id)
+        if here not in names_of:
+            raise hosp.HospError("NOT_FOUND", "That stock place was not found.", 404)
+        levels = [x for x in levels if str(x.get("location_id")) == here]
+        every = [m for m in every if str(m.get("location_id")) == here]
+    now = sum(_num(x.get("on_hand")) for x in levels)
+    later = [m for m in every if end is not None and (_when(m.get("created_at")) or since) >= end]
+    moves = [m for m in every if m not in later] if later else every
+    closing = now - sum(_num(m.get("d_on_hand")) for m in later)
     sums: dict = {}
     for m in moves:
         b = bucket(m)
         sums[b] = sums.get(b, 0) + _num(m.get("d_on_hand"))
-    net = sum(sums.values())
-    names = inv.staff_names(db, org_id, [m.get("created_by") for m in moves[:60]]) if moves else {}
+    opening = closing - sum(sums.values())
+    shown = moves[:500]
+    names = inv.staff_names(db, org_id, [m.get("created_by") for m in shown]) if shown else {}
     steps = [{"kind": k, "label": BUCKET_LABEL[k], "quantity": v, "quantity_label": _signed(v, unit)} for k, v in sums.items() if v]
     ins = sorted([s for s in steps if s["quantity"] > 0], key=lambda s: -s["quantity"])
     outs = sorted([s for s in steps if s["quantity"] < 0], key=lambda s: s["quantity"])
+    lines, balance = [], closing
+    for m in shown:
+        change = _num(m.get("d_on_hand"))
+        lines.append({"when": m.get("created_at"), "kind": bucket(m), "label": BUCKET_LABEL[bucket(m)], "change": change,
+                      "change_label": _signed(change, unit), "after": balance, "after_label": _qty(balance, unit),
+                      "place": names_of.get(str(m.get("location_id"))), "why": _clean_why(m), "by": names.get(m.get("created_by"))})
+        balance -= change
     return {"product_id": pid, "label": sc["products"][pid].get("title"), "unit": unit, "days": max(1, min(_num(days) or 90, MAX_DAYS)),
-            "opening": max(0, now - net), "opening_label": _qty(max(0, now - net), unit), "now": now, "now_label": _qty(now, unit),
-            "came_in": ins, "went_out": outs,
-            "moves": [{"when": m.get("created_at"), "kind": bucket(m), "label": BUCKET_LABEL[bucket(m)], "change": _num(m.get("d_on_hand")),
-                       "change_label": _signed(_num(m.get("d_on_hand")), unit), "after_label": _qty(_num(m.get("on_hand_after")), unit),
-                       "why": _clean_why(m), "by": names.get(m.get("created_by"))} for m in moves[:60]]}
+            "date_from": first.isoformat(), "date_to": last.isoformat(), "today": today.isoformat(), "location_id": str(location_id) if location_id else None,
+            "places": sorted(({"id": i, "name": names_of[i]} for i in known if i in names_of), key=lambda p: str(p["name"] or "").lower()),
+            "opening": opening, "opening_label": _qty(opening, unit), "now": now, "now_label": _qty(now, unit),
+            "closing": closing, "closing_label": _qty(closing, unit), "came_in": ins, "went_out": outs, "total_moves": len(moves), "moves": lines}
 
 
 # ── stocktakes ──────────────────────────────────────────────────────────────────────────────────

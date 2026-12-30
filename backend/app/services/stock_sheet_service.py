@@ -39,6 +39,15 @@ def _paged(make) -> list:
         start += 1000
 
 
+def _paged_in(make, values: list) -> list:
+    """_paged for a long "in" list, 150 at a time so the request address stays short (several days of orders)."""
+    out: list = []
+    for i in range(0, len(values), 150):
+        part = values[i:i + 150]
+        out.extend(_paged(lambda: make(part)))
+    return out
+
+
 def _day(value: Any) -> tuple:
     """(the day asked for, today), both Nigerian dates."""
     today = datetime.now(WAT).date()
@@ -112,16 +121,16 @@ def _order_split(db, org_id: str, moves: list, loc_property: dict) -> dict:
         return {}
     numbers = sorted({k[1] for k in net})
     orders = {}
-    for o in _paged(lambda: db.table("pos_orders").select("id, property_id, number").eq("org_id", org_id).in_("number", numbers)):
+    for o in _paged_in(lambda part: db.table("pos_orders").select("id, property_id, number").eq("org_id", org_id).in_("number", part), numbers):
         orders[str(o["id"])] = (str(o["property_id"]), int(o["number"]))
     wanted = {(k[0], k[1]) for k in net}
     ids = [i for i, key in orders.items() if key in wanted]
-    lines = _paged(lambda: db.table("pos_order_lines").select("*").eq("org_id", org_id).in_("order_id", ids)) if ids else []
+    lines = _paged_in(lambda part: db.table("pos_order_lines").select("*").eq("org_id", org_id).in_("order_id", part), ids)
     lines = [ln for ln in lines if ln.get("status") != "void" and ln.get("menu_item_id")]
     menu = sorted({str(ln["menu_item_id"]) for ln in lines})
     recipes: dict = {}
     if menu:
-        for r in _paged(lambda: db.table("recipe_lines").select("*").eq("org_id", org_id).in_("menu_item_id", menu)):
+        for r in _paged_in(lambda part: db.table("recipe_lines").select("*").eq("org_id", org_id).in_("menu_item_id", part), menu):
             recipes.setdefault(str(r["menu_item_id"]), []).append(r)
     sums: dict = {}                                  # (property, number, product) -> [free units, paid units, kobo, direct]
     for ln in lines:
@@ -165,7 +174,8 @@ def _order_number(m: dict) -> Optional[int]:
     return int(digits) if digits else None
 
 
-def sheet(db, org_ctx: dict, property_id: Any, date: Any = None, location_id: Any = None, see_all: bool = False) -> dict:
+def sheet(db, org_ctx: dict, property_id: Any, date: Any = None, location_id: Any = None, see_all: bool = False, date_from: Any = None) -> dict:
+    """One day (date), or HISTORY-FIND-2: every day from date_from to date, both included."""
     org_id = str(org_ctx["org_id"])
     hosp._property(db, org_id, property_id)
     allowed = places(db, org_ctx, property_id, see_all)
@@ -182,8 +192,11 @@ def sheet(db, org_ctx: dict, property_id: Any, date: Any = None, location_id: An
         raise hosp.HospError("FORBIDDEN", "You can only see your own stock place.", 403)
     looked = ids if location_id == ALL else {location_id}
     day, today = _day(date)
-    start = datetime(day.year, day.month, day.day, tzinfo=WAT)
-    end = start + timedelta(days=1)
+    first = _day(date_from)[0] if date_from else day
+    if first > day:
+        first, day = day, first
+    start = datetime(first.year, first.month, first.day, tzinfo=WAT)
+    end = datetime(day.year, day.month, day.day, tzinfo=WAT) + timedelta(days=1)
 
     products = {str(r["id"]): r for r in hs._rows_all(db, org_id)}
     for r in hs._rows_all(db, org_id, True):
@@ -261,7 +274,7 @@ def sheet(db, org_ctx: dict, property_id: Any, date: Any = None, location_id: An
         r["moved"] = bool(r["moves"])
     out.sort(key=lambda r: (not r["moved"], str(r["label"] or "").lower()))
     values = [r["sold_value"] for r in out if r["sold_value"] is not None]
-    return {"date": day.isoformat(), "today": today.isoformat(), "location_id": location_id, "can_see_all": see_all,
+    return {"date": day.isoformat(), "from": first.isoformat(), "today": today.isoformat(), "location_id": location_id, "can_see_all": see_all,
             "places": [{"id": p["id"], "name": p["name"]} for p in allowed],
             "place_name": "All places" if location_id == ALL else locs.get(location_id, {}).get("name"),
             "rows": out, "sold_value": round(sum(values), 2), "adds_up": all(r["adds_up"] for r in out)}
@@ -277,8 +290,9 @@ def workbook(data: dict) -> bytes:
     wb = Workbook()
     ws = wb.active
     ws.title = "Stock sheet"
-    ws.append([f"Daily stock sheet - {data['place_name']} - {data['date']}"])
-    ws.append(HEAD)
+    several = data.get("from") and data["from"] != data["date"]
+    ws.append([f"Stock sheet - {data['place_name']} - {data['from'] + ' to ' if several else ''}{data['date']}"])
+    ws.append([HEAD[0], f"Start of {data['from']}", *HEAD[2:9], f"End of {data['date']}", HEAD[10]] if several else HEAD)
     for row in ws.iter_rows(min_row=1, max_row=2):
         for c in row:
             c.font = Font(bold=True)

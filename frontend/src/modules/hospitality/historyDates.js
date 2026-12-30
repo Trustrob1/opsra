@@ -11,6 +11,14 @@ export function periodParams(period, now = Date.now()) {
   return { days: period.key === 'all' ? 0 : Number(period.key) }
 }
 
+/** HISTORY-FIND-2: the From and To days a period covers (both included). Not for 'all'. */
+export function periodRange(period, now = Date.now()) {
+  if (period.key === 'pick') return { from: period.from, to: period.to }
+  if (period.key === 'yesterday') { const y = lagosDay(now - 86400000); return { from: y, to: y } }
+  const back = period.key === 'today' ? 0 : Number(period.key) - 1
+  return { from: lagosDay(now - back * 86400000), to: lagosDay(now) }
+}
+
 const nice = (d, opts) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB', { timeZone: 'UTC', ...opts })
 
 /** The words on the period button: 'Last 7 days', '25 Dec', '25 to 30 Dec', '28 Nov to 3 Dec'. */

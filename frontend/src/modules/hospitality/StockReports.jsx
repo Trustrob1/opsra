@@ -4,8 +4,12 @@
  * Also TrailPanel, the "where it went" view for one item (opened from Stock). Money fields are only present for managers.
  */
 import Loading from '../../components/Loading'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ds } from '../../utils/ds'
+import { useIsMobile } from '../../hooks/useIsMobile'
+import HistoryDates from './HistoryDates'
+import { periodRange } from './historyDates'
+import { toCsv } from './bookingsLogic'
 import { pill } from './tabPill'
 import { StoreReport } from './StoreRequests'
 import { card, lab, inp, btnP, btnG, disabled, nairaShort } from '../inventory/stockUi'
@@ -213,30 +217,75 @@ export function StockReports({ property, setErr }) {
   )
 }
 
-/** Where one item went: what it started the period with, what came in, what left and why, and what is left now. */
+/** Where one item went: what it started with, every movement with the balance after it, and what was left.
+ * HISTORY-FIND-2: your own dates, one place or all of them, and a download. */
 export function TrailPanel({ property, item, setErr, onClose }) {
-  const [days, setDays] = useState(90)
-  const [d, setD] = useState(null)
-  useEffect(() => { getStockTrail(property.id, item.product_id, days).then(setD).catch((e) => setErr(hospError(e))) }, [property.id, item.product_id, days, setErr])
+  const phone = useIsMobile()
+  const [period, setPeriod] = useState({ key: '90' })
+  const [place, setPlace] = useState('')
+  const [got, setGot] = useState(null)
+  const asked = useRef(0)
+  const want = `${item.product_id}|${place}|${period.key}|${period.from}|${period.to}`
+  const d = got && { ...got.data, stale: got.key !== want }     // the last answer stays, faded, while the next one loads
+  useEffect(() => {
+    const mine = ++asked.current                        // an older answer arriving late is ignored
+    const { from, to } = periodRange(period)
+    getStockTrail(property.id, item.product_id, from, to, place).then((r) => { if (mine === asked.current) setGot({ key: want, data: r }) }).catch((e) => setErr(hospError(e)))
+  }, [property.id, item.product_id, period, place, want, setErr])
+  const day = (v) => new Date(`${v}T12:00:00Z`).toLocaleDateString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short' })
+  const words = (m) => `${m.label}${m.why ? ` · ${m.why}` : ''}`
+  const change = (m) => ({ fontWeight: 700, color: m.change < 0 ? '#9B2C2C' : '#1A7A40', whiteSpace: 'nowrap' })
+  const download = () => {
+    const csv = toCsv(['Date and time', 'Place', 'What happened', 'Who', 'Change', 'Balance'],
+      [...d.moves.map((m) => [when(m.when), m.place, words(m), m.by, m.change, m.after]), [`Start of ${d.date_from}`, '', '', '', '', d.opening]])
+    const url = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }))
+    const a = document.createElement('a')
+    a.href = url; a.download = `${item.label || d.label} ${d.date_from} to ${d.date_to}.csv`
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+  const grid = { display: 'grid', gridTemplateColumns: '112px minmax(0,1fr) 120px 76px 70px', gap: 10, alignItems: 'center' }
   return (
-    <div style={{ ...card, marginTop: 10, background: '#F8FAFB', display: 'grid', gap: 8 }}>
+    <div style={{ ...card, marginTop: 10, background: '#fff', display: 'grid', gap: 10 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-        <b style={{ color: ds.dark }}>Where {item.label} went</b>
-        <span style={{ display: 'flex', gap: 6 }}>{[[30, '30 days'], [90, '90 days']].map(([n, l]) => <button key={n} type="button" style={pill(days === n)} onClick={() => { setD(null); setDays(n) }}>{l}</button>)}
-          <button type="button" style={{ ...btnG, minHeight: 36 }} onClick={onClose}>Close</button></span>
+        <b style={{ color: ds.dark }}>Where {item.label || d?.label} went</b>
+        <button type="button" style={{ ...btnG, minHeight: 36 }} onClick={onClose}>Close</button>
       </div>
-      {!d ? <div style={{ color: ds.gray }}><Loading icon="reports" text="Putting your report together…" /></div> : d.moves.length === 0 ? <div style={{ color: ds.gray }}>Nothing has moved in the last {d.days} days. {d.now_label} in stock.</div> : (
-        <>
-          <div style={{ fontSize: 14.5, color: ds.dark, lineHeight: 1.7 }}>
-            Started with <b>{d.opening_label}</b>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <select aria-label="Place" value={place} onChange={(e) => setPlace(e.target.value)} style={{ ...inp, minHeight: 36, width: phone ? '100%' : 200 }}>
+          <option value="">All places</option>
+          {d?.places.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+        <HistoryDates period={period} onChange={setPeriod} phone={phone} align="left" periods={['today', 'yesterday', '7', '30', '90', 'pick']} />
+        <button type="button" style={disabled({ ...btnG, minHeight: 36 }, !d?.moves.length)} disabled={!d?.moves.length} onClick={download}>Download</button>
+      </div>
+      {!d ? <div style={{ color: ds.gray }}><Loading icon="reports" text="Putting your report together…" /></div> : (
+        <div style={{ opacity: d.stale ? 0.5 : 1 }}>
+          <div style={{ fontSize: 14.5, color: ds.dark, lineHeight: 1.7, marginBottom: 6 }}>
+            Start <b>{d.opening_label}</b>
             {d.came_in.map((s) => <span key={s.kind}> · {s.label.toLowerCase()} <b>{s.quantity_label}</b></span>)}
             {d.went_out.map((s) => <span key={s.kind}> · {s.label.toLowerCase()} <b>{s.quantity_label}</b></span>)}
-            {' '}· <b>{d.now_label}</b> in stock now
+            {' '}· end of {day(d.date_to)} <b>{d.closing_label}</b>
+            {d.date_to !== d.today && <span style={{ color: ds.gray }}> ({d.now_label} in stock now)</span>}
           </div>
-          <div>{d.moves.slice(0, 15).map((m, i) => <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '6px 0', borderTop: `1px solid ${ds.border}`, fontSize: 13.5 }}>
-            <span style={{ color: ds.dark }}>{m.label}{m.why ? ` · ${m.why}` : ''}<span style={{ color: ds.gray }}> · {when(m.when)}{m.by ? ` · ${m.by}` : ''}</span></span>
-            <span style={{ fontWeight: 700, color: m.change < 0 ? '#9B2C2C' : '#2F9E5B', whiteSpace: 'nowrap' }}>{m.change_label}</span></div>)}</div>
-        </>)}
+          {d.moves.length === 0 ? <div style={{ color: ds.gray }}>Nothing moved in these dates.</div> : (
+            <>
+              {!phone && <div style={{ ...grid, fontSize: 12, fontWeight: 700, color: ds.gray, padding: '6px 0' }}><span>Date and time</span><span>What happened</span><span>Who</span><span style={{ textAlign: 'right' }}>Change</span><span style={{ textAlign: 'right' }}>Balance</span></div>}
+              {d.moves.map((m, i) => (phone ? (
+                <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, padding: '8px 0', borderTop: `1px solid ${ds.border}`, fontSize: 13.5 }}>
+                  <span style={{ minWidth: 0 }}><b style={{ display: 'block', color: ds.dark }}>{words(m)}</b><span style={{ color: ds.gray, fontSize: 12.5 }}>{when(m.when)}{place ? '' : ` · ${m.place}`}{m.by ? ` · ${m.by}` : ''} · balance {m.after_label}</span></span>
+                  <span style={change(m)}>{m.change_label}</span>
+                </div>) : (
+                <div key={i} style={{ ...grid, padding: '8px 0', borderTop: `1px solid ${ds.border}`, fontSize: 13.5, color: ds.dark }}>
+                  <span style={{ color: ds.gray }}>{when(m.when)}</span>
+                  <span>{words(m)}{!place && <span style={{ display: 'block', fontSize: 12, color: ds.gray }}>{m.place}</span>}</span>
+                  <span style={{ color: ds.gray }}>{m.by}</span>
+                  <span style={{ ...change(m), textAlign: 'right' }}>{m.change_label}</span>
+                  <b style={{ textAlign: 'right' }}>{m.after_label}</b>
+                </div>)))}
+            </>)}
+          {d.total_moves > d.moves.length && <div style={{ color: ds.gray, fontSize: 13, paddingTop: 6 }}>Showing the newest {d.moves.length} of {d.total_moves} movements. Pick fewer dates to see the rest.</div>}
+          <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: `1px solid ${ds.border}`, padding: '10px 0 0', fontWeight: 700, fontSize: 13.5, color: ds.dark }}><span>Start of {day(d.date_from)}</span><span>{d.opening_label}</span></div>
+        </div>)}
     </div>
   )
 }
