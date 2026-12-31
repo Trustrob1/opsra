@@ -68,7 +68,7 @@ export default function LaundryOrderPage({ token }) {
           {Number(o.speed_fee) > 0 && row('Service speed fee', naira(o.speed_fee))}
           {Number(o.visit_fee) > 0 && row('Visit fee', naira(o.visit_fee))}
           {Number(o.delivery_fee) > 0 && o.delivery_fee_to === 'laundry' && row('Pickup and delivery', naira(o.delivery_fee), o.area_name)}
-          <div className="wash-row total"><span>{o.payment_status === 'paid' ? 'Paid' : 'Estimated total'}</span><span>{total}</span></div>
+          <div className="wash-row total"><span>{o.payment_status === 'paid' ? 'Paid' : o.status === 'new' || o.has_quote ? 'Estimated total' : 'Total'}</span><span>{total}</span></div>
           {Number(o.delivery_fee) > 0 && o.delivery_fee_to === 'rider' && row('Delivery fee', naira(o.delivery_fee), 'Paid to the rider, not part of the total')}
         </section>
         <div className="wash-note"><Icon name="wallet" size={22} /><span>Keep this page to follow your order. Save the link or bookmark it.</span></div>

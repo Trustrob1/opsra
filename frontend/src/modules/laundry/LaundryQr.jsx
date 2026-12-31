@@ -45,7 +45,6 @@ export default function LaundryQr() {
           <section style={card}>
             <h2 style={h2}>Booking page: {info.is_live ? 'On' : 'Off'}</h2>
             <p style={{ ...sub, margin: '0 0 12px' }}>{info.is_live ? 'Anyone with the link can place an order.' : 'Customers only see your name and contact buttons.'}</p>
-            <div style={{ ...note(false), background: '#FFF4DB', color: '#6B4300', border: '1px solid #F5DFA6' }}>The Orders screen is not built yet, so new orders cannot be seen in Opsra. Use the page for testing only and do not give the code to customers.</div>
             {!info.is_live && info.missing.length > 0 && <p style={{ ...sub, margin: '0 0 12px' }}>Before you can switch it on, add {info.missing.join(' and ')}.</p>}
             {!info.has_contacts && <p style={{ ...sub, margin: '0 0 12px' }}>No Call or WhatsApp number yet. Add them under Fees and delivery.</p>}
             <button type="button" style={{ ...(info.is_live ? ghost : primary), opacity: busy || (!info.is_live && info.missing.length) ? 0.5 : 1 }} disabled={busy || (!info.is_live && info.missing.length > 0)} onClick={toggle}>
