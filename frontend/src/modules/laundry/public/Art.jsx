@@ -1,6 +1,11 @@
 /**
- * LAUNDRY-5: the drawings on the booking page. They stand in until the laundry's own photos are added.
+ * LAUNDRY-6: the pictures on the booking page. The banner is three photo slides; the item drawings stand in until item photos are added.
  */
+import { useEffect, useRef, useState } from 'react'
+import man from '../../../assets/laundry-slide-man.webp'
+import woman from '../../../assets/laundry-slide-woman.webp'
+import rider from '../../../assets/laundry-slide-rider.webp'
+
 const DRAWINGS = {
   shirt: (
     <>
@@ -64,23 +69,35 @@ export function ItemArt({ name, category }) {
   return <svg aria-hidden="true" viewBox="0 0 100 100" width="52" height="52">{DRAWINGS[kind]}</svg>
 }
 
-export function Banner({ offer }) {
+export function Banner({ offer, rush }) {
+  const slides = [
+    { tone: 'sun', tag: offer, words: 'Order your laundry pickup right here', pic: man, fit: 'man', alt: 'A smiling laundry worker holding folded clothes' },
+    { tone: 'teal', tag: 'Wash, iron and fold', words: 'Fresh clothes without the stress', pic: woman, fit: 'woman', alt: 'A smiling laundry worker carrying a basket of clothes' },
+    // only offered when the laundry has a faster option switched on
+    ...(rush ? [{ tone: 'plum', tag: 'Urgent service', words: 'Need it fast? We can rush it', pic: rider, fit: 'rider', alt: 'A delivery rider on a motorbike with a delivery box' }] : []),
+  ]
+  const count = slides.length
+  const track = useRef(null)
+  const [at, setAt] = useState(0)
+  const show = (i) => { const el = track.current; el?.scrollTo?.({ left: i * el.clientWidth, behavior: 'smooth' }) }
+  const onScroll = () => { const el = track.current; if (el?.clientWidth) setAt(Math.round(el.scrollLeft / el.clientWidth)) }
+  useEffect(() => {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return undefined
+    const timer = setTimeout(() => show((at + 1) % count), 5000)
+    return () => clearTimeout(timer)
+  }, [at, count])
   return (
     <div className="wash-banner">
-      <svg aria-hidden="true" viewBox="0 0 120 112" width="120" height="112">
-        <circle cx="66" cy="74" r="62" fill="#cdbef7" />
-        <g transform="translate(2 -2) scale(.68)">
-        <path d="M28 196 Q32 118 70 108 L90 104 L110 108 Q148 118 152 196Z" fill="#fff" />
-        <path d="M62 116 L68 196 H112 L118 116 Q90 134 62 116Z" fill="#8b72e3" />
-        <rect x="80" y="84" width="20" height="28" rx="8" fill="#8d5a3c" /><circle cx="90" cy="64" r="32" fill="#9c6644" />
-        <path d="M56 62 Q52 24 92 26 Q128 26 124 66 Q116 44 98 40 Q84 52 58 50Z" fill="#1d1714" />
-        <circle cx="79" cy="66" r="3" fill="#1d1714" /><circle cx="101" cy="66" r="3" fill="#1d1714" />
-        <path d="M78 78 Q90 89 102 78" fill="#fff" stroke="#6d3f28" strokeWidth="2" />
-        <rect x="50" y="146" width="80" height="15" rx="5" fill="#dcd3fa" /><rect x="54" y="132" width="72" height="14" rx="5" fill="#fff" stroke="#cfe0ea" /><rect x="58" y="119" width="64" height="13" rx="5" fill="#3b2a80" />
-        <path d="M34 150 Q34 172 56 164 M146 150 Q146 172 124 164" stroke="#9c6644" strokeWidth="13" fill="none" strokeLinecap="round" />
-        </g>
-      </svg>
-      {offer && <span>{offer}</span>}
-      <b>Order your laundry pickup right here</b>
+      <div className="wash-slides" ref={track} onScroll={onScroll}>
+        {slides.map((s) => (
+          <div key={s.fit} className={`wash-slide ${s.tone}`}>
+            <img className={s.fit} src={s.pic} alt={s.alt} />
+            {s.tag && <span>{s.tag}</span>}
+            <b>{s.words}</b>
+          </div>))}
+      </div>
+      <div className={`wash-dots ${slides[at]?.tone || 'sun'}`}>
+        {slides.map((s, i) => <button type="button" key={s.fit} aria-label={`Show picture ${i + 1}`} aria-current={i === at} onClick={() => show(i)}><i /></button>)}
+      </div>
     </div>)
 }
