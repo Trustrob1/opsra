@@ -95,7 +95,7 @@ export default function PartnerStartPage() {
   const [offer, setOffer] = useState(null)        // null = loading, false = not a valid code
   const [pick, setPick] = useState('self')
   const [demo, setDemo] = useState(() => window.location.hash === '#demo')
-  useEffect(() => { getPartnerOffer(code || '-').then((found) => { rememberPartner(found.code); setOffer(found) }).catch(() => setOffer(false)) }, [code])
+  useEffect(() => { getPartnerOffer(code || '-').then((found) => { rememberPartner(found.code, found.name); setOffer(found) }).catch(() => setOffer(false)) }, [code])
   useEffect(() => {
     const onHash = () => { setDemo(window.location.hash === '#demo'); window.scrollTo(0, 0) }
     window.addEventListener('hashchange', onHash)
@@ -110,7 +110,7 @@ export default function PartnerStartPage() {
         <header style={{ position: 'relative', height: 310, flex: 'none', color: '#fff', background: INK }}>
           <img src="/images/hospitality-who-hotel.jpg" alt="A receptionist welcoming a guest" style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: '55% 30%' }} />
           <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, rgba(10,12,18,.55) 0%, rgba(10,12,18,0) 35%, rgba(10,12,18,.82) 100%)' }} />
-          <div style={{ position: 'absolute', left: 24, top: 20 }}><a href="/hospitality" style={logo}>Opsra <span style={{ fontWeight: 500, opacity: 0.75 }}>Hospitality</span></a></div>
+          <div style={{ position: 'absolute', left: 24, top: 20 }}><a href="/hospitality" target="_blank" rel="noopener" style={logo}>Opsra <span style={{ fontWeight: 500, opacity: 0.75 }}>Hospitality</span></a></div>
           <div style={{ position: 'absolute', left: 24, right: 24, bottom: 44 }}>
             {offer && <div style={{ fontSize: 13, fontWeight: 600, opacity: 0.85, overflowWrap: 'anywhere' }}>A Setup Pack from {offer.name}</div>}
             <h1 style={{ margin: '6px 0 0', fontSize: 31, lineHeight: 1.08, letterSpacing: '-0.8px' }}>Your hotel, running smoothly.</h1>

@@ -9,15 +9,20 @@ export const SALES_DISPLAY = '0810 937 4720'
 const KEY = 'opsra_partner_code'
 const KEEP_MS = 90 * 24 * 60 * 60 * 1000
 
-export function rememberPartner(code) {
-  try { window.localStorage.setItem(KEY, JSON.stringify({ code, at: Date.now() })) } catch { /* private browsing */ }
+export function rememberPartner(code, name) {
+  try { window.localStorage.setItem(KEY, JSON.stringify({ code, name, at: Date.now() })) } catch { /* private browsing */ }
+}
+
+/** The partner this visitor came through, or null. */
+export function recallPartnerDetails() {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(KEY))
+    return saved && saved.code && Date.now() - saved.at < KEEP_MS ? { code: String(saved.code), name: saved.name ? String(saved.name) : '' } : null
+  } catch { return null }
 }
 
 export function recallPartner() {
-  try {
-    const saved = JSON.parse(window.localStorage.getItem(KEY))
-    return saved && saved.code && Date.now() - saved.at < KEEP_MS ? String(saved.code) : ''
-  } catch { return '' }
+  return recallPartnerDetails()?.code || ''
 }
 
 export function forgetPartner() {

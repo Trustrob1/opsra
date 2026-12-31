@@ -97,10 +97,14 @@ export default function HotelSignupPage() {
   return (
     <main style={wrap}>
       <div style={card}>
-        <a href="/hospitality" style={{ display: 'inline-flex', alignItems: 'center', gap: 10, fontSize: 18, fontWeight: 800, letterSpacing: '-0.3px', color: TEXT, textDecoration: 'none' }}>
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={GREY} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
-          <span>Opsra <span style={{ fontWeight: 500, opacity: 0.75 }}>Hospitality</span></span>
-        </a>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <a href={fromLink ? `/go/${encodeURIComponent(fromLink)}` : '/hospitality'} aria-label="Back" style={{ display: 'flex', color: GREY }}>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+          </a>
+          <a href="/hospitality" target="_blank" rel="noopener" style={{ fontSize: 18, fontWeight: 800, letterSpacing: '-0.3px', color: TEXT, textDecoration: 'none' }}>
+            Opsra <span style={{ fontWeight: 500, opacity: 0.75 }}>Hospitality</span>
+          </a>
+        </div>
         <h1 style={{ fontSize: 28, lineHeight: 1.1, letterSpacing: '-0.6px', margin: '18px 0 8px', color: TEXT }}>Set up your hotel</h1>
         {info?.open && <p style={{ color: GREY, fontSize: 14, margin: 0 }}>Set-up is free. Your {info.trial_days}-day free trial starts {wantsHelp ? 'when your consultant finishes setup, or 30 days after approval at the latest' : 'when Opsra approves your hotel'}.</p>}
 

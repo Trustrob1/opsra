@@ -33,7 +33,7 @@
 import { useEffect, useState, useRef } from "react";
 import "./HospitalityLandingPage.css";
 import { getHotelSignupInfo } from "../services/hotelSignup.service";   // HOTEL-SIGNUP-1
-import { salesWaLink, SALES_WA as SALES_WA_NUMBER } from '../utils/salesContact';
+import { salesWaLink, recallPartnerDetails, SALES_WA as SALES_WA_NUMBER } from '../utils/salesContact';
 
 const SALES_WA = SALES_WA_NUMBER;
 const waHref = (_num, text) => salesWaLink(text);   // adds the visitor's partner code, if any
@@ -651,6 +651,7 @@ function Logo({ light }) {
 }
 
 export default function HospitalityLandingPage() {
+  const [partner] = useState(recallPartnerDetails);   // came from a partner's Setup Pack: offer the way back
   const [solid, setSolid] = useState(false);
   const [menu, setMenu] = useState(false);
   const [open, setOpen] = useState(0);
@@ -744,6 +745,11 @@ export default function HospitalityLandingPage() {
       {/* ---------------- HERO ---------------- */}
       <div className="hl-hero">
         <header className={`hl-nav${solid ? " hl-solid" : ""}`}>
+          {partner && (
+            <a href={`/go/${encodeURIComponent(partner.code)}`} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, minHeight: 44, padding: "6px 16px", background: "#fff", color: "#17171A", fontSize: 14, fontWeight: 700, textDecoration: "none", textAlign: "center" }}>
+              <span aria-hidden="true">←</span> Back to your Setup Pack{partner.name ? ` from ${partner.name}` : ""}
+            </a>
+          )}
           <div className="hl-wrap hl-nav-row">
             <Logo />
             <button type="button" className="hl-burger" aria-label={menu ? "Close menu" : "Open menu"} aria-expanded={menu} onClick={() => setMenu((m) => !m)}>
