@@ -156,7 +156,8 @@ def build_html(doc: dict, settings: dict, kind: str) -> str:
     number = doc.get("number") or ("DRAFT" if draft else "")
     meta = [("Number", _e(number))]
     if kind == "receipt":
-        meta.append(("Date paid", _nice_date(doc.get("paid_at"))))
+        day, at = _paid_when(doc.get("paid_at"))                          # SLIP-TIME-1
+        meta.append(("Date paid", f"{day}, {at}" if at else day))
         meta.append(("Method", _e(METHOD_LABELS.get(doc.get("method"), doc.get("method") or ""))))
         if doc.get("reference"):
             meta.append(("Reference", _e(doc.get("reference"))))

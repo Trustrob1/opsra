@@ -28,7 +28,7 @@ export function printBill(order) {
     : me ? `<div class="c m">Printed by ${escHtml(me)}</div>` : ''
   printHtml(`<!doctype html><html><head><meta charset="utf-8"><style>${css()}</style></head><body>
 <h1>${escHtml(order.property_name || '')}</h1><div class="c m">Order #${escHtml(order.number)} · ${escHtml(where(order))}${order.guest_name ? ` · ${escHtml(order.guest_name)}` : ''}</div>
-<div class="c m">${escHtml(new Date(order.opened_at || Date.now()).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }))}</div><hr>
+<div class="c m">${order.status === 'paid' && order.settled_at ? 'Paid ' : ''}${escHtml(new Date((order.status === 'paid' && order.settled_at) || order.opened_at || Date.now()).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }))}</div><hr>
 <table>${rows}</table><hr>
 <table><tr><td>Subtotal</td><td class="r">${money(order.subtotal_kobo)}</td></tr>${charges}<tr class="t"><td>Total</td><td class="r">${money(order.total_kobo)}</td></tr></table>
 <hr>${paid}${by}<div class="c m">Thank you</div></body></html>`)

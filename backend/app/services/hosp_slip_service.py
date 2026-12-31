@@ -138,13 +138,17 @@ def _money(kobo: int) -> str:
     return f"{'-' if kobo < 0 else ''}{pdfs.money(abs(int(kobo)) / 100)}"
 
 
-def _collectors(db, org_id: str, r: dict) -> list:
-    """PROCESSED-BY-1: who took the money for this request (voided payments left out)."""
+def _payments(db, org_id: str, r: dict) -> list:
+    """The receipts for this request (voided payments left out)."""
     tail = f"received: {r['title']} (room {r.get('room_number')})"
-    mine = rs._rows(db.table("receipts").select("recorded_by, description, voided_at").eq("org_id", org_id)
+    mine = rs._rows(db.table("receipts").select("recorded_by, description, voided_at, paid_at").eq("org_id", org_id)
                     .eq("reservation_id", str(r.get("reservation_id"))).execute())
-    names = [_person(db, org_id, x.get("recorded_by")) for x in mine
-             if not x.get("voided_at") and str(x.get("description") or "").endswith(tail)]
+    return [x for x in mine if not x.get("voided_at") and str(x.get("description") or "").endswith(tail)]
+
+
+def _collectors(db, org_id: str, r: dict) -> list:
+    """PROCESSED-BY-1: who took the money for this request."""
+    names = [_person(db, org_id, x.get("recorded_by")) for x in _payments(db, org_id, r)]
     return list(dict.fromkeys(n for n in names if n))
 
 
@@ -155,9 +159,14 @@ def bill_slip(db, org_id: str, request_id: Any, paper: int = 80, now: Optional[d
         raise hosp.HospError("INVALID_STATE", "This request has no bill to print.", 409)
     r = gs._mine(db, org_id, request_id)
     prop = rs._property(db, org_id, r["property_id"])
-    at = (now or datetime.now(timezone.utc)).astimezone(statements._zone(prop))
+    zone = statements._zone(prop)
+    paid_times = sorted(statements._moment(x["paid_at"], zone) for x in (_payments(db, org_id, r) if r["status"] == "done" else [])
+                        if x.get("paid_at"))
+    # SLIP-TIME-1: a paid bill shows when the money was taken; an unpaid one says it is the time of printing
+    at = paid_times[-1] if paid_times else (now or datetime.now(timezone.utc)).astimezone(zone)
     body = [_head(prop, "SERVICE BILL"), _row("Guest", r.get("guest_name") or ""), _row("Room", str(r.get("room_number") or "")),
-            _row("Date", f"{statements._day(at)} {at.year}, {at.strftime('%H:%M')}"), '<div class="sep"></div>']
+            _row("Paid on" if paid_times else "Printed", f"{statements._day(at)} {at.year}, {at.strftime('%H:%M')}"),
+            '<div class="sep"></div>']
     lines = r.get("lines") or []
     body.append(_row(r["title"], "" if lines else _money(b["total_kobo"])))
     body += [_row(f"{x.get('quantity')} x {x.get('name')}", "", "row d") for x in lines]

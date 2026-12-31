@@ -20,3 +20,8 @@ def test_no_time_is_made_up_for_a_picked_date():
     for value in ("2026-12-31", "2026-12-31T11:00:00+00:00", "2026-12-31T12:00:00+01:00"):
         html = slip(value)
         assert "31 Dec 2026" in html and "<span>Time</span>" not in html
+
+
+def test_the_pdf_receipt_shows_the_time_too():
+    html = pdf.build_html({"number": "RCT-1", "paid_at": "2026-12-31T12:15:07+00:00", "amount": 100}, {}, "receipt")
+    assert "31 Dec 2026, 13:15" in html
