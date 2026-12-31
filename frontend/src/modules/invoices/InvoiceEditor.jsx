@@ -210,7 +210,7 @@ export default function InvoiceEditor({ docId: startId = null, initial = null, o
     const rate = form.apply_vat ? Number(settings?.vat_rate || 0) : 0
     const vat = round2(Math.max(sub - disc, 0) * rate / 100)
     const fee = Math.max(0, round2(num(form.delivery_fee)))
-    return { sub, disc, rate, vat, total: round2(sub - disc + vat + fee) }
+    return { sub, disc, rate, vat, total: round2(sub - disc + vat), fee }
   }, [form, settings])
 
   const run = async (label, fn) => {
@@ -571,11 +571,12 @@ function DraftForm({ form, set, settings, preview, isNew, isMobile, regions, sto
             <span style={{ flex: 1 }}>Add VAT ({Number(settings?.vat_rate || 0)}%)</span>
             <span style={{ color: ds.dark }}>{naira(preview.vat)}</span>
           </label>
+          <div style={{ borderTop: `2px solid ${ds.teal}`, paddingTop: 8 }}><Row k={<b>Total</b>} v={<b style={{ fontSize: 17 }}>{naira(preview.total)}</b>} /></div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <label htmlFor="inv-delivery" style={{ flex: 1, color: ds.gray }}>Delivery fee (₦, optional)</label>
             <input id="inv-delivery" style={{ ...inp, width: 130, minHeight: 38, textAlign: 'right' }} inputMode="decimal" placeholder="0" value={form.delivery_fee} onChange={(e) => set({ delivery_fee: e.target.value })} />
           </div>
-          <div style={{ borderTop: `2px solid ${ds.teal}`, paddingTop: 8 }}><Row k={<b>Total</b>} v={<b style={{ fontSize: 17 }}>{naira(preview.total)}</b>} /></div>
+          {preview.fee > 0 && <small style={{ color: ds.gray }}>Paid separately to the delivery person. Not part of the total.</small>}
           {preview.disc > preview.sub && <div style={{ color: ds.red, fontSize: 13 }}>The discount is more than the subtotal.</div>}
         </div>
       </section>
@@ -702,8 +703,8 @@ function IssuedView({ doc, isAdmin, onPaid }) {
         <Row k="Subtotal" v={naira(doc.subtotal)} />
         {Number(doc.discount) > 0 && <Row k="Discount" v={`-${naira(doc.discount)}`} />}
         {Number(doc.vat_amount) > 0 && <Row k={`VAT (${Number(doc.vat_rate)}%)`} v={naira(doc.vat_amount)} />}
-        {Number(doc.delivery_fee) > 0 && <Row k="Delivery" v={naira(doc.delivery_fee)} />}
         <div style={{ borderTop: `2px solid ${ds.teal}`, paddingTop: 6 }}><Row k={<b>Total</b>} v={<b>{naira(doc.total)}</b>} /></div>
+        {Number(doc.delivery_fee) > 0 && <><Row k="Delivery fee" v={naira(doc.delivery_fee)} /><small style={{ color: ds.gray }}>Paid separately to the delivery person. Not part of the total.</small></>}
         {kind === 'invoice' && Number(doc.amount_paid) > 0 && <><Row k="Paid" v={naira(doc.amount_paid)} /><Row k={<b>Balance due</b>} v={<b>{naira(doc.balance_due)}</b>} /></>}
       </div>
       {doc.notes && <div><div style={lab}>Note</div><div style={{ whiteSpace: 'pre-wrap' }}>{doc.notes}</div></div>}

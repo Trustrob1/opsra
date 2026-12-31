@@ -111,9 +111,9 @@ export default function InvoicePublicPage({ token }) {
             <Line k="Subtotal" v={naira(doc.subtotal)} />
             {Number(doc.discount) > 0 && <Line k="Discount" v={`-${naira(doc.discount)}`} />}
             {Number(doc.vat_amount) > 0 && <Line k={`VAT (${Number(doc.vat_rate)}%)`} v={naira(doc.vat_amount)} />}
-            {Number(doc.delivery_fee) > 0 && <Line k="Delivery" v={naira(doc.delivery_fee)} />}
             <div style={{ borderTop: `2px solid ${colour}`, paddingTop: 6 }}><Line k={<b>Total</b>} v={<b>{naira(doc.total)}</b>} /></div>
             {!quote && Number(doc.amount_paid) > 0 && <><Line k="Paid" v={naira(doc.amount_paid)} /><Line k={<b>Balance due</b>} v={<b>{naira(doc.balance_due)}</b>} /></>}
+            {Number(doc.delivery_fee) > 0 && <><Line k="Delivery fee" v={naira(doc.delivery_fee)} /><small style={{ color: '#6b7280' }}>Paid separately to the delivery person. Not part of the total.</small></>}
           </div>
 
           {!quote && doc.can_pay && (

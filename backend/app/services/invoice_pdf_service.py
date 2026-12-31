@@ -38,6 +38,9 @@ def _br(value: Any) -> str:
     return _e(value).replace("\n", "<br>")
 
 
+DELIVERY_NOTE = "Paid separately to the delivery person. Not part of the total."
+
+
 def money(value: Any, currency: str = "NGN") -> str:
     try:
         amount = f"{float(value or 0):,.2f}"
@@ -184,8 +187,6 @@ def build_html(doc: dict, settings: dict, kind: str) -> str:
             tot.append(("Discount", "-" + money(doc.get("invoice_discount"), cur)))
         if float(doc.get("invoice_vat_amount") or 0):
             tot.append((f"VAT ({_qty(doc.get('invoice_vat_rate'))}%)", money(doc.get("invoice_vat_amount"), cur)))
-        if float(doc.get("invoice_delivery_fee") or 0):
-            tot.append(("Delivery", money(doc.get("invoice_delivery_fee"), cur)))
         tot.append(("Invoice total", money(doc.get("invoice_total"), cur)))
         tot_html = "".join(f"<tr><th>{k}</th><td>{v}</td></tr>" for k, v in tot)
         tot_html += f'<tr class="grand"><th>Amount paid</th><td>{money(doc.get("amount"), cur)}</td></tr>'
@@ -212,8 +213,6 @@ def build_html(doc: dict, settings: dict, kind: str) -> str:
             tot.append(("Discount", "-" + money(doc.get("discount"), cur)))
         if float(doc.get("vat_amount") or 0):
             tot.append((f"VAT ({_qty(doc.get('vat_rate'))}%)", money(doc.get("vat_amount"), cur)))
-        if float(doc.get("delivery_fee") or 0):
-            tot.append(("Delivery", money(doc.get("delivery_fee"), cur)))
         tot_html = "".join(f"<tr><th>{k}</th><td>{v}</td></tr>" for k, v in tot)
         tot_html += f'<tr class="grand"><th>Total</th><td>{money(doc.get("total"), cur)}</td></tr>'
         if kind == "invoice" and float(doc.get("amount_paid") or 0):
@@ -224,6 +223,10 @@ def build_html(doc: dict, settings: dict, kind: str) -> str:
                 f'<table class="totals">{tot_html}</table>')
 
     extra = []
+    fee = doc.get("invoice_delivery_fee") if kind == "receipt" else doc.get("delivery_fee")
+    if float(fee or 0):   # INV-DELIVERY-1: for information; never part of the totals above
+        extra.append(f'<div class="box"><div class="label">Delivery fee: {money(fee, cur)}</div>'
+                     f'<div>{DELIVERY_NOTE}</div></div>')
     if kind == "invoice" and iss.get("account_number"):
         extra.append('<div class="box"><div class="label">Pay by bank transfer</div>'
                      f'<div>{_e(iss.get("bank_name") or "")}</div>'
@@ -312,8 +315,6 @@ def build_slip_html(doc: dict, settings: dict, copy: bool = False, paper: int = 
         tot += f'<div class="row"><span>Discount</span><span>-{money(doc.get("invoice_discount"), cur)}</span></div>'
     if float(doc.get("invoice_vat_amount") or 0):
         tot += f'<div class="row"><span>VAT</span><span>{money(doc.get("invoice_vat_amount"), cur)}</span></div>'
-    if float(doc.get("invoice_delivery_fee") or 0):
-        tot += f'<div class="row"><span>Delivery</span><span>{money(doc.get("invoice_delivery_fee"), cur)}</span></div>'
     if doc.get("invoice_total") is not None:
         tot += f'<div class="row"><span>Invoice total</span><span>{money(doc.get("invoice_total"), cur)}</span></div>'
     if doc.get("caution_amount"):     # CAUTION-4
@@ -325,6 +326,9 @@ def build_slip_html(doc: dict, settings: dict, copy: bool = False, paper: int = 
         tot += f'<div class="row grand"><span>PAID</span><span>{money(doc.get("amount"), cur)}</span></div>'
     if doc.get("invoice_balance") is not None:
         tot += f'<div class="row"><span>Balance due</span><span>{money(doc.get("invoice_balance"), cur)}</span></div>'
+    if float(doc.get("invoice_delivery_fee") or 0):   # INV-DELIVERY-1
+        tot += (f'<div class="row"><span>Delivery fee</span><span>{money(doc.get("invoice_delivery_fee"), cur)}</span></div>'
+                f'<div>{DELIVERY_NOTE}</div>')
     goods = f'<div class="sep"></div><div><b>Goods</b><br>{_br(doc.get("goods_note"))}</div>' if doc.get("goods_note") else ""
     w, pad, size, big, grand = (58, "3mm 2mm 8mm", 11, 13, 12) if paper == 58 else (80, "4mm 4mm 8mm", 12, 15, 14)   # PRINT-SET-1
     by = f'<div class="c">{_e(doc.get("processed_line"))}</div>' if doc.get("processed_line") else ""     # PROCESSED-BY-1

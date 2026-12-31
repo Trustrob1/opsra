@@ -95,7 +95,8 @@ def _money(value: Any) -> Decimal:
 
 def compute_totals(items: Iterable[dict], discount: Any = 0, vat_rate: Any = 0, delivery_fee: Any = 0) -> dict:
     """Line totals, subtotal, discount, VAT (on subtotal less discount) and total. Never trusts totals sent in.
-    The delivery fee (optional) is added after VAT: it takes no discount and no VAT."""
+    The delivery fee (optional) is for the customer's information only: it is paid to whoever delivers, so it is never
+    part of the total, the balance, a payment or any record of the business's money."""
     lines = []
     subtotal = Decimal("0")
     for it in items:
@@ -119,7 +120,7 @@ def compute_totals(items: Iterable[dict], discount: Any = 0, vat_rate: Any = 0, 
     if fee < 0:
         raise InvoiceError("VALIDATION_ERROR", "Delivery fee cannot be below 0.", 422, "delivery_fee")
     return {"lines": lines, "subtotal": subtotal, "discount": disc, "vat_rate": rate,
-            "vat_amount": vat, "delivery_fee": fee, "total": _money(subtotal - disc + vat + fee)}
+            "vat_amount": vat, "delivery_fee": fee, "total": _money(subtotal - disc + vat)}
 
 
 def _f(value: Decimal) -> float:

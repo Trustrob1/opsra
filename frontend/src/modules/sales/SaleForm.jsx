@@ -76,9 +76,8 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
     const net = Math.max(0, sub - typed)
     const tax = Math.round(net * vat) / 100
     const lower = f.items.reduce((a, l) => a + Math.max(0, num(l.base) - num(l.unit_price)) * num(l.quantity), 0)   // prices edited below the offer
-    const fee = Math.max(0, num(f.delivery_fee))
-    return { sub, tax, total: net + tax + fee, discountAmt: typed, extra: typed + lower }
-  }, [f.items, f.discount, f.disc_mode, f.delivery_fee, vat])
+    return { sub, tax, total: net + tax, discountAmt: typed, extra: typed + lower }
+  }, [f.items, f.discount, f.disc_mode, vat])
   const askFirst = !isManager && totals.extra > 0   // a rep's discount beyond the offer needs a manager
 
   const addLine = (p, size) => {   // a tap on a tile: one more of the same line, or a new line
@@ -343,11 +342,12 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
         )}
         {askFirst && <small style={{ color: '#9A4A00', textAlign: 'right' }}>Extra discount of {naira(totals.extra)} needs a manager to approve. The customer pays after they do.</small>}
         {totals.tax > 0 && <span>VAT {naira(totals.tax)}</span>}
+        <b style={{ fontSize: 22, color: ds.dark }}>Total {naira(totals.total)}</b>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
           <label htmlFor="sale-delivery">Delivery fee (₦, optional)</label>
           <input id="sale-delivery" style={{ ...inp, width: 130, minHeight: 40, textAlign: 'right' }} inputMode="decimal" placeholder="0" value={f.delivery_fee} onChange={(e) => set({ delivery_fee: e.target.value })} />
         </div>
-        <b style={{ fontSize: 22, color: ds.dark }}>Total {naira(totals.total)}</b>
+        {num(f.delivery_fee) > 0 && <small>Paid separately to the delivery person. Not part of the total.</small>}
       </div>
     </section>
   )
