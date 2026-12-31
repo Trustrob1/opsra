@@ -1,4 +1,4 @@
-/** LAUNDRY-2: the pieces the booking page and the order page share. Teal, curved edges, as approved. */
+/** LAUNDRY-2: the pieces the booking page and the order page share. Purple on near white, curved edges (LAUNDRY-5). */
 import { useEffect } from 'react'
 import './wash.css'
 
@@ -68,20 +68,11 @@ export function Brand({ name }) {
   return <div className="wash-brand"><span><Icon name="washer" size={20} /></span>{name}</div>
 }
 
-export function Picture() {
+/** LAUNDRY-5: where the customer is in the order. */
+export function Steps({ at }) {
   return (
-    <svg className="wash-picture" viewBox="0 0 390 150" width="100%" role="img" aria-label="Clean clothes on a rail, a washing machine and folded laundry">
-      <rect width="390" height="150" fill="#e2f5f2" /><rect y="128" width="390" height="22" fill="#c9f5ea" /><rect x="14" y="22" width="150" height="4" fill="#0a4f4a" />
-      <path d="M40 26v8M94 26v8M148 26v10" stroke="#0a4f4a" strokeWidth="2" />
-      <path d="M30 34L18 42l5 15 8-4v45h30V53l8 4 5-15-12-8c-6 8-26 8-32 0z" fill="#fff" />
-      <path d="M84 34L72 42l5 15 8-4v45h30V53l8 4 5-15-12-8c-6 8-26 8-32 0z" fill="#0b7d72" />
-      <path d="M136 36h24l6 70h-13l-5-48-5 48h-13z" fill="#0a4f4a" />
-      <rect x="182" y="34" width="88" height="94" fill="#fff" /><rect x="182" y="34" width="88" height="18" fill="#dcebe8" /><rect x="190" y="40" width="30" height="6" fill="#0a4f4a" />
-      <circle cx="246" cy="43" r="4" fill="#0b7d72" /><circle cx="258" cy="43" r="4" fill="#0b7d72" />
-      <circle cx="226" cy="90" r="29" fill="#0a4f4a" /><circle cx="226" cy="90" r="22" fill="#c9f5ea" />
-      <path d="M205 93c10-9 20 9 42-2a21 21 0 0 1-42 2z" fill="#0b7d72" />
-      <rect x="290" y="114" width="86" height="13" fill="#0a4f4a" /><rect x="294" y="100" width="78" height="13" fill="#0b7d72" /><rect x="292" y="86" width="82" height="13" fill="#fff" />
-      <rect x="298" y="72" width="70" height="13" fill="#c9f5ea" /><rect x="302" y="58" width="62" height="13" fill="#fff" />
-      {[[284, 36, 9], [302, 22, 5], [314, 42, 6], [360, 30, 8], [172, 20, 5]].map(([x, y, r]) => <circle key={x} cx={x} cy={y} r={r} fill="#fff" stroke="#0b7d72" strokeWidth="1.5" />)}
-    </svg>)
+    <ol className="wash-steps" aria-label="Steps to order">
+      {['Add items', 'Pickup time', 'Place order'].map((t, i) => (
+        <li key={t} aria-current={i === at ? 'step' : undefined}>{i + 1}. {t}</li>))}
+    </ol>)
 }

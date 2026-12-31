@@ -1,12 +1,14 @@
 /**
  * frontend/src/pages/LaundryBookPage.jsx
  * LAUNDRY-2 - /wash/<slug>: a laundry's booking page, opened by its QR code. No login.
+ * LAUNDRY-5: ordering starts on the first screen (Add buttons, three steps, order bar always showing).
  * Choose items -> ironing and starch -> speed, pickup and details -> check -> order placed (/wash/order/<token>).
  * The phone's back button moves one step back. The basket is kept while the tab is open.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { checkPromo, getBookingPage, getLaundryOrder, placeLaundryOrder, publicError } from '../services/laundryPublic.service'
-import { Brand, Contact, Icon, Picture, Shell } from '../modules/laundry/public/parts'
+import { Brand, Contact, Icon, Shell, Steps } from '../modules/laundry/public/parts'
+import { Banner, ItemArt } from '../modules/laundry/public/Art'
 import { addDays, cartFrom, CATEGORY, choiceText, dayChoice, dayName, estimate, hasChoices, naira, unitPrice } from '../modules/laundry/public/money'
 
 // LAUNDRY-4: what this phone ordered last, so the customer can order the same again
@@ -192,7 +194,7 @@ export default function LaundryBookPage({ slug }) {
     }
     return (
       <Shell title={page.name}>
-        <header className="wash-head"><button type="button" className="wash-back" onClick={back}><Icon name="back" size={16} />Back to items</button><h1>{needPickup ? 'How soon do you need it?' : 'When should we come?'}</h1></header>
+        <header className="wash-head"><button type="button" className="wash-back" onClick={back}><Icon name="back" size={16} />Back to items</button><h1>{needPickup ? 'How soon do you need it?' : 'When should we come?'}</h1><Steps at={1} /></header>
         <main className="wash-main">
           {needPickup && page.speeds.length > 1 && (
             <section className="wash-card"><h2 className="wash-title">Service speed</h2>
@@ -265,7 +267,7 @@ export default function LaundryBookPage({ slug }) {
     const row = (label, value, small) => <div className="wash-row"><div><span>{label}</span>{small && <small>{small}</small>}</div><span>{value}</span></div>
     return (
       <Shell title={page.name}>
-        <header className="wash-head"><button type="button" className="wash-back" onClick={back}><Icon name="back" size={16} />Back</button><h1>Check your order</h1></header>
+        <header className="wash-head"><button type="button" className="wash-back" onClick={back}><Icon name="back" size={16} />Back</button><h1>Check your order</h1><Steps at={2} /></header>
         <main className="wash-main">
           <section className="wash-card">
             {est.lines.map((l) => <div key={l.id}>{row(`${l.qty} × ${l.name}`, l.total === null ? 'Quote' : naira(l.total), [choiceText(l), l.note].filter(Boolean).join(' · '))}</div>)}
@@ -302,36 +304,50 @@ export default function LaundryBookPage({ slug }) {
   }
 
   // ------------------------------------------------------------ choose items
+  const bulk = page.offers?.bulk
+  const offer = page.offers?.first_percent > 0 ? `${page.offers.first_percent}% off first order`
+    : bulk ? `${bulk.percent}% off from ${naira(bulk.min)}` : ''
   return (
     <Shell title={page.name}>
-      <header className="wash-head tall"><Brand name={page.name} /><h1>What are we washing?</h1><p>We pick up, wash, iron and deliver.</p></header>
-      <main className="wash-main over">
-        <Picture />
-        <Contact business={page} title="Questions?" />
+      <header className="wash-head"><Brand name={page.name} /><Contact business={page} title="Questions?" /></header>
+      <main className="wash-main">
+        <Banner offer={offer} />
+        <Steps at={0} />
         <nav className="wash-tabs" aria-label="Categories">
-          {page.categories.map((c) => (
+          {[...page.categories].sort((x, y) => (y === 'General clothing') - (x === 'General clothing')).map((c) => (
             <button type="button" key={c} className="wash-tab" aria-pressed={c === cat} onClick={() => setCat(c)}>
-              <span><Icon name={CATEGORY[c]?.[0] || 'shirt'} size={24} /></span>{CATEGORY[c]?.[1] || c}
+              <Icon name={CATEGORY[c]?.[0] || 'shirt'} size={16} />{CATEGORY[c]?.[1] || c}
             </button>))}
         </nav>
+        <h1 className="wash-prompt">{est.pieces ? 'Your items' : 'Tap Add to start your order'}</h1>
         {page.services.filter((s) => s.category === cat).map((s) => {
           const c = cart[s.id] || { qty: 0, ironing: true, starch: 'none' }
           const unit = unitPrice(s, c)
           return (
-            <div key={s.id} className="wash-item">
-              <div>
+            <div key={s.id} className={c.qty ? 'wash-item on' : 'wash-item'}>
+              <div className="wash-thumb"><ItemArt name={s.name} category={s.category} /></div>
+              <div className="wash-what">
                 <strong>{s.name}</strong>
                 <em>{unit === null ? (s.at_customer ? 'At your place · priced after we see it' : 'Priced after we see it') : naira(unit)}</em>
                 {hasChoices(s) && <button type="button" className="wash-link" onClick={() => go({ step: 'options', id: s.id })}>{choiceText(c) ? `${choiceText(c)} · change` : 'Ironing and starch'}</button>}
               </div>
-              <button type="button" className="wash-round" aria-label={`One less ${s.name}`} disabled={!c.qty} onClick={() => choose(s.id, { qty: c.qty - 1 })}>−</button>
-              <div className="wash-qty" aria-live="polite">{c.qty}</div>
-              <button type="button" className="wash-round add" aria-label={`One more ${s.name}`} onClick={() => choose(s.id, { qty: c.qty + 1 })}>+</button>
+              {c.qty ? (
+                <div className="wash-stepper">
+                  <button type="button" className="wash-round" aria-label={`One less ${s.name}`} onClick={() => choose(s.id, { qty: c.qty - 1 })}>−</button>
+                  <div className="wash-qty" aria-live="polite">{c.qty}</div>
+                  <button type="button" className="wash-round add" aria-label={`One more ${s.name}`} onClick={() => choose(s.id, { qty: c.qty + 1 })}>+</button>
+                </div>
+              ) : (
+                <button type="button" className="wash-add" aria-label={`Add ${s.name}`} onClick={() => choose(s.id, { qty: 1 })}><Icon name="plus" size={16} />Add</button>)}
             </div>)
         })}
       </main>
       <footer className="wash-foot">
-        <div className="wash-sum"><small>{est.pieces} {est.pieces === 1 ? 'piece' : 'pieces'}</small><b>{total}</b></div>
+        <div className="wash-sum">
+          {est.pieces
+            ? <><small>{est.pieces} {est.pieces === 1 ? 'piece' : 'pieces'} added</small><b>{total}</b></>
+            : <><small>No account needed</small><strong>Add an item to begin</strong></>}
+        </div>
         <button type="button" className="wash-button" disabled={!est.pieces} onClick={() => go({ step: 'details' })}><Icon name="truck" size={20} />{needVisit && !needPickup ? 'Book visit' : 'Choose pickup'}</button>
       </footer>
     </Shell>)
