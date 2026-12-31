@@ -21,6 +21,7 @@ export default function LaundryFees() {
     const s = d.settings
     setF({
       delivery_fee_to: s.delivery_fee_to, pay_when: s.pay_when, visit_fee: asText(s.visit_fee),
+      call_phone: asText(s.call_phone), whatsapp_phone: asText(s.whatsapp_phone),
       speeds: s.speeds.map((x) => ({ key: x.key, name: x.name, on: !!x.on, percent: asText(x.percent), ready_days: asText(x.ready_days) })),
       pickup_slots: s.pickup_slots.map((text) => ({ key: k(), text })),
       visit_slots: s.visit_slots.map((text) => ({ key: k(), text })),
@@ -39,6 +40,7 @@ export default function LaundryFees() {
     try {
       const d = await saveLaundryFees({
         delivery_fee_to: f.delivery_fee_to, pay_when: f.pay_when, visit_fee: f.visit_fee,
+        call_phone: f.call_phone, whatsapp_phone: f.whatsapp_phone,
         speeds: f.speeds.map(({ key, on, percent, ready_days }) => ({ key, on, percent, ready_days })),
         pickup_slots: f.pickup_slots.map((r) => r.text), visit_slots: f.visit_slots.map((r) => r.text),
         areas: f.areas.filter((a) => a.name.trim() || a.fee !== '').map(({ name, fee }) => ({ name, fee })),
@@ -114,6 +116,16 @@ export default function LaundryFees() {
           <section style={card}>
             <h2 style={h2}>When does the customer pay?</h2>
             {PAY_WHEN.map(([v, t]) => choice('pay_when', v, t))}
+          </section>
+
+          <section style={card}>
+            <h2 style={h2}>Call and WhatsApp buttons</h2>
+            <p style={{ ...sub, margin: '0 0 10px' }}>Shown on your booking page for customers with questions. Leave a box empty to hide that button.</p>
+            <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: 10 }}>
+              {[['call_phone', 'Number to call'], ['whatsapp_phone', 'WhatsApp number']].map(([field, text]) => (
+                <label key={field}><span style={label}>{text}</span>
+                  <input style={input} type="tel" inputMode="tel" maxLength={20} value={f[field]} placeholder="0800 000 0000" onChange={(e) => set({ [field]: e.target.value })} /></label>))}
+            </div>
           </section>
 
           {msg && !msg.ok && <div role="alert" style={note(false)}>{msg.text}</div>}

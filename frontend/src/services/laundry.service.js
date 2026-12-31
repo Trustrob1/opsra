@@ -14,3 +14,5 @@ export const laundryError = (e, fallback = 'Something went wrong. Please try aga
 export const getLaundrySetup = () => api.get('/api/v1/laundry/setup').then(d)
 export const saveLaundryServices = (services) => api.put('/api/v1/laundry/services', { services }).then(d)
 export const saveLaundryFees = (body) => api.put('/api/v1/laundry/fees', body).then(d)
+export const getLaundryPage = () => api.get('/api/v1/laundry/page').then(d)
+export const setLaundryLive = (is_live) => api.put('/api/v1/laundry/page', { is_live }).then(d)

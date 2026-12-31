@@ -1,0 +1,268 @@
+/**
+ * frontend/src/pages/LaundryBookPage.jsx
+ * LAUNDRY-2 - /wash/<slug>: a laundry's booking page, opened by its QR code. No login.
+ * Choose items -> ironing and starch -> speed, pickup and details -> check -> order placed (/wash/order/<token>).
+ * The phone's back button moves one step back. The basket is kept while the tab is open.
+ */
+import { useCallback, useEffect, useState } from 'react'
+import { getBookingPage, placeLaundryOrder, publicError } from '../services/laundryPublic.service'
+import { Brand, Contact, Icon, Picture, Shell } from '../modules/laundry/public/parts'
+import { addDays, CATEGORY, choiceText, dayChoice, dayName, estimate, hasChoices, naira, unitPrice } from '../modules/laundry/public/money'
+
+const newKey = () => (window.crypto?.randomUUID ? window.crypto.randomUUID() : `k${Date.now()}-${Math.random().toString(36).slice(2, 12)}-${Math.random().toString(36).slice(2, 8)}`)
+const read = (k) => { try { return JSON.parse(window.sessionStorage.getItem(k)) } catch { return null } }
+const write = (k, v) => { try { if (v === null) window.sessionStorage.removeItem(k); else window.sessionStorage.setItem(k, JSON.stringify(v)) } catch { /* private tab: the basket is just not kept */ } }
+const PAY = {
+  count: 'Pay after we count your items at pickup. If the count differs, we tell you the new total first.',
+  order: 'Payment is due when you order. We will contact you with how to pay.',
+  delivery: 'Pay when your clean clothes are delivered.',
+}
+const SPEED_ICON = { regular: 'clock', urgent: 'bolt', emergency: 'siren' }
+
+export default function LaundryBookPage({ slug }) {
+  const store = `wash:${slug}`
+  const [page, setPage] = useState(null)
+  const [failed, setFailed] = useState('')
+  const [saved] = useState(() => read(store) || {})
+  const [cart, setCart] = useState(saved.cart || {})
+  const [form, setForm] = useState({ speed: 'regular', pickup_date: '', pickup_slot: '', visit_date: '', visit_slot: '', area: '', name: '', phone: '', address: '', website: '', ...(saved.form || {}) })
+  const [key, setKey] = useState(saved.key || newKey)
+  const [cat, setCat] = useState('')
+  const [view, setView] = useState({ step: 'items' })
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const load = useCallback(() => getBookingPage(slug).then((p) => {
+    setPage(p)
+    if (!p.live) return
+    setCat((c) => (p.categories.includes(c) ? c : (p.categories.includes('General clothing') ? 'General clothing' : p.categories[0])))
+    const have = new Set(p.services.map((s) => s.id))
+    setCart((c) => Object.fromEntries(Object.entries(c).filter(([id]) => have.has(id))))
+    setForm((f) => {
+      const keep = (v, list, first) => (list.includes(v) ? v : first)
+      return { ...f,
+        speed: keep(f.speed, p.speeds.map((s) => s.key), 'regular'),
+        pickup_date: keep(f.pickup_date, p.days, p.days[1]), visit_date: keep(f.visit_date, p.days, p.days[1]),
+        pickup_slot: keep(f.pickup_slot, p.pickup_slots, p.pickup_slots[0] || ''),
+        visit_slot: keep(f.visit_slot, p.visit_slots, p.visit_slots[0] || ''),
+        area: keep(f.area, p.areas.map((a) => a.name), p.areas.length === 1 ? p.areas[0].name : '') }
+    })
+  }).catch((e) => setFailed(e?.response?.status === 404 ? 'This booking link is not valid. Please ask the laundry for a new one.' : publicError(e, 'Could not load this page. Check your connection and try again.'))), [slug])
+
+  useEffect(() => { load() }, [load])
+  useEffect(() => { write(store, { cart, form, key }) }, [store, cart, form, key])
+  useEffect(() => {
+    const back = (e) => { setView(e.state?.wash || { step: 'items' }); setError('') }
+    window.addEventListener('popstate', back)
+    return () => window.removeEventListener('popstate', back)
+  }, [])
+
+  const go = (next) => { window.history.pushState({ wash: next }, ''); setView(next); setError(''); document.querySelector('.wash')?.scrollTo(0, 0) }
+  const back = () => window.history.back()
+  const set = (patch) => { setForm((f) => ({ ...f, ...patch })); setError('') }
+  const choose = (id, patch) => setCart((c) => {
+    const now = { qty: 0, ironing: true, starch: 'none', note: '', ...c[id], ...patch }
+    return { ...c, [id]: { ...now, qty: Math.max(0, Math.min(200, now.qty)) } }
+  })
+
+  if (failed) return <Shell title="Laundry booking"><div className="wash-empty">{failed}</div></Shell>
+  if (!page) return <Shell title="Laundry booking"><div className="wash-empty">Loading…</div></Shell>
+  if (!page.live) {
+    return (
+      <Shell title={page.name}>
+        <header className="wash-head"><Brand name={page.name} /><h1>Online booking is not open yet</h1></header>
+        <main className="wash-main"><Contact business={page} title="Book with us" /></main>
+      </Shell>)
+  }
+
+  const est = estimate(page, cart, form.speed, form.area)
+  const total = `${naira(est.total)}${est.quote ? ' + quote' : ''}`
+  const service = view.step === 'options' ? page.services.find((s) => s.id === view.id) : null
+
+  // ------------------------------------------------------------ ironing and starch
+  if (service) {
+    const c = { qty: 1, ironing: true, starch: 'none', note: '', ...cart[service.id] }
+    const unit = unitPrice(service, c)
+    const offered = (v) => v !== null && v !== undefined
+    const extra = (v, sign) => (Number(v) ? `${sign} ${naira(v)} each` : 'Free')
+    const opt = (label, sub, on, patch) => (
+      <button type="button" className="wash-choice" aria-pressed={on} onClick={() => choose(service.id, { qty: cart[service.id]?.qty || 1, ...patch })}>
+        <b>{label}</b><small>{sub}</small>
+      </button>)
+    return (
+      <Shell title={page.name}>
+        <header className="wash-head"><button type="button" className="wash-back" onClick={back}><Icon name="back" size={16} />Back to items</button><h1>{service.name} × {c.qty}</h1></header>
+        <main className="wash-main">
+          {offered(service.no_iron_less) && (
+            <section className="wash-card"><h2 className="wash-title"><Icon name="iron" />Ironing</h2>
+              <div className="wash-choices">
+                {opt('Wash + iron', 'Included', c.ironing !== false, { ironing: true })}
+                {opt('Wash only', extra(service.no_iron_less, '−'), c.ironing === false, { ironing: false })}
+              </div></section>)}
+          {(offered(service.light_starch) || offered(service.heavy_starch)) && (
+            <section className="wash-card"><h2 className="wash-title"><Icon name="spray" />Starch</h2>
+              <div className="wash-choices">
+                {opt('None', 'Free', c.starch === 'none', { starch: 'none' })}
+                {offered(service.light_starch) && opt('Light', extra(service.light_starch, '+'), c.starch === 'light', { starch: 'light' })}
+                {offered(service.heavy_starch) && opt('Heavy', extra(service.heavy_starch, '+'), c.starch === 'heavy', { starch: 'heavy' })}
+              </div></section>)}
+          <section className="wash-card"><label className="wash-field">Note for this item (optional)
+            <input value={c.note} maxLength={200} placeholder="e.g. one crease down the front" onChange={(e) => choose(service.id, { qty: cart[service.id]?.qty || 1, note: e.target.value })} /></label></section>
+        </main>
+        <footer className="wash-foot">
+          <div className="wash-sum"><small>{c.qty} × {unit === null ? 'quote' : naira(unit)}</small><b>{unit === null ? 'Quote' : naira(unit * c.qty)}</b></div>
+          <button type="button" className="wash-button" onClick={back}><Icon name="check" size={20} />Save choice</button>
+        </footer>
+      </Shell>)
+  }
+
+  const needPickup = est.take.length > 0
+  const needVisit = est.visit.length > 0
+
+  // ------------------------------------------------------------ speed, pickup and details
+  if (view.step === 'details' && est.pieces) {
+    const ready = (s) => (s.ready_days === null || s.ready_days === undefined || !form.pickup_date ? '' : `Back ${dayName(addDays(form.pickup_date, s.ready_days))}`)
+    const days = (field) => (
+      <label className="wash-field"><span><Icon name="clock" size={16} />Day</span>
+        <select value={form[field]} onChange={(e) => set({ [field]: e.target.value })}>
+          {page.days.map((d, i) => <option key={d} value={d}>{dayChoice(d, i)}, {dayName(d)}</option>)}
+        </select></label>)
+    const slots = (field, list) => list.length > 0 && (
+      <div className="wash-choices" role="group" aria-label="Time">
+        {list.map((t) => <button type="button" key={t} className="wash-choice" aria-pressed={form[field] === t} onClick={() => set({ [field]: t })}><b>{t}</b></button>)}
+      </div>)
+    const input = (field, icon, label, props) => (
+      <label className="wash-field"><span><Icon name={icon} size={16} />{label}</span>
+        <input value={form[field]} onChange={(e) => set({ [field]: e.target.value })} {...props} /></label>)
+    const next = () => {
+      if (needPickup && page.areas.length && !form.area) return setError('Choose your area.')
+      if (form.name.trim().length < 2) return setError('Please tell us your name.')
+      if (form.phone.replace(/\D/g, '').length < 10) return setError('Please give a phone number we can reach you on.')
+      if (form.address.trim().length < 5) return setError('Please give the address we should come to.')
+      return go({ step: 'review' })
+    }
+    return (
+      <Shell title={page.name}>
+        <header className="wash-head"><button type="button" className="wash-back" onClick={back}><Icon name="back" size={16} />Back to items</button><h1>{needPickup ? 'How soon do you need it?' : 'When should we come?'}</h1></header>
+        <main className="wash-main">
+          {needPickup && page.speeds.length > 1 && (
+            <section className="wash-card"><h2 className="wash-title">Service speed</h2>
+              <div className="wash-choices">
+                {page.speeds.map((s) => (
+                  <button type="button" key={s.key} className="wash-choice wash-speed" aria-pressed={form.speed === s.key} onClick={() => set({ speed: s.key })}>
+                    <Icon name={SPEED_ICON[s.key]} size={24} /><span><b>{s.name}</b><small>{ready(s)}</small></span>
+                    <b>{Number(s.percent) ? `+ ${naira(Math.round(est.taken * s.percent) / 100)}` : 'No extra fee'}</b>
+                  </button>))}
+              </div></section>)}
+          {needPickup && (
+            <section className="wash-card"><h2 className="wash-title"><Icon name="truck" />Pickup</h2>
+              {days('pickup_date')}{slots('pickup_slot', page.pickup_slots)}
+              {page.areas.length > 0 && (
+                <label className="wash-field"><span><Icon name="pin" size={16} />Area</span>
+                  <select value={form.area} onChange={(e) => set({ area: e.target.value })}>
+                    <option value="">Choose your area</option>
+                    {page.areas.map((a) => <option key={a.name} value={a.name}>{a.name}{Number(a.fee) ? ` · delivery ${naira(a.fee)}` : ''}</option>)}
+                  </select></label>)}
+            </section>)}
+          {needVisit && (
+            <section className="wash-card"><h2 className="wash-title"><Icon name="sofa" />Furniture visit</h2>
+              <div className="wash-note">Furniture is cleaned at your place. We tell you the price before we start.</div>
+              {days('visit_date')}{slots('visit_slot', page.visit_slots)}
+            </section>)}
+          <section className="wash-card">
+            {input('name', 'user', 'Your name', { placeholder: 'Full name', autoComplete: 'name', maxLength: 80 })}
+            {input('phone', 'phone', 'Phone (WhatsApp)', { placeholder: '0800 000 0000', autoComplete: 'tel', inputMode: 'tel', maxLength: 20 })}
+            {input('address', 'pin', needPickup ? 'Pickup address' : 'Address for the visit', { placeholder: 'House number and street', autoComplete: 'street-address', maxLength: 250 })}
+            <input className="wash-hide" tabIndex={-1} autoComplete="off" aria-hidden="true" name="website" value={form.website} onChange={(e) => set({ website: e.target.value })} />
+          </section>
+          {error && <div className="wash-error" role="alert">{error}</div>}
+        </main>
+        <footer className="wash-foot"><button type="button" className="wash-button wide" onClick={next}><Icon name="arrow" size={20} />Check my order</button></footer>
+      </Shell>)
+  }
+
+  // ------------------------------------------------------------ check and order
+  if (view.step === 'review' && est.pieces) {
+    const place = async () => {
+      setBusy(true); setError('')
+      try {
+        const out = await placeLaundryOrder(slug, {
+          client_key: key,
+          items: est.lines.map((l) => ({ service_id: l.id, qty: l.qty, ironing: l.ironing !== false, starch: l.starch || 'none', note: l.note || null })),
+          speed: needPickup ? form.speed : 'regular',
+          pickup_date: needPickup ? form.pickup_date : null, pickup_slot: needPickup ? form.pickup_slot || null : null,
+          area: needPickup ? form.area || null : null,
+          visit_date: needVisit ? form.visit_date : null, visit_slot: needVisit ? form.visit_slot || null : null,
+          name: form.name, phone: form.phone, address: form.address, website: form.website || null,
+        })
+        setCart({}); setKey(newKey()); write(store, null)
+        window.location.assign(`/wash/order/${out.token}`)
+      } catch (e) {
+        if (e?.response?.data?.error?.code === 'CHANGED') load()
+        setError(publicError(e, 'We could not send your order. Check your connection and try again.'))
+        setBusy(false)
+      }
+    }
+    const row = (label, value, small) => <div className="wash-row"><div><span>{label}</span>{small && <small>{small}</small>}</div><span>{value}</span></div>
+    return (
+      <Shell title={page.name}>
+        <header className="wash-head"><button type="button" className="wash-back" onClick={back}><Icon name="back" size={16} />Back</button><h1>Check your order</h1></header>
+        <main className="wash-main">
+          <section className="wash-card">
+            {est.lines.map((l) => <div key={l.id}>{row(`${l.qty} × ${l.name}`, l.total === null ? 'Quote' : naira(l.total), [choiceText(l), l.note].filter(Boolean).join(' · '))}</div>)}
+          </section>
+          <section className="wash-card">
+            {row(`Items (${est.pieces} ${est.pieces === 1 ? 'piece' : 'pieces'})`, naira(est.items))}
+            {est.speedFee > 0 && row(`${est.speed.name} service fee`, naira(est.speedFee), `${est.speed.percent}% of items we take away`)}
+            {est.visitFee > 0 && row('Visit fee', naira(est.visitFee))}
+            {est.delivery > 0 && page.delivery_fee_to === 'laundry' && row('Pickup and delivery', naira(est.delivery), form.area)}
+            <div className="wash-rule" />
+            <div className="wash-row total"><span>Total</span><span>{total}</span></div>
+            {est.delivery > 0 && page.delivery_fee_to === 'rider' && row('Delivery fee', naira(est.delivery), 'Paid to the rider, not part of the total')}
+          </section>
+          <section className="wash-card">
+            {needPickup && row('Pickup', [dayName(form.pickup_date), form.pickup_slot].filter(Boolean).join(', '), form.address)}
+            {needVisit && row('Furniture visit', [dayName(form.visit_date), form.visit_slot].filter(Boolean).join(', '), needPickup ? null : form.address)}
+          </section>
+          <div className="wash-note"><Icon name="wallet" size={22} /><span>{PAY[page.pay_when]}</span></div>
+          {error && <div className="wash-error" role="alert">{error}</div>}
+        </main>
+        <footer className="wash-foot"><button type="button" className="wash-button wide" disabled={busy} onClick={place}><Icon name="check" size={20} />{busy ? 'Sending…' : 'Place order'}</button></footer>
+      </Shell>)
+  }
+
+  // ------------------------------------------------------------ choose items
+  return (
+    <Shell title={page.name}>
+      <header className="wash-head tall"><Brand name={page.name} /><h1>What are we washing?</h1><p>We pick up, wash, iron and deliver.</p></header>
+      <main className="wash-main over">
+        <Picture />
+        <Contact business={page} title="Questions?" />
+        <nav className="wash-tabs" aria-label="Categories">
+          {page.categories.map((c) => (
+            <button type="button" key={c} className="wash-tab" aria-pressed={c === cat} onClick={() => setCat(c)}>
+              <span><Icon name={CATEGORY[c]?.[0] || 'shirt'} size={24} /></span>{CATEGORY[c]?.[1] || c}
+            </button>))}
+        </nav>
+        {page.services.filter((s) => s.category === cat).map((s) => {
+          const c = cart[s.id] || { qty: 0, ironing: true, starch: 'none' }
+          const unit = unitPrice(s, c)
+          return (
+            <div key={s.id} className="wash-item">
+              <div>
+                <strong>{s.name}</strong>
+                <em>{unit === null ? (s.at_customer ? 'At your place · priced after we see it' : 'Priced after we see it') : naira(unit)}</em>
+                {hasChoices(s) && <button type="button" className="wash-link" onClick={() => go({ step: 'options', id: s.id })}>{choiceText(c) ? `${choiceText(c)} · change` : 'Ironing and starch'}</button>}
+              </div>
+              <button type="button" className="wash-round" aria-label={`One less ${s.name}`} disabled={!c.qty} onClick={() => choose(s.id, { qty: c.qty - 1 })}>−</button>
+              <div className="wash-qty" aria-live="polite">{c.qty}</div>
+              <button type="button" className="wash-round add" aria-label={`One more ${s.name}`} onClick={() => choose(s.id, { qty: c.qty + 1 })}>+</button>
+            </div>)
+        })}
+      </main>
+      <footer className="wash-foot">
+        <div className="wash-sum"><small>{est.pieces} {est.pieces === 1 ? 'piece' : 'pieces'}</small><b>{total}</b></div>
+        <button type="button" className="wash-button" disabled={!est.pieces} onClick={() => go({ step: 'details' })}><Icon name="truck" size={20} />{needVisit && !needPickup ? 'Book visit' : 'Choose pickup'}</button>
+      </footer>
+    </Shell>)
+}

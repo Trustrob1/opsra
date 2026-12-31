@@ -252,6 +252,37 @@ def _slots(items: list, field: str) -> list:
     return out
 
 
+def _phone(v: Any, field: str, label: str) -> Optional[str]:
+    """An empty box hides that button on the booking page."""
+    from app.services.webchat_service import normalise_phone
+    if not str(v or "").strip():
+        return None
+    digits = normalise_phone(v)
+    if not digits:
+        raise _bad(f"The {label} number does not look right.", field)
+    return "+" + digits
+
+
+def page_info(db, org_id: str) -> dict:
+    """The booking page's link, whether it takes orders, and what is still missing before it can."""
+    settings = ensure_setup(db, org_id)
+    missing = []
+    if not any(s.get("is_active") and s.get("price") is not None for s in list_services(db, org_id)):
+        missing.append("at least one service with a price")
+    if not settings.get("pickup_slots"):
+        missing.append("at least one pickup time (under Fees and delivery)")
+    return {"slug": settings["slug"], "is_live": bool(settings.get("is_live")), "missing": missing,
+            "has_contacts": bool(settings.get("call_phone") or settings.get("whatsapp_phone"))}
+
+
+def set_live(db, org_id: str, live: bool) -> dict:
+    info = page_info(db, org_id)
+    if live and info["missing"]:
+        raise _bad("Before switching the page on, add " + " and ".join(info["missing"]) + ".", "is_live")
+    db.table("laundry_settings").update({"is_live": bool(live), "updated_at": _now()}).eq("org_id", org_id).execute()
+    return page_info(db, org_id)
+
+
 def save_fees(db, org_id: str, data: dict) -> dict:
     ensure_setup(db, org_id)
     if data.get("delivery_fee_to") not in FEE_TO:
@@ -271,7 +302,9 @@ def save_fees(db, org_id: str, data: dict) -> dict:
     row = {"delivery_fee_to": data["delivery_fee_to"], "pay_when": data["pay_when"], "speeds": _speeds(data.get("speeds")),
            "pickup_slots": _slots(data.get("pickup_slots"), "pickup_slots"),
            "visit_slots": _slots(data.get("visit_slots"), "visit_slots"),
-           "visit_fee": _money(data.get("visit_fee"), "visit_fee", "the visit fee") or 0, "updated_at": _now()}
+           "visit_fee": _money(data.get("visit_fee"), "visit_fee", "the visit fee") or 0,
+           "call_phone": _phone(data.get("call_phone"), "call_phone", "call"),
+           "whatsapp_phone": _phone(data.get("whatsapp_phone"), "whatsapp_phone", "WhatsApp"), "updated_at": _now()}
     db.table("laundry_settings").update(row).eq("org_id", org_id).execute()
     # nothing refers to an area row yet (orders keep the area's name and fee), so replace the list
     db.table("laundry_areas").delete().eq("org_id", org_id).execute()

@@ -84,6 +84,8 @@ import EventFunnelsModule from './modules/funnels/EventFunnelsModule'   // FUNNE
 import WaSignupPage from './pages/WaSignupPage'                      // WA-AUTO-5
 import ChatSignupPage from './pages/ChatSignupPage'                  // WEB-ONLY-1b
 import HotelSignupPage from './pages/HotelSignupPage'                // HOTEL-SIGNUP-1
+import LaundryBookPage from './pages/LaundryBookPage'                // LAUNDRY-2
+import LaundryOrderPage from './pages/LaundryOrderPage'              // LAUNDRY-2
 import PartnerStartPage from './pages/PartnerStartPage'              // PARTNER-SIGNUP-1
 import HotelSignupBanner from './modules/hotelsignup/HotelSignupBanner'
 import SetupPlan from './modules/hotelsignup/SetupPlan'   // HOTEL-SETUP-PLAN-1
@@ -118,13 +120,14 @@ import BillingBanner from './modules/billing/BillingBanner'             // ACCOU
 import PlanNotice from './modules/billing/PlanNotice'                   // ACCOUNT-PLANS AP-6
 import LaundryPrices from './modules/laundry/LaundryPrices'   // LAUNDRY-1
 import LaundryFees from './modules/laundry/LaundryFees'
+import LaundryQr from './modules/laundry/LaundryQr'   // LAUNDRY-2
 import OpsraMark from './components/OpsraMark'
 import AppSidebar from './components/AppSidebar'   // NAV-3
 import {
   Target, MessageSquare, MessageCircle, Ticket, RefreshCw, BarChart2,
   CheckSquare, Briefcase, ClipboardList, Settings, Bell, Circle,
   Menu, X, Eye, EyeOff, Lock, Mail, Lightbulb, Zap, AlertTriangle,
-  ChevronRight, ChevronLeft, FolderKanban, Layers, CalendarClock, Globe, CreditCard, BookOpen, MessagesSquare, Receipt, Boxes, ShoppingCart, Wallet, Truck, IdCard,
+  ChevronRight, ChevronLeft, FolderKanban, Layers, CalendarClock, Globe, CreditCard, BookOpen, MessagesSquare, Receipt, Boxes, ShoppingCart, Wallet, Truck, IdCard, QrCode,
   Hotel, CalendarDays, Sparkles, UtensilsCrossed, Dices, PackagePlus,   // HOSP-1
   Tag,   // LAUNDRY-1
 } from 'lucide-react'
@@ -173,6 +176,7 @@ const NAV = [
   { id: 'hosp-refunds', label: 'Refunds', icon: 'hosp-refunds', module: '20', active: true, group: 'hospitality' },   // REFUND-1: owner and managers
   { id: 'laundry-prices', label: 'Services and prices', icon: 'laundry-prices', module: '23', active: true, group: 'laundry' },   // LAUNDRY-1
   { id: 'laundry-fees', label: 'Fees and delivery', icon: 'laundry-fees', module: '23', active: true, group: 'laundry' },
+  { id: 'laundry-qr', label: 'QR code', icon: 'laundry-qr', module: '23', active: true, group: 'laundry' },   // LAUNDRY-2
   { id: 'support',  label: 'Support Tickets',      icon: 'support', module: '04', active: true, group: 'operations' },
   { id: 'renewal',  label: 'Client Subscription',     icon: 'renewal', module: '05', active: true, group: 'operations' },
   { id: 'ops',      label: 'Operations Hub',     icon: 'ops', module: '06', active: true, group: 'operations' },
@@ -204,6 +208,7 @@ const NAV_GROUPS = [
 const NAV_ICONS = {
   'laundry-prices': Tag,   // LAUNDRY-1
   'laundry-fees':   Truck,
+  'laundry-qr':     QrCode,   // LAUNDRY-2
   leads:         Target,
   conversations: MessageSquare,
   webchat:       MessagesSquare,   // WEBCHAT-RESULTS-1
@@ -270,6 +275,15 @@ export default function App() {
   if (_logMatch) {
     const PublicLogPage = require('./pages/PublicLogPage').default
     return <PublicLogPage token={_logMatch[1]} />
+  }
+  // LAUNDRY-2 - a laundry's booking page (by QR code) and the customer's order page. No login.
+  const _washOrder = window.location.pathname.match(/^\/wash\/order\/([A-Za-z0-9_-]{32,80})$/)
+  if (_washOrder) {
+    return <LaundryOrderPage token={_washOrder[1]} />
+  }
+  const _washBook = window.location.pathname.match(/^\/wash\/([A-Za-z0-9_-]{2,80})\/?$/)
+  if (_washBook) {
+    return <LaundryBookPage slug={_washBook[1]} />
   }
   // PARTNER-1A — a Launch Partner's permanent link: opens a fresh client brief form.
   const _partnerMatch = window.location.pathname.match(/^\/p\/([A-Za-z0-9_-]{6,64})$/)
@@ -1043,7 +1057,7 @@ function AppShell() {
   }, [isHospitality, view, user, hotelManager, hotelStaff])
   // LAUNDRY-1: a laundry opens on, and stays on, its own screens.
   useEffect(() => {
-    if (isLaundry && !['laundry-prices', 'laundry-fees', 'admin'].includes(view)) { setView('laundry-prices'); setActiveNav('laundry-prices') }
+    if (isLaundry && !['laundry-prices', 'laundry-fees', 'laundry-qr', 'admin'].includes(view)) { setView('laundry-prices'); setActiveNav('laundry-prices') }
   }, [isLaundry, view])
   // WA-AUTO-1: keep wa_automation orgs on screens they own (WEB-ONLY-1b: and web_chat orgs).
   useEffect(() => {
@@ -1227,8 +1241,8 @@ function AppShell() {
   // Mobile bottom tabs: the same modules the drawer showed, in the same role rules, with the rest under More.
   const TAB_ORDER = ['leads', 'conversations', 'tasks', 'support']
   const HOSP_TAB_ORDER = ['hospitality', 'hosp-res', 'hosp-rb', 'conversations', 'hosp-hk', 'mywork']
-  const TAB_SHORT = { conversations: 'Chats', tasks: 'Tasks', support: 'Support', knowledge: 'Knowledge', 'hosp-res': 'Bookings', 'hosp-rb': 'Restaurant', 'hosp-hk': 'Rooms', 'laundry-prices': 'Prices', 'laundry-fees': 'Delivery' }
-  const tabOrder = hotelStaff ? hotelTabs(staffScreens) : isLaundry ? ['laundry-prices', 'laundry-fees'] : (isHospitality ? HOSP_TAB_ORDER : TAB_ORDER)
+  const TAB_SHORT = { conversations: 'Chats', tasks: 'Tasks', support: 'Support', knowledge: 'Knowledge', 'hosp-res': 'Bookings', 'hosp-rb': 'Restaurant', 'hosp-hk': 'Rooms', 'laundry-prices': 'Prices', 'laundry-fees': 'Delivery', 'laundry-qr': 'QR code' }
+  const tabOrder = hotelStaff ? hotelTabs(staffScreens) : isLaundry ? ['laundry-prices', 'laundry-fees', 'laundry-qr'] : (isHospitality ? HOSP_TAB_ORDER : TAB_ORDER)
   const tabItems = (isNoCrm && !hotelStaff ? visibleNav : tabOrder.map(id => visibleNav.find(n => n.id === id))).filter(Boolean).slice(0, 4)
   const tabIds = tabItems.map(n => n.id)
   const moreActive = !tabIds.includes(activeNav)
@@ -1440,6 +1454,7 @@ function AppShell() {
         <PlanNotice role={_userTemplate} onOpenBilling={() => { setActiveNav('billing'); setView('billing') }} /></>}
         {view === 'laundry-prices' && isLaundry && <LaundryPrices />}
         {view === 'laundry-fees' && isLaundry && <LaundryFees />}
+        {view === 'laundry-qr' && isLaundry && <LaundryQr />}
         {view === 'leads' && !isHospitality && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}>
             <LeadsPipeline onOpenLead={openLeadProfile} onOpenDemoQueue={openDemoQueue} />

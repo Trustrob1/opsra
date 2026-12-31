@@ -6,16 +6,21 @@ its owner, operations manager or admin.
 
   GET  /laundry/setup      settings, services, delivery areas (loads the price list the first time)
   PUT  /laundry/services   save the services and prices table
-  PUT  /laundry/fees       save speeds, times, delivery areas and fees, payment timing
+  PUT  /laundry/fees       save speeds, times, delivery areas and fees, payment timing, contact numbers
+  GET  /laundry/page       the booking page's link and QR code, and whether it is switched on
+  PUT  /laundry/page       switch the booking page on or off
 """
 from __future__ import annotations
 
+import base64
+import io
 from typing import Any, List, Optional
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.config import settings
 from app.database import get_supabase
 from app.dependencies import get_current_org
 from app.models.common import ok
@@ -65,7 +70,22 @@ class FeesIn(_Strict):
     pickup_slots: List[str] = Field(default_factory=list, max_length=30)
     visit_slots: List[str] = Field(default_factory=list, max_length=30)
     visit_fee: Optional[Any] = None
+    call_phone: Optional[str] = Field(None, max_length=40)
+    whatsapp_phone: Optional[str] = Field(None, max_length=40)
     areas: List[AreaIn] = Field(default_factory=list, max_length=100)
+
+
+class PageIn(_Strict):
+    is_live: bool
+
+
+def _page(info: dict) -> dict:
+    """The page's link and its QR code (PNG, large enough to print)."""
+    import segno
+    url = f"{str(settings.FRONTEND_URL).rstrip('/')}/wash/{info['slug']}"
+    buf = io.BytesIO()
+    segno.make(url, error="m").save(buf, kind="png", scale=20, border=2, dark="#0D2422")
+    return {**info, "url": url, "qr": "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode()}
 
 
 def _error(status: int, code: str, message: str, field: Optional[str] = None) -> JSONResponse:
@@ -104,3 +124,13 @@ def put_services(body: ServicesIn, db=Depends(get_supabase), org=Depends(get_cur
 @router.put("/laundry/fees")
 def put_fees(body: FeesIn, db=Depends(get_supabase), org=Depends(get_current_org)):
     return _run(db, org, lambda: svc.save_fees(db, org["org_id"], body.model_dump()))
+
+
+@router.get("/laundry/page")
+def get_page(db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(db, org, lambda: _page(svc.page_info(db, org["org_id"])))
+
+
+@router.put("/laundry/page")
+def put_page(body: PageIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(db, org, lambda: _page(svc.set_live(db, org["org_id"], body.is_live)))
