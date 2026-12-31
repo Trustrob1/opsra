@@ -7,6 +7,7 @@ import { ds } from "../../utils/ds";
 import WaSignupSettingsCard from "./WaSignupSettingsCard.jsx";
 import ChatSignupSettingsCard from "./ChatSignupSettingsCard.jsx";   // WEB-ONLY-1b
 import HotelSignupCard from "./HotelSignupCard.jsx"; // HOTEL-SIGNUP-1
+import HotelPartnersCard from "./HotelPartnersCard.jsx";
 import WaSetupRequestsCard from "./WaSetupRequestsCard.jsx";
 
 const card = { background: "#FFFFFF", border: "1px solid #E1E5EC", borderRadius: 12, padding: "18px 20px", marginBottom: 16 };
@@ -143,6 +144,7 @@ export default function PlansAdminPanel() {
       <WaSignupSettingsCard />
       <ChatSignupSettingsCard />
       <HotelSignupCard />
+      <HotelPartnersCard />
       <div style={{ ...card, display: "flex", gap: 24, flexWrap: "wrap" }}>
         <div><div style={{ fontSize: 11, color: "#3C4352" }}>BUSINESSES</div><div style={{ fontSize: 20, color: '#1B1F28', fontWeight: 700 }}>{data.totals.businesses}</div></div>
         <div><div style={{ fontSize: 11, color: "#3C4352" }}>SWITCHED ON</div><div style={{ fontSize: 20, color: '#1B1F28', fontWeight: 700 }}>{data.totals.enforced}</div></div>

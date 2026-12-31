@@ -84,6 +84,7 @@ import EventFunnelsModule from './modules/funnels/EventFunnelsModule'   // FUNNE
 import WaSignupPage from './pages/WaSignupPage'                      // WA-AUTO-5
 import ChatSignupPage from './pages/ChatSignupPage'                  // WEB-ONLY-1b
 import HotelSignupPage from './pages/HotelSignupPage'                // HOTEL-SIGNUP-1
+import PartnerStartPage from './pages/PartnerStartPage'              // PARTNER-SIGNUP-1
 import HotelSignupBanner from './modules/hotelsignup/HotelSignupBanner'
 import SetupPlan from './modules/hotelsignup/SetupPlan'   // HOTEL-SETUP-PLAN-1
 import { getHotelSignupStatus } from './services/hotelSignup.service'
@@ -371,6 +372,9 @@ export default function App() {
     return <ChatSignupPage />
   }
   // HOTEL-SIGNUP-1 — public sign-up for hotels and shortlets.
+  if (window.location.pathname.startsWith('/go/')) {      // PARTNER-SIGNUP-1: the QR on a partner's Setup Pack
+    return <PartnerStartPage />
+  }
   if (window.location.pathname === '/start/hotel') {
     return <HotelSignupPage />
   }

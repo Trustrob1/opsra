@@ -3,8 +3,8 @@
  * Step 1 details and plan -> emailed 6-digit code. Step 2 code + a password -> the hotel exists, waiting for Opsra approval;
  * the owner signs in on the normal page and does the set-up.
  */
-import { useEffect, useId, useState } from 'react'
-import { getHotelSignupInfo, startHotelSignup, verifyHotelSignup } from '../services/hotelSignup.service'
+import { useCallback, useEffect, useId, useState } from 'react'
+import { getHotelSignupInfo, getPartnerOffer, startHotelSignup, verifyHotelSignup } from '../services/hotelSignup.service'
 import { signupError } from '../services/chatSignup.service'
 import { validateDetails, validateCode } from './chatSignupLogic'
 import { ds } from '../utils/ds'
@@ -33,6 +33,19 @@ export default function HotelSignupPage() {
   const [requestId, setRequestId] = useState('')
   const [hint, setHint] = useState('')
   const [error, setError] = useState('')
+  // PARTNER-SIGNUP-1: the code from a partner's link is locked; anyone else can type one.
+  const [fromLink] = useState(() => (new URLSearchParams(window.location.search).get('code') || '').trim())
+  const [offer, setOffer] = useState(null)
+  const [typed, setTyped] = useState(fromLink)
+  const [showCode, setShowCode] = useState(false)
+  const [codeNote, setCodeNote] = useState('')
+  const [help, setHelp] = useState(() => ({ choice: new URLSearchParams(window.location.search).get('setup') === 'consultant' ? 'consultant' : 'self', area: '', mode: 'either', share: false }))
+  const setH = (k) => (e) => { setHelp((h) => ({ ...h, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value })); setError('') }
+  const lookUp = useCallback((value) => getPartnerOffer(value).then((found) => { setOffer(found); setCodeNote('') })
+    .catch(() => { setOffer(null); setShowCode(true); setCodeNote("That partner code isn't valid. Check it, or leave it empty.") }), [])
+  const applyCode = (value) => { if (value.trim()) lookUp(value.trim()) }
+  useEffect(() => { if (fromLink) lookUp(fromLink) }, [fromLink, lookUp])
+  const wantsHelp = !!offer && help.choice === 'consultant'
   const signedIn = useAuthStore((s) => s.user)        // HOTEL-SIGNUP-1a: someone else's session on this device
 
   // Sign in must open the sign-in page, not whichever account is already open here.
@@ -43,11 +56,15 @@ export default function HotelSignupPage() {
 
   async function submitDetails(e) {
     e.preventDefault()
-    const problem = validateDetails(form)
+    let problem = validateDetails(form)
+    if (!problem && wantsHelp && help.area.trim().length < 2) problem = 'Enter the town or area of the property.'
+    if (!problem && wantsHelp && !help.share) problem = 'Tick the box to share your details with a consultant.'
     if (problem) return setError(problem)
     setStage('sending'); setError('')
     try {
-      const res = await startHotelSignup({ ...form, business_name: form.business_name.trim(), full_name: form.full_name.trim(), email: form.email.trim(), phone: form.phone.trim() })
+      const res = await startHotelSignup({ ...form, business_name: form.business_name.trim(), full_name: form.full_name.trim(), email: form.email.trim(), phone: form.phone.trim(),
+        partner_code: offer ? offer.code : typed.trim(), setup_choice: offer ? help.choice : '',
+        ...(wantsHelp ? { setup_mode: help.mode, area: help.area.trim(), share_consent: help.share } : {}) })
       setRequestId(res.request_id); setHint(res.email_hint || ''); setStage('code')
     } catch (err) {
       setStage('details'); setError(signupError(err, 'We could not start that just now. Please try again in a moment.'))
@@ -85,6 +102,15 @@ export default function HotelSignupPage() {
 
         {info?.open && (stage === 'details' || stage === 'sending') && (
           <form onSubmit={submitDetails} noValidate>
+            {offer && (
+              <dl style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '6px 14px', background: ds.mint, borderRadius: 10, padding: 14, margin: '14px 0 0', fontSize: 13.5, color: ds.dark }}>
+                <dt style={{ color: ds.gray }}>Partner code</dt><dd style={{ margin: 0 }}><strong>{offer.code}</strong> · {offer.name}</dd>
+                {offer.discount_pct > 0 && <><dt style={{ color: ds.gray }}>Discount</dt><dd style={{ margin: 0 }}>{offer.discount_pct}% off first payment</dd></>}
+                <dt style={{ color: ds.gray }}>Setup</dt>
+                <dd style={{ margin: 0 }}>{wantsHelp ? 'With a consultant' : 'On your own'} ·{' '}
+                  <button type="button" onClick={() => setHelp((h) => ({ ...h, choice: h.choice === 'consultant' ? 'self' : 'consultant' }))} style={{ background: 'none', border: 0, padding: 0, color: ds.teal, textDecoration: 'underline', cursor: 'pointer', font: 'inherit' }}>Change</button></dd>
+              </dl>
+            )}
             <label style={label} htmlFor={`${uid}-b`}>Hotel or shortlet name</label>
             <input id={`${uid}-b`} style={input} value={form.business_name} maxLength={80} onChange={set('business_name')} autoComplete="organization" />
             <label style={label} htmlFor={`${uid}-n`}>Your name</label>
@@ -93,6 +119,32 @@ export default function HotelSignupPage() {
             <input id={`${uid}-e`} style={input} type="email" value={form.email} maxLength={255} onChange={set('email')} autoComplete="email" />
             <label style={label} htmlFor={`${uid}-p`}>Your WhatsApp number</label>
             <input id={`${uid}-p`} style={input} type="tel" inputMode="tel" value={form.phone} maxLength={20} onChange={set('phone')} autoComplete="tel" placeholder="0803 123 4567" />
+            {!fromLink && !offer && !showCode && (
+              <button type="button" onClick={() => setShowCode(true)} style={{ background: 'none', border: 0, padding: 0, marginTop: 10, color: ds.teal, textDecoration: 'underline', cursor: 'pointer', font: 'inherit', fontSize: 13.5 }}>Have a partner code?</button>
+            )}
+            {!offer && (showCode || fromLink) && <>
+              <label style={label} htmlFor={`${uid}-pc`}>Partner code (optional)</label>
+              <input id={`${uid}-pc`} style={{ ...input, textTransform: 'uppercase' }} value={typed} maxLength={20} autoComplete="off" onChange={(e) => { setTyped(e.target.value); setCodeNote(''); setError('') }} onBlur={() => applyCode(typed)} />
+              <p role="status" style={{ ...note, color: codeNote ? C.red : ds.gray }}>{codeNote || "A valid code shows the partner's name and discount above."}</p>
+            </>}
+            {wantsHelp && <>
+              <label style={label} htmlFor={`${uid}-a`}>Town or area of the property</label>
+              <input id={`${uid}-a`} style={input} value={help.area} maxLength={80} onChange={setH('area')} />
+              <fieldset style={{ border: 0, padding: 0, margin: '14px 0 0' }}>
+                <legend style={{ fontSize: 13, fontWeight: 600, color: ds.dark, padding: 0, marginBottom: 6 }}>How should the consultant help?</legend>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  {[['remote', 'Remote'], ['onsite', 'On-site'], ['either', 'Either']].map(([value, text]) => (
+                    <label key={value} style={{ flex: 1, textAlign: 'center', minHeight: 44, lineHeight: '40px', borderRadius: 9, cursor: 'pointer', fontSize: 14, color: ds.dark, border: `1.5px solid ${help.mode === value ? ds.teal : ds.border}`, background: help.mode === value ? ds.mint : '#fff' }}>
+                      <input type="radio" name="setup_mode" value={value} checked={help.mode === value} onChange={setH('mode')} style={{ marginRight: 6 }} />{text}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13.5, color: ds.dark, marginTop: 12 }}>
+                <input type="checkbox" checked={help.share} onChange={setH('share')} style={{ marginTop: 3 }} />
+                <span>Share my name, number and area with a consultant.</span>
+              </label>
+            </>}
             <fieldset style={{ border: 0, padding: 0, margin: '16px 0 0' }}>
               <legend style={{ fontSize: 13, fontWeight: 600, color: ds.dark, padding: 0, marginBottom: 6 }}>Plan</legend>
               {(info.plans || []).map((p) => (
@@ -134,9 +186,20 @@ export default function HotelSignupPage() {
         {stage === 'done' && (
           <div role="status">
             <h2 style={{ fontSize: 18, color: ds.dark, margin: '14px 0 8px' }}>Your account is ready</h2>
-            <p style={{ color: ds.gray, fontSize: 14, margin: '0 0 6px' }}>
-              Sign in and set up your rooms, prices, menu, stock items and staff. Bookings and sales open once Opsra approves your hotel.
-            </p>
+            {wantsHelp ? <>
+              <p style={{ color: ds.gray, fontSize: 14, margin: '0 0 6px' }}>You asked for help with setup. Here is what happens next.</p>
+              <ol style={{ color: ds.dark, fontSize: 14, lineHeight: 1.6, paddingLeft: 20, margin: '6px 0 10px' }}>
+                <li>We check and approve your hotel.</li>
+                <li>We connect you to an available consultant.</li>
+                <li>You agree the price and date, and pay the consultant directly.</li>
+                <li>They set up with you. Your free trial starts when setup is done.</li>
+              </ol>
+              <p style={note}>Have these ready: rooms and prices, staff names, bank account, and the items you sell. You can sign in and start on your own while you wait.</p>
+            </> : (
+              <p style={{ color: ds.gray, fontSize: 14, margin: '0 0 6px' }}>
+                Sign in and set up your rooms, prices, menu, stock items and staff. Bookings and sales open once Opsra approves your hotel.
+              </p>
+            )}
             {signedIn && <p style={note}>This signs out {signedIn.full_name || signedIn.email} on this device, so you can sign in to your new hotel.</p>}
             <a href="/" onClick={goToSignIn} style={{ ...primary(false), display: 'block', textAlign: 'center', textDecoration: 'none', boxSizing: 'border-box', lineHeight: '20px' }}>Sign in</a>
           </div>

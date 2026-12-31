@@ -229,3 +229,11 @@ export const saveHotelSignupSettings = (payload) => _d(axios.put(`${HS}/settings
   { is_open: !!payload.is_open, trial_days: payload.trial_days, daily_cap: payload.daily_cap }, { headers: _h() }));
 export const getWaitingHotels = () => _d(axios.get(`${HS}/waiting`, { headers: _h() }));
 export const approveHotel = (orgId) => _d(axios.post(`${HS}/${orgId}/approve`, {}, { headers: _h() }));
+
+// PARTNER-SIGNUP-1: partners who hand out the Setup Pack
+const HP = `${BASE}/api/v1/superadmin/hotel-partners`;
+const _hp = (p) => p.then((r) => r.data.data);
+export const getHotelPartners = () => _hp(axios.get(HP, { headers: _h() }));
+export const addHotelPartner = (payload) => _hp(axios.post(HP, payload, { headers: _h() }));
+export const saveHotelPartnerTerms = (payload) => _hp(axios.put(`${HP}/terms`, payload, { headers: _h() }));
+export const setHotelPartnerActive = (id, active) => _hp(axios.patch(`${HP}/${id}`, { active }, { headers: _h() }));

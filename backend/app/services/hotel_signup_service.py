@@ -26,6 +26,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from app.services import builder_signup_service as bss
+from app.services import hotel_partner_service as partners
 from app.services import org_provision_service as prov
 from app.services.wa_signup_service import (
     CODE_MINUTES, MAX_ATTEMPTS, PER_EMAIL_HOUR, PER_IP_HOUR, PER_PHONE_HOUR, SignupError, _clean, _iso, _now, _one,
@@ -136,6 +137,7 @@ def start(db: Any, payload: dict, ip: str, now: Optional[datetime] = None) -> di
     plan_key = str(payload.get("plan") or "")
     if plan_key not in PLAN_KEYS:
         raise SignupError("Please choose a plan.")
+    extra = _partner_fields(db, payload)
     settings = get_settings(db)
     if not settings["is_open"]:
         raise SignupError("Sign-ups are not open yet.", 403, "SIGNUP_CLOSED")
@@ -152,7 +154,7 @@ def start(db: Any, payload: dict, ip: str, now: Optional[datetime] = None) -> di
     request_id = str(uuid.uuid4())
     row = {"id": request_id, "business_name": data["business_name"], "full_name": data["full_name"], "email": data["email"],
            "phone_number": data["phone"], "plan_key": plan_key, "ip_hash": ip_hash, "attempts": 0,
-           "expires_at": _iso(now + timedelta(minutes=CODE_MINUTES)), "created_at": _iso(now)}
+           "expires_at": _iso(now + timedelta(minutes=CODE_MINUTES)), "created_at": _iso(now), **extra}
     hint = bss.mask_email(data["email"])
     try:
         taken = prov.auth_email_exists(data["email"])
@@ -168,6 +170,26 @@ def start(db: Any, payload: dict, ip: str, now: Optional[datetime] = None) -> di
         raise SignupError("We couldn't send your code right now. Please try again in a few minutes.", 503, "SERVICE_UNAVAILABLE")
     db.table("hotel_signup_requests").insert({**row, "code_hash": _code_hash(request_id, code), "status": "pending"}).execute()
     return {"request_id": request_id, "email_hint": hint}
+
+
+def _partner_fields(db: Any, payload: dict) -> dict:
+    """PARTNER-SIGNUP-1: the partner code and, for a partner's hotel, how it wants to be set up. {} without a code."""
+    if not str(payload.get("partner_code") or "").strip():
+        return {}
+    partner = partners.find(db, payload.get("partner_code"))
+    if not partner:
+        raise SignupError("That partner code isn't valid. Check it, or remove it to continue.")
+    out = {"partner_id": partner["id"], "setup_choice": "self"}
+    if payload.get("setup_choice") == "consultant":
+        mode, area = str(payload.get("setup_mode") or ""), str(payload.get("area") or "").strip()
+        if len(area) < 2:
+            raise SignupError("Enter the town or area of the property, so we can find a consultant near you.")
+        if mode not in ("remote", "onsite", "either"):
+            raise SignupError("Choose how the consultant should help.")
+        if payload.get("share_consent") is not True:
+            raise SignupError("Tick the box to share your details with a consultant.")
+        out.update(setup_choice="consultant", setup_mode=mode, area=area[:80], share_consent=True)
+    return out
 
 
 # -- step 2 ------------------------------------------------------------------------------------------------------------
@@ -201,10 +223,13 @@ def verify(db: Any, request_id: str, code: str, password: str, now: Optional[dat
         .eq("id", req["id"]).eq("status", "pending").execute()
     if not claim.data:
         raise expired
+    org_extra = {"vertical": "hospitality", "approval_status": "pending"}
+    if req.get("partner_id"):                               # PARTNER-SIGNUP-1
+        org_extra.update(partner_id=req["partner_id"], partner_discount_pct=partners.terms(db)["partner_discount_pct"])
     try:
         made = prov.provision_wa_org(db, business_name=req["business_name"], owner_name=req["full_name"], email=req["email"],
                                      password=password, whatsapp=req["phone_number"], product_mode="full",
-                                     org_extra={"vertical": "hospitality", "approval_status": "pending"})
+                                     org_extra=org_extra)
     except prov.ProvisionError as exc:
         db.table("hotel_signup_requests").update({"status": "blocked"}).eq("id", req["id"]).execute()
         raise SignupError(str(exc), exc.status_code, exc.code)
@@ -254,8 +279,7 @@ def waiting(db: Any) -> list:
     out = []
     for o in sorted(orgs, key=lambda r: str(r.get("created_at") or "")):
         org_id = o["id"]
-        req = _one((db.table("hotel_signup_requests").select("full_name, email, phone_number, plan_key")
-                    .eq("org_id", org_id).limit(1).execute()).data) or {}
+        req = _one((db.table("hotel_signup_requests").select("*").eq("org_id", org_id).limit(1).execute()).data) or {}
         setup = {}
         for label, table in (("properties", "properties"), ("rooms", "units"), ("menu_items", "menu_items"),
                              ("stock_items", "products"), ("staff", "users")):
@@ -265,7 +289,12 @@ def waiting(db: Any) -> list:
                 logger.warning("hotel_signup: count %s failed org=%s: %s", table, org_id, exc)
                 setup[label] = None
         out.append({"org_id": org_id, "name": o.get("name"), "signed_up_at": o.get("created_at"), "owner": req.get("full_name"),
-                    "email": req.get("email"), "phone": req.get("phone_number"), "plan_key": req.get("plan_key"), "setup": setup})
+                    "email": req.get("email"), "phone": req.get("phone_number"), "plan_key": req.get("plan_key"), "setup": setup,
+                    "partner_id": req.get("partner_id"), "setup_choice": req.get("setup_choice"), "setup_mode": req.get("setup_mode"),
+                    "area": req.get("area")})
+    found = partners.names(db, [h["partner_id"] for h in out])
+    for h in out:
+        h["partner"] = found.get(str(h.pop("partner_id") or ""))
     return out
 
 

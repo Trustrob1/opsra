@@ -86,6 +86,9 @@ export default function HotelSignupCard() {
           <div style={{ flex: "1 1 260px", fontSize: 13, color: "#1B1F28" }}>
             <strong>{h.name}</strong> · {PLAN[h.plan_key] || h.plan_key}
             <div style={{ color: "#5B6270" }}>{[h.owner, h.phone, h.email].filter(Boolean).join(" · ")}</div>
+            {(h.partner || h.setup_choice) && <div style={{ color: "#8A5300" }}>
+              {h.partner ? `Partner: ${h.partner}` : "No partner"} · {h.setup_choice === "consultant" ? `Wants a consultant · ${{ remote: "Remote", onsite: "On-site", either: "Remote or on-site" }[h.setup_mode] || ""} · ${h.area || ""}` : "Setting up alone"}
+            </div>}
             <div style={{ color: "#5B6270" }}>Set up: {COUNTS.map(([k, w]) => `${h.setup?.[k] ?? "?"} ${w}`).join(", ")}</div>
           </div>
           <button type="button" disabled={!!busy || !h.checks?.ok} onClick={() => approve(h)} style={{ ...btn, ...(h.checks?.ok ? {} : { background: "#A9BEEA", cursor: "default" }) }}>{busy === h.org_id ? "Approving…" : "Approve"}</button>

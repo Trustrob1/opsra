@@ -140,7 +140,7 @@ function PlanCard({ plan, index, plans, busy, onPay, interval = 'month' }) {
               <button type="button" disabled={!code.trim()} onClick={apply}
                 style={{ minHeight: 40, padding: '0 14px', borderRadius: ds.radius.sm, border: `1px solid ${dark ? '#fff' : ds.teal}`, background: 'transparent', color: dark ? '#fff' : ds.teal, fontWeight: 600, cursor: 'pointer', fontFamily: ds.fontDm }}>Apply</button>
             </div>
-            {pv?.discount && <div style={{ fontSize: 12, color: dark ? ds.tealLight : ds.tealDark, marginTop: 4 }}>Code {pv.discount.code} saves you {ngn(pv.discount.discount)}.</div>}
+            {pv?.discount && <div style={{ fontSize: 12, color: dark ? ds.tealLight : ds.tealDark, marginTop: 4 }}>{pv.discount.code === 'Partner offer' ? 'Your partner offer' : `Code ${pv.discount.code}`} saves you {ngn(pv.discount.discount)}.</div>}
             {(err || pv?.discount_error) && <div role="alert" style={{ fontSize: 12, color: dark ? '#FFB4B4' : ds.red, marginTop: 4 }}>{err || pv.discount_error}</div>}
           </div>
         )}

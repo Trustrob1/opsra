@@ -23,6 +23,7 @@ from app.models.common import ok
 from app.routers.chat_signup import _ip, _limited
 from app.routers.superadmin_health import require_superadmin
 from app.services import hotel_checks_service as hotel_checks
+from app.services import hotel_partner_service as partners
 from app.services import hotel_signup_service as svc
 
 logger = logging.getLogger(__name__)
@@ -41,6 +42,29 @@ class StartIn(_Strict):
     plan: str = Field("", max_length=30)
     accept_terms: bool = False
     website: str = Field("", max_length=200)      # honeypot
+    partner_code: str = Field("", max_length=20)          # PARTNER-SIGNUP-1
+    setup_choice: str = Field("", max_length=12)
+    setup_mode: str = Field("", max_length=10)
+    area: str = Field("", max_length=80)
+    share_consent: bool = False
+
+
+class PartnerIn(_Strict):
+    name: str = Field("", max_length=80)
+    code: str = Field("", max_length=20)
+    kind: str = Field("", max_length=40)
+    phone: str = Field("", max_length=30)
+    email: str = Field("", max_length=255)
+
+
+class PartnerActiveIn(_Strict):
+    active: bool
+
+
+class TermsIn(_Strict):
+    partner_discount_pct: Optional[int] = None
+    partner_first_pct: Optional[int] = None
+    partner_later_pct: Optional[int] = None
 
 
 class VerifyIn(_Strict):
@@ -62,6 +86,45 @@ def _http(exc: svc.SignupError) -> HTTPException:
 @router.get("/hotel-signup/info")
 def signup_info(db=Depends(get_supabase)):
     return ok(data=svc.info(db))
+
+
+@router.get("/hotel-signup/partner/{code}")
+def partner_offer(code: str, request: Request, db=Depends(get_supabase)):
+    if _limited(f"partner-code:{_ip(request)}", 60, 3600.0):
+        raise HTTPException(429, detail={"code": "RATE_LIMITED", "message": "Too many attempts. Please try again in an hour."})
+    try:
+        return ok(data=partners.public(db, code))
+    except svc.SignupError as exc:
+        raise _http(exc)
+
+
+@router.get("/superadmin/hotel-partners")
+def list_partners(_: None = Depends(require_superadmin), db=Depends(get_supabase)):
+    return ok(data=partners.listing(db))
+
+
+@router.post("/superadmin/hotel-partners")
+def add_partner(payload: PartnerIn, _: None = Depends(require_superadmin), db=Depends(get_supabase)):
+    try:
+        return ok(data=partners.add(db, payload.model_dump()), message="Partner added.")
+    except svc.SignupError as exc:
+        raise _http(exc)
+
+
+@router.put("/superadmin/hotel-partners/terms")
+def put_partner_terms(payload: TermsIn, _: None = Depends(require_superadmin), db=Depends(get_supabase)):
+    try:
+        return ok(data=partners.save_terms(db, payload.model_dump(exclude_none=True)))
+    except svc.SignupError as exc:
+        raise _http(exc)
+
+
+@router.patch("/superadmin/hotel-partners/{partner_id}")
+def patch_partner(partner_id: UUID, payload: PartnerActiveIn, _: None = Depends(require_superadmin), db=Depends(get_supabase)):
+    try:
+        return ok(data=partners.set_active(db, str(partner_id), payload.active))
+    except svc.SignupError as exc:
+        raise _http(exc)
 
 
 @router.post("/hotel-signup/start")

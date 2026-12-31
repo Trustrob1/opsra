@@ -201,6 +201,23 @@ def _discount(db: Any, qt: dict, code: Optional[str], now: datetime) -> Optional
         raise PlanBillingError(str(exc))
 
 
+def _partner_discount(db: Any, org_id: str, qt: dict) -> Optional[dict]:
+    """PARTNER-SIGNUP-1: a hotel that signed up with a partner code pays less on its first payment, without typing anything.
+    A hotel already has its free or trial plan row, so "first" here means it has never paid."""
+    if qt["kind"] == "downgrade" or _paid_before(db, org_id):
+        return None
+    try:
+        org = _one(db.table("organisations").select("partner_discount_pct").eq("id", org_id).limit(1).execute().data) or {}
+        pct = int(org.get("partner_discount_pct") or 0)
+    except Exception as exc:
+        logger.warning("account_plan: partner discount unreadable org=%s: %s", org_id, exc)
+        return None
+    off = int(round(qt["total"] * pct / 100.0))
+    if off <= 0:
+        return None
+    return {"code_id": None, "code": "Partner offer", "kind": "percent", "value": pct, "discount": off, "amount_due": qt["total"] - off}
+
+
 def preview(db: Any, org_id: str, key: str, code: Optional[str] = None, now: Optional[datetime] = None, interval: str = "month") -> dict:
     """What the Billing screen shows before the owner presses pay. A bad code is reported, not raised."""
     now = now or _now()
@@ -214,6 +231,7 @@ def preview(db: Any, org_id: str, key: str, code: Optional[str] = None, now: Opt
             disc = _discount(db, qt, code, now)
         except PlanBillingError as exc:
             disc_err = str(exc)
+    disc = disc or _partner_discount(db, org_id, qt)
     return {**qt, "includes": _includes(cfg["tiers"][key]),
             "discount": ({"code": disc["code"], "discount": disc["discount"]} if disc else None), "discount_error": disc_err,
             "amount_due": disc["amount_due"] if disc else qt["total"], "scheduled": qt["kind"] == "downgrade",
@@ -382,7 +400,7 @@ def checkout(db: Any, org_id: str, *, key: str, email: str = "", user_id: Option
     secret = _secret()
     if not secret:
         raise PlanBillingError("Online payment is not available right now. Please contact support.")
-    disc = _discount(db, qt, code, now)
+    disc = _discount(db, qt, code, now) or _partner_discount(db, org_id, qt)
     amount_ngn = disc["amount_due"] if disc else qt["total"]
     if amount_ngn < MIN_AMOUNT_NGN:
         raise PlanBillingError("There is nothing to pay for this change yet.")
