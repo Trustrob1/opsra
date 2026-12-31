@@ -234,6 +234,7 @@ class OrgProvisionPayload(BaseModel):
     owner_password: str = Field(..., min_length=8)
     owner_whatsapp: Optional[str] = Field(default=None, max_length=20)
     product_mode: Literal["full", "wa_automation", "web_chat"] = "full"   # WA-AUTO-1, WEB-ONLY-1a
+    vertical: Literal["general", "hospitality", "laundry"] = "general"   # LAUNDRY-1: the kind of business
 
     @field_validator("slug")
     @classmethod
@@ -277,7 +278,7 @@ async def set_product_mode(
 
 
 class VerticalPayload(BaseModel):
-    vertical: Literal["general", "hospitality"]
+    vertical: Literal["general", "hospitality", "laundry"]
 
 
 @router.patch("/superadmin/organisations/{org_id}/vertical")
@@ -367,6 +368,7 @@ async def provision_organisation(
                 "is_live": False,
                 # WA-AUTO-1: only sent when not the default, so creating a normal business works before the SQL is run
                 **({"product_mode": payload.product_mode} if payload.product_mode != "full" else {}),
+                **({"vertical": payload.vertical} if payload.vertical != "general" else {}),   # LAUNDRY-1
                 "business_hours": {
                     "mon": {"start": "08:00", "end": "17:00"},
                     "tue": {"start": "08:00", "end": "17:00"},

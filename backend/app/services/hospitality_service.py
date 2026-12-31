@@ -20,7 +20,7 @@ from app.services import inventory_service as stock
 
 logger = logging.getLogger(__name__)
 
-VERTICALS = ("general", "hospitality")
+VERTICALS = ("general", "hospitality", "laundry")
 KINDS = ("hotel", "shortlet")
 MAX_UNITS_PER_CALL = 500
 MAX_TOTAL_ROOMS = 5000
@@ -127,7 +127,7 @@ def get_vertical(db, org_id: str) -> str:
 
 def set_vertical(db, org_id: str, vertical: str) -> dict:
     if vertical not in VERTICALS:
-        raise _bad("Choose general or hospitality.", "vertical")
+        raise _bad("Choose general, hospitality or laundry.", "vertical")
     rows = _rows(db.table("organisations").select("id").eq("id", org_id).limit(1).execute())
     if not rows:
         raise _missing("Business")

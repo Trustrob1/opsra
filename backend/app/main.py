@@ -212,6 +212,7 @@ from app.routers import hospitality_comp as hospitality_comp_router  # REPORTS-4
 from app.routers import inventory as inventory_router  # STOCK-1
 from app.routers import hospitality as hospitality_router  # HOSP-1
 from app.routers import public_hotel as public_hotel_router  # HOSP-3
+from app.routers import laundry as laundry_router  # LAUNDRY-1
 from app.routers import hospitality_reservations as hospitality_reservations_router  # HOSP-2a
 from app.routers import hospitality_short_stay as hospitality_short_stay_router  # SHORT-STAY-1
 from app.routers import hospitality_folio as hospitality_folio_router  # HOSP-2b
@@ -378,6 +379,7 @@ app.include_router(hospitality_activity_router.router,            prefix="/api/v
 app.include_router(public_hotel_router.router,              prefix="/api/v1",    tags=["public_hotel"])  # HOSP-3 - public booking page, no login
 app.include_router(public_hotel_router.staff,               prefix="/api/v1",    tags=["hospitality"])  # HOSP-3 - Online booking settings + waitlist; plan feature hospitality
 app.include_router(hospitality_router.router,                  prefix="/api/v1",    tags=["hospitality"])  # HOSP-1 - properties, rooms, rates, settings, onboarding; plan feature hospitality
+app.include_router(laundry_router.router,                     prefix="/api/v1",    tags=["laundry"])  # LAUNDRY-1 - laundry setup: services, prices, fees
 app.include_router(public_invoices_router.router,            prefix="/api/v1",    tags=["public_invoices"])  # INV-3 - no login; token is the key
 app.include_router(public_statement_router.router, prefix="/api/v1",         tags=["public_statement"])  # LEDGER-2
 

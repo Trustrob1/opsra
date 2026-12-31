@@ -30,6 +30,7 @@ export default function CreateOrg() {
     owner_full_name: "",
     owner_password: "",
     product_mode: "full",
+        vertical: "general",
   });
 
   const [loading, setLoading] = useState(false);
@@ -87,6 +88,7 @@ export default function CreateOrg() {
         owner_full_name: "",
         owner_password: "",
         product_mode: "full",
+        vertical: "general",
       });
     } catch (err) {
       // If JWT expired, drop back to login gate
@@ -248,6 +250,18 @@ export default function CreateOrg() {
         <FormInput name="slug" placeholder="Slug" value={form.slug} onChange={handleChange} disabled />
         <FormInput name="industry" placeholder="Industry" value={form.industry} onChange={handleChange} />
         <FormInput name="ticket_prefix" placeholder="Ticket Prefix" value={form.ticket_prefix} onChange={handleChange} disabled />
+        <label style={{ display: "block", fontSize: 12, color: "#5B6270", margin: "10px 0 4px" }} htmlFor="vertical">Kind of business</label>
+        <select
+          id="vertical"
+          name="vertical"
+          value={form.vertical}
+          onChange={handleChange}
+          style={{ width: "100%", padding: "10px 12px", borderRadius: 8, border: "1px solid #E1E5EC", background: ds.dark2, color: '#1B1F28', fontSize: 14 }}
+        >
+          <option value="general">Standard</option>
+          <option value="hospitality">Hotel / shortlet</option>
+          <option value="laundry">Laundry</option>
+        </select>
         <label style={{ display: "block", fontSize: 12, color: "#5B6270", margin: "10px 0 4px" }} htmlFor="product_mode">Product</label>
         <select
           id="product_mode"

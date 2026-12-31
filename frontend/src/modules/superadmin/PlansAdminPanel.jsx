@@ -59,12 +59,14 @@ function Row({ o, onChanged, onError }) {
   const flip = () => run(() => setOrgEnforced(o.org_id, !o.enforced));
   const isHotel = o.vertical === "hospitality";
   const flipKind = () => run(() => setOrgVertical(o.org_id, isHotel ? "general" : "hospitality"));   // HOSP-1
+  const isLaundry = o.vertical === "laundry";   // LAUNDRY-1
+  const flipLaundry = () => run(() => setOrgVertical(o.org_id, isLaundry ? "general" : "laundry"));
 
   return (
     <>
       <tr>
         <td style={td}>{o.name || o.slug}</td>
-        <td style={td}>{isHotel ? "Hotel / shortlet" : "Standard"}</td>
+        <td style={td}>{isHotel ? "Hotel / shortlet" : isLaundry ? "Laundry" : "Standard"}</td>
         <td style={td}>{o.tier ? (TIER_NAME[o.tier] || o.tier) : "—"}</td>
         <td style={td}>{o.status || "—"}{o.source ? ` (${o.source})` : ""}</td>
         <td style={td}>{day(o.paid_until)}</td>
@@ -88,6 +90,7 @@ function Row({ o, onChanged, onError }) {
               <button type="button" style={btn(true)} disabled={busy} onClick={grant}>Give this plan</button>
               <button type="button" style={btn(false)} disabled={busy} onClick={flipKind}
                 title="Switches this business's menu between the standard app and the hotel and shortlets app">{isHotel ? "Switch to standard app" : "Switch to hotel and shortlets"}</button>
+              <button type="button" style={btn(false)} disabled={busy} onClick={flipLaundry}>{isLaundry ? "Switch to standard app" : "Switch to laundry"}</button>
               {o.plan_id && (
                 <>
                   <button type="button" style={btn(false)} disabled={busy} onClick={() => act("pause")}>Pause</button>

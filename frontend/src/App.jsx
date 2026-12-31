@@ -116,6 +116,8 @@ import { getWebchatSettings } from './services/webchat.service'          // WEBC
 import BillingModule from './modules/billing/BillingModule'             // ACCOUNT-PLANS AP-3
 import BillingBanner from './modules/billing/BillingBanner'             // ACCOUNT-PLANS AP-3
 import PlanNotice from './modules/billing/PlanNotice'                   // ACCOUNT-PLANS AP-6
+import LaundryPrices from './modules/laundry/LaundryPrices'   // LAUNDRY-1
+import LaundryFees from './modules/laundry/LaundryFees'
 import OpsraMark from './components/OpsraMark'
 import AppSidebar from './components/AppSidebar'   // NAV-3
 import {
@@ -124,6 +126,7 @@ import {
   Menu, X, Eye, EyeOff, Lock, Mail, Lightbulb, Zap, AlertTriangle,
   ChevronRight, ChevronLeft, FolderKanban, Layers, CalendarClock, Globe, CreditCard, BookOpen, MessagesSquare, Receipt, Boxes, ShoppingCart, Wallet, Truck, IdCard,
   Hotel, CalendarDays, Sparkles, UtensilsCrossed, Dices, PackagePlus,   // HOSP-1
+  Tag,   // LAUNDRY-1
 } from 'lucide-react'
 import OwnerDashboardPage from './pages/OwnerDashboardPage'
 import SiteLandingPage from './pages/SiteLandingPage'   // SITE-LANDING
@@ -168,6 +171,8 @@ const NAV = [
   { id: 'hosp-stock', label: 'Stock', icon: 'inventory', module: '20', active: true, group: 'hospitality' },   // STOCK-ONE-1
   { id: 'hosp-store', label: 'Stock requests', icon: 'hosp-store', module: '20', active: true, group: 'hospitality' },   // STORE-RECEIVE-1
   { id: 'hosp-refunds', label: 'Refunds', icon: 'hosp-refunds', module: '20', active: true, group: 'hospitality' },   // REFUND-1: owner and managers
+  { id: 'laundry-prices', label: 'Services and prices', icon: 'laundry-prices', module: '23', active: true, group: 'laundry' },   // LAUNDRY-1
+  { id: 'laundry-fees', label: 'Fees and delivery', icon: 'laundry-fees', module: '23', active: true, group: 'laundry' },
   { id: 'support',  label: 'Support Tickets',      icon: 'support', module: '04', active: true, group: 'operations' },
   { id: 'renewal',  label: 'Client Subscription',     icon: 'renewal', module: '05', active: true, group: 'operations' },
   { id: 'ops',      label: 'Operations Hub',     icon: 'ops', module: '06', active: true, group: 'operations' },
@@ -186,6 +191,7 @@ const NAV = [
 ]
 
 const NAV_GROUPS = [
+  { id: 'laundry', label: 'Laundry' },   // LAUNDRY-1 (only shown to laundry businesses)
   { id: 'hospitality', label: 'Hotel & Shortlets' },   // HOSP-1 (only shown to hospitality businesses)
   { id: 'sales_marketing', label: 'Sales & Marketing' },
   { id: 'business_activities', label: 'Business Activities' },
@@ -196,6 +202,8 @@ const NAV_GROUPS = [
 
 // ─── Nav icon map (Lucide components keyed by nav id) ────────────────────────
 const NAV_ICONS = {
+  'laundry-prices': Tag,   // LAUNDRY-1
+  'laundry-fees':   Truck,
   leads:         Target,
   conversations: MessageSquare,
   webchat:       MessagesSquare,   // WEBCHAT-RESULTS-1
@@ -870,9 +878,10 @@ function AppShell() {
   })
   // HOSP-1: a business switched to the hospitality vertical gets the hotel menu; remembered locally for the first paint, the server is the real gate.
   const [vertical, setVertical] = useState(() => {
-    try { return localStorage.getItem('opsra_vertical') === 'hospitality' ? 'hospitality' : 'general' } catch { return 'general' }
+    try { const v = localStorage.getItem('opsra_vertical'); return v === 'hospitality' || v === 'laundry' ? v : 'general' } catch { return 'general' }
   })
   const isHospitality = vertical === 'hospitality'
+  const isLaundry = vertical === 'laundry'   // LAUNDRY-1: its own menu; none of the sales, marketing or hotel screens
   const branchId = useBranchStore((s) => s.branchId)     // BRANCHES-3a: hotel screens start afresh for the chosen branch
   const stockWaiting = useStockWaiting(isHospitality)    // NAV-BADGE-1
   const [approvalOpened, setApprovalOpened] = useState(0)     // APPROVE-OPEN-1: start Reservations afresh, even if it is already open
@@ -911,7 +920,7 @@ function AppShell() {
       const m = r?.product_mode === 'wa_automation' || r?.product_mode === 'web_chat' ? r.product_mode : 'full'
       setProductMode(m)
       try { localStorage.setItem('opsra_product_mode', m) } catch {}
-      const vt = r?.vertical === 'hospitality' ? 'hospitality' : 'general'   // HOSP-1
+      const vt = ['hospitality', 'laundry'].includes(r?.vertical) ? r.vertical : 'general'   // HOSP-1, LAUNDRY-1
       setVertical(vt)
       try { localStorage.setItem('opsra_vertical', vt) } catch { /* storage unavailable */ }
     }).catch(() => { if (live) setIsPlatformOrg(false) })
@@ -953,8 +962,11 @@ function AppShell() {
   // PLAN-HOTEL-2: no housekeeping in the plan = not one of their screens (unless it's the only one they have, which then explains why)
   if (staffScreens && staffScreens.size > 1 && !planOpens(hotelPlan, 'hotel_housekeeping')) staffScreens.delete('hosp-hk')
   const showAdmin = !hotelStaff || canSeeAdmin(user)
+  const laundryManager = ['owner', 'ops_manager', 'admin'].includes(_userTemplate) || user?.roles?.permissions?.is_admin === true   // LAUNDRY-1 (the server decides again)
   const visibleNav = NAV.filter(item => {
     if (hotelStaff) return staffScreens.has(item.id)
+    if (isLaundry) return item.group === 'laundry' && laundryManager
+    if (item.group === 'laundry') return false
     // HOSP-1: the hotel menu belongs to hospitality businesses; they see it instead of the sales-and-marketing items
     if (item.id === 'hospitality' && !hotelManager) return false   // DASH-2: Home is the owner's and manager's dashboard
     if (item.id === 'hosp-refunds' && !hotelManager) return false   // REFUND-1: guests' account details are for managers
@@ -1029,6 +1041,10 @@ function AppShell() {
     else if (!p.front_desk && (p.pos_cashier || p.order_taker || p.kitchen || p.storekeeper)) home = 'hosp-rb'
     setView(home); setActiveNav(home)
   }, [isHospitality, view, user, hotelManager, hotelStaff])
+  // LAUNDRY-1: a laundry opens on, and stays on, its own screens.
+  useEffect(() => {
+    if (isLaundry && !['laundry-prices', 'laundry-fees', 'admin'].includes(view)) { setView('laundry-prices'); setActiveNav('laundry-prices') }
+  }, [isLaundry, view])
   // WA-AUTO-1: keep wa_automation orgs on screens they own (WEB-ONLY-1b: and web_chat orgs).
   useEffect(() => {
     if (!isNoCrm) return
@@ -1069,6 +1085,7 @@ function AppShell() {
     const token = useAuthStore.getState().token
     if (!token) return
     if (useAuthStore.getState().getRoleTemplate() === 'inventory_manager') return   // STOCK-4: no briefing for this role
+    if (localStorage.getItem('opsra_vertical') === 'laundry') return   // LAUNDRY-1
     if (isHospitality && !isHotelManager(useAuthStore.getState().user)) return     // MENU-1: no briefing for hotel staff
     getBriefing().then(result => {
       if (result?.show && result?.content) {
@@ -1200,9 +1217,9 @@ function AppShell() {
       id: item.id, label: item.label, group: item.group, icon: NAV_ICONS[item.id], locked: !!item.locked, disabled: !item.active,
       go: () => handleNavClick(item.id), n: badges[item.id] || 0,
     })),
-    ...(canBilling ? [{ id: 'billing', label: 'Billing', group: 'admin', icon: CreditCard, go: () => goTo('billing') }] : []),
+    ...(canBilling && !isLaundry ? [{ id: 'billing', label: 'Billing', group: 'admin', icon: CreditCard, go: () => goTo('billing') }] : []),
     ...(showAdmin ? [{ id: 'admin', label: 'Admin Dashboard', group: 'admin', icon: Settings, go: () => goTo('admin') }] : []),
-    ...(setupAvailable && !hotelStaff ? [{ id: 'setup', label: 'Setup checklist', group: 'admin', icon: CheckSquare, go: openSetup }] : []),
+    ...(setupAvailable && !hotelStaff && !isLaundry ? [{ id: 'setup', label: 'Setup checklist', group: 'admin', icon: CheckSquare, go: openSetup }] : []),
   ]
   const sideW = sidebarCollapsed ? SIDEBAR_W_CLOSED : SIDEBAR_W_OPEN
   const lightShell = !isMobile && !isHospitality
@@ -1210,8 +1227,8 @@ function AppShell() {
   // Mobile bottom tabs: the same modules the drawer showed, in the same role rules, with the rest under More.
   const TAB_ORDER = ['leads', 'conversations', 'tasks', 'support']
   const HOSP_TAB_ORDER = ['hospitality', 'hosp-res', 'hosp-rb', 'conversations', 'hosp-hk', 'mywork']
-  const TAB_SHORT = { conversations: 'Chats', tasks: 'Tasks', support: 'Support', knowledge: 'Knowledge', 'hosp-res': 'Bookings', 'hosp-rb': 'Restaurant', 'hosp-hk': 'Rooms' }
-  const tabOrder = hotelStaff ? hotelTabs(staffScreens) : (isHospitality ? HOSP_TAB_ORDER : TAB_ORDER)
+  const TAB_SHORT = { conversations: 'Chats', tasks: 'Tasks', support: 'Support', knowledge: 'Knowledge', 'hosp-res': 'Bookings', 'hosp-rb': 'Restaurant', 'hosp-hk': 'Rooms', 'laundry-prices': 'Prices', 'laundry-fees': 'Delivery' }
+  const tabOrder = hotelStaff ? hotelTabs(staffScreens) : isLaundry ? ['laundry-prices', 'laundry-fees'] : (isHospitality ? HOSP_TAB_ORDER : TAB_ORDER)
   const tabItems = (isNoCrm && !hotelStaff ? visibleNav : tabOrder.map(id => visibleNav.find(n => n.id === id))).filter(Boolean).slice(0, 4)
   const tabIds = tabItems.map(n => n.id)
   const moreActive = !tabIds.includes(activeNav)
@@ -1260,7 +1277,7 @@ function AppShell() {
           )}
 
           {/* OPSRA-AI-1: the AI chat, always in reach for the people who may use it */}
-          {!isNoCrm && !hotelStaff && _userTemplate !== 'affiliate_partner' && planOpens(hotelPlan, 'hotel_ask_opsra') && (
+          {!isNoCrm && !isLaundry && !hotelStaff && _userTemplate !== 'affiliate_partner' && planOpens(hotelPlan, 'hotel_ask_opsra') && (
             <button type="button" onClick={() => setAriaOpen(true)} aria-label="Opsra AI" title="Opsra AI"
               style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, height: 44, minWidth: 44, padding: isMobile ? 0 : '0 18px', border: 'none', borderRadius: 999, background: ds.teal, color: 'white', cursor: 'pointer', fontFamily: ds.fontDm, fontSize: 14, fontWeight: 700 }}>
               <Sparkles size={isMobile ? 20 : 17} aria-hidden="true" />{!isMobile && 'Opsra AI'}
@@ -1368,11 +1385,11 @@ function AppShell() {
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '14px 6px' }}>
                   {visibleNav.map(item => tile(item.id, item.label, item.locked ? Lock : (NAV_ICONS[item.id] ?? Settings), () => { if (item.active) goTo(item.id) }, undefined, badges[item.id]))}
                 </div>
-                <div style={{ fontSize: 11.5, fontWeight: 600, color: ds.gray, textTransform: 'uppercase', letterSpacing: '0.06em', margin: '18px 0 8px', display: canBilling || showAdmin ? 'block' : 'none' }}>Admin</div>
+                <div style={{ fontSize: 11.5, fontWeight: 600, color: ds.gray, textTransform: 'uppercase', letterSpacing: '0.06em', margin: '18px 0 8px', display: (canBilling && !isLaundry) || showAdmin ? 'block' : 'none' }}>Admin</div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '14px 6px' }}>
                   {canBilling && tile('billing', 'Billing', CreditCard, () => goTo('billing'), 'admin')}
                   {showAdmin && tile('admin', 'Admin Dashboard', Settings, () => goTo('admin'), 'admin')}
-                  {setupAvailable && !hotelStaff && tile('setup', 'Setup checklist', CheckSquare, openSetup, 'admin')}
+                  {setupAvailable && !hotelStaff && !isLaundry && tile('setup', 'Setup checklist', CheckSquare, openSetup, 'admin')}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 18, paddingTop: 14, borderTop: `1px solid ${ds.border}` }}>
                   <div style={{ position: 'relative', flexShrink: 0 }}>
@@ -1419,8 +1436,10 @@ function AppShell() {
             <span><strong>Your subscription has ended.</strong> You can still see your records, but nothing can be changed until it&rsquo;s renewed.</span>
             {canBilling && <button type="button" onClick={() => goTo('billing')} style={{ minHeight: 36, padding: '0 14px', borderRadius: 8, border: 0, background: '#9B2C2C', color: '#fff', fontWeight: 700, fontFamily: ds.fontDm, cursor: 'pointer' }}>Renew</button>}
           </div>)}
-        <BillingBanner role={_userTemplate} onOpen={() => { setActiveNav('billing'); setView('billing') }} />
-        <PlanNotice role={_userTemplate} onOpenBilling={() => { setActiveNav('billing'); setView('billing') }} />
+        {!isLaundry && <><BillingBanner role={_userTemplate} onOpen={() => { setActiveNav('billing'); setView('billing') }} />
+        <PlanNotice role={_userTemplate} onOpenBilling={() => { setActiveNav('billing'); setView('billing') }} /></>}
+        {view === 'laundry-prices' && isLaundry && <LaundryPrices />}
+        {view === 'laundry-fees' && isLaundry && <LaundryFees />}
         {view === 'leads' && !isHospitality && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}>
             <LeadsPipeline onOpenLead={openLeadProfile} onOpenDemoQueue={openDemoQueue} />
@@ -1574,11 +1593,11 @@ function AppShell() {
       {/* OPSRA-AI-1: opens from the Opsra AI button in the top bar, on every screen (and from a conversation's header). */}
       {printingOpen && <PrintingSettings mobile={isMobile} onClose={() => setPrintingOpen(false)} />}
       {pinDialog && <StaffPinDialog mode={pinDialog} mobile={isMobile} onClose={() => setPinDialog(null)} />}
-      {!isNoCrm && !hotelStaff && <AriaPanel open={ariaOpen} onClose={closeAria} hotel={isHospitality && _userTemplate !== 'affiliate_partner'} briefing={ariaBriefing} onBadgeClear={() => { setAriaBadge(false); setAriaBriefing(null) }} />}
+      {!isNoCrm && !isLaundry && !hotelStaff && <AriaPanel open={ariaOpen} onClose={closeAria} hotel={isHospitality && _userTemplate !== 'affiliate_partner'} briefing={ariaBriefing} onBadgeClear={() => { setAriaBadge(false); setAriaBriefing(null) }} />}
 
       {/* Onboarding Checklist (ORG-ONBOARDING-B) */}
       <IOSInstallBanner />
-      {!awaitingApproval && <OnboardingChecklist setView={(v) => { setView(v); setActiveNav(v); setSelectedLeadId(null) }} setActiveNav={setActiveNav} />}
+      {!awaitingApproval && !isLaundry && <OnboardingChecklist setView={(v) => { setView(v); setActiveNav(v); setSelectedLeadId(null) }} setActiveNav={setActiveNav} />}
     </div>
   )
 }
