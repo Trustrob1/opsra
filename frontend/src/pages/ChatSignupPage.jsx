@@ -7,7 +7,7 @@ import { useEffect, useId, useState } from 'react'
 import { getChatSignupInfo, startChatSignup, verifyChatSignup, signupError } from '../services/chatSignup.service'
 import { validateDetails, validateCode, creditLine, planLine } from './chatSignupLogic'
 
-const SALES_WA = '2348056055896'
+const SALES_WA = '2348109374720'
 const C = { blue: '#2F5BEA', dark: '#0B1B3A', gray: '#5B6B75', border: '#D5DEE3', red: '#B3261E', light: '#F4F7FC' }
 const wrap = { minHeight: '100vh', background: C.light, display: 'flex', justifyContent: 'center', padding: '32px 16px', fontFamily: 'Hanken Grotesk, DM Sans, system-ui, sans-serif' }
 const card = { background: '#fff', border: `1px solid ${C.border}`, borderRadius: 16, padding: 24, width: '100%', maxWidth: 440, alignSelf: 'flex-start', boxSizing: 'border-box' }

@@ -33,9 +33,10 @@
 import { useEffect, useState, useRef } from "react";
 import "./HospitalityLandingPage.css";
 import { getHotelSignupInfo } from "../services/hotelSignup.service";   // HOTEL-SIGNUP-1
+import { salesWaLink, SALES_WA as SALES_WA_NUMBER } from '../utils/salesContact';
 
-const SALES_WA = "2348056055896";
-const waHref = (num, text) => `https://wa.me/${num}?text=${encodeURIComponent(text)}`;
+const SALES_WA = SALES_WA_NUMBER;
+const waHref = (_num, text) => salesWaLink(text);   // adds the visitor's partner code, if any
 const DEMO_MSG = "Hi, I'd like a demo of Opsra for my hotel or shortlet.";
 
 const TITLE = "Opsra | Hotel and shortlet management, from booking to checkout";

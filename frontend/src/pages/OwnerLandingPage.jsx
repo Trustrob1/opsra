@@ -21,7 +21,7 @@
 import { useEffect, useRef, useState } from "react";
 import "./OwnerLandingPage.css";
 
-const SALES_WA = "2348056055896";
+const SALES_WA = "2348109374720";
 const DEMO_WA = "14753274055";
 const DEMO_DISPLAY = "+1 475 327 4055";
 

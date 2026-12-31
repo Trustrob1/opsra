@@ -18,7 +18,7 @@
 import { useEffect, useState } from "react";
 import "./ChiomaLandingPage.css";
 
-const SALES_WA = "2348056055896";
+const SALES_WA = "2348109374720";
 const DEMO_WA = "14753274055";
 const DEMO_KEY = "";
 

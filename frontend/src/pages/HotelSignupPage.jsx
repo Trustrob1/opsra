@@ -9,8 +9,10 @@ import { signupError } from '../services/chatSignup.service'
 import { validateDetails, validateCode } from './chatSignupLogic'
 import { ds } from '../utils/ds'
 import useAuthStore from '../store/authStore'
+import WebsiteBar from '../shared/WebsiteBar'
+import { salesWaLink, recallPartner, forgetPartner } from '../utils/salesContact'
+import PlanByRooms from './PlanByRooms'
 
-const SALES_WA = '2348056055896'
 const C = { red: '#B3261E' }
 const wrap = { minHeight: '100vh', background: ds.light, display: 'flex', justifyContent: 'center', padding: '32px 16px', fontFamily: ds.fontDm }
 const card = { background: '#fff', border: `1px solid ${ds.border}`, borderRadius: 16, padding: 24, width: '100%', maxWidth: 480, alignSelf: 'flex-start', boxSizing: 'border-box' }
@@ -18,7 +20,6 @@ const label = { display: 'block', fontSize: 13, fontWeight: 600, color: ds.dark,
 const input = { width: '100%', boxSizing: 'border-box', border: `1.5px solid ${ds.border}`, borderRadius: 9, padding: '11px 12px', fontSize: 16, color: ds.dark, background: '#fff', fontFamily: ds.fontDm }
 const note = { fontSize: 12.5, color: ds.gray, margin: '6px 0 0' }
 const primary = (off) => ({ width: '100%', marginTop: 18, background: off ? ds.gray : ds.teal, color: '#fff', border: 'none', borderRadius: 10, padding: '13px 16px', fontSize: 15, fontWeight: 700, cursor: off ? 'default' : 'pointer', minHeight: 46, fontFamily: ds.fontDm })
-const naira = (n) => `₦${Number(n || 0).toLocaleString('en-NG')}`
 
 export default function HotelSignupPage() {
   const uid = useId()
@@ -34,7 +35,9 @@ export default function HotelSignupPage() {
   const [hint, setHint] = useState('')
   const [error, setError] = useState('')
   // PARTNER-SIGNUP-1: the code from a partner's link is locked; anyone else can type one.
-  const [fromLink] = useState(() => (new URLSearchParams(window.location.search).get('code') || '').trim())
+  const [urlCode] = useState(() => (new URLSearchParams(window.location.search).get('code') || '').trim())
+  // A visitor who opened a partner's link earlier, looked around and came back still counts for that partner.
+  const [fromLink] = useState(() => urlCode || recallPartner())
   const [offer, setOffer] = useState(null)
   const [typed, setTyped] = useState(fromLink)
   const [showCode, setShowCode] = useState(false)
@@ -44,7 +47,11 @@ export default function HotelSignupPage() {
   const lookUp = useCallback((value) => getPartnerOffer(value).then((found) => { setOffer(found); setCodeNote('') })
     .catch(() => { setOffer(null); setShowCode(true); setCodeNote("That partner code isn't valid. Check it, or leave it empty.") }), [])
   const applyCode = (value) => { if (value.trim()) lookUp(value.trim()) }
-  useEffect(() => { if (fromLink) lookUp(fromLink) }, [fromLink, lookUp])
+  useEffect(() => {
+    if (urlCode) lookUp(urlCode)
+    // A remembered code that no longer works is dropped without troubling the visitor.
+    else if (fromLink) getPartnerOffer(fromLink).then(setOffer).catch(() => { forgetPartner(); setTyped('') })
+  }, [urlCode, fromLink, lookUp])
   const wantsHelp = !!offer && help.choice === 'consultant'
   const signedIn = useAuthStore((s) => s.user)        // HOTEL-SIGNUP-1a: someone else's session on this device
 
@@ -78,13 +85,14 @@ export default function HotelSignupPage() {
     setStage('verifying'); setError('')
     try {
       await verifyHotelSignup(requestId, code.replace(/\D/g, ''), password)
+      forgetPartner()
       setStage('done')
     } catch (err) {
       setStage('code'); setError(signupError(err, 'That did not work. Check the code and try again.'))
     }
   }
 
-  const waLink = `https://wa.me/${SALES_WA}?text=${encodeURIComponent("Hi, I'd like to set up my hotel on Opsra.")}`
+  const waLink = salesWaLink("Hi, I'd like to set up my hotel on Opsra.")
   return (
     <main style={wrap}>
       <div style={card}>
@@ -119,10 +127,10 @@ export default function HotelSignupPage() {
             <input id={`${uid}-e`} style={input} type="email" value={form.email} maxLength={255} onChange={set('email')} autoComplete="email" />
             <label style={label} htmlFor={`${uid}-p`}>Your WhatsApp number</label>
             <input id={`${uid}-p`} style={input} type="tel" inputMode="tel" value={form.phone} maxLength={20} onChange={set('phone')} autoComplete="tel" placeholder="0803 123 4567" />
-            {!fromLink && !offer && !showCode && (
+            {!urlCode && !offer && !showCode && (
               <button type="button" onClick={() => setShowCode(true)} style={{ background: 'none', border: 0, padding: 0, marginTop: 10, color: ds.teal, textDecoration: 'underline', cursor: 'pointer', font: 'inherit', fontSize: 13.5 }}>Have a partner code?</button>
             )}
-            {!offer && (showCode || fromLink) && <>
+            {!offer && (showCode || urlCode) && <>
               <label style={label} htmlFor={`${uid}-pc`}>Partner code (optional)</label>
               <input id={`${uid}-pc`} style={{ ...input, textTransform: 'uppercase' }} value={typed} maxLength={20} autoComplete="off" onChange={(e) => { setTyped(e.target.value); setCodeNote(''); setError('') }} onBlur={() => applyCode(typed)} />
               <p role="status" style={{ ...note, color: codeNote ? C.red : ds.gray }}>{codeNote || "A valid code shows the partner's name and discount above."}</p>
@@ -145,19 +153,7 @@ export default function HotelSignupPage() {
                 <span>Share my name, number and area with a consultant.</span>
               </label>
             </>}
-            <fieldset style={{ border: 0, padding: 0, margin: '16px 0 0' }}>
-              <legend style={{ fontSize: 13, fontWeight: 600, color: ds.dark, padding: 0, marginBottom: 6 }}>Plan</legend>
-              {(info.plans || []).map((p) => (
-                <label key={p.key} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', border: `1.5px solid ${form.plan === p.key ? ds.teal : ds.border}`, background: form.plan === p.key ? ds.mint : '#fff', borderRadius: 10, padding: '10px 12px', marginBottom: 8, cursor: 'pointer' }}>
-                  <input type="radio" name="plan" value={p.key} checked={form.plan === p.key} onChange={set('plan')} style={{ marginTop: 3 }} />
-                  <span style={{ flex: 1, fontSize: 14, color: ds.dark }}>
-                    <strong>{p.label}</strong>
-                    {p.caps?.rooms ? <span style={{ display: 'block', fontSize: 12.5, color: ds.gray }}>Up to {p.caps.rooms} rooms</span> : null}
-                  </span>
-                  {p.monthly_ngn > 0 && <span style={{ fontSize: 13.5, color: ds.dark, whiteSpace: 'nowrap' }}>{naira(p.monthly_ngn)}/month</span>}
-                </label>
-              ))}
-            </fieldset>
+            <PlanByRooms plans={info.plans || []} value={form.plan} onChange={(plan) => { setForm((f) => ({ ...f, plan })); setError('') }} />
             <input type="text" tabIndex={-1} autoComplete="off" aria-hidden="true" value={form.website} onChange={set('website')} style={{ position: 'absolute', left: '-9999px', height: 0, width: 0, opacity: 0 }} />
             <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13.5, color: ds.dark, marginTop: 12 }}>
               <input type="checkbox" checked={form.accept_terms} onChange={set('accept_terms')} style={{ marginTop: 3 }} />
@@ -204,6 +200,7 @@ export default function HotelSignupPage() {
             <a href="/" onClick={goToSignIn} style={{ ...primary(false), display: 'block', textAlign: 'center', textDecoration: 'none', boxSizing: 'border-box', lineHeight: '20px' }}>Sign in</a>
           </div>
         )}
+        <div style={{ borderTop: `1px solid ${ds.border}`, margin: '20px -24px -24px' }}><WebsiteBar color={ds.teal} /></div>
       </div>
     </main>
   )
