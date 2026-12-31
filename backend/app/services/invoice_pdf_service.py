@@ -184,6 +184,8 @@ def build_html(doc: dict, settings: dict, kind: str) -> str:
             tot.append(("Discount", "-" + money(doc.get("invoice_discount"), cur)))
         if float(doc.get("invoice_vat_amount") or 0):
             tot.append((f"VAT ({_qty(doc.get('invoice_vat_rate'))}%)", money(doc.get("invoice_vat_amount"), cur)))
+        if float(doc.get("invoice_delivery_fee") or 0):
+            tot.append(("Delivery", money(doc.get("invoice_delivery_fee"), cur)))
         tot.append(("Invoice total", money(doc.get("invoice_total"), cur)))
         tot_html = "".join(f"<tr><th>{k}</th><td>{v}</td></tr>" for k, v in tot)
         tot_html += f'<tr class="grand"><th>Amount paid</th><td>{money(doc.get("amount"), cur)}</td></tr>'
@@ -210,6 +212,8 @@ def build_html(doc: dict, settings: dict, kind: str) -> str:
             tot.append(("Discount", "-" + money(doc.get("discount"), cur)))
         if float(doc.get("vat_amount") or 0):
             tot.append((f"VAT ({_qty(doc.get('vat_rate'))}%)", money(doc.get("vat_amount"), cur)))
+        if float(doc.get("delivery_fee") or 0):
+            tot.append(("Delivery", money(doc.get("delivery_fee"), cur)))
         tot_html = "".join(f"<tr><th>{k}</th><td>{v}</td></tr>" for k, v in tot)
         tot_html += f'<tr class="grand"><th>Total</th><td>{money(doc.get("total"), cur)}</td></tr>'
         if kind == "invoice" and float(doc.get("amount_paid") or 0):
@@ -308,6 +312,8 @@ def build_slip_html(doc: dict, settings: dict, copy: bool = False, paper: int = 
         tot += f'<div class="row"><span>Discount</span><span>-{money(doc.get("invoice_discount"), cur)}</span></div>'
     if float(doc.get("invoice_vat_amount") or 0):
         tot += f'<div class="row"><span>VAT</span><span>{money(doc.get("invoice_vat_amount"), cur)}</span></div>'
+    if float(doc.get("invoice_delivery_fee") or 0):
+        tot += f'<div class="row"><span>Delivery</span><span>{money(doc.get("invoice_delivery_fee"), cur)}</span></div>'
     if doc.get("invoice_total") is not None:
         tot += f'<div class="row"><span>Invoice total</span><span>{money(doc.get("invoice_total"), cur)}</span></div>'
     if doc.get("caution_amount"):     # CAUTION-4

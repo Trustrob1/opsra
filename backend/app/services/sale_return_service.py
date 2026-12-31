@@ -66,9 +66,10 @@ def _already(db, org_id: str, invoice_id: str) -> tuple[dict, Decimal]:
 
 
 def _unit_prices(doc: dict, items: list) -> dict:
-    """What the customer really paid per unit of each line: the line price scaled by any invoice-level discount / tax."""
+    """What the customer really paid per unit of each line: the line price scaled by any invoice-level discount / tax.
+    The delivery fee is not part of any item's price."""
     base = sum((inv._money(i.get("line_total") or 0) for i in items), Decimal("0"))
-    ratio = (inv._money(doc.get("total") or 0) / base) if base > 0 else Decimal("1")
+    ratio = ((inv._money(doc.get("total") or 0) - inv._money(doc.get("delivery_fee") or 0)) / base) if base > 0 else Decimal("1")
     out = {}
     for i in items:
         qty = inv._d(i.get("quantity") or 0)

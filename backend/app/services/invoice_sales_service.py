@@ -243,7 +243,7 @@ def build_invoice_rows(db, org_id: str, doc: dict, receipts: list) -> list:
     if not items:
         return []
     live = [r for r in receipts if not r.get("voided_at")]
-    shares = split_total([inv._money(i.get("line_total") or 0) for i in items], inv._money(doc.get("total") or 0))
+    shares = split_total([inv._money(i.get("line_total") or 0) for i in items], inv._money(doc.get("total") or 0) - inv._money(doc.get("delivery_fee") or 0))   # delivery is not a product sale
     models = commission_models(db, org_id)
     sizes = known_sizes(db, org_id) if any(not i.get("variant") for i in items) else []
     maker = doc.get("created_by") or doc.get("issued_by")

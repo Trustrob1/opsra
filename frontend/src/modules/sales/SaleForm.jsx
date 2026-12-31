@@ -31,7 +31,7 @@ const num = (v) => { const n = parseFloat(String(v ?? '').replace(/,/g, '')); re
 const MANAGER_ROLES = ['owner', 'ops_manager', 'admin']   // DISCOUNT-1: these give extra discount freely, everyone else asks
 const sizePrice = (size, p) => (size && size.offer_price != null ? size.offer_price : size && size.price != null ? size.price : (p.offer_price ?? p.price ?? ''))   // DISCOUNT-1: the offer is the till's price
 const sizeOffer = (size, p) => (size && size.offer_label) || (!size && p.offer_label) || ''
-const blank = () => ({ lead_id: null, customer_name: '', customer_phone: '', region: '', location_id: '', items: [], discount: '', disc_mode: 'amount', disc_reason: '', show_disc: false,
+const blank = () => ({ lead_id: null, customer_name: '', customer_phone: '', region: '', location_id: '', items: [], discount: '', delivery_fee: '', disc_mode: 'amount', disc_reason: '', show_disc: false,
   pay: 'paid', amount: '', method: 'bank_transfer', bank_account_id: '', reference: '', paid_at: '', delivered: null,
   how: 'deliver', pickup_id: '' })   // how: goods from another location go 'deliver' (to the customer) or 'pickup'; pickup_id: where, for warehouse goods   // DELIVERY-1b: the rep must choose
 
@@ -76,8 +76,9 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
     const net = Math.max(0, sub - typed)
     const tax = Math.round(net * vat) / 100
     const lower = f.items.reduce((a, l) => a + Math.max(0, num(l.base) - num(l.unit_price)) * num(l.quantity), 0)   // prices edited below the offer
-    return { sub, tax, total: net + tax, discountAmt: typed, extra: typed + lower }
-  }, [f.items, f.discount, f.disc_mode, vat])
+    const fee = Math.max(0, num(f.delivery_fee))
+    return { sub, tax, total: net + tax + fee, discountAmt: typed, extra: typed + lower }
+  }, [f.items, f.discount, f.disc_mode, f.delivery_fee, vat])
   const askFirst = !isManager && totals.extra > 0   // a rep's discount beyond the offer needs a manager
 
   const addLine = (p, size) => {   // a tap on a tile: one more of the same line, or a new line
@@ -176,6 +177,7 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
         customer_phone: f.customer_phone.trim(),
         location_id: f.location_id, ...(f.region ? { region: f.region } : {}),
         ...(totals.discountAmt > 0 ? { discount: String(totals.discountAmt) } : {}),
+        ...(num(f.delivery_fee) > 0 ? { delivery_fee: String(num(f.delivery_fee)) } : {}),
         ...(askFirst && f.disc_reason.trim() ? { discount_reason: f.disc_reason.trim() } : {}),
         ...(hasAway ? { notes: goodsNote() } : {}),
         items: f.items.map((l) => ({ product_id: l.product_id, quantity: String(num(l.quantity)),
@@ -341,6 +343,10 @@ export default function SaleForm({ onOpenInvoice, onSaved }) {
         )}
         {askFirst && <small style={{ color: '#9A4A00', textAlign: 'right' }}>Extra discount of {naira(totals.extra)} needs a manager to approve. The customer pays after they do.</small>}
         {totals.tax > 0 && <span>VAT {naira(totals.tax)}</span>}
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          <label htmlFor="sale-delivery">Delivery fee (₦, optional)</label>
+          <input id="sale-delivery" style={{ ...inp, width: 130, minHeight: 40, textAlign: 'right' }} inputMode="decimal" placeholder="0" value={f.delivery_fee} onChange={(e) => set({ delivery_fee: e.target.value })} />
+        </div>
         <b style={{ fontSize: 22, color: ds.dark }}>Total {naira(totals.total)}</b>
       </div>
     </section>

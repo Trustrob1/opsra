@@ -62,6 +62,7 @@ function fromDoc(doc) {
     customer_email: doc.customer_email || '', customer_address: doc.customer_address || '',
     items: (doc.items || []).map(toLine),
     discount: doc.discount ? String(doc.discount) : '',
+    delivery_fee: Number(doc.delivery_fee) ? String(doc.delivery_fee) : '',
     apply_vat: Number(doc.vat_rate || 0) > 0,
     issue_date: doc.issue_date || '', due_date: doc.due_date || '',
     notes: doc.notes || '', terms: doc.terms || '',
@@ -98,6 +99,7 @@ function payload(f) {
       ...(l.variant ? { variant: l.variant } : {}),
     })),
     discount: String(num(f.discount)),
+    delivery_fee: String(num(f.delivery_fee)),
     apply_vat: !!f.apply_vat,
     issue_date: f.issue_date || null, due_date: f.due_date || null,
     notes: opt(f.notes), terms: opt(f.terms),
@@ -178,7 +180,7 @@ export default function InvoiceEditor({ docId: startId = null, initial = null, o
           onChanged?.()
         } else {
           setForm({ doc_type: type, lead_id: null, customer_name: '', customer_phone: '', customer_email: '', customer_address: '',
-            items: [toLine({ quantity: 1 })], discount: '', apply_vat: !!s.vat_enabled, issue_date: '', due_date: '',
+            items: [toLine({ quantity: 1 })], discount: '', delivery_fee: '', apply_vat: !!s.vat_enabled, issue_date: '', due_date: '',
             notes: '', terms: s.default_terms || '', region: '', location_id: '', loc_picked: false,
             bank_account_id: '', bank_picked: false })
         }
@@ -207,7 +209,8 @@ export default function InvoiceEditor({ docId: startId = null, initial = null, o
     const disc = round2(num(form.discount))
     const rate = form.apply_vat ? Number(settings?.vat_rate || 0) : 0
     const vat = round2(Math.max(sub - disc, 0) * rate / 100)
-    return { sub, disc, rate, vat, total: round2(sub - disc + vat) }
+    const fee = Math.max(0, round2(num(form.delivery_fee)))
+    return { sub, disc, rate, vat, total: round2(sub - disc + vat + fee) }
   }, [form, settings])
 
   const run = async (label, fn) => {
@@ -568,6 +571,10 @@ function DraftForm({ form, set, settings, preview, isNew, isMobile, regions, sto
             <span style={{ flex: 1 }}>Add VAT ({Number(settings?.vat_rate || 0)}%)</span>
             <span style={{ color: ds.dark }}>{naira(preview.vat)}</span>
           </label>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <label htmlFor="inv-delivery" style={{ flex: 1, color: ds.gray }}>Delivery fee (₦, optional)</label>
+            <input id="inv-delivery" style={{ ...inp, width: 130, minHeight: 38, textAlign: 'right' }} inputMode="decimal" placeholder="0" value={form.delivery_fee} onChange={(e) => set({ delivery_fee: e.target.value })} />
+          </div>
           <div style={{ borderTop: `2px solid ${ds.teal}`, paddingTop: 8 }}><Row k={<b>Total</b>} v={<b style={{ fontSize: 17 }}>{naira(preview.total)}</b>} /></div>
           {preview.disc > preview.sub && <div style={{ color: ds.red, fontSize: 13 }}>The discount is more than the subtotal.</div>}
         </div>
@@ -695,6 +702,7 @@ function IssuedView({ doc, isAdmin, onPaid }) {
         <Row k="Subtotal" v={naira(doc.subtotal)} />
         {Number(doc.discount) > 0 && <Row k="Discount" v={`-${naira(doc.discount)}`} />}
         {Number(doc.vat_amount) > 0 && <Row k={`VAT (${Number(doc.vat_rate)}%)`} v={naira(doc.vat_amount)} />}
+        {Number(doc.delivery_fee) > 0 && <Row k="Delivery" v={naira(doc.delivery_fee)} />}
         <div style={{ borderTop: `2px solid ${ds.teal}`, paddingTop: 6 }}><Row k={<b>Total</b>} v={<b>{naira(doc.total)}</b>} /></div>
         {kind === 'invoice' && Number(doc.amount_paid) > 0 && <><Row k="Paid" v={naira(doc.amount_paid)} /><Row k={<b>Balance due</b>} v={<b>{naira(doc.balance_due)}</b>} /></>}
       </div>

@@ -369,7 +369,7 @@ def public_view(db, token: str) -> dict:
         "customer": {"name": doc.get("customer_name"), "address": doc.get("customer_address")},
         "items": [{"description": it.get("description"), "quantity": it.get("quantity"),
                    "unit_price": it.get("unit_price"), "line_total": it.get("line_total")} for it in doc.get("items") or []],
-        **{k: doc.get(k) for k in ("subtotal", "discount", "vat_rate", "vat_amount", "total", "amount_paid", "balance_due",
+        **{k: doc.get(k) for k in ("subtotal", "discount", "vat_rate", "vat_amount", "delivery_fee", "total", "amount_paid", "balance_due",
                                    "notes", "terms")},
         "issuer": {k: iss.get(k) for k in PUBLIC_ISSUER},
         "can_answer": doc["doc_type"] == "quote" and status == "issued",

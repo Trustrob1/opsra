@@ -97,6 +97,7 @@ class _DocFields(_Strict):
     customer_address: Optional[str] = Field(None, max_length=500)
     currency: Optional[Literal["NGN"]] = None
     discount: Optional[Decimal] = Field(None, ge=0, le=100_000_000_000)
+    delivery_fee: Optional[Decimal] = Field(None, ge=0, le=1_000_000_000)
     apply_vat: Optional[bool] = None
     issue_date: Optional[date] = None
     due_date: Optional[date] = None
@@ -107,7 +108,7 @@ class _DocFields(_Strict):
     bank_account_id: Optional[str] = Field(None, max_length=40)   # BANK-1: blank = the region's account, else the default
     items: Optional[List[ItemIn]] = Field(None, max_length=inv.MAX_ITEMS)
 
-    _money = field_validator("discount")(_two_places)
+    _money = field_validator("discount", "delivery_fee")(_two_places)
 
 
 class DocCreate(_DocFields):
@@ -1107,13 +1108,14 @@ class SaleIn(_Strict):
     location_id: UUID
     region: Optional[str] = Field(None, max_length=255)
     discount: Optional[Decimal] = Field(None, ge=0, le=100_000_000_000)
+    delivery_fee: Optional[Decimal] = Field(None, ge=0, le=1_000_000_000)
     discount_reason: Optional[str] = Field(None, max_length=200)   # DISCOUNT-1: why a rep asks for an extra discount
     notes: Optional[str] = Field(None, max_length=5000)
     items: List[ItemIn] = Field(..., min_length=1, max_length=inv.MAX_ITEMS)
     payment: SalePaymentIn
     delivered: bool = False
 
-    _money = field_validator("discount")(_two_places)
+    _money = field_validator("discount", "delivery_fee")(_two_places)
 
 
 class SaleFinishIn(_Strict):

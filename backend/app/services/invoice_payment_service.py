@@ -407,7 +407,7 @@ def receipt_doc(db, org_id: str, r: dict) -> dict:
             if goods:
                 out["goods_note"] = "\n".join(goods)
             out["items"] = _invoice_items(db, org_id, r["invoice_id"])   # RECEIPT-1: what was bought
-            for k in ("total", "discount", "vat_amount", "vat_rate"):
+            for k in ("total", "discount", "vat_amount", "vat_rate", "delivery_fee"):
                 out["invoice_" + k] = doc.get(k)
             upto = [x for x in receipts_for_invoice(db, org_id, r["invoice_id"])
                     if not x.get("voided_at") and (str(x.get("paid_at") or ""), str(x.get("created_at") or ""))

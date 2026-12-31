@@ -82,7 +82,7 @@ def create(db, org_ctx: dict, data: dict) -> dict:
         except inv.InvoiceError as e:
             raise inv.InvoiceError(e.code, e.message, e.status, "payment.bank_account_id")
     draft = {k: data.get(k) for k in ("lead_id", "customer_id", "customer_name", "customer_phone", "customer_email",
-                                      "customer_address", "location_id", "items", "discount", "notes")
+                                      "customer_address", "location_id", "items", "discount", "delivery_fee", "notes")
              if data.get(k) is not None}
     draft.update({"doc_type": "invoice", "region": region})
     doc = inv.create_draft(db, org_id, user_id, draft)

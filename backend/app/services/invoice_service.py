@@ -93,8 +93,9 @@ def _money(value: Any) -> Decimal:
     return _d(value).quantize(KOBO, rounding=ROUND_HALF_UP)
 
 
-def compute_totals(items: Iterable[dict], discount: Any = 0, vat_rate: Any = 0) -> dict:
-    """Line totals, subtotal, discount, VAT (on subtotal less discount) and total. Never trusts totals sent in."""
+def compute_totals(items: Iterable[dict], discount: Any = 0, vat_rate: Any = 0, delivery_fee: Any = 0) -> dict:
+    """Line totals, subtotal, discount, VAT (on subtotal less discount) and total. Never trusts totals sent in.
+    The delivery fee (optional) is added after VAT: it takes no discount and no VAT."""
     lines = []
     subtotal = Decimal("0")
     for it in items:
@@ -114,8 +115,11 @@ def compute_totals(items: Iterable[dict], discount: Any = 0, vat_rate: Any = 0) 
         raise InvoiceError("VALIDATION_ERROR", "Discount cannot be more than the subtotal.", 422, "discount")
     rate = _d(vat_rate)
     vat = _money((subtotal - disc) * rate / Decimal("100"))
+    fee = _money(delivery_fee or 0)
+    if fee < 0:
+        raise InvoiceError("VALIDATION_ERROR", "Delivery fee cannot be below 0.", 422, "delivery_fee")
     return {"lines": lines, "subtotal": subtotal, "discount": disc, "vat_rate": rate,
-            "vat_amount": vat, "total": _money(subtotal - disc + vat)}
+            "vat_amount": vat, "delivery_fee": fee, "total": _money(subtotal - disc + vat + fee)}
 
 
 def _f(value: Decimal) -> float:
@@ -411,9 +415,13 @@ def _write_items(db, org_id: str, doc_id: str, lines: list) -> None:
         } for ln in lines]).execute()
 
 
-def _totals_row(t: dict) -> dict:
-    return {"subtotal": _f(t["subtotal"]), "discount": _f(t["discount"]), "vat_rate": _f(t["vat_rate"]),
-            "vat_amount": _f(t["vat_amount"]), "total": _f(t["total"])}
+def _totals_row(t: dict, had_fee: Any = 0) -> dict:
+    """had_fee: the document's delivery fee before this save, so that removing it is written too."""
+    row = {"subtotal": _f(t["subtotal"]), "discount": _f(t["discount"]), "vat_rate": _f(t["vat_rate"]),
+           "vat_amount": _f(t["vat_amount"]), "total": _f(t["total"])}
+    if t["delivery_fee"] or _d(had_fee or 0):
+        row["delivery_fee"] = _f(t["delivery_fee"])
+    return row
 
 
 def _vat_rate_for(settings: dict, apply_vat: Optional[bool]) -> Decimal:
@@ -544,7 +552,7 @@ def create_draft(db, org_id: str, user_id: Optional[str], data: dict, rep: Optio
     settings = get_settings(db, org_id)
     snap = _customer_snapshot(db, org_id, data)
     lines = _resolve_items(db, org_id, data.get("items") or [])
-    totals = compute_totals(lines, data.get("discount") or 0, _vat_rate_for(settings, data.get("apply_vat")))
+    totals = compute_totals(lines, data.get("discount") or 0, _vat_rate_for(settings, data.get("apply_vat")), data.get("delivery_fee"))
     row = {
         "org_id": org_id, "doc_type": doc_type, "status": "draft", **snap, **_totals_row(totals),
         "currency": data.get("currency") or "NGN",
@@ -629,8 +637,9 @@ def update_draft(db, org_id: str, user_id: Optional[str], doc_id: str, data: dic
         rate = _vat_rate_for(settings, data.get("apply_vat"))
     else:
         rate = _d(doc.get("vat_rate") or 0)
-    totals = compute_totals(lines, data.get("discount", doc.get("discount")) or 0, rate)
-    patch.update(_totals_row(totals))
+    totals = compute_totals(lines, data.get("discount", doc.get("discount")) or 0, rate,
+                            data.get("delivery_fee", doc.get("delivery_fee")))
+    patch.update(_totals_row(totals, doc.get("delivery_fee")))
     patch["updated_at"] = _now_iso()
     db.table("invoices").update(patch).eq("id", doc["id"]).eq("org_id", org_id).execute()
     if "items" in data:
@@ -845,7 +854,7 @@ def revise(db, org_id: str, user_id: Optional[str], doc_id: str, reason: Optiona
     items = db.table("invoice_items").select("*").eq("invoice_id", doc["id"]).eq("org_id", org_id) \
         .order("position").execute()
     lines = (items.data or []) if items else []
-    totals = compute_totals(lines, doc.get("discount") or 0, doc.get("vat_rate") or 0)
+    totals = compute_totals(lines, doc.get("discount") or 0, doc.get("vat_rate") or 0, doc.get("delivery_fee"))
     due = _as_date(doc.get("due_date"))
     row = {"org_id": org_id, "status": "draft", **{k: doc.get(k) for k in COPY_FIELDS}, **_totals_row(totals),
            "due_date": str(due) if due and due >= today() else None,
@@ -911,7 +920,7 @@ def convert_quote(db, org_id: str, user_id: Optional[str], doc_id: str) -> dict:
     items = db.table("invoice_items").select("*").eq("invoice_id", quote["id"]).eq("org_id", org_id) \
         .order("position").execute()
     lines = (items.data or []) if items else []
-    totals = compute_totals(lines, quote.get("discount") or 0, quote.get("vat_rate") or 0)
+    totals = compute_totals(lines, quote.get("discount") or 0, quote.get("vat_rate") or 0, quote.get("delivery_fee"))
     row = {
         "org_id": org_id, "doc_type": "invoice", "status": "draft",
         **{k: quote.get(k) for k in ("lead_id", "customer_id", "customer_name", "customer_phone",
