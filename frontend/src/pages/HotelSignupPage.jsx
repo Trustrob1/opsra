@@ -10,16 +10,17 @@ import { validateDetails, validateCode } from './chatSignupLogic'
 import { ds } from '../utils/ds'
 import useAuthStore from '../store/authStore'
 import WebsiteBar from '../shared/WebsiteBar'
+import { INK, TEXT, GREY, LINE, TINT, RADIUS, CARD_RADIUS, inkButton } from '../shared/publicTheme'
 import { salesWaLink, recallPartner, forgetPartner } from '../utils/salesContact'
 import PlanByRooms from './PlanByRooms'
 
 const C = { red: '#B3261E' }
-const wrap = { minHeight: '100vh', background: ds.light, display: 'flex', justifyContent: 'center', padding: '32px 16px', fontFamily: ds.fontDm }
-const card = { background: '#fff', border: `1px solid ${ds.border}`, borderRadius: 16, padding: 24, width: '100%', maxWidth: 480, alignSelf: 'flex-start', boxSizing: 'border-box' }
-const label = { display: 'block', fontSize: 13, fontWeight: 600, color: ds.dark, margin: '14px 0 5px' }
-const input = { width: '100%', boxSizing: 'border-box', border: `1.5px solid ${ds.border}`, borderRadius: 9, padding: '11px 12px', fontSize: 16, color: ds.dark, background: '#fff', fontFamily: ds.fontDm }
-const note = { fontSize: 12.5, color: ds.gray, margin: '6px 0 0' }
-const primary = (off) => ({ width: '100%', marginTop: 18, background: off ? ds.gray : ds.teal, color: '#fff', border: 'none', borderRadius: 10, padding: '13px 16px', fontSize: 15, fontWeight: 700, cursor: off ? 'default' : 'pointer', minHeight: 46, fontFamily: ds.fontDm })
+const wrap = { minHeight: '100vh', background: '#F4F5F7', display: 'flex', justifyContent: 'center', fontFamily: ds.fontDm }
+const card = { background: '#fff', padding: '20px 24px 24px', width: '100%', maxWidth: 480, boxSizing: 'border-box' }
+const label = { display: 'block', fontSize: 13, fontWeight: 600, color: TEXT, margin: '14px 0 5px' }
+const input = { width: '100%', boxSizing: 'border-box', border: `1.5px solid ${LINE}`, borderRadius: RADIUS, padding: '12px', fontSize: 16, color: TEXT, background: '#fff', fontFamily: ds.fontDm }
+const note = { fontSize: 12.5, color: GREY, margin: '6px 0 0' }
+const primary = (off) => ({ ...inkButton, marginTop: 18, background: off ? GREY : INK, cursor: off ? 'default' : 'pointer' })
 
 export default function HotelSignupPage() {
   const uid = useId()
@@ -96,27 +97,30 @@ export default function HotelSignupPage() {
   return (
     <main style={wrap}>
       <div style={card}>
-        <a href="/hospitality" style={{ fontSize: 13, color: ds.gray, textDecoration: 'none' }}>← Opsra Hospitality</a>
-        <h1 style={{ fontSize: 24, lineHeight: 1.2, margin: '10px 0 6px', color: ds.dark }}>Set up your hotel</h1>
-        {info?.open && <p style={{ color: ds.gray, fontSize: 14, margin: 0 }}>Set-up is free. Your {info.trial_days}-day free trial starts when Opsra approves your hotel.</p>}
+        <a href="/hospitality" style={{ display: 'inline-flex', alignItems: 'center', gap: 10, fontSize: 18, fontWeight: 800, letterSpacing: '-0.3px', color: TEXT, textDecoration: 'none' }}>
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke={GREY} strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
+          <span>Opsra <span style={{ fontWeight: 500, opacity: 0.75 }}>Hospitality</span></span>
+        </a>
+        <h1 style={{ fontSize: 28, lineHeight: 1.1, letterSpacing: '-0.6px', margin: '18px 0 8px', color: TEXT }}>Set up your hotel</h1>
+        {info?.open && <p style={{ color: GREY, fontSize: 14, margin: 0 }}>Set-up is free. Your {info.trial_days}-day free trial starts {wantsHelp ? 'when your consultant finishes setup, or 30 days after approval at the latest' : 'when Opsra approves your hotel'}.</p>}
 
-        {info === null && <p style={{ color: ds.gray, fontSize: 14 }}>Loading…</p>}
+        {info === null && <p style={{ color: GREY, fontSize: 14 }}>Loading…</p>}
         {info && !info.open && stage !== 'done' && (
-          <div role="status" style={{ background: ds.light, borderRadius: 10, padding: 14, color: ds.dark, fontSize: 14, marginTop: 12 }}>
+          <div role="status" style={{ background: TINT, borderRadius: CARD_RADIUS, padding: 14, color: TEXT, fontSize: 14, marginTop: 12 }}>
             <p style={{ margin: '0 0 8px' }}>Sign-ups are not open yet.</p>
-            <a href={waLink} target="_blank" rel="noopener noreferrer" style={{ color: ds.teal, fontWeight: 600 }}>Message us on WhatsApp to set up your hotel</a>
+            <a href={waLink} target="_blank" rel="noopener noreferrer" style={{ color: TEXT, fontWeight: 600 }}>Message us on WhatsApp to set up your hotel</a>
           </div>
         )}
 
         {info?.open && (stage === 'details' || stage === 'sending') && (
           <form onSubmit={submitDetails} noValidate>
             {offer && (
-              <dl style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '6px 14px', background: ds.mint, borderRadius: 10, padding: 14, margin: '14px 0 0', fontSize: 13.5, color: ds.dark }}>
-                <dt style={{ color: ds.gray }}>Partner code</dt><dd style={{ margin: 0 }}><strong>{offer.code}</strong> · {offer.name}</dd>
-                {offer.discount_pct > 0 && <><dt style={{ color: ds.gray }}>Discount</dt><dd style={{ margin: 0 }}>{offer.discount_pct}% off first payment</dd></>}
-                <dt style={{ color: ds.gray }}>Setup</dt>
+              <dl style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '6px 14px', background: TINT, borderRadius: CARD_RADIUS, padding: 14, margin: '14px 0 0', fontSize: 13.5, color: TEXT }}>
+                <dt style={{ color: GREY }}>Partner code</dt><dd style={{ margin: 0 }}><strong>{offer.code}</strong> · {offer.name}</dd>
+                {offer.discount_pct > 0 && <><dt style={{ color: GREY }}>Discount</dt><dd style={{ margin: 0 }}>{offer.discount_pct}% off first payment</dd></>}
+                <dt style={{ color: GREY }}>Setup</dt>
                 <dd style={{ margin: 0 }}>{wantsHelp ? 'With a consultant' : 'On your own'} ·{' '}
-                  <button type="button" onClick={() => setHelp((h) => ({ ...h, choice: h.choice === 'consultant' ? 'self' : 'consultant' }))} style={{ background: 'none', border: 0, padding: 0, color: ds.teal, textDecoration: 'underline', cursor: 'pointer', font: 'inherit' }}>Change</button></dd>
+                  <button type="button" onClick={() => setHelp((h) => ({ ...h, choice: h.choice === 'consultant' ? 'self' : 'consultant' }))} style={{ background: 'none', border: 0, padding: 0, color: TEXT, textDecoration: 'underline', cursor: 'pointer', font: 'inherit' }}>Change</button></dd>
               </dl>
             )}
             <label style={label} htmlFor={`${uid}-b`}>Hotel or shortlet name</label>
@@ -128,7 +132,7 @@ export default function HotelSignupPage() {
             <label style={label} htmlFor={`${uid}-p`}>Your WhatsApp number</label>
             <input id={`${uid}-p`} style={input} type="tel" inputMode="tel" value={form.phone} maxLength={20} onChange={set('phone')} autoComplete="tel" placeholder="0803 123 4567" />
             {!urlCode && !offer && !showCode && (
-              <button type="button" onClick={() => setShowCode(true)} style={{ background: 'none', border: 0, padding: 0, marginTop: 10, color: ds.teal, textDecoration: 'underline', cursor: 'pointer', font: 'inherit', fontSize: 13.5 }}>Have a partner code?</button>
+              <button type="button" onClick={() => setShowCode(true)} style={{ background: 'none', border: 0, padding: 0, marginTop: 10, color: TEXT, textDecoration: 'underline', cursor: 'pointer', font: 'inherit', fontSize: 13.5 }}>Have a partner code?</button>
             )}
             {!offer && (showCode || urlCode) && <>
               <label style={label} htmlFor={`${uid}-pc`}>Partner code (optional)</label>
@@ -139,25 +143,25 @@ export default function HotelSignupPage() {
               <label style={label} htmlFor={`${uid}-a`}>Town or area of the property</label>
               <input id={`${uid}-a`} style={input} value={help.area} maxLength={80} onChange={setH('area')} />
               <fieldset style={{ border: 0, padding: 0, margin: '14px 0 0' }}>
-                <legend style={{ fontSize: 13, fontWeight: 600, color: ds.dark, padding: 0, marginBottom: 6 }}>How should the consultant help?</legend>
+                <legend style={{ fontSize: 13, fontWeight: 600, color: TEXT, padding: 0, marginBottom: 6 }}>How should the consultant help?</legend>
                 <div style={{ display: 'flex', gap: 8 }}>
                   {[['remote', 'Remote'], ['onsite', 'On-site'], ['either', 'Either']].map(([value, text]) => (
-                    <label key={value} style={{ flex: 1, textAlign: 'center', minHeight: 44, lineHeight: '40px', borderRadius: 9, cursor: 'pointer', fontSize: 14, color: ds.dark, border: `1.5px solid ${help.mode === value ? ds.teal : ds.border}`, background: help.mode === value ? ds.mint : '#fff' }}>
-                      <input type="radio" name="setup_mode" value={value} checked={help.mode === value} onChange={setH('mode')} style={{ marginRight: 6 }} />{text}
+                    <label key={value} style={{ flex: 1, textAlign: 'center', minHeight: 44, lineHeight: '40px', borderRadius: RADIUS, cursor: 'pointer', fontSize: 14, color: TEXT, border: `1.5px solid ${help.mode === value ? INK : LINE}`, background: help.mode === value ? TINT : '#fff' }}>
+                      <input type="radio" name="setup_mode" value={value} checked={help.mode === value} onChange={setH('mode')} style={{ marginRight: 6, accentColor: INK }} />{text}
                     </label>
                   ))}
                 </div>
               </fieldset>
-              <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13.5, color: ds.dark, marginTop: 12 }}>
-                <input type="checkbox" checked={help.share} onChange={setH('share')} style={{ marginTop: 3 }} />
+              <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13.5, color: TEXT, marginTop: 12 }}>
+                <input type="checkbox" checked={help.share} onChange={setH('share')} style={{ marginTop: 3, accentColor: INK }} />
                 <span>Share my name, number and area with a consultant.</span>
               </label>
             </>}
             <PlanByRooms plans={info.plans || []} value={form.plan} onChange={(plan) => { setForm((f) => ({ ...f, plan })); setError('') }} />
             <input type="text" tabIndex={-1} autoComplete="off" aria-hidden="true" value={form.website} onChange={set('website')} style={{ position: 'absolute', left: '-9999px', height: 0, width: 0, opacity: 0 }} />
-            <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13.5, color: ds.dark, marginTop: 12 }}>
-              <input type="checkbox" checked={form.accept_terms} onChange={set('accept_terms')} style={{ marginTop: 3 }} />
-              <span>I agree to the <a href="/terms" target="_blank" rel="noreferrer">Terms</a> and the <a href="/privacy" target="_blank" rel="noreferrer">Privacy Policy</a>.</span>
+            <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13.5, color: TEXT, marginTop: 12 }}>
+              <input type="checkbox" checked={form.accept_terms} onChange={set('accept_terms')} style={{ marginTop: 3, accentColor: INK }} />
+              <span>I agree to the <a href="/terms" target="_blank" rel="noreferrer" style={{ color: TEXT }}>Terms</a> and the <a href="/privacy" target="_blank" rel="noreferrer" style={{ color: TEXT }}>Privacy Policy</a>.</span>
             </label>
             <div aria-live="polite">{error && <p role="alert" style={{ color: C.red, fontSize: 13.5, margin: '10px 0 0' }}>{error}</p>}</div>
             <button type="submit" style={primary(stage === 'sending')} disabled={stage === 'sending'}>{stage === 'sending' ? 'Sending your code…' : 'Email me a code'}</button>
@@ -175,16 +179,16 @@ export default function HotelSignupPage() {
             <div aria-live="polite">{error && <p role="alert" style={{ color: C.red, fontSize: 13.5, margin: '10px 0 0' }}>{error}</p>}</div>
             <button type="submit" style={primary(stage === 'verifying')} disabled={stage === 'verifying'}>{stage === 'verifying' ? 'Creating your account…' : 'Create my account'}</button>
             <button type="button" onClick={() => { setStage('details'); setCode(''); setPassword(''); setError('') }}
-              style={{ background: 'none', border: 'none', color: ds.gray, textDecoration: 'underline', cursor: 'pointer', marginTop: 12, fontSize: 13.5 }}>Use different details</button>
+              style={{ background: 'none', border: 'none', color: GREY, textDecoration: 'underline', cursor: 'pointer', marginTop: 12, fontSize: 13.5 }}>Use different details</button>
           </form>
         )}
 
         {stage === 'done' && (
           <div role="status">
-            <h2 style={{ fontSize: 18, color: ds.dark, margin: '14px 0 8px' }}>Your account is ready</h2>
+            <h2 style={{ fontSize: 18, color: TEXT, margin: '14px 0 8px' }}>Your account is ready</h2>
             {wantsHelp ? <>
-              <p style={{ color: ds.gray, fontSize: 14, margin: '0 0 6px' }}>You asked for help with setup. Here is what happens next.</p>
-              <ol style={{ color: ds.dark, fontSize: 14, lineHeight: 1.6, paddingLeft: 20, margin: '6px 0 10px' }}>
+              <p style={{ color: GREY, fontSize: 14, margin: '0 0 6px' }}>You asked for help with setup. Here is what happens next.</p>
+              <ol style={{ color: TEXT, fontSize: 14, lineHeight: 1.6, paddingLeft: 20, margin: '6px 0 10px' }}>
                 <li>We connect you to an available consultant.</li>
                 <li>You agree the price and date, and pay the consultant directly.</li>
                 <li>They set up with you.</li>
@@ -192,7 +196,7 @@ export default function HotelSignupPage() {
               </ol>
               <p style={note}>Have these ready: rooms and prices, staff names, bank account, and the items you sell. You can sign in and start on your own while you wait.</p>
             </> : (
-              <p style={{ color: ds.gray, fontSize: 14, margin: '0 0 6px' }}>
+              <p style={{ color: GREY, fontSize: 14, margin: '0 0 6px' }}>
                 Sign in and set up your rooms, prices, menu, stock items and staff. Bookings and sales open once Opsra approves your hotel.
               </p>
             )}
@@ -200,7 +204,7 @@ export default function HotelSignupPage() {
             <a href="/" onClick={goToSignIn} style={{ ...primary(false), display: 'block', textAlign: 'center', textDecoration: 'none', boxSizing: 'border-box', lineHeight: '20px' }}>Sign in</a>
           </div>
         )}
-        <div style={{ borderTop: `1px solid ${ds.border}`, margin: '20px -24px -24px' }}><WebsiteBar color={ds.teal} /></div>
+        <div style={{ borderTop: `1px solid ${LINE}`, margin: '20px -24px -24px' }}><WebsiteBar /></div>
       </div>
     </main>
   )

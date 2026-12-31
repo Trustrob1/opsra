@@ -5,6 +5,7 @@
 import { useState } from 'react'
 import { ds } from '../utils/ds'
 import { salesWaLink } from '../utils/salesContact'
+import { INK, TEXT, GREY, LINE, TINT, RADIUS, CARD_RADIUS } from '../shared/publicTheme'
 
 const naira = (n) => `₦${Number(n || 0).toLocaleString('en-NG')}`
 // Kept in step with the price list on the hospitality website.
@@ -13,8 +14,19 @@ const HAS = {
   hotel_operations: ['Everything in Starter', 'Guest QR ordering and kitchen screen', 'Online booking page and housekeeping', 'HR and accounting'],
   hotel_complete: ['Everything in Operations', 'WhatsApp campaigns to past guests', 'Opsra AI and staff tasks', 'Priority support'],
 }
-const SIZES = [['1 to 15', 'hotel_starter'], ['16 to 40', 'hotel_operations'], ['41 to 80', 'hotel_complete'], ['Over 80', 'hotel_complete']]
-const link = { background: 'none', border: 0, padding: '8px 0', color: ds.teal, fontWeight: 600, fontSize: 14, cursor: 'pointer', textDecoration: 'none', fontFamily: ds.fontDm }
+const SIZES = [['1–15', 'hotel_starter'], ['16–40', 'hotel_operations'], ['41–80', 'hotel_complete'], ['80+', 'hotel_complete']]
+const link = { background: 'none', border: 0, padding: '8px 0', color: TEXT, fontWeight: 700, fontSize: 14, cursor: 'pointer', textDecoration: 'none', fontFamily: ds.fontDm }
+
+const Tick = () => (
+  <span style={{ flex: 'none', width: 20, height: 20, borderRadius: '50%', background: TINT, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke={INK} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+  </span>
+)
+const ticks = (list) => (
+  <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
+    {list.map((h) => <li key={h} style={{ display: 'flex', gap: 11, alignItems: 'flex-start' }}><Tick /><span>{h}</span></li>)}
+  </ul>
+)
 
 function limits(plan) {
   const { rooms, reps } = plan.caps || {}
@@ -28,31 +40,32 @@ export default function PlanByRooms({ plans, value, onChange }) {
   const picked = over ? 3 : SIZES.findIndex(([, key]) => key === value)
 
   return (
-    <fieldset style={{ border: 0, padding: 0, margin: '18px 0 0' }}>
-      <legend style={{ fontSize: 17, fontWeight: 700, color: ds.dark, padding: 0, marginBottom: 10 }}>How many rooms do you have?</legend>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+    <fieldset style={{ border: 0, padding: 0, margin: '22px 0 0', minInlineSize: 0 }}>
+      <legend style={{ fontSize: 22, fontWeight: 700, lineHeight: 1.15, letterSpacing: '-0.4px', color: TEXT, padding: 0, marginBottom: 14 }}>How many rooms do you have?</legend>
+      <div style={{ display: 'flex', background: TINT, borderRadius: RADIUS, padding: 4 }}>
         {SIZES.map(([text, key], i) => (
           <button key={text} type="button" aria-pressed={picked === i} onClick={() => { setOver(i === 3); onChange(key) }}
-            style={{ minHeight: 46, fontFamily: ds.fontDm, fontSize: 15, fontWeight: 700, color: ds.dark, cursor: 'pointer', borderRadius: 8, border: `2px solid ${picked === i ? ds.teal : ds.border}`, background: picked === i ? ds.mint : '#fff' }}>{text}</button>
+            style={{ flex: 1, minHeight: 40, border: 0, borderRadius: RADIUS, fontFamily: ds.fontDm, fontSize: 14, fontWeight: 700, cursor: 'pointer', background: picked === i ? '#fff' : 'transparent', color: picked === i ? TEXT : GREY, boxShadow: picked === i ? '0 2px 8px rgba(20,30,60,.12)' : 'none' }}>{text}</button>
         ))}
       </div>
 
       {plan && (
-        <div aria-live="polite" style={{ border: `2px solid ${ds.teal}`, borderRadius: 10, padding: 16, marginTop: 12, color: ds.dark }}>
-          <div style={{ fontSize: 13, color: ds.gray }}>The plan that fits you</div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: 10, marginTop: 2 }}>
-            <span style={{ fontSize: 20, fontWeight: 700 }}>{over ? 'Custom' : plan.label}</span>
-            <span style={{ fontSize: 16, fontWeight: 700 }}>{over ? 'From ₦250,000/month' : plan.monthly_ngn > 0 && `${naira(plan.monthly_ngn)}/month`}</span>
+        <div aria-live="polite" style={{ border: `1px solid ${LINE}`, boxShadow: '0 14px 36px rgba(20,30,60,.10)', borderRadius: CARD_RADIUS, padding: 22, marginTop: 16, color: TEXT }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+            <span style={{ fontSize: 18, fontWeight: 700 }}>{over ? 'Custom' : plan.label}</span>
+            <span style={{ fontSize: 12, fontWeight: 700, background: TINT, borderRadius: RADIUS, padding: '5px 10px', whiteSpace: 'nowrap' }}>Fits you</span>
           </div>
+          <div style={{ marginTop: 10 }}>
+            {over && <span style={{ color: GREY, fontSize: 14 }}>From </span>}
+            <span style={{ fontSize: 38, fontWeight: 800, letterSpacing: '-1.2px' }}>{over ? '₦250,000' : plan.monthly_ngn > 0 && naira(plan.monthly_ngn)}</span>
+            <span style={{ color: GREY, fontSize: 14 }}> / month</span>
+          </div>
+          {!over && <div style={{ color: GREY, fontSize: 13.5 }}>{limits(plan)}</div>}
+          <div style={{ height: 1, background: LINE, margin: '18px 0' }} />
           {over ? <>
-            <p style={{ fontSize: 14, lineHeight: 1.5, margin: '10px 0' }}>Over 80 rooms or several properties: we agree the plan with you. Talk to us before you sign up.</p>
-            <a href={salesWaLink('Hi, I have over 80 rooms and would like to talk about a plan.')} target="_blank" rel="noopener noreferrer" style={link}>Talk to us on WhatsApp</a>
-          </> : <>
-            <div style={{ fontSize: 13, color: ds.gray, marginTop: 2 }}>{limits(plan)}</div>
-            <ul style={{ margin: '10px 0 0', paddingLeft: 18, fontSize: 14, lineHeight: 1.6 }}>
-              {(HAS[plan.key] || []).map((h) => <li key={h}>{h}</li>)}
-            </ul>
-          </>}
+            <p style={{ fontSize: 14.5, lineHeight: 1.5, margin: '0 0 6px' }}>Over 80 rooms or several properties: we agree the plan with you. Talk to us before you sign up.</p>
+            <a href={salesWaLink('Hi, I have over 80 rooms and would like to talk about a plan.')} target="_blank" rel="noopener noreferrer" style={{ ...link, textDecoration: 'underline' }}>Talk to us on WhatsApp</a>
+          </> : <div style={{ fontSize: 14.5 }}>{ticks(HAS[plan.key] || [])}</div>}
         </div>
       )}
 
@@ -62,16 +75,16 @@ export default function PlanByRooms({ plans, value, onChange }) {
       </div>
 
       {all && plans.map((p) => (
-        <label key={p.key} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', border: `1.5px solid ${value === p.key ? ds.teal : ds.border}`, background: value === p.key ? ds.mint : '#fff', borderRadius: 10, padding: '10px 12px', marginBottom: 8, cursor: 'pointer', color: ds.dark }}>
-          <input type="radio" name="plan" value={p.key} checked={value === p.key} onChange={() => { setOver(false); onChange(p.key) }} style={{ marginTop: 3 }} />
+        <label key={p.key} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', border: `1.5px solid ${value === p.key ? INK : LINE}`, background: '#fff', borderRadius: CARD_RADIUS, padding: '12px', marginBottom: 8, cursor: 'pointer', color: TEXT }}>
+          <input type="radio" name="plan" value={p.key} checked={value === p.key} onChange={() => { setOver(false); onChange(p.key) }} style={{ marginTop: 3, accentColor: INK }} />
           <span style={{ flex: 1, fontSize: 14 }}>
             <span style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}><strong>{p.label}</strong>{p.monthly_ngn > 0 && <span>{naira(p.monthly_ngn)}/month</span>}</span>
-            <span style={{ display: 'block', fontSize: 12.5, color: ds.gray }}>{limits(p)}</span>
-            <span style={{ display: 'block', fontSize: 12.5, color: ds.gray, marginTop: 4 }}>{(HAS[p.key] || []).join(' · ')}</span>
+            <span style={{ display: 'block', fontSize: 12.5, color: GREY }}>{limits(p)}</span>
+            <span style={{ display: 'block', fontSize: 13, marginTop: 10 }}>{ticks(HAS[p.key] || [])}</span>
           </span>
         </label>
       ))}
-      <p style={{ fontSize: 13, color: ds.gray, margin: '6px 0 0', lineHeight: 1.5 }}>You pay nothing today, and you can change your plan before you pay.</p>
+      <p style={{ fontSize: 13, color: GREY, margin: '6px 0 0', lineHeight: 1.5 }}>Nothing to pay today. Change plan any time before you pay.</p>
     </fieldset>
   )
 }

@@ -6,40 +6,52 @@
 import { useEffect, useState } from 'react'
 import { getPartnerOffer } from '../services/hotelSignup.service'
 import { ds } from '../utils/ds'
+import { INK, TEXT, GREY, LINE, TINT, GREEN, RADIUS, CARD_RADIUS, inkButton } from '../shared/publicTheme'
 import { rememberPartner, salesWaLink, SALES_TEL, SALES_DISPLAY } from '../utils/salesContact'
 import WebsiteBar from '../shared/WebsiteBar'
 
-const DARK = '#17171A'
-const SOFT = '#B8B8C0'
-const page = { minHeight: '100vh', background: ds.light, fontFamily: ds.fontDm, color: ds.dark }
-const col = { maxWidth: 480, margin: '0 auto', width: '100%', boxSizing: 'border-box' }
-const card = (on) => ({ textAlign: 'left', fontFamily: ds.fontDm, color: ds.dark, cursor: 'pointer', background: '#fff', border: `2px solid ${on ? ds.teal : ds.border}`, borderRadius: 10, padding: 16, width: '100%' })
-const button = { display: 'block', textAlign: 'center', background: ds.teal, color: '#fff', textDecoration: 'none', borderRadius: 4, padding: 15, fontSize: 16, fontWeight: 700 }
+const page = { minHeight: '100vh', background: '#F4F5F7', fontFamily: ds.fontDm, color: TEXT, display: 'flex', justifyContent: 'center' }
+const col = { maxWidth: 480, width: '100%', background: '#fff', display: 'flex', flexDirection: 'column', minHeight: '100vh' }
+const logo = { fontSize: 18, fontWeight: 800, letterSpacing: '-0.3px', color: 'inherit', textDecoration: 'none' }
 
-const Icon = ({ children }) => (
-  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke={ds.teal} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
+const Icon = ({ size = 22, width = 1.8, children }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
 )
-const help = { flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, padding: '12px 4px', minHeight: 68, boxSizing: 'border-box', border: `2px solid ${ds.border}`, borderRadius: 10, background: '#fff', color: ds.dark, textDecoration: 'none', fontSize: 13, fontWeight: 700 }
 const fieldLabel = { display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 5 }
-const field = { width: '100%', boxSizing: 'border-box', border: `2px solid ${ds.border}`, borderRadius: 8, padding: 12, fontSize: 16, color: ds.dark, background: '#fff', fontFamily: ds.fontDm, minHeight: 48 }
+const field = { width: '100%', boxSizing: 'border-box', border: `1.5px solid ${LINE}`, borderRadius: RADIUS, padding: 12, fontSize: 16, color: TEXT, background: '#fff', fontFamily: ds.fontDm, minHeight: 48 }
+const contact = { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 7, color: TEXT, textDecoration: 'none', fontSize: 13, fontWeight: 600 }
+const tile = { width: 52, height: 52, borderRadius: CARD_RADIUS, background: TINT, display: 'flex', alignItems: 'center', justifyContent: 'center' }
 
 function HelpButtons({ offer }) {
   return (
-    <section aria-labelledby="talk-first" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-      <h2 id="talk-first" style={{ margin: 0, fontSize: 16 }}>Not sure yet? Talk to us first</h2>
-      <div style={{ display: 'flex', gap: 8 }}>
-        <a href={salesWaLink(offer ? `Hi, I have a Setup Pack from ${offer.name} and I'd like to know more about Opsra.` : "Hi, I'd like to know more about Opsra for my hotel.")} target="_blank" rel="noopener noreferrer" style={help}>
-          <Icon><path d="M21 11.5a8.5 8.5 0 0 1-12.6 7.4L3 21l2.1-5.4A8.5 8.5 0 1 1 21 11.5z" /></Icon>WhatsApp us
+    <section aria-label="Talk to us first" style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 6 }}>
+      <div style={{ textAlign: 'center', fontSize: 13, color: GREY }}>Prefer to talk to someone first?</div>
+      <div style={{ display: 'flex', justifyContent: 'space-around' }}>
+        <a href={salesWaLink(offer ? `Hi, I have a Setup Pack from ${offer.name} and I'd like to know more about Opsra.` : "Hi, I'd like to know more about Opsra for my hotel.")} target="_blank" rel="noopener noreferrer" style={contact}>
+          <span style={tile}><Icon><path d="M21 11.5a8.5 8.5 0 0 1-12.6 7.4L3 21l2.1-5.4A8.5 8.5 0 1 1 21 11.5z" /></Icon></span>WhatsApp
         </a>
-        <a href={`tel:${SALES_TEL}`} style={help}>
-          <Icon><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z" /></Icon>Call us
+        <a href={`tel:${SALES_TEL}`} style={contact}>
+          <span style={tile}><Icon><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z" /></Icon></span>Call
         </a>
-        <a href="#demo" style={help}>
-          <Icon><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></Icon>Book a demo
+        <a href="#demo" style={contact}>
+          <span style={tile}><Icon><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></Icon></span>Book a demo
         </a>
       </div>
-      <div style={{ fontSize: 13, color: ds.gray, textAlign: 'center' }}>Call or WhatsApp: {SALES_DISPLAY}</div>
+      <div style={{ textAlign: 'center', fontSize: 12.5, color: GREY }}>{SALES_DISPLAY}</div>
     </section>
+  )
+}
+
+function Choice({ value, pick, setPick, title, text, tag }) {
+  const on = pick === value
+  return (
+    <label style={{ display: 'flex', gap: 12, padding: '15px 16px', cursor: 'pointer' }}>
+      <input type="radio" name="setup" value={value} checked={on} onChange={() => setPick(value)} style={{ width: 20, height: 20, margin: '1px 0 0', accentColor: INK, flex: 'none' }} />
+      <span style={{ flex: 1 }}>
+        <span style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 16, fontWeight: 700 }}><span>{title}</span>{tag && <span style={{ color: GREEN, fontSize: 14 }}>{tag}</span>}</span>
+        <span style={{ display: 'block', fontSize: 13.5, color: GREY, marginTop: 3, lineHeight: 1.4 }}>{text}</span>
+      </span>
+    </label>
   )
 }
 
@@ -59,10 +71,10 @@ function DemoForm({ code }) {
     <div><label htmlFor={id} style={fieldLabel}>{text}</label><input id={id} style={field} {...props} /></div>
   )
   return (
-    <form onSubmit={send} noValidate style={{ ...col, padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <a href="#" style={{ color: ds.gray, fontSize: 14, textDecoration: 'none' }}>← Back</a>
+    <form onSubmit={send} noValidate style={{ padding: '22px 24px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <a href="#" style={{ color: GREY, fontSize: 14, textDecoration: 'none' }}>← Back</a>
       <h1 style={{ margin: 0, fontSize: 24, lineHeight: 1.15 }}>Book a demo</h1>
-      <p style={{ margin: 0, fontSize: 14, color: ds.gray }}>A 15-minute walkthrough. No obligation.</p>
+      <p style={{ margin: 0, fontSize: 14, color: GREY }}>A 15-minute walkthrough. No obligation.</p>
       {row('d-name', 'Your name', { value: f.name, onChange: set('name'), maxLength: 80, autoComplete: 'name' })}
       {row('d-hotel', 'Hotel or shortlet name', { value: f.hotel, onChange: set('hotel'), maxLength: 80, autoComplete: 'organization' })}
       {row('d-phone', 'Your WhatsApp number', { value: f.phone, onChange: set('phone'), maxLength: 20, type: 'tel', inputMode: 'tel', autoComplete: 'tel', placeholder: '0803 123 4567' })}
@@ -72,8 +84,8 @@ function DemoForm({ code }) {
         <select id="d-time" style={field} value={f.time} onChange={set('time')}><option>Morning</option><option>Afternoon</option><option>Evening</option></select>
       </div>
       {error && <p role="alert" style={{ margin: 0, color: '#B3261E', fontSize: 13.5 }}>{error}</p>}
-      <button type="submit" style={{ ...button, border: 0, width: '100%', cursor: 'pointer', fontFamily: ds.fontDm }}>Send on WhatsApp</button>
-      <p style={{ margin: 0, fontSize: 13, color: ds.gray, textAlign: 'center', lineHeight: 1.5 }}>This opens WhatsApp to {SALES_DISPLAY} with your details{code ? ` and partner code ${code}` : ''} ready to send.</p>
+      <button type="submit" style={inkButton}>Send on WhatsApp</button>
+      <p style={{ margin: 0, fontSize: 13, color: GREY, textAlign: 'center', lineHeight: 1.5 }}>This opens WhatsApp to {SALES_DISPLAY} with your details{code ? ` and partner code ${code}` : ''} ready to send.</p>
     </form>
   )
 }
@@ -90,54 +102,50 @@ export default function PartnerStartPage() {
     return () => window.removeEventListener('hashchange', onHash)
   }, [])
 
-  if (demo) return <main style={page}><DemoForm code={offer ? offer.code : ''} /><WebsiteBar color={ds.teal} /></main>
+  if (demo) return <main style={page}><div style={col}><DemoForm code={offer ? offer.code : ''} /><div style={{ marginTop: 'auto', borderTop: `1px solid ${LINE}` }}><WebsiteBar /></div></div></main>
 
   return (
     <main style={page}>
-      <header style={{ background: DARK, color: '#fff' }}>
-        <div style={{ ...col, position: 'relative', minHeight: 224, padding: '18px 20px 0' }}>
-          <a href="/hospitality" style={{ color: '#fff', textDecoration: 'none', fontSize: 17, fontWeight: 700 }}>Opsra Hospitality</a>
-          <div style={{ marginTop: 22, maxWidth: '56%', paddingBottom: 18 }}>
-            {offer && <>
-              <div style={{ fontSize: 13, color: SOFT }}>Your Setup Pack from</div>
-              <div style={{ fontSize: 22, fontWeight: 700, lineHeight: 1.2, marginTop: 2, overflowWrap: 'anywhere' }}>{offer.name}</div>
-            </>}
-            <a href="/hospitality" style={{ display: 'inline-block', marginTop: 12, color: '#fff', fontSize: 14, fontWeight: 600 }}>See how Opsra works</a>
+      <div style={col}>
+        <header style={{ position: 'relative', height: 310, flex: 'none', color: '#fff', background: INK }}>
+          <img src="/images/hospitality-who-hotel.jpg" alt="A receptionist welcoming a guest" style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: '55% 30%' }} />
+          <div style={{ position: 'absolute', inset: 0, background: 'linear-gradient(180deg, rgba(10,12,18,.55) 0%, rgba(10,12,18,0) 35%, rgba(10,12,18,.82) 100%)' }} />
+          <div style={{ position: 'absolute', left: 24, top: 20 }}><a href="/hospitality" style={logo}>Opsra <span style={{ fontWeight: 500, opacity: 0.75 }}>Hospitality</span></a></div>
+          <div style={{ position: 'absolute', left: 24, right: 24, bottom: 44 }}>
+            {offer && <div style={{ fontSize: 13, fontWeight: 600, opacity: 0.85, overflowWrap: 'anywhere' }}>A Setup Pack from {offer.name}</div>}
+            <h1 style={{ margin: '6px 0 0', fontSize: 31, lineHeight: 1.08, letterSpacing: '-0.8px' }}>Your hotel, running smoothly.</h1>
           </div>
-          <img src="/images/hospitality-guest-ade.webp" alt="A guest seated with her tablet and suitcase" style={{ position: 'absolute', right: 4, bottom: 0, width: '46%', maxWidth: 200, height: 'auto' }} />
-        </div>
-      </header>
+        </header>
 
-      {offer && offer.discount_pct > 0 && (
-        <div style={{ background: ds.teal, color: '#fff', fontSize: 14, fontWeight: 600 }}>
-          <div style={{ ...col, padding: '11px 20px' }}>{offer.discount_pct}% off your first payment. Code {offer.code} applied.</div>
+        <div style={{ marginTop: -24, position: 'relative', background: '#fff', borderRadius: '12px 12px 0 0', padding: '22px 24px 24px', display: 'flex', flexDirection: 'column', gap: 14 }}>
+          {offer === null && <p role="status" style={{ color: GREY, fontSize: 14, margin: 0 }}>Loading…</p>}
+          {offer === false && <>
+            <h2 style={{ margin: 0, fontSize: 20 }}>We could not find that partner code</h2>
+            <p style={{ margin: 0, color: GREY, fontSize: 14 }}>You can still set up your hotel, and type a partner code on the next page.</p>
+            <a href="/start/hotel" style={inkButton}>Set up my hotel</a>
+            <HelpButtons offer={null} />
+          </>}
+          {offer && <>
+            {offer.discount_pct > 0 && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, alignSelf: 'flex-start', background: TINT, borderRadius: RADIUS, padding: '7px 14px', fontSize: 13, fontWeight: 700 }}>
+                <Icon size={15} width={2.6}><path d="M5 12.5l4.5 4.5L19 7.5" /></Icon>{offer.discount_pct}% off your first payment
+              </div>
+            )}
+            <fieldset style={{ margin: 0, padding: 0, border: `1px solid ${LINE}`, borderRadius: CARD_RADIUS, boxShadow: '0 8px 24px rgba(20,30,60,.07)', minInlineSize: 0 }}>
+              <legend style={{ position: 'absolute', left: -9999 }}>How would you like to set up?</legend>
+              <Choice value="self" pick={pick} setPick={setPick} title="I'll set it up myself" tag="Free" text="The app guides you, at your own pace." />
+              <div style={{ height: 1, background: LINE, margin: '0 16px' }} />
+              <Choice value="consultant" pick={pick} setPick={setPick} title="Connect me to a consultant" text="Remote or on-site. You agree the price and pay them directly." />
+            </fieldset>
+            <a href={`/start/hotel?code=${encodeURIComponent(offer.code)}&setup=${pick}`} style={inkButton}>
+              Get started<Icon size={18} width={2.2}><path d="M5 12h14M13 6l6 6-6 6" /></Icon>
+            </a>
+            {pick === 'consultant' && <div style={{ fontSize: 13, lineHeight: 1.5, color: GREY, textAlign: 'center' }}>With a consultant, your free trial starts when setup is done, or 30 days after approval at the latest.</div>}
+            <HelpButtons offer={offer} />
+          </>}
         </div>
-      )}
-
-      <div style={{ ...col, padding: '20px 20px 32px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {offer === null && <p role="status" style={{ color: ds.gray, fontSize: 14 }}>Loading…</p>}
-        {offer === false && <>
-          <h1 style={{ margin: 0, fontSize: 22 }}>We could not find that partner code</h1>
-          <p style={{ margin: 0, color: ds.gray, fontSize: 14 }}>You can still set up your hotel, and type a partner code on the next page.</p>
-          <a href="/start/hotel" style={button}>Set up my hotel</a>
-          <HelpButtons offer={null} />
-        </>}
-        {offer && <>
-          <HelpButtons offer={offer} />
-          <h1 style={{ margin: '8px 0 0', fontSize: 20, lineHeight: 1.2 }}>Ready? Choose how to set up</h1>
-          <button type="button" onClick={() => setPick('self')} aria-pressed={pick === 'self'} style={card(pick === 'self')}>
-            <span style={{ display: 'flex', justifyContent: 'space-between', gap: 10, fontSize: 17, fontWeight: 700 }}><span>I'll set it up myself</span><span style={{ color: '#1C7A4B' }}>Free</span></span>
-            <span style={{ display: 'block', marginTop: 6, fontSize: 14, lineHeight: 1.45, color: ds.gray }}>The app guides you through rooms, prices, items and staff, at your own pace.</span>
-          </button>
-          <button type="button" onClick={() => setPick('consultant')} aria-pressed={pick === 'consultant'} style={card(pick === 'consultant')}>
-            <span style={{ display: 'block', fontSize: 17, fontWeight: 700 }}>Connect me to a consultant</span>
-            <span style={{ display: 'block', marginTop: 6, fontSize: 14, lineHeight: 1.45, color: ds.gray }}>An independent consultant helps you set up, remote or on-site. You agree the price with them and pay them directly.</span>
-          </button>
-          <a href={`/start/hotel?code=${encodeURIComponent(offer.code)}&setup=${pick}`} style={button}>Continue</a>
-          <div style={{ fontSize: 13, lineHeight: 1.5, color: ds.gray, textAlign: 'center' }}>Your free trial starts when Opsra approves your hotel. With a consultant, it starts when setup is done, or 30 days after approval at the latest.</div>
-        </>}
+        <div style={{ marginTop: 'auto', borderTop: `1px solid ${LINE}` }}><WebsiteBar /></div>
       </div>
-      <div style={{ background: '#fff', borderTop: `1px solid ${ds.border}` }}><WebsiteBar color={ds.teal} /></div>
     </main>
   )
 }
