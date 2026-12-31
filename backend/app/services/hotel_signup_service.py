@@ -26,6 +26,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from app.services import builder_signup_service as bss
+from app.services import hotel_consultant_service as consultants
 from app.services import hotel_partner_service as partners
 from app.services import org_provision_service as prov
 from app.services.wa_signup_service import (
@@ -291,7 +292,8 @@ def waiting(db: Any) -> list:
         out.append({"org_id": org_id, "name": o.get("name"), "signed_up_at": o.get("created_at"), "owner": req.get("full_name"),
                     "email": req.get("email"), "phone": req.get("phone_number"), "plan_key": req.get("plan_key"), "setup": setup,
                     "partner_id": req.get("partner_id"), "setup_choice": req.get("setup_choice"), "setup_mode": req.get("setup_mode"),
-                    "area": req.get("area")})
+                    "area": req.get("area"), "consultant_id": req.get("consultant_id"),
+                    "setup_status": req.get("setup_status") or "not_connected"})
     found = partners.names(db, [h["partner_id"] for h in out])
     for h in out:
         h["partner"] = found.get(str(h.pop("partner_id") or ""))
@@ -301,11 +303,13 @@ def waiting(db: Any) -> list:
 def approve(db: Any, org_id: str, now: Optional[datetime] = None) -> dict:
     """Opens daily work and starts the free trial. Returns {"org_id", "trial_days", "trial_ends"}."""
     now = now or _now()
-    ends = _iso(now + timedelta(days=get_settings(db)["trial_days"]))
     days = get_settings(db)["trial_days"]
     org = _one((db.table("organisations").select("id, name, approval_status").eq("id", str(org_id)).limit(1).execute()).data)
     if not org or org.get("approval_status") != "pending":
         raise SignupError("That hotel isn't waiting for approval.", 404, "NOT_FOUND")
+    # PARTNER-SIGNUP-2: with a consultant still at work, the trial can start as late as SETUP_WAIT_DAYS from now.
+    held = consultants.waiting_for_setup(consultants._request(db, str(org_id)))
+    ends = _iso(now + timedelta(days=days + (consultants.SETUP_WAIT_DAYS if held else 0)))
     # The trial is written first: if it fails the hotel stays waiting and Approve can be pressed again.
     row = _one((db.table("org_plans").select("id, source").eq("org_id", str(org_id)).eq("kind", "tier")
                 .neq("status", "cancelled").limit(1).execute()).data)
@@ -329,13 +333,15 @@ def approve(db: Any, org_id: str, now: Optional[datetime] = None) -> dict:
         acc._log_event(db, str(org_id), "staff", "hotel_approved", {"trial_days": days, "trial_ends": ends})
     except Exception:
         pass
-    _tell_owner(db, str(org_id), org.get("name"), days)
+    _tell_owner(db, str(org_id), org.get("name"), days, held)
     return {"org_id": str(org_id), "trial_days": days, "trial_ends": ends}
 
 
-def _tell_owner(db: Any, org_id: str, name: Any, days: int) -> None:
+def _tell_owner(db: Any, org_id: str, name: Any, days: int, held: bool = False) -> None:
     title = "Your hotel is approved"
-    text = f"{name} is approved. Bookings, sales and stock are now open, and your {days}-day free trial has started."
+    started = (f"Your {days}-day free trial starts when your setup is done, or in {consultants.SETUP_WAIT_DAYS} days at the latest."
+               if held else f"Your {days}-day free trial has started.")
+    text = f"{name} is approved. Bookings, sales and stock are now open. {started}"
     try:
         for u in db.table("users").select("id, email, roles(template)").eq("org_id", org_id).execute().data or []:
             roles = u.get("roles") if isinstance(u.get("roles"), dict) else {}
@@ -361,5 +367,9 @@ def status(db: Any, org_id: str, now: Optional[datetime] = None) -> dict:
     ends = bss._parse(row.get("paid_until")) if row.get("source") == "trial" else None
     if ends:
         left = (ends - now).total_seconds()
-        trial = {"ends": row.get("paid_until"), "ended": left <= 0, "days_left": max(int(-(-left // 86400)), 0), "plan_key": row.get("key")}
+        days_left = max(int(-(-left // 86400)), 0)
+        trial = {"ends": row.get("paid_until"), "ended": left <= 0, "days_left": days_left, "plan_key": row.get("key")}
+        length = get_settings(db)["trial_days"]
+        if days_left > length and consultants.waiting_for_setup(consultants._request(db, org_id)):
+            trial.update(waiting_setup=True, days_left=length, starts_in=days_left - length)
     return {"approval": "approved", "trial_days": None, "trial": trial}

@@ -59,7 +59,7 @@ export default function PartnerStartPage() {
             <span style={{ display: 'block', marginTop: 6, fontSize: 14, lineHeight: 1.45, color: ds.gray }}>An independent consultant helps you set up, remote or on-site. You agree the price with them and pay them directly.</span>
           </button>
           <a href={`/start/hotel?code=${encodeURIComponent(offer.code)}&setup=${pick}`} style={button}>Continue</a>
-          <div style={{ fontSize: 13, lineHeight: 1.5, color: ds.gray, textAlign: 'center' }}>Your free trial starts when Opsra approves your hotel. With a consultant, it starts when setup is done.</div>
+          <div style={{ fontSize: 13, lineHeight: 1.5, color: ds.gray, textAlign: 'center' }}>Your free trial starts when Opsra approves your hotel. With a consultant, it starts when setup is done, or 30 days after approval at the latest.</div>
         </>}
       </div>
     </main>

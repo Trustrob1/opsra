@@ -189,10 +189,10 @@ export default function HotelSignupPage() {
             {wantsHelp ? <>
               <p style={{ color: ds.gray, fontSize: 14, margin: '0 0 6px' }}>You asked for help with setup. Here is what happens next.</p>
               <ol style={{ color: ds.dark, fontSize: 14, lineHeight: 1.6, paddingLeft: 20, margin: '6px 0 10px' }}>
-                <li>We check and approve your hotel.</li>
                 <li>We connect you to an available consultant.</li>
                 <li>You agree the price and date, and pay the consultant directly.</li>
-                <li>They set up with you. Your free trial starts when setup is done.</li>
+                <li>They set up with you.</li>
+                <li>We check and approve your hotel. Your free trial starts when setup is done, or 30 days after approval at the latest.</li>
               </ol>
               <p style={note}>Have these ready: rooms and prices, staff names, bank account, and the items you sell. You can sign in and start on your own while you wait.</p>
             </> : (

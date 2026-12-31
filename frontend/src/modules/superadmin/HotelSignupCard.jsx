@@ -1,6 +1,8 @@
 // HOTEL-SIGNUP-1 - open or close the public hotel sign-up (/start/hotel), set the free trial length, and approve waiting hotels.
 import { useCallback, useEffect, useState } from "react";
-import { getHotelSignupSettings, saveHotelSignupSettings, getWaitingHotels, approveHotel } from "../../services/superadmin.service";
+import { getHotelSignupSettings, saveHotelSignupSettings, getWaitingHotels, approveHotel, getConsultants, getHotelSetups } from "../../services/superadmin.service";
+import ConsultantSetup from "./ConsultantSetup.jsx";             // PARTNER-SIGNUP-2
+import HotelConsultantsCard from "./HotelConsultantsCard.jsx";
 import { ds } from "../../utils/ds";
 
 const card = { background: "#FFFFFF", border: "1px solid #E1E5EC", borderRadius: 12, padding: "18px 20px", marginBottom: 16 };
@@ -47,7 +49,13 @@ export default function HotelSignupCard() {
   const [list, setList] = useState(null);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState("");
-  const loadList = useCallback(() => getWaitingHotels().then(setList).catch((e) => setMsg(errText(e))), []);
+  const [consultants, setConsultants] = useState([]);
+  const [setups, setSetups] = useState([]);
+  const loadList = useCallback(() => Promise.all([
+    getWaitingHotels().then(setList).catch((e) => setMsg(errText(e))),
+    getConsultants().then(setConsultants).catch(() => setConsultants([])),
+    getHotelSetups().then(setSetups).catch(() => setSetups([])),
+  ]), []);
   useEffect(() => { getHotelSignupSettings().then(setS).catch((e) => setMsg(errText(e))); loadList(); }, [loadList]);
   if (!s) return <div style={{ ...card, color: "#5B6270", fontSize: 13 }}>{msg || "Loading…"}</div>;
   const num = (k) => (e) => setS({ ...s, [k]: e.target.value === "" ? "" : Number(e.target.value) });
@@ -57,14 +65,17 @@ export default function HotelSignupCard() {
     try { setS(await saveHotelSignupSettings(s)); setMsg("Saved."); } catch (e) { setMsg(errText(e)); } finally { setBusy(""); }
   };
   const approve = async (h) => {
-    if (!window.confirm(`Approve ${h.name}? Daily work opens and its ${s.trial_days}-day free trial starts now.`)) return;
+    const starts = h.setup_choice === "consultant" && h.setup_status !== "done"
+      ? `starts when setup is done, or in 30 days at the latest` : `starts now`;
+    if (!window.confirm(`Approve ${h.name}? Daily work opens and its ${s.trial_days}-day free trial ${starts}.`)) return;
     setBusy(h.org_id); setMsg("");
     try { await approveHotel(h.org_id); setMsg(`${h.name} approved.`); await loadList(); } catch (e) { setMsg(errText(e)); } finally { setBusy(""); }
   };
   return (
+    <>
     <div style={card}>
       <div style={{ color: '#1B1F28', fontWeight: 600, marginBottom: 4 }}>Hotel sign-ups (/start/hotel)</div>
-      <p style={{ color: "#5B6270", fontSize: 12.5, margin: "0 0 12px" }}>A new hotel can only do set-up until you approve it. The free trial starts when you approve. When it ends unpaid, the hotel is read-only.</p>
+      <p style={{ color: "#5B6270", fontSize: 12.5, margin: "0 0 12px" }}>A new hotel can only do set-up until you approve it. The free trial starts when you approve (for a consultant hotel, at "Setup done"). When it ends unpaid, the hotel is read-only.</p>
       <label style={{ display: "flex", gap: 8, alignItems: "center", color: '#1B1F28', fontSize: 13, marginBottom: 12 }}>
         <input type="checkbox" checked={!!s.is_open} onChange={(e) => setS({ ...s, is_open: e.target.checked })} /> Sign-up is open to the public
       </label>
@@ -92,9 +103,22 @@ export default function HotelSignupCard() {
             <div style={{ color: "#5B6270" }}>Set up: {COUNTS.map(([k, w]) => `${h.setup?.[k] ?? "?"} ${w}`).join(", ")}</div>
           </div>
           <button type="button" disabled={!!busy || !h.checks?.ok} onClick={() => approve(h)} style={{ ...btn, ...(h.checks?.ok ? {} : { background: "#A9BEEA", cursor: "default" }) }}>{busy === h.org_id ? "Approving…" : "Approve"}</button>
+          {h.setup_choice === "consultant" && h.setup_status !== "done" && <ConsultantSetup hotel={h} consultants={consultants} onChange={loadList} />}
           <Checks checks={h.checks} />
         </div>
       ))}
+      {!!setups.length && <>
+        <div style={{ color: "#1B1F28", fontWeight: 600, fontSize: 13.5, margin: "18px 0 6px" }}>Approved, setup still going ({setups.length})</div>
+        {setups.map((h) => (
+          <div key={h.org_id} style={{ display: "flex", gap: 8, flexWrap: "wrap", borderTop: "1px solid #E1E5EC", padding: "10px 0", fontSize: 13, color: "#1B1F28" }}>
+            <div style={{ flex: "1 1 100%" }}><strong>{h.name}</strong> · {[h.owner, h.phone, h.area].filter(Boolean).join(" · ")}
+              {h.trial_starts_by && <div style={{ color: "#5B6270" }}>Trial starts at "Setup done", and on {new Date(h.trial_starts_by).toLocaleDateString("en-GB", { day: "numeric", month: "short" })} at the latest.</div>}</div>
+            <ConsultantSetup hotel={h} consultants={consultants} onChange={loadList} />
+          </div>
+        ))}
+      </>}
     </div>
+    <HotelConsultantsCard consultants={consultants} onChange={loadList} />
+    </>
   );
 }

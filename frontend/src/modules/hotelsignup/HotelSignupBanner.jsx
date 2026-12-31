@@ -29,7 +29,9 @@ export default function HotelSignupBanner({ status, canBilling, onBilling, onSet
   }
   return (
     <div role="status" style={bar('#E4EDFD', '#1B1F28', '#C9D9F8')}>
-      <span>Your free trial: <strong>{t.days_left} day{t.days_left === 1 ? '' : 's'} left</strong></span>
+      {t.waiting_setup
+        ? <span>Your {t.days_left}-day free trial <strong>starts when your setup is done</strong>, or in {t.starts_in} day{t.starts_in === 1 ? '' : 's'} at the latest.</span>
+        : <span>Your free trial: <strong>{t.days_left} day{t.days_left === 1 ? '' : 's'} left</strong></span>}
       {canBilling && <button type="button" onClick={onBilling} style={btn(ds.teal)}>Pay now</button>}
     </div>
   )

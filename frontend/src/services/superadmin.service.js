@@ -237,3 +237,12 @@ export const getHotelPartners = () => _hp(axios.get(HP, { headers: _h() }));
 export const addHotelPartner = (payload) => _hp(axios.post(HP, payload, { headers: _h() }));
 export const saveHotelPartnerTerms = (payload) => _hp(axios.put(`${HP}/terms`, payload, { headers: _h() }));
 export const setHotelPartnerActive = (id, active) => _hp(axios.patch(`${HP}/${id}`, { active }, { headers: _h() }));
+
+// PARTNER-SIGNUP-2: setup consultants and the hotels that asked for one
+const SA = `${BASE}/api/v1/superadmin`;
+export const getConsultants = () => _hp(axios.get(`${SA}/hotel-consultants`, { headers: _h() }));
+export const addConsultant = (payload) => _hp(axios.post(`${SA}/hotel-consultants`, payload, { headers: _h() }));
+export const changeConsultant = (id, payload) => _hp(axios.patch(`${SA}/hotel-consultants/${id}`, payload, { headers: _h() }));
+export const getHotelSetups = () => _hp(axios.get(`${SA}/hotel-setups`, { headers: _h() }));
+export const introduceConsultant = (orgId, consultantId) => _hp(axios.post(`${SA}/hotel-setups/${orgId}/introduce`, { consultant_id: consultantId }, { headers: _h() }));
+export const setSetupStatus = (orgId, status) => _hp(axios.post(`${SA}/hotel-setups/${orgId}/status`, { status }, { headers: _h() }));

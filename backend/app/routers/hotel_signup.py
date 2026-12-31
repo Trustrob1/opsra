@@ -23,6 +23,7 @@ from app.models.common import ok
 from app.routers.chat_signup import _ip, _limited
 from app.routers.superadmin_health import require_superadmin
 from app.services import hotel_checks_service as hotel_checks
+from app.services import hotel_consultant_service as consultants
 from app.services import hotel_partner_service as partners
 from app.services import hotel_signup_service as svc
 
@@ -61,6 +62,26 @@ class PartnerActiveIn(_Strict):
     active: bool
 
 
+class ConsultantIn(_Strict):
+    name: str = Field("", max_length=80)
+    phone: str = Field("", max_length=30)
+    areas: str = Field("", max_length=120)
+    works: str = Field("either", max_length=10)
+
+
+class ConsultantPatchIn(_Strict):
+    available: Optional[bool] = None
+    active: Optional[bool] = None
+
+
+class IntroduceIn(_Strict):
+    consultant_id: UUID
+
+
+class SetupStatusIn(_Strict):
+    status: str = Field("", max_length=20)
+
+
 class TermsIn(_Strict):
     partner_discount_pct: Optional[int] = None
     partner_first_pct: Optional[int] = None
@@ -94,6 +115,48 @@ def partner_offer(code: str, request: Request, db=Depends(get_supabase)):
         raise HTTPException(429, detail={"code": "RATE_LIMITED", "message": "Too many attempts. Please try again in an hour."})
     try:
         return ok(data=partners.public(db, code))
+    except svc.SignupError as exc:
+        raise _http(exc)
+
+
+@router.get("/superadmin/hotel-consultants")
+def list_consultants(_: None = Depends(require_superadmin), db=Depends(get_supabase)):
+    return ok(data=consultants.listing(db))
+
+
+@router.post("/superadmin/hotel-consultants")
+def add_consultant(payload: ConsultantIn, _: None = Depends(require_superadmin), db=Depends(get_supabase)):
+    try:
+        return ok(data=consultants.add(db, payload.model_dump()), message="Consultant added.")
+    except svc.SignupError as exc:
+        raise _http(exc)
+
+
+@router.patch("/superadmin/hotel-consultants/{consultant_id}")
+def patch_consultant(consultant_id: UUID, payload: ConsultantPatchIn, _: None = Depends(require_superadmin), db=Depends(get_supabase)):
+    try:
+        return ok(data=consultants.change(db, str(consultant_id), payload.model_dump(exclude_none=True)))
+    except svc.SignupError as exc:
+        raise _http(exc)
+
+
+@router.get("/superadmin/hotel-setups")
+def list_setups(_: None = Depends(require_superadmin), db=Depends(get_supabase)):
+    return ok(data=consultants.setups(db))
+
+
+@router.post("/superadmin/hotel-setups/{org_id}/introduce")
+def introduce_consultant(org_id: UUID, payload: IntroduceIn, _: None = Depends(require_superadmin), db=Depends(get_supabase)):
+    try:
+        return ok(data=consultants.introduce(db, str(org_id), str(payload.consultant_id), svc._send_email))
+    except svc.SignupError as exc:
+        raise _http(exc)
+
+
+@router.post("/superadmin/hotel-setups/{org_id}/status")
+def setup_status(org_id: UUID, payload: SetupStatusIn, _: None = Depends(require_superadmin), db=Depends(get_supabase)):
+    try:
+        return ok(data=consultants.set_status(db, str(org_id), payload.status, svc.get_settings(db)["trial_days"]))
     except svc.SignupError as exc:
         raise _http(exc)
 
