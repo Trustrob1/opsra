@@ -122,6 +122,9 @@ import LaundryPrices from './modules/laundry/LaundryPrices'   // LAUNDRY-1
 import LaundryFees from './modules/laundry/LaundryFees'
 import LaundryQr from './modules/laundry/LaundryQr'   // LAUNDRY-2
 import LaundryOrders from './modules/laundry/LaundryOrders'   // LAUNDRY-3
+import LaundryReports from './modules/laundry/LaundryReports'   // LAUNDRY-4
+import LaundryDiscounts from './modules/laundry/LaundryDiscounts'
+import LaundryMessages from './modules/laundry/LaundryMessages'
 import OpsraMark from './components/OpsraMark'
 import AppSidebar from './components/AppSidebar'   // NAV-3
 import {
@@ -131,6 +134,7 @@ import {
   ChevronRight, ChevronLeft, FolderKanban, Layers, CalendarClock, Globe, CreditCard, BookOpen, MessagesSquare, Receipt, Boxes, ShoppingCart, Wallet, Truck, IdCard, QrCode,
   Hotel, CalendarDays, Sparkles, UtensilsCrossed, Dices, PackagePlus,   // HOSP-1
   Tag,   // LAUNDRY-1
+  BarChart3, Gift,   // LAUNDRY-4
 } from 'lucide-react'
 import OwnerDashboardPage from './pages/OwnerDashboardPage'
 import SiteLandingPage from './pages/SiteLandingPage'   // SITE-LANDING
@@ -176,8 +180,11 @@ const NAV = [
   { id: 'hosp-store', label: 'Stock requests', icon: 'hosp-store', module: '20', active: true, group: 'hospitality' },   // STORE-RECEIVE-1
   { id: 'hosp-refunds', label: 'Refunds', icon: 'hosp-refunds', module: '20', active: true, group: 'hospitality' },   // REFUND-1: owner and managers
   { id: 'laundry-orders', label: 'Orders', icon: 'laundry-orders', module: '23', active: true, group: 'laundry' },   // LAUNDRY-3
+  { id: 'laundry-reports', label: 'Reports', icon: 'laundry-reports', module: '23', active: true, group: 'laundry' },   // LAUNDRY-4
   { id: 'laundry-prices', label: 'Services and prices', icon: 'laundry-prices', module: '23', active: true, group: 'laundry' },   // LAUNDRY-1
   { id: 'laundry-fees', label: 'Fees and delivery', icon: 'laundry-fees', module: '23', active: true, group: 'laundry' },
+  { id: 'laundry-discounts', label: 'Discounts', icon: 'laundry-discounts', module: '23', active: true, group: 'laundry' },   // LAUNDRY-4
+  { id: 'laundry-messages', label: 'Payments and messages', icon: 'laundry-messages', module: '23', active: true, group: 'laundry' },
   { id: 'laundry-qr', label: 'QR code', icon: 'laundry-qr', module: '23', active: true, group: 'laundry' },   // LAUNDRY-2
   { id: 'support',  label: 'Support Tickets',      icon: 'support', module: '04', active: true, group: 'operations' },
   { id: 'renewal',  label: 'Client Subscription',     icon: 'renewal', module: '05', active: true, group: 'operations' },
@@ -210,6 +217,9 @@ const NAV_GROUPS = [
 const NAV_ICONS = {
   'laundry-orders': ClipboardList,   // LAUNDRY-3
   'laundry-prices': Tag,   // LAUNDRY-1
+  'laundry-reports':   BarChart3,   // LAUNDRY-4
+  'laundry-discounts': Gift,
+  'laundry-messages':  MessageSquare,
   'laundry-fees':   Truck,
   'laundry-qr':     QrCode,   // LAUNDRY-2
   leads:         Target,
@@ -1060,7 +1070,7 @@ function AppShell() {
   }, [isHospitality, view, user, hotelManager, hotelStaff])
   // LAUNDRY-1: a laundry opens on, and stays on, its own screens.
   useEffect(() => {
-    if (isLaundry && !['laundry-orders', 'laundry-prices', 'laundry-fees', 'laundry-qr', 'admin'].includes(view)) { setView('laundry-orders'); setActiveNav('laundry-orders') }
+    if (isLaundry && !['laundry-orders', 'laundry-reports', 'laundry-prices', 'laundry-fees', 'laundry-discounts', 'laundry-messages', 'laundry-qr', 'admin'].includes(view)) { setView('laundry-orders'); setActiveNav('laundry-orders') }
   }, [isLaundry, view])
   // WA-AUTO-1: keep wa_automation orgs on screens they own (WEB-ONLY-1b: and web_chat orgs).
   useEffect(() => {
@@ -1244,8 +1254,8 @@ function AppShell() {
   // Mobile bottom tabs: the same modules the drawer showed, in the same role rules, with the rest under More.
   const TAB_ORDER = ['leads', 'conversations', 'tasks', 'support']
   const HOSP_TAB_ORDER = ['hospitality', 'hosp-res', 'hosp-rb', 'conversations', 'hosp-hk', 'mywork']
-  const TAB_SHORT = { conversations: 'Chats', tasks: 'Tasks', support: 'Support', knowledge: 'Knowledge', 'hosp-res': 'Bookings', 'hosp-rb': 'Restaurant', 'hosp-hk': 'Rooms', 'laundry-orders': 'Orders', 'laundry-prices': 'Prices', 'laundry-fees': 'Delivery', 'laundry-qr': 'QR code' }
-  const tabOrder = hotelStaff ? hotelTabs(staffScreens) : isLaundry ? ['laundry-orders', 'laundry-prices', 'laundry-fees', 'laundry-qr'] : (isHospitality ? HOSP_TAB_ORDER : TAB_ORDER)
+  const TAB_SHORT = { conversations: 'Chats', tasks: 'Tasks', support: 'Support', knowledge: 'Knowledge', 'hosp-res': 'Bookings', 'hosp-rb': 'Restaurant', 'hosp-hk': 'Rooms', 'laundry-orders': 'Orders', 'laundry-prices': 'Prices', 'laundry-fees': 'Delivery', 'laundry-qr': 'QR code', 'laundry-reports': 'Reports', 'laundry-discounts': 'Discounts', 'laundry-messages': 'Messages' }
+  const tabOrder = hotelStaff ? hotelTabs(staffScreens) : isLaundry ? ['laundry-orders', 'laundry-reports', 'laundry-prices', 'laundry-qr'] : (isHospitality ? HOSP_TAB_ORDER : TAB_ORDER)
   const tabItems = (isNoCrm && !hotelStaff ? visibleNav : tabOrder.map(id => visibleNav.find(n => n.id === id))).filter(Boolean).slice(0, 4)
   const tabIds = tabItems.map(n => n.id)
   const moreActive = !tabIds.includes(activeNav)
@@ -1459,6 +1469,9 @@ function AppShell() {
         {view === 'laundry-prices' && isLaundry && <LaundryPrices />}
         {view === 'laundry-fees' && isLaundry && <LaundryFees />}
         {view === 'laundry-qr' && isLaundry && <LaundryQr />}
+        {view === 'laundry-reports' && isLaundry && <LaundryReports />}
+        {view === 'laundry-discounts' && isLaundry && <LaundryDiscounts />}
+        {view === 'laundry-messages' && isLaundry && <LaundryMessages />}
         {view === 'leads' && !isHospitality && (
           <div style={{ animation: 'fadeIn 0.25s ease' }}>
             <LeadsPipeline onOpenLead={openLeadProfile} onOpenDemoQueue={openDemoQueue} />

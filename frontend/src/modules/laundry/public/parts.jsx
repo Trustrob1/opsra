@@ -26,6 +26,10 @@ const PATHS = {
   washer: 'M5 3h14v18H5zM12 9a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM8 6h.01M11 6h.01',
   box: 'M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10',
   plus: 'M12 5v14M5 12h14',
+  tag: 'M3 3h8l10 10-8 8L3 11zM7.5 7.5h.01',
+  card: 'M3 5h18v14H3zM3 10h18',
+  copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+  repeat: 'M4 9V7h13l-3-3M20 15v2H7l3 3',
 }
 
 export function Icon({ name, size = 18 }) {

@@ -72,3 +72,12 @@
 .wash-step small { display: block; font-size: 12px; font-weight: 400; color: var(--mute); }
 .wash-empty { margin: auto; text-align: center; padding: 40px 20px; color: var(--mute); }
 .wash-hide { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+/* LAUNDRY-4 */
+.wash-off { color: var(--teal); }
+.wash-promo { display: flex; gap: 8px; }
+.wash-promo input { flex: 1; min-width: 0; height: 48px; border-radius: 14px; border: 1px solid var(--line); background: #fff; color: var(--ink); padding: 0 12px; font-size: 16px; text-transform: uppercase; }
+.wash-small { height: 48px; padding: 0 18px; flex: none; border-radius: 999px; border: 1px solid var(--teal); background: #fff; color: var(--teal); font-weight: 700; font-size: 14px; display: flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none; }
+.wash-small.full { background: var(--teal); color: #fff; }
+.wash-account { font-size: 22px; letter-spacing: .02em; }
+.wash-button.line { background: #fff; color: var(--teal); border: 1px solid var(--teal); }
+.wash-foot.stack { flex-direction: column; align-items: stretch; gap: 8px; }

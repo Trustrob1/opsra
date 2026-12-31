@@ -16,6 +16,7 @@ import secrets
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 
+from app.services import laundry_discount_service as discounts
 from app.services import laundry_service as base
 from app.services.laundry_service import LaundryError, _bad, _rows
 
@@ -80,6 +81,7 @@ def page(db, slug: str) -> dict:
         "delivery_fee_to": settings.get("delivery_fee_to") or "rider",
         "pay_when": settings.get("pay_when") or "count",
         "days": [(first + timedelta(days=i)).isoformat() for i in range(PICKUP_DAYS)],
+        "offers": discounts.public_offers(db, org_id, settings),
     })
     return out
 
@@ -143,7 +145,7 @@ def _slot(v: Any, slots: list, field: str, what: str) -> Optional[str]:
     return v
 
 
-def price_order(settings: dict, services: list, areas: list, data: dict) -> dict:
+def price_order(settings: dict, services: list, areas: list, data: dict, rules: Optional[list] = None) -> dict:
     """Check the choices and work out the money. Writes nothing."""
     lines = _lines({s["id"]: s for s in services if s.get("is_active")}, data.get("items") or [])
     take = [x for x in lines if not x["at_customer"]]
@@ -173,8 +175,8 @@ def price_order(settings: dict, services: list, areas: list, data: dict) -> dict
         order["visit_date"] = _day(data.get("visit_date"), "visit_date", "visit day").isoformat()
         order["visit_slot"] = _slot(data.get("visit_slot"), settings.get("visit_slots") or [], "visit_slot", "visit time")
         order["visit_fee"] = float(settings.get("visit_fee") or 0)
-    ours = order["delivery_fee"] if order["delivery_fee_to"] == "laundry" else 0
-    order["total"] = round(order["items_total"] + order["speed_fee"] + order["visit_fee"] + ours, 2)
+    order["discount_rules"] = rules or []
+    order.update(discounts.money(order))
     order["has_quote"] = any(x["line_total"] is None for x in lines)
     return {"order": order, "lines": lines}
 
@@ -198,7 +200,8 @@ def _find_key(db, org_id: str, key: str) -> Optional[dict]:
     return rows[0] if rows else None
 
 
-def place(db, slug: str, data: dict) -> dict:
+def place(db, slug: str, data: dict, on_new=None) -> dict:
+    """on_new(org_id, order_id) is called once, only when this call created the order."""
     settings, _biz = _by_slug(db, slug)
     if not settings.get("is_live"):
         raise LaundryError("CLOSED", "We are not taking bookings on this page yet. Please call us.", 409)
@@ -210,7 +213,8 @@ def place(db, slug: str, data: dict) -> dict:
     if done:
         return {"token": done["public_token"], "number": done["number"]}
     who = _customer(data)
-    priced = price_order(settings, base.list_services(db, org_id), base.list_areas(db, org_id), data)
+    rules = discounts.rules_for(db, org_id, settings, who["customer_phone"], data.get("promo_code"))
+    priced = price_order(settings, base.list_services(db, org_id), base.list_areas(db, org_id), data, rules)
     row = {"org_id": org_id, "client_key": key, "public_token": secrets.token_urlsafe(32), "status": "new",
            "payment_status": "unpaid", "amount_paid": 0, **who, **priced["order"]}
     saved = None
@@ -236,14 +240,17 @@ def place(db, slug: str, data: dict) -> dict:
         db.table("laundry_order_events").insert({"org_id": org_id, "order_id": saved["id"], "status": "new"}).execute()
     except Exception as exc:  # S14 - the history line never loses an order
         logger.warning("laundry order event failed: %s", exc)
+    if on_new:
+        on_new(org_id, saved["id"])
     return {"token": saved["public_token"], "number": saved["number"]}
 
 
 # ---------------------------------------------------------------- the customer's order page
 ORDER_FIELDS = ("number", "status", "customer_name", "area_name", "speed", "pickup_date", "pickup_slot", "visit_date",
                 "visit_slot", "ready_by", "items_total", "speed_fee", "visit_fee", "delivery_fee", "delivery_fee_to",
-                "total", "has_quote", "pay_when", "payment_status", "created_at")
-LINE_FIELDS = ("name", "qty", "ironing", "starch", "unit_total", "line_total", "at_customer", "note")
+                "total", "has_quote", "pay_when", "payment_status", "created_at", "discount", "discount_label",
+                "staff_discount")
+LINE_FIELDS = ("service_id", "name", "qty", "ironing", "starch", "unit_total", "line_total", "at_customer", "note")
 
 
 def track(db, token: str) -> dict:
@@ -257,7 +264,11 @@ def track(db, token: str) -> dict:
         raise _missing("We could not find that order.")
     lines = _rows(db.table("laundry_order_lines").select("*").eq("order_id", order["id"]).execute())
     events = _rows(db.table("laundry_order_events").select("status, created_at").eq("order_id", order["id"]).execute())
+    bank = {k: settings[0].get(f"bank_{k}") for k in ("name", "account_name", "account_number")}
+    owed = order.get("payment_status") != "paid" and order.get("status") != "cancelled"
     return {**_contacts(settings[0], biz), "slug": settings[0]["slug"],
+            "bank": {"bank": bank["name"], "account_name": bank["account_name"], "account_number": bank["account_number"]}
+                    if owed and bank["account_number"] else None,
             "order": {k: order.get(k) for k in ORDER_FIELDS},
             "lines": [{k: x.get(k) for k in LINE_FIELDS} for x in sorted(lines, key=lambda x: x.get("sort") or 0)],
             "events": [{"status": e["status"], "at": e.get("created_at")} for e in events]}

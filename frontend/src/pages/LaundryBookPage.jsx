@@ -4,10 +4,14 @@
  * Choose items -> ironing and starch -> speed, pickup and details -> check -> order placed (/wash/order/<token>).
  * The phone's back button moves one step back. The basket is kept while the tab is open.
  */
-import { useCallback, useEffect, useState } from 'react'
-import { getBookingPage, placeLaundryOrder, publicError } from '../services/laundryPublic.service'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { checkPromo, getBookingPage, getLaundryOrder, placeLaundryOrder, publicError } from '../services/laundryPublic.service'
 import { Brand, Contact, Icon, Picture, Shell } from '../modules/laundry/public/parts'
-import { addDays, CATEGORY, choiceText, dayChoice, dayName, estimate, hasChoices, naira, unitPrice } from '../modules/laundry/public/money'
+import { addDays, cartFrom, CATEGORY, choiceText, dayChoice, dayName, estimate, hasChoices, naira, unitPrice } from '../modules/laundry/public/money'
+
+// LAUNDRY-4: what this phone ordered last, so the customer can order the same again
+const lastOrder = (slug) => { try { return JSON.parse(window.localStorage.getItem(`wash-last:${slug}`)) } catch { return null } }
+const keepLast = (slug, v) => { try { window.localStorage.setItem(`wash-last:${slug}`, JSON.stringify(v)) } catch { /* private tab: nothing is kept */ } }
 
 const newKey = () => (window.crypto?.randomUUID ? window.crypto.randomUUID() : `k${Date.now()}-${Math.random().toString(36).slice(2, 12)}-${Math.random().toString(36).slice(2, 8)}`)
 const read = (k) => { try { return JSON.parse(window.sessionStorage.getItem(k)) } catch { return null } }
@@ -25,19 +29,31 @@ export default function LaundryBookPage({ slug }) {
   const [failed, setFailed] = useState('')
   const [saved] = useState(() => read(store) || {})
   const [cart, setCart] = useState(saved.cart || {})
-  const [form, setForm] = useState({ speed: 'regular', pickup_date: '', pickup_slot: '', visit_date: '', visit_slot: '', area: '', name: '', phone: '', address: '', website: '', ...(saved.form || {}) })
+  const [form, setForm] = useState(() => {
+    const last = lastOrder(slug) || {}        // LAUNDRY-4: a returning customer's details are filled in
+    return { speed: 'regular', pickup_date: '', pickup_slot: '', visit_date: '', visit_slot: '', area: last.area || '', name: last.name || '', phone: last.phone || '', address: last.address || '', website: '', ...(saved.form || {}) }
+  })
   const [key, setKey] = useState(saved.key || newKey)
   const [cat, setCat] = useState('')
   const [view, setView] = useState({ step: 'items' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [promo, setPromo] = useState(saved.promo || null)
+  const [code, setCode] = useState(saved.promo?.code || '')
+  const [promoError, setPromoError] = useState('')
+  const [last] = useState(() => lastOrder(slug))
+  const [again, setAgain] = useState(null)        // the last order, for the welcome back screen
+  const [fresh, setFresh] = useState(() => Boolean(saved.reorder) || Object.values(saved.cart || {}).some((c) => c.qty > 0))
+  const reorder = useRef(saved.reorder || null)   // "Order these again" on the order page
 
   const load = useCallback(() => getBookingPage(slug).then((p) => {
     setPage(p)
     if (!p.live) return
     setCat((c) => (p.categories.includes(c) ? c : (p.categories.includes('General clothing') ? 'General clothing' : p.categories[0])))
     const have = new Set(p.services.map((s) => s.id))
-    setCart((c) => Object.fromEntries(Object.entries(c).filter(([id]) => have.has(id))))
+    const lines = reorder.current
+    reorder.current = null
+    setCart((c) => (lines ? cartFrom(p.services, lines) : Object.fromEntries(Object.entries(c).filter(([id]) => have.has(id)))))
     setForm((f) => {
       const keep = (v, list, first) => (list.includes(v) ? v : first)
       return { ...f,
@@ -50,7 +66,10 @@ export default function LaundryBookPage({ slug }) {
   }).catch((e) => setFailed(e?.response?.status === 404 ? 'This booking link is not valid. Please ask the laundry for a new one.' : publicError(e, 'Could not load this page. Check your connection and try again.'))), [slug])
 
   useEffect(() => { load() }, [load])
-  useEffect(() => { write(store, { cart, form, key }) }, [store, cart, form, key])
+  useEffect(() => { write(store, { cart, form, key, promo }) }, [store, cart, form, key, promo])
+  useEffect(() => {
+    if (last?.token && !fresh) getLaundryOrder(last.token).then(setAgain).catch(() => {})   // without it, the normal page shows
+  }, [last, fresh])
   useEffect(() => {
     const back = (e) => { setView(e.state?.wash || { step: 'items' }); setError('') }
     window.addEventListener('popstate', back)
@@ -75,7 +94,37 @@ export default function LaundryBookPage({ slug }) {
       </Shell>)
   }
 
-  const est = estimate(page, cart, form.speed, form.area)
+  // ------------------------------------------------------------ welcome back
+  const before = !fresh && again ? cartFrom(page.services, again.lines) : null
+  if (before && Object.keys(before).length && view.step === 'items') {
+    const old = estimate(page, before, 'regular', '')
+    const useAgain = () => {
+      setCart(before)
+      setForm((f) => ({ ...f, name: f.name || last.name || '', phone: f.phone || last.phone || '', address: f.address || last.address || '',
+        area: f.area || (page.areas.some((a) => a.name === last.area) ? last.area : '') }))
+      setFresh(true)
+    }
+    return (
+      <Shell title={page.name}>
+        <header className="wash-head tall"><Brand name={page.name} /><h1>Welcome back{last.name ? `, ${last.name.split(' ')[0]}` : ''}</h1></header>
+        <main className="wash-main over">
+          <section className="wash-card"><h2 className="wash-title"><Icon name="repeat" />Your last order</h2>
+            {old.lines.map((l) => (
+              <div key={l.id} className="wash-row"><div><span>{l.qty} × {l.name}</span><small>{choiceText(l)}</small></div><span>{l.total === null ? 'Quote' : naira(l.total)}</span></div>))}
+            <div className="wash-rule" />
+            <div className="wash-row total"><span>Items at today’s prices</span><span>{naira(old.items)}{old.quote ? ' + quote' : ''}</span></div>
+            {old.lines.length < again.lines.length && <div className="wash-row"><div><small>Some items are no longer offered and were left out.</small></div></div>}
+          </section>
+          <div className="wash-note">This shows only on the phone that placed the order. You can change quantities before you send it.</div>
+        </main>
+        <footer className="wash-foot stack">
+          <button type="button" className="wash-button" onClick={useAgain}><Icon name="repeat" size={20} />Order the same again</button>
+          <button type="button" className="wash-button line" onClick={() => setFresh(true)}><Icon name="plus" size={20} />Start a new order</button>
+        </footer>
+      </Shell>)
+  }
+
+  const est = estimate(page, cart, form.speed, form.area, promo)
   const total = `${naira(est.total)}${est.quote ? ' + quote' : ''}`
   const service = view.step === 'options' ? page.services.find((s) => s.id === view.id) : null
 
@@ -194,14 +243,24 @@ export default function LaundryBookPage({ slug }) {
           area: needPickup ? form.area || null : null,
           visit_date: needVisit ? form.visit_date : null, visit_slot: needVisit ? form.visit_slot || null : null,
           name: form.name, phone: form.phone, address: form.address, website: form.website || null,
+          promo_code: promo?.code || null,
         })
+        keepLast(slug, { token: out.token, name: form.name.trim(), phone: form.phone, address: form.address, area: form.area })
+        setPromo(null)
         setCart({}); setKey(newKey()); write(store, null)
         window.location.assign(`/wash/order/${out.token}`)
       } catch (e) {
         if (e?.response?.data?.error?.code === 'CHANGED') load()
+        if (e?.response?.data?.error?.field === 'promo_code') { setPromo(null); setPromoError(publicError(e)) }
         setError(publicError(e, 'We could not send your order. Check your connection and try again.'))
         setBusy(false)
       }
+    }
+    const apply = async () => {
+      if (!code.trim()) return
+      setBusy(true); setPromoError('')
+      try { setPromo(await checkPromo(slug, code.trim())) } catch (e) { setPromo(null); setPromoError(publicError(e, 'We could not check that code.')) }
+      setBusy(false)
     }
     const row = (label, value, small) => <div className="wash-row"><div><span>{label}</span>{small && <small>{small}</small>}</div><span>{value}</span></div>
     return (
@@ -211,8 +270,18 @@ export default function LaundryBookPage({ slug }) {
           <section className="wash-card">
             {est.lines.map((l) => <div key={l.id}>{row(`${l.qty} × ${l.name}`, l.total === null ? 'Quote' : naira(l.total), [choiceText(l), l.note].filter(Boolean).join(' · '))}</div>)}
           </section>
+          {page.offers?.has_promo && (
+            <section className="wash-card"><h2 className="wash-title"><Icon name="tag" />Promo code</h2>
+              <div className="wash-promo">
+                <input aria-label="Promo code" value={code} maxLength={30} autoCapitalize="characters" autoComplete="off" onChange={(e) => { setCode(e.target.value); setPromo(null); setPromoError('') }} />
+                <button type="button" className="wash-small full" disabled={busy || !code.trim()} onClick={apply}>Apply</button>
+              </div>
+              {promo && <div role="status" className="wash-off" style={{ fontSize: 13, fontWeight: 600 }}>{est.off?.code === promo.code ? `${promo.code} applied. You save ${naira(est.off.amount)}.` : `${promo.code} is valid. Another discount saves you more.`}</div>}
+              {promoError && <div className="wash-error" role="alert">{promoError}</div>}
+            </section>)}
           <section className="wash-card">
             {row(`Items (${est.pieces} ${est.pieces === 1 ? 'piece' : 'pieces'})`, naira(est.items))}
+            {est.off && <div className="wash-off">{row('Discount', `− ${naira(est.off.amount)}`, est.off.label)}</div>}
             {est.speedFee > 0 && row(`${est.speed.name} service fee`, naira(est.speedFee), `${est.speed.percent}% of items we take away`)}
             {est.visitFee > 0 && row('Visit fee', naira(est.visitFee))}
             {est.delivery > 0 && page.delivery_fee_to === 'laundry' && row('Pickup and delivery', naira(est.delivery), form.area)}
@@ -224,6 +293,7 @@ export default function LaundryBookPage({ slug }) {
             {needPickup && row('Pickup', [dayName(form.pickup_date), form.pickup_slot].filter(Boolean).join(', '), form.address)}
             {needVisit && row('Furniture visit', [dayName(form.visit_date), form.visit_slot].filter(Boolean).join(', '), needPickup ? null : form.address)}
           </section>
+          {page.offers?.first_percent > 0 && <div className="wash-note"><Icon name="tag" size={22} /><span>First order with us? You get {page.offers.first_percent}% off your items, unless another discount saves you more. It shows after you place the order.</span></div>}
           <div className="wash-note"><Icon name="wallet" size={22} /><span>{PAY[page.pay_when]}</span></div>
           {error && <div className="wash-error" role="alert">{error}</div>}
         </main>

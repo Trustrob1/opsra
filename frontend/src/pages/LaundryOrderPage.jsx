@@ -22,6 +22,8 @@ export default function LaundryOrderPage({ token }) {
     return () => document.removeEventListener('visibilitychange', seen)
   }, [load])
 
+  const [copied, setCopied] = useState(false)
+
   if (!data) return <Shell title="Your order"><div className="wash-empty">{failed || 'Loading…'}</div></Shell>
   const { order: o, lines, events } = data
   const number = `L-${String(o.number).padStart(4, '0')}`
@@ -43,11 +45,37 @@ export default function LaundryOrderPage({ token }) {
   const total = `${naira(o.total)}${o.has_quote ? ' + quote' : ''}`
   const row = (label, value, small) => <div className="wash-row"><div><span>{label}</span>{small && <small>{small}</small>}</div><span>{value}</span></div>
 
+  const off = Number(o.discount || 0) + Number(o.staff_discount || 0)
+  const bank = o.status === 'cancelled' ? null : data.bank
+  const payNow = bank && !o.has_quote && (o.pay_when === 'order' || (o.pay_when === 'count' && o.status !== 'new')
+    || (o.pay_when === 'delivery' && ['ready', 'out', 'delivered'].includes(o.status)))
+  const copy = () => navigator.clipboard?.writeText(bank.account_number).then(() => setCopied(true)).catch(() => {})
+  const orderAgain = () => {
+    try { window.sessionStorage.setItem(`wash:${data.slug}`, JSON.stringify({ reorder: lines })) } catch { /* private tab: the booking page opens empty */ }
+    window.location.assign(`/wash/${data.slug}`)
+  }
+
   return (
     <Shell title={`${number} · ${data.name}`}>
       <header className="wash-head tall"><Brand name={data.name} /><h1>{title}</h1>
         <p>{[`Order ${number}`, o.speed !== 'regular' ? o.speed[0].toUpperCase() + o.speed.slice(1) : '', visitOnly ? o.visit_slot : o.pickup_slot].filter(Boolean).join(' · ')}</p></header>
       <main className="wash-main over">
+        {payNow && (
+          <section className="wash-card">
+            <div className="wash-row total"><span>Total to pay</span><span>{total}</span></div>
+            <div className="wash-rule" />
+            <h2 className="wash-title"><Icon name="card" />Pay by bank transfer</h2>
+            {row('Bank', bank.bank)}
+            {row('Account name', bank.account_name)}
+            <div className="wash-row" style={{ alignItems: 'center' }}>
+              <div><small>Account number</small><b className="wash-account">{bank.account_number}</b></div>
+              <button type="button" className="wash-small" onClick={copy}><Icon name="copy" />{copied ? 'Copied' : 'Copy'}</button>
+            </div>
+            <div className="wash-note"><span>Use {number} as the narration. We mark your order paid once we see the money.</span></div>
+            {data.whatsapp_phone && (
+              <a className="wash-small" target="_blank" rel="noopener noreferrer" href={`https://wa.me/${data.whatsapp_phone.replace(/\D/g, '')}?text=${encodeURIComponent(`I have paid ${naira(o.total)} for order ${number}.`)}`}><Icon name="chat" />I have paid: tell the laundry</a>)}
+          </section>)}
+        {bank && !payNow && <div className="wash-note"><Icon name="card" size={22} /><span>You can pay by bank transfer {o.pay_when === 'delivery' ? 'when your clothes are ready' : 'once we confirm your total'}. The account details will show here.</span></div>}
         {o.status !== 'cancelled' && (
           <>
             <section className="wash-card">
@@ -65,16 +93,19 @@ export default function LaundryOrderPage({ token }) {
         <section className="wash-card">
           {lines.map((l, i) => <div key={i}>{row(`${l.qty} × ${l.name}`, l.line_total === null ? 'Quote' : naira(l.line_total), [choiceText(l), l.note].filter(Boolean).join(' · '))}</div>)}
           <div className="wash-rule" />
+          {Number(o.discount) > 0 && <div className="wash-off">{row('Discount', `− ${naira(o.discount)}`, o.discount_label)}</div>}
+          {Number(o.staff_discount) > 0 && <div className="wash-off">{row('Discount from the laundry', `− ${naira(o.staff_discount)}`)}</div>}
           {Number(o.speed_fee) > 0 && row('Service speed fee', naira(o.speed_fee))}
           {Number(o.visit_fee) > 0 && row('Visit fee', naira(o.visit_fee))}
           {Number(o.delivery_fee) > 0 && o.delivery_fee_to === 'laundry' && row('Pickup and delivery', naira(o.delivery_fee), o.area_name)}
           <div className="wash-row total"><span>{o.payment_status === 'paid' ? 'Paid' : o.status === 'new' || o.has_quote ? 'Estimated total' : 'Total'}</span><span>{total}</span></div>
           {Number(o.delivery_fee) > 0 && o.delivery_fee_to === 'rider' && row('Delivery fee', naira(o.delivery_fee), 'Paid to the rider, not part of the total')}
+          {off > 0 && <div className="wash-off" style={{ fontSize: 13, fontWeight: 600 }}>You saved {naira(off)}</div>}
         </section>
         <div className="wash-note"><Icon name="wallet" size={22} /><span>Keep this page to follow your order. Save the link or bookmark it.</span></div>
         {failed && <div className="wash-error" role="alert">{failed}</div>}
         <Contact business={data} title="Need help?" />
       </main>
-      <footer className="wash-foot"><a className="wash-button wide" href={`/wash/${data.slug}`}><Icon name="plus" size={20} />Place another order</a></footer>
+      <footer className="wash-foot"><button type="button" className="wash-button wide" onClick={orderAgain}><Icon name="repeat" size={20} />Order these again</button></footer>
     </Shell>)
 }

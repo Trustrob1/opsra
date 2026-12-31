@@ -6,6 +6,7 @@ LAUNDRY-2 - a laundry's booking page and the customer's order page. No login. Pr
   GET  /public/laundry/{slug}               the booking page (contacts only while it is switched off)
   POST /public/laundry/{slug}/orders        place an order
   GET  /public/laundry/order/{token}        the order page (the long token is the only key)
+  POST /public/laundry/{slug}/promo         check a promo code (LAUNDRY-4)
 
 Strict request models (extra=forbid), a hidden "website" field catches simple bots, rate limited per IP (hashed).
 """
@@ -14,12 +15,14 @@ from __future__ import annotations
 import logging
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.database import get_supabase
 from app.models.common import ok
+from app.services import laundry_discount_service as discounts
+from app.services import laundry_message_service as messages
 from app.services import laundry_order_service as orders
 from app.services.laundry_service import LaundryError
 
@@ -51,6 +54,7 @@ class OrderIn(_Strict):
     name: str = Field(..., max_length=120)
     phone: str = Field(..., max_length=40)
     address: str = Field(..., max_length=300)
+    promo_code: Optional[str] = Field(None, max_length=30)
     website: Optional[str] = Field(None, max_length=200)      # honeypot
 
 
@@ -103,9 +107,27 @@ def booking_page(slug: str, request: Request, db=Depends(get_supabase)):
 
 
 @router.post("/public/laundry/{slug}/orders", status_code=201)
-def place_order(slug: str, body: OrderIn, request: Request, db=Depends(get_supabase)):
+def place_order(slug: str, body: OrderIn, request: Request, background: BackgroundTasks, db=Depends(get_supabase)):
     if body.website:                                           # a person never fills the hidden box
         return _error(422, "VALIDATION_ERROR", "Reload the page and try again.")
     if _limited(request, "order", 10, 3600):
         return _error(429, "RATE_LIMITED", "You have placed several orders. Please call us to add another.")
-    return _run(lambda: orders.place(db, slug[:80], body.model_dump()))
+
+    def received(org_id, order_id):
+        background.add_task(messages.send, db, org_id, order_id, "received")
+    return _run(lambda: orders.place(db, slug[:80], body.model_dump(), received))
+
+
+class PromoIn(_Strict):
+    code: str = Field(..., max_length=30)
+
+
+@router.post("/public/laundry/{slug}/promo")
+def check_promo(slug: str, body: PromoIn, request: Request, db=Depends(get_supabase)):
+    if _limited(request, "promo", 20, 600):
+        return _error(429, *_SLOW)
+
+    def check():
+        settings, _biz = orders._by_slug(db, slug[:80])
+        return discounts.find_promo(db, settings["org_id"], body.code)
+    return _run(check)

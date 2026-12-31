@@ -14,6 +14,11 @@ its owner, operations manager or admin.
   PUT  /laundry/orders/{id}/items     confirm the count, price 'quote' items, add items
   PUT  /laundry/orders/{id}/status    move it one step, undo a step, or cancel
   PUT  /laundry/orders/{id}/payment   mark paid, or undo
+  PUT  /laundry/orders/{id}/discount  give or remove a staff discount                           LAUNDRY-4
+  GET/PUT /laundry/discounts          promo codes, first order and bulk discounts
+  GET/PUT /laundry/payments           bank details for transfers, and which WhatsApp updates to send
+  POST /laundry/payments/templates    send the switched-on messages to Meta for approval
+  GET  /laundry/reports               period=today|week|month|custom (from, to)
 """
 from __future__ import annotations
 
@@ -22,7 +27,7 @@ import io
 from typing import Any, List, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends, Query
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -33,6 +38,9 @@ from app.models.common import ok
 from app.services import hospitality_service as hosp
 from app.services import inventory_service as stock
 from app.services import laundry_admin_service as board
+from app.services import laundry_discount_service as discounts
+from app.services import laundry_message_service as messages
+from app.services import laundry_report_service as reports
 from app.services import laundry_service as svc
 
 router = APIRouter()
@@ -197,8 +205,81 @@ def put_items(order_id: UUID, body: ItemsIn, db=Depends(get_supabase), org=Depen
 
 
 @router.put("/laundry/orders/{order_id}/status")
-def put_status(order_id: UUID, body: StatusIn, db=Depends(get_supabase), org=Depends(get_current_org)):
-    return _order(db, org, str(order_id), lambda: board.set_status(db, org["org_id"], str(order_id), body.status, org.get("id")))
+def put_status(order_id: UUID, body: StatusIn, background: BackgroundTasks, db=Depends(get_supabase),
+               org=Depends(get_current_org)):
+    def change():
+        board.set_status(db, org["org_id"], str(order_id), body.status, org.get("id"))
+        key = messages.BY_STATUS.get(body.status)
+        if key:
+            background.add_task(messages.send, db, org["org_id"], str(order_id), key)
+    return _order(db, org, str(order_id), change)
+
+
+class DiscountIn(_Strict):
+    type: Optional[str] = Field(None, max_length=10)        # empty removes it
+    value: Optional[Any] = None
+    reason: Optional[str] = Field(None, max_length=200)
+
+
+class PromoIn(_Strict):
+    code: str = Field(..., max_length=30)
+    kind: str = Field(..., max_length=10)
+    value: Optional[Any] = None
+    ends_on: Optional[str] = Field(None, max_length=10)
+    is_active: bool = True
+
+
+class DiscountsIn(_Strict):
+    promos: List[PromoIn] = Field(default_factory=list, max_length=60)
+    first_order_on: bool = False
+    first_order_percent: Optional[Any] = None
+    bulk_on: bool = False
+    bulk_min: Optional[Any] = None
+    bulk_percent: Optional[Any] = None
+
+
+class PaymentsIn(_Strict):
+    bank_name: Optional[str] = Field(None, max_length=80)
+    bank_account_name: Optional[str] = Field(None, max_length=100)
+    bank_account_number: Optional[str] = Field(None, max_length=20)
+    messages: List[str] = Field(default_factory=list, max_length=10)
+
+
+@router.put("/laundry/orders/{order_id}/discount")
+def put_discount(order_id: UUID, body: DiscountIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _order(db, org, str(order_id), lambda: discounts.set_staff(
+        db, org["org_id"], str(order_id), body.type, body.value, body.reason, org.get("id")))
+
+
+@router.get("/laundry/discounts")
+def get_discounts(db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(db, org, lambda: discounts.get(db, org["org_id"]))
+
+
+@router.put("/laundry/discounts")
+def put_discounts(body: DiscountsIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(db, org, lambda: discounts.save(db, org["org_id"], body.model_dump()))
+
+
+@router.get("/laundry/payments")
+def get_payments(db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(db, org, lambda: messages.get(db, org["org_id"]))
+
+
+@router.put("/laundry/payments")
+def put_payments(body: PaymentsIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(db, org, lambda: messages.save(db, org["org_id"], body.model_dump()))
+
+
+@router.post("/laundry/payments/templates")
+def post_templates(db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(db, org, lambda: messages.submit(db, org["org_id"], org.get("id")))
+
+
+@router.get("/laundry/reports")
+def get_reports(period: str = "month", start: Optional[str] = Query(None, alias="from"), to: Optional[str] = None,
+                db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(db, org, lambda: reports.report(db, org["org_id"], period, start, to))
 
 
 @router.put("/laundry/orders/{order_id}/payment")

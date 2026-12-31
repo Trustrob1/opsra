@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 from typing import Any, Optional
 
+from app.services import laundry_discount_service as discounts
 from app.services import laundry_service as base
 from app.services import laundry_order_service as orders
 from app.services.laundry_service import LaundryError, _bad, _money, _now, _rows
@@ -79,7 +80,8 @@ def detail(db, org_id: str, order_id: str, site: str) -> dict:
     services = [{k: s.get(k) for k in ("id", "category", "name", "price", "no_iron_less", "light_starch", "heavy_starch")}
                 for s in base.list_services(db, org_id) if s.get("is_active")]
     fields = ("address", "customer_phone", "items_total", "speed_fee", "visit_fee", "delivery_fee", "delivery_fee_to",
-              "pay_when", "payment_method", "amount_paid", "paid_at")
+              "pay_when", "payment_method", "amount_paid", "paid_at", "discount", "discount_label", "staff_discount",
+              "staff_discount_type", "staff_discount_value", "staff_discount_reason", "wa_sent")
     flow = _flow(order)
     here = flow.index(order["status"]) if order["status"] in flow else -1
     return {**_summary(order, sum(x["qty"] for x in lines)), **{k: order.get(k) for k in fields},
@@ -153,7 +155,8 @@ def save_items(db, org_id: str, order_id: str, changes: list, added: list) -> No
     speed_fee = round(sum(float(x["line_total"] or 0) for x in take) * percent / 100, 2)
     visit_fee = float(order.get("visit_fee") or 0) if visit else 0
     delivery = float(order.get("delivery_fee") or 0) if take else 0
-    ours = delivery if order.get("delivery_fee_to") == "laundry" else 0
+    worked = discounts.money({**order, "items_total": items_total, "speed_fee": speed_fee, "visit_fee": visit_fee,
+                              "delivery_fee": delivery})
 
     for line_id in removed:
         db.table("laundry_order_lines").delete().eq("org_id", org_id).eq("id", line_id).execute()
@@ -163,7 +166,7 @@ def save_items(db, org_id: str, order_id: str, changes: list, added: list) -> No
         db.table("laundry_order_lines").insert([{"org_id": org_id, "order_id": order_id, **x} for x in new_rows]).execute()
     db.table("laundry_orders").update({
         "items_total": items_total, "speed_fee": speed_fee, "visit_fee": visit_fee, "delivery_fee": delivery,
-        "total": round(items_total + speed_fee + visit_fee + ours, 2),
+        **worked,
         "has_quote": any(x["line_total"] is None for x in after), "updated_at": _now(),
     }).eq("org_id", org_id).eq("id", order_id).execute()
 

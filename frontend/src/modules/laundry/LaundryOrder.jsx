@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowLeft, Check, MessageCircle, Phone, Plus, Undo2 } from 'lucide-react'
 import { useIsMobile } from '../../hooks/useIsMobile'
-import { getLaundryOrder, saveLaundryItems, setLaundryPayment, setLaundryStatus, laundryError } from '../../services/laundry.service'
+import { getLaundryOrder, saveLaundryItems, setLaundryDiscount, setLaundryPayment, setLaundryStatus, laundryError } from '../../services/laundry.service'
 import { choiceText, dayName, naira } from './public/money'
 import { moveText, orderNo, pill, speedPill, STATUS, whatsappLink } from './orderText'
 import { asText, card, ghost, h1, h2, input, label, MUTED, note, page, primary, sub } from './ui'
@@ -15,6 +15,7 @@ export default function LaundryOrder({ id, onBack }) {
   const [edit, setEdit] = useState({})          // line id -> { qty, price } as typed
   const [added, setAdded] = useState([])
   const [method, setMethod] = useState('')
+  const [off, setOff] = useState({ type: 'amount', value: '', reason: '' })   // LAUNDRY-4: staff discount
   const [msg, setMsg] = useState(null)
   const [busy, setBusy] = useState(false)
 
@@ -81,6 +82,7 @@ export default function LaundryOrder({ id, onBack }) {
           <a style={{ ...primary, minHeight: 40, padding: '0 18px', fontSize: 14, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 6 }} href={whatsappLink(o)} target="_blank" rel="noopener noreferrer"><MessageCircle size={15} />Send on WhatsApp</a>
           <a style={{ ...ghost, textDecoration: 'none' }} href={`tel:+${o.customer_phone}`}><Phone size={15} />Call</a>
         </div>
+        {o.wa_sent?.length > 0 && <div style={{ fontSize: 13, color: MUTED, marginTop: 10 }}>Sent automatically: {o.wa_sent.map((k) => (k === 'received' ? 'Order received' : k === 'picked_up' ? 'Items counted' : STATUS[k])).join(', ')}</div>}
       </section>
 
       <section style={card}>
@@ -126,6 +128,8 @@ export default function LaundryOrder({ id, onBack }) {
 
         <div style={{ borderTop: '1px solid #DCEBE8', marginTop: 12, paddingTop: 10 }}>
           {row('Items', naira(o.items_total))}
+          {Number(o.discount) > 0 && row(`Discount${o.discount_label ? `: ${o.discount_label}` : ''}`, `− ${naira(o.discount)}`)}
+          {Number(o.staff_discount) > 0 && row(`Staff discount: ${o.staff_discount_reason || ''}`, `− ${naira(o.staff_discount)}`)}
           {Number(o.speed_fee) > 0 && row('Service speed fee', naira(o.speed_fee))}
           {Number(o.visit_fee) > 0 && row('Visit fee', naira(o.visit_fee))}
           {Number(o.delivery_fee) > 0 && o.delivery_fee_to === 'laundry' && row('Pickup and delivery', naira(o.delivery_fee))}
@@ -133,6 +137,22 @@ export default function LaundryOrder({ id, onBack }) {
           {Number(o.delivery_fee) > 0 && o.delivery_fee_to === 'rider' && <div style={{ fontSize: 13, color: MUTED }}>Delivery fee {naira(o.delivery_fee)} is paid to the rider and is not part of your total.</div>}
         </div>
       </section>
+
+      {o.status !== 'cancelled' && o.payment_status !== 'paid' && (
+        <section style={card}>
+          <h2 style={h2}>Staff discount</h2>
+          <p style={{ ...sub, margin: '0 0 10px' }}>Taken off the items only. The customer sees the amount on their order page.</p>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'end' }}>
+            <label style={{ width: 140 }}><span style={label}>Kind</span>
+              <select style={input} value={off.type} onChange={(e) => setOff({ ...off, type: e.target.value })}><option value="amount">Amount (₦)</option><option value="percent">Percent (%)</option></select></label>
+            <label style={{ width: 110 }}><span style={label}>How much</span>
+              <input style={input} inputMode="decimal" value={off.value} onChange={(e) => setOff({ ...off, value: e.target.value.replace(/[^\d.]/g, '') })} /></label>
+            <label style={{ flex: '1 1 200px' }}><span style={label}>Reason (required)</span>
+              <input style={input} maxLength={200} value={off.reason} onChange={(e) => setOff({ ...off, reason: e.target.value })} /></label>
+            <button type="button" style={{ ...primary, minHeight: 40 }} disabled={busy || changed || !off.value} onClick={() => run(() => setLaundryDiscount(o.id, off), 'Discount applied.')}>Apply discount</button>
+            {o.staff_discount_type && <button type="button" style={ghost} disabled={busy || changed} onClick={() => run(() => setLaundryDiscount(o.id, { type: null }), 'Discount removed.')}>Remove</button>}
+          </div>
+        </section>)}
 
       {o.status !== 'cancelled' && (
         <section style={card}>
