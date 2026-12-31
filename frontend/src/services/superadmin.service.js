@@ -237,6 +237,8 @@ export const getHotelPartners = () => _hp(axios.get(HP, { headers: _h() }));
 export const addHotelPartner = (payload) => _hp(axios.post(HP, payload, { headers: _h() }));
 export const saveHotelPartnerTerms = (payload) => _hp(axios.put(`${HP}/terms`, payload, { headers: _h() }));
 export const setHotelPartnerActive = (id, active) => _hp(axios.patch(`${HP}/${id}`, { active }, { headers: _h() }));
+export const getHotelPartnerQr = (id) => _hp(axios.get(`${HP}/${id}/qr`, { headers: _h() }));            // PARTNER-SIGNUP-3
+export const payHotelPartner = (id, payload) => _hp(axios.post(`${HP}/${id}/payouts`, payload, { headers: _h() }));
 
 // PARTNER-SIGNUP-2: setup consultants and the hotels that asked for one
 const SA = `${BASE}/api/v1/superadmin`;

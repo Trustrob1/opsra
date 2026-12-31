@@ -50,6 +50,13 @@ class StartIn(_Strict):
     share_consent: bool = False
 
 
+class PayoutIn(_Strict):                                  # PARTNER-SIGNUP-3
+    order_ids: list[UUID] = Field(..., min_length=1, max_length=200)
+    paid_on: str = Field(..., max_length=10)
+    method: str = Field(..., max_length=60)
+    note: str = Field("", max_length=200)
+
+
 class PartnerIn(_Strict):
     name: str = Field("", max_length=80)
     code: str = Field("", max_length=20)
@@ -178,6 +185,22 @@ def add_partner(payload: PartnerIn, _: None = Depends(require_superadmin), db=De
 def put_partner_terms(payload: TermsIn, _: None = Depends(require_superadmin), db=Depends(get_supabase)):
     try:
         return ok(data=partners.save_terms(db, payload.model_dump(exclude_none=True)))
+    except svc.SignupError as exc:
+        raise _http(exc)
+
+
+@router.get("/superadmin/hotel-partners/{partner_id}/qr")
+def partner_qr(partner_id: UUID, _: None = Depends(require_superadmin), db=Depends(get_supabase)):
+    try:
+        return ok(data=partners.qr(db, str(partner_id)))
+    except svc.SignupError as exc:
+        raise _http(exc)
+
+
+@router.post("/superadmin/hotel-partners/{partner_id}/payouts")
+def pay_partner(partner_id: UUID, payload: PayoutIn, _: None = Depends(require_superadmin), db=Depends(get_supabase)):
+    try:
+        return ok(data=partners.mark_paid(db, str(partner_id), payload.model_dump(mode="json")), message="Payment recorded.")
     except svc.SignupError as exc:
         raise _http(exc)
 

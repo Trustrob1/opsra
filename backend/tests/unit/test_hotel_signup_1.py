@@ -50,9 +50,11 @@ class _Q:
         rows = self.db.rows.setdefault(self.name, [])
         hit = [r for r in rows if all(f(r) for f in self.filters)]
         if self.op == "insert":
-            row = {"id": f"{self.name}-{len(rows) + 1}", **self.payload}
-            rows.append(row)
-            hit = [row]
+            hit = []
+            for item in (self.payload if isinstance(self.payload, list) else [self.payload]):
+                row = {"id": f"{self.name}-{len(rows) + 1}", **item}
+                rows.append(row)
+                hit.append(row)
         elif self.op == "update":
             for r in hit:
                 r.update(self.payload)
