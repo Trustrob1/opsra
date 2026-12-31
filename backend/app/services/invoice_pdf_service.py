@@ -19,7 +19,7 @@ import html
 import logging
 import os
 import re
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
@@ -70,6 +70,21 @@ def _nice_date(value: Any) -> str:
         return d.strftime("%d %b %Y")
     except (TypeError, ValueError):
         return ""
+
+
+def _paid_when(value: Any) -> tuple:
+    """SLIP-TIME-1: (date, time) of the payment in Nigerian time. A payment whose date was only picked (stored as noon
+    sharp) or has no time of day gets no time, so a receipt never shows a time that nobody recorded."""
+    try:
+        d = datetime.fromisoformat(re.sub(r"\.(\d+)", lambda m: "." + m[1][:6].ljust(6, "0"),
+                                          str(value).replace("Z", "+00:00")))
+    except (TypeError, ValueError):
+        return _nice_date(value), ""
+    if len(str(value)) <= 10:
+        return _nice_date(value), ""
+    d = (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).astimezone(timezone(timedelta(hours=1)))
+    picked = (d.hour, d.minute, d.second, d.microsecond) == (12, 0, 0, 0)
+    return d.strftime("%d %b %Y"), "" if picked else d.strftime("%H:%M")
 
 
 def _storage_prefix() -> str:
@@ -272,7 +287,8 @@ def build_slip_html(doc: dict, settings: dict, copy: bool = False, paper: int = 
     for k in ("address", "phone"):
         if iss.get(k):
             head.append(f'<div class="c">{_br(iss.get(k))}</div>')
-    meta = [("Receipt", doc.get("number")), ("Date", _nice_date(doc.get("paid_at"))),
+    day, at = _paid_when(doc.get("paid_at"))                              # SLIP-TIME-1: when it was paid, not printed
+    meta = [("Receipt", doc.get("number")), ("Date", day), ("Time", at),
             ("Customer", doc.get("customer_name")),
             ("Paid by", METHOD_LABELS.get(doc.get("method"), doc.get("method") or ""))]
     if doc.get("reference"):
