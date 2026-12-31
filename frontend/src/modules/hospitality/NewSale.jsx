@@ -15,6 +15,7 @@ import { discountKobo } from './discountLogic'
 import { NOTE_CHIPS, hasChip, toggleChip, menuGroup, maxOf, cartTotal, nothingToMake } from './takeLogic'
 import { getMenu, getFloor, createOrder, addOrderLine, sendOrder, deleteOrder, setOrderDiscount, settleOrder, hospError, toNaira } from '../../services/hospitality.service'
 import CoinAskDialog from './CoinAsk'     // COINS-1
+import OwedCoins from './OwedCoins'       // COINS-2
 
 const money = (kobo) => naira(toNaira(kobo))
 const centre = { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 8, boxSizing: 'border-box' }
@@ -174,6 +175,16 @@ export default function NewSale({ property, info, point, points = [], onPoint, p
         </div>))}
     </div>)
 
+  // COINS-2: what the server will add, so the desk knows how many coins to hand over
+  const freeNotes = lines.filter((l) => l.item.coin?.free_every && l.qty >= l.item.coin.free_every).map((l) => {
+    const due = Math.floor(l.qty / l.item.coin.free_every) * l.item.coin.free_count
+    const now = Math.max(0, Math.min(due, (l.item.portions ?? l.qty + due) - l.qty))
+    return (
+      <div key={l.id} role="status" style={{ background: now < due ? '#FFF4DF' : '#E7F5EC', color: now < due ? '#7A4E00' : '#136B3A', borderRadius: 10, padding: '8px 10px', fontSize: 14, fontWeight: 700 }}>
+        {now > 0 && `${now} free ${now === 1 ? 'coin' : 'coins'} added. Give the guest ${l.qty + now}.`}
+        {now < due && ` ${due - now} free ${due - now === 1 ? 'coin is' : 'coins are'} owed to the guest: none left at this desk.`}
+      </div>)
+  })
   const off = busy || lines.length === 0
   const later = noScreen && !taker
   const primary = (
@@ -207,6 +218,7 @@ export default function NewSale({ property, info, point, points = [], onPoint, p
         {phone && <button type="button" style={{ ...btnG, minHeight: 40 }} onClick={() => setReview(false)}>Back to menu</button>}
       </div>
       {cartList}
+      {freeNotes}
       {reductions}
       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 19, fontWeight: 800, color: ds.dark }}><span>Total</span><span>{money(total - off$)}</span></div>
       {whoBox}
@@ -246,6 +258,7 @@ export default function NewSale({ property, info, point, points = [], onPoint, p
             <span>The game coins are finished. Send the used coins to the main store to get {m.coin.batch} more.</span>
             <button type="button" style={{ ...btnP, ...centre, minHeight: 46 }} onClick={() => { setCoinMsg(''); setAskCoins(true) }}>Ask for {m.coin.batch} more</button>
           </div>))}
+        {items.some((m) => m.coin?.free_every) && cat === 'Games' && <div style={{ marginTop: 10 }}><OwedCoins property={property} /></div>}
         {coinMsg && <div role="status" style={{ marginTop: 10, color: ds.tealDark, fontSize: 14 }}>{coinMsg}</div>}
       </div>
     </div>)

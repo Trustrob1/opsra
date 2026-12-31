@@ -195,7 +195,15 @@ def _view(db, org_id: str, order: dict, lines: Optional[list] = None, settings: 
              "charges": order.get("charges") or [], "total_kobo": int(order.get("total_kobo") or 0)}
     live = [ln for ln in lines if ln.get("status") != "void"]
     where = made_at(db, org_id, order["property_id"], lines)
-    return {"id": order["id"], "property_id": order["property_id"], "number": order["number"], "outlet": order["outlet"],
+    owed = 0                                                 # COINS-2
+    if any(ln.get("outlet") == "games" for ln in live):
+        if order.get("status") == "open":
+            owed = _coins_owed(db, org_id, order, lines)[0]
+        elif order.get("status") in ("paid", "charged"):
+            from app.services import coin_service as coins
+            prod = coins.product(db, org_id)
+            owed = sum(o["quantity"] for o in coins.owed_list(db, org_id, order["property_id"], prod) if o["order_id"] == str(order["id"])) if prod else 0
+    return {"free_coins_owed": owed, "id": order["id"], "property_id": order["property_id"], "number": order["number"], "outlet": order["outlet"],
             "table_id": order.get("table_id"), "table_name": order.get("table_name"),
             "section_id": order.get("section_id"), "section_name": order.get("section_name"), "guest_name": order.get("guest_name"),
             "note": order.get("note"), "status": order["status"], "reservation_id": order.get("reservation_id"),
@@ -286,6 +294,70 @@ def _take(db, org_id: str, user_id: Optional[str], property_id: Any, lines: list
 
 def _point_row(db, org_id: str, property_id: Any, section_id: Any) -> Optional[dict]:
     return next((r for r in sp.rows(db, org_id, property_id) if str(r["id"]) == str(section_id)), None) if section_id else None
+
+
+def _coin_ctx(db, org_id: str, property_id: Any, lines: list) -> tuple:
+    """(coin product, its menu item ids) when an order has something from Games, else (None, set())."""
+    if not any(ln.get("outlet") == "games" for ln in lines):
+        return None, set()
+    from app.services import coin_service as coins
+    prod = coins.product(db, org_id)
+    return (prod, set(coins._menu_ids(db, org_id, property_id, prod["id"]))) if prod else (None, set())
+
+
+def _sync_free_coins(db, org_id: str, order: dict) -> None:
+    """COINS-2: keep the free-coin line of an open order in step with the coins bought. It is a complimentary line, so it costs
+    nothing and still leaves stock. Only as many as the desk has are added; the rest is owed."""
+    from app.services import coin_service as coins
+    lines = _lines(db, org_id, order["id"])
+    prod, coin_ids = _coin_ctx(db, org_id, order["property_id"], lines)
+    if not prod:
+        return
+    offer = coins.offer_of(prod)
+    for mid in sorted({str(ln.get("menu_item_id")) for ln in lines if str(ln.get("menu_item_id")) in coin_ids}):
+        mine = [ln for ln in lines if str(ln.get("menu_item_id")) == mid and ln["status"] != "void"]
+        offers = [ln for ln in mine if coins.is_offer(ln)]
+        paid = [ln for ln in mine if not ln.get("comp")]
+        fixed = [ln for ln in offers if ln["status"] != "new"]
+        fresh = [ln for ln in offers if ln["status"] == "new"]
+        have = sum(int(ln["quantity"]) for ln in fresh)
+        want = max(0, coins.free_due(sum(int(ln["quantity"]) for ln in paid), offer) - sum(int(ln["quantity"]) for ln in fixed))
+        station = next((ln.get("station_id") for ln in mine if ln.get("station_id")), None)
+        if want:
+            left = rest.get_item(db, org_id, mid, _point_row(db, org_id, order["property_id"], station)).get("portions")
+            if left is not None:                         # coins promised to lines that have not left stock yet come first
+                waiting = sum(int(ln["quantity"]) for ln in paid + fixed if not ln.get("stock_taken"))
+                want = min(want, max(0, left - waiting))
+        if want == have and len(fresh) <= 1:
+            continue
+        for extra in fresh[1 if want else 0:]:
+            db.table("pos_order_lines").delete().eq("org_id", org_id).eq("id", extra["id"]).execute()
+        if want and fresh:
+            _patch_lines(db, org_id, [fresh[0]["id"]], {"quantity": want})
+        elif want:
+            src = paid[0]
+            db.table("pos_order_lines").insert({
+                "org_id": org_id, "order_id": order["id"], "menu_item_id": src["menu_item_id"], "name": "Free game coin",
+                "outlet": src["outlet"], "price_kobo": src["price_kobo"], "quantity": want, "note": coins.offer_note(offer),
+                "station_id": station, "status": "new", "comp": True, "comp_at": _now(), "comp_cost_kobo": 0, "created_at": _now()}).execute()
+
+
+def _coins_owed(db, org_id: str, order: dict, lines: list) -> tuple:
+    """(free coins owed on this order, coin product, offer)."""
+    from app.services import coin_service as coins
+    prod, coin_ids = _coin_ctx(db, org_id, order["property_id"], lines)
+    if not prod:
+        return 0, None, (0, 0)
+    offer = coins.offer_of(prod)
+    mine = [ln for ln in lines if str(ln.get("menu_item_id")) in coin_ids and ln.get("status") != "void"]
+    due = coins.free_due(sum(int(ln["quantity"]) for ln in mine if not ln.get("comp")), offer)
+    return max(0, due - sum(int(ln["quantity"]) for ln in mine if coins.is_offer(ln))), prod, offer
+
+
+def _not_the_free_coin(ln: dict) -> None:
+    from app.services import coin_service as coins
+    if coins.is_offer(ln):
+        raise _state("The free coin comes with the coins bought. Change the number bought instead.")
 
 
 def _check_portions(db, org_id: str, menu_item_id: Any, wanted: int, name: str, point: Optional[dict] = None) -> None:
@@ -423,7 +495,9 @@ def add_line(db, org_id: str, user_id: Optional[str], order_id: Any, body: dict)
     live = [ln for ln in lines if ln["status"] != "void"]
     same = next((ln for ln in live if ln["status"] == "new" and not ln.get("comp") and str(ln.get("menu_item_id")) == str(item["id"])
                  and (ln.get("note") or None) == note), None)
-    unsent_same = sum(int(ln["quantity"]) for ln in live if ln["status"] == "new" and str(ln.get("menu_item_id")) == str(item["id"]))
+    from app.services import coin_service as coins                         # COINS-2: a free coin gives way to a bought one
+    unsent_same = sum(int(ln["quantity"]) for ln in live if ln["status"] == "new" and not coins.is_offer(ln)
+                      and str(ln.get("menu_item_id")) == str(item["id"]))
     if not same and len(live) >= MAX_LINES:
         raise _bad(f"An order can have up to {MAX_LINES} lines. Start a second order.", "menu_item_id")
     if (same["quantity"] if same else 0) + qty > 99:
@@ -436,6 +510,8 @@ def add_line(db, org_id: str, user_id: Optional[str], order_id: Any, body: dict)
         db.table("pos_order_lines").insert({"org_id": org_id, "order_id": order["id"], "menu_item_id": item["id"], "name": item["name"],
                                             "outlet": item["outlet"], "price_kobo": price, "quantity": qty, "note": note,
                                             "station_id": station, "status": "new", "created_at": _now()}).execute()
+    if item["outlet"] == "games":
+        _sync_free_coins(db, org_id, order)
     return _view(db, org_id, order)
 
 
@@ -446,6 +522,7 @@ def set_note(db, org_id: str, line_id: Any, note: Any) -> dict:
     _need_open(order)
     if ln["status"] != "new":
         raise _state("This item has already been sent, so its note can't be changed. Tell the kitchen or bar.")
+    _not_the_free_coin(ln)
     db.table("pos_order_lines").update({"note": hosp._text(note, "note", 200)}).eq("org_id", org_id).eq("id", ln["id"]).execute()
     return _view(db, org_id, order)
 
@@ -456,13 +533,18 @@ def set_quantity(db, org_id: str, user_id: Optional[str], line_id: Any, quantity
     _need_open(order)
     if ln["status"] != "new":
         raise _state("This item has already been sent. Void it and add it again to change it.")
+    _not_the_free_coin(ln)
     if ln.get("comp"):
         raise _state("This item is complimentary. Add another one to order more.")
     qty = hosp._int(quantity, "quantity", 1, 99)
     if ln.get("menu_item_id"):
-        others = sum(int(x["quantity"]) for x in _lines(db, org_id, order["id"]) if x["id"] != ln["id"] and x["status"] == "new" and str(x.get("menu_item_id")) == str(ln["menu_item_id"]))
+        from app.services import coin_service as coins
+        others = sum(int(x["quantity"]) for x in _lines(db, org_id, order["id"]) if x["id"] != ln["id"] and x["status"] == "new"
+                     and not coins.is_offer(x) and str(x.get("menu_item_id")) == str(ln["menu_item_id"]))
         _check_portions(db, org_id, ln["menu_item_id"], others + qty, ln["name"], _point_row(db, org_id, order["property_id"], ln.get("station_id")))
     db.table("pos_order_lines").update({"quantity": qty}).eq("org_id", org_id).eq("id", ln["id"]).execute()
+    if ln.get("outlet") == "games":
+        _sync_free_coins(db, org_id, order)
     return _view(db, org_id, order)
 
 
@@ -473,13 +555,18 @@ def void_line(db, org_id: str, user_id: Optional[str], line_id: Any, reason: Any
     _need_open(order)
     if ln["status"] == "void":
         raise _state("That item is already voided.")
+    _not_the_free_coin(ln)
     if ln["status"] == "new":
         db.table("pos_order_lines").delete().eq("org_id", org_id).eq("id", ln["id"]).execute()
+        if ln.get("outlet") == "games":
+            _sync_free_coins(db, org_id, order)
         return _view(db, org_id, order)
     why = hosp._text(reason, "reason", 200)
     if not why or len(why) < 3:
         raise rs._bad("Say why it is being voided.", "reason")
     _waste(db, org_id, user_id, order, [ln], why)
+    if ln.get("outlet") == "games":
+        _sync_free_coins(db, org_id, order)
     return _view(db, org_id, order)
 
 
@@ -499,6 +586,9 @@ def send(db, org_id: str, user_id: Optional[str], order_id: Any) -> dict:
 
 def _send_new(db, org_id: str, user_id: Optional[str], order: dict) -> int:
     lines = _lines(db, org_id, order["id"])
+    if any(ln.get("outlet") == "games" and ln["status"] == "new" for ln in lines):   # COINS-2
+        _sync_free_coins(db, org_id, order)
+        lines = _lines(db, org_id, order["id"])
     new = [ln for ln in lines if ln["status"] == "new"]
     if not new:
         return 0
@@ -690,6 +780,13 @@ def settle(db, org_id: str, user_id: Optional[str], order_id: Any, body: dict) -
         made = folio.add_entry(db, org_id, user_id, res["id"], "extra", f"{label} (room {room})", t["total_kobo"])
         patch.update({"status": "charged", "reservation_id": res["id"], "folio_entry_id": made["entry"]["id"]})
     _patch_order(db, org_id, order["id"], patch)
+    try:                                                                        # COINS-2: never stops a payment
+        owed, prod, offer = _coins_owed(db, org_id, order, lines)
+        if owed:
+            from app.services import coin_service as coins
+            coins.record_owed(db, org_id, user_id, order, prod, owed, offer)
+    except Exception:
+        logger.warning("free coin owed not recorded order=%s", order["id"], exc_info=True)
     return get_order(db, org_id, order["id"])
 
 

@@ -15,6 +15,7 @@ No new tables: what was asked, returned and written off is kept in audit_logs. S
 from __future__ import annotations
 
 import logging
+import re
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -27,6 +28,8 @@ logger = logging.getLogger(__name__)
 NAME = "Game coin"
 BATCH = 30
 ASKED, BACK, OFF = "stock.coins_asked", "stock.coins_back", "stock.coins_written_off"
+OWED, GIVEN = "stock.coins_free_owed", "stock.coins_free_given"   # COINS-2: the free coin of an offer
+OFFER_NOTE = "Free coin offer"
 
 
 def _now() -> str:
@@ -38,6 +41,35 @@ def batch_of(row: Optional[dict]) -> int:
         return int(((row or {}).get("custom_fields") or {}).get("token_batch") or 0)
     except (TypeError, ValueError):
         return 0
+
+
+def offer_of(row: Optional[dict]) -> tuple:
+    """COINS-2: (buy, free). (0, 0) when there is no offer."""
+    c = (row or {}).get("custom_fields") or {}
+    try:
+        every, free = int(c.get("token_free_every") or 0), int(c.get("token_free_count") or 0)
+    except (TypeError, ValueError):
+        return 0, 0
+    return (every, free) if every > 0 and free > 0 else (0, 0)
+
+
+def free_due(paid: int, offer: tuple) -> int:
+    every, free = offer
+    return paid // every * free if every else 0
+
+
+def offer_note(offer: tuple) -> str:
+    return f"{OFFER_NOTE}: buy {offer[0]} get {offer[1]}"
+
+
+def offer_from_note(note: Any) -> tuple:
+    m = re.match(rf"{OFFER_NOTE}: buy (\d+) get (\d+)", str(note or ""))
+    return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
+
+
+def is_offer(ln: dict) -> bool:
+    """A free line that the offer put on an order (not one a manager made complimentary)."""
+    return bool(ln.get("comp")) and str(ln.get("note") or "").startswith(OFFER_NOTE)
 
 
 def product(db, org_id: str) -> Optional[dict]:
@@ -91,7 +123,8 @@ def not_returned(db, org_id: str, property_id: Any, prod: dict) -> int:
     back = sum(int(v.get("received") or 0) for v in _log(db, org_id, prod["id"], BACK) if str(v.get("property_id")) == pid)
     off = sum(int(v.get("quantity") or 0) for v in _log(db, org_id, prod["id"], OFF)
               if str(v.get("property_id")) == pid and v.get("where") == "out")
-    return max(0, _sold(db, org_id, property_id, prod) - back - off)
+    given = sum(int(v.get("quantity") or 0) for v in _log(db, org_id, prod["id"], GIVEN) if str(v.get("property_id")) == pid)
+    return max(0, _sold(db, org_id, property_id, prod) + given - back - off)
 
 
 def _level(db, org_id: str, location_id: Any, product_id: Any) -> tuple:
@@ -128,6 +161,7 @@ def desk(db, org_id: str, property_id: Any) -> dict:
     left, coming = _level(db, org_id, loc, prod["id"])
     waiting = _pending(db, org_id, property_id, prod["id"])
     return {"set_up": True, "product_id": prod["id"], "name": prod.get("title"), "batch": batch_of(prod), "left": left, "on_way": coming,
+            "owed": owed_list(db, org_id, property_id, prod),
             "waiting": waiting, "expected": not_returned(db, org_id, property_id, prod), "can_ask": left + coming == 0 and not waiting}
 
 
@@ -247,7 +281,9 @@ def status(db, org_id: str, property_id: Any) -> dict:
         desks.append({"property_id": p["id"], "name": p.get("name"), "place": names.get(str(loc)), "on_hand": here, "on_way": coming,
                       "not_returned": not_returned(db, org_id, p["id"], prod)})
     total = main + sum(d["on_hand"] + d["on_way"] + d["not_returned"] for d in desks)
-    return {"set_up": True, "product_id": prod["id"], "name": prod.get("title"), "batch": batch_of(prod), "main": main, "desks": desks, "total": total}
+    every, free = offer_of(prod)
+    return {"set_up": True, "product_id": prod["id"], "name": prod.get("title"), "batch": batch_of(prod), "main": main, "desks": desks, "total": total,
+            "free_every": every, "free_count": free}
 
 
 def setup(db, org_id: str, user_id: Optional[str], property_id: Any, body: dict) -> dict:
@@ -333,3 +369,76 @@ def remove(db, org_id: str, user_id: Optional[str], property_id: Any, body: dict
                        "lines": [{"product_id": prod["id"], "variant": "", "quantity": qty, "mode": "remove"}]})
     _record(db, org_id, user_id, OFF, prod["id"], {"property_id": str(property_id), "where": where, "quantity": qty, "reason": why})
     return status(db, org_id, property_id)
+
+
+# ───────────────────────────── COINS-2: buy some, get one free ─────────────────────────────
+
+def set_offer(db, org_id: str, user_id: Optional[str], property_id: Any, body: dict) -> dict:
+    """buy 0 turns the offer off. One offer for the whole business."""
+    hosp._property(db, org_id, property_id)
+    prod = product(db, org_id)
+    if not prod:
+        raise hosp._missing("Game coin")
+    every = hosp._int(body.get("buy"), "buy", 0, 99)
+    free = hosp._int(body.get("free", 1), "free", 1, 20) if every else 0
+    fields = {**(prod.get("custom_fields") or {}), "token_free_every": every, "token_free_count": free}
+    db.table("products").update({"custom_fields": fields, "updated_at": _now()}).eq("org_id", org_id).eq("id", prod["id"]).execute()
+    _record(db, org_id, user_id, "stock.coins_offer", prod["id"], {"buy": every, "free": free})
+    return status(db, org_id, property_id)
+
+
+def _given_for(db, org_id: str, product_id: Any) -> dict:
+    out: dict = {}
+    for v in _log(db, org_id, product_id, GIVEN):
+        key = str(v.get("order_id"))
+        out[key] = out.get(key, 0) + int(v.get("quantity") or 0)
+    return out
+
+
+def record_owed(db, org_id: str, user_id: Optional[str], order: dict, prod: dict, quantity: int, offer: tuple) -> None:
+    _record(db, org_id, user_id, OWED, prod["id"], {"property_id": str(order["property_id"]), "order_id": str(order["id"]),
+                                                    "number": order.get("number"), "guest": order.get("guest_name") or order.get("table_name"),
+                                                    "quantity": quantity, "buy": offer[0], "free": offer[1], "at": _now()})
+
+
+def owed_list(db, org_id: str, property_id: Any, prod: dict) -> list:
+    """Free coins promised on a paid order and not handed over yet. A later correction of the order lowers or removes it."""
+    records = [v for v in _log(db, org_id, prod["id"], OWED) if str(v.get("property_id")) == str(property_id)]
+    if not records:
+        return []
+    given = _given_for(db, org_id, prod["id"])
+    ids = sorted({str(v.get("order_id")) for v in records})
+    lines = hosp._rows(db.table("pos_order_lines").select("order_id, quantity, comp, note, status, menu_item_id").eq("org_id", org_id)
+                       .in_("order_id", ids).execute())
+    coin_ids = set(_menu_ids(db, org_id, property_id, prod["id"]))
+    out = []
+    for v in records:
+        oid = str(v.get("order_id"))
+        mine = [ln for ln in lines if str(ln.get("order_id")) == oid and ln.get("status") != "void" and str(ln.get("menu_item_id")) in coin_ids]
+        paid = sum(int(ln.get("quantity") or 0) for ln in mine if not ln.get("comp"))
+        free_on_order = sum(int(ln.get("quantity") or 0) for ln in mine if is_offer(ln))
+        due = free_due(paid, (int(v.get("buy") or 0), int(v.get("free") or 0))) - free_on_order
+        left = min(int(v.get("quantity") or 0), due) - given.get(oid, 0)
+        if left > 0:
+            out.append({"order_id": oid, "number": v.get("number"), "guest": v.get("guest"), "quantity": left, "at": v.get("at")})
+    return out
+
+
+def give_owed(db, org_id: str, user_id: Optional[str], property_id: Any, order_id: Any) -> dict:
+    hosp._property(db, org_id, property_id)
+    prod = product(db, org_id)
+    if not prod:
+        raise hosp._missing("Game coin")
+    row = next((o for o in owed_list(db, org_id, property_id, prod) if o["order_id"] == str(order_id)), None)
+    if not row:
+        raise hosp._bad("No free coin is owed on that order any more.", "order_id")
+    loc = hs.require_place(db, org_id, property_id, "shop")
+    left = _level(db, org_id, loc, prod["id"])[0]
+    if left < 1:
+        raise hosp._bad("There are no coins at the front desk yet.", "order_id")
+    qty = min(left, row["quantity"])
+    hs._stock_call(stock.adjust_many, db, org_id, user_id, {
+        "location_id": loc, "reason": "other", "note": f"Free game coin owed on order #{row['number']}, now given",
+        "lines": [{"product_id": prod["id"], "variant": "", "quantity": qty, "mode": "remove"}]})
+    _record(db, org_id, user_id, GIVEN, prod["id"], {"property_id": str(property_id), "order_id": str(order_id), "quantity": qty})
+    return desk(db, org_id, property_id)

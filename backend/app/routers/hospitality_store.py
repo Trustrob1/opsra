@@ -198,6 +198,25 @@ class CoinRemoveIn(_Strict):
     reason: str = Field(..., min_length=3, max_length=200)
 
 
+class CoinOfferIn(_Strict):
+    buy: Num
+    free: Num = 1
+
+
+class CoinOwedIn(_Strict):
+    order_id: UUID
+
+
+@router.post("/hospitality/properties/{property_id}/coins/offer")
+def coin_offer(property_id: UUID, body: CoinOfferIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _call(hosp.can_manage(org), coins.set_offer, db, _org_id(org), _user_id(org), property_id, body.model_dump(mode="json"))
+
+
+@router.post("/hospitality/properties/{property_id}/coins/free-given")
+def coin_free_given(property_id: UUID, body: CoinOwedIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _call(can_ask(org), coins.give_owed, db, _org_id(org), _user_id(org), property_id, body.order_id)
+
+
 @router.get("/hospitality/properties/{property_id}/coins/desk")
 def coin_desk(property_id: UUID, db=Depends(get_supabase), org=Depends(get_current_org)):
     return _call(can_ask(org), coins.desk, db, _org_id(org), property_id)

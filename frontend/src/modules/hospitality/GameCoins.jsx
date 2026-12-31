@@ -6,7 +6,8 @@ import { useCallback, useEffect, useState } from 'react'
 import Loading from '../../components/Loading'
 import { ds } from '../../utils/ds'
 import { card, lab, inp, btnP, btnG, disabled, errBox } from '../inventory/stockUi'
-import { getCoins, setupCoins, addCoins, removeCoins, getOverview, hospError } from '../../services/hospitality.service'
+import { getCoins, setupCoins, addCoins, removeCoins, setCoinOffer, getOverview, hospError } from '../../services/hospitality.service'
+import OwedCoins from './OwedCoins'     // COINS-2
 
 const tap = { minHeight: 48 }
 const field = { ...inp, ...tap, width: '100%', boxSizing: 'border-box' }
@@ -85,6 +86,33 @@ function Start({ property, data, onDone }) {
     </div>)
 }
 
+/** COINS-2: buy some coins, get one or more free. */
+function Offer({ property, data, onChange }) {
+  const [buy, setBuy] = useState(String(data.free_every || 5))
+  const [free, setFree] = useState(String(data.free_count || 1))
+  const [busy, setBusy] = useState(false)
+  const [fail, setFail] = useState('')
+  const save = async (body) => {
+    setBusy(true); setFail('')
+    try { onChange(await setCoinOffer(property.id, body)) } catch (e) { setFail(hospError(e)) }
+    setBusy(false)
+  }
+  const ok = Number(buy) > 0 && Number(free) > 0
+  return (
+    <form style={{ ...card, display: 'grid', gap: 10 }} onSubmit={(e) => { e.preventDefault(); if (ok) save({ buy: Number(buy), free: Number(free) }) }}>
+      <div><h3 style={h}>Free coin offer</h3><div style={{ color: ds.gray, fontSize: 14 }}>{data.free_every ? `On: buy ${data.free_every}, get ${data.free_count} free. All branches.` : 'Off. Turn it on and Opsra adds the free coin to the sale by itself.'}</div></div>
+      {fail && <div style={errBox} role="alert">{fail}</div>}
+      <div style={two}>
+        <Num id="coin-buy" label="Guest buys" value={buy} onChange={setBuy} />
+        <Num id="coin-free" label="Gets free" value={free} onChange={setFree} />
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <button type="submit" style={disabled({ ...btnP, ...tap }, busy || !ok)} disabled={busy || !ok}>{data.free_every ? 'Save offer' : 'Turn on'}</button>
+        {data.free_every > 0 && <button type="button" style={{ ...btnG, ...tap }} disabled={busy} onClick={() => save({ buy: 0 })}>Turn off</button>}
+      </div>
+    </form>)
+}
+
 function Where({ property, data, manages, onChange }) {
   const [more, setMore] = useState('')
   const [rm, setRm] = useState({ where: 'desk', quantity: '', reason: '' })
@@ -109,6 +137,8 @@ function Where({ property, data, manages, onChange }) {
         <div style={row}><span>Sold, not yet sent back</span><b>{out}</b></div>
         <div style={row}><b>Total owned</b><b>{data.total}</b></div>
       </div>
+      <OwedCoins property={property} />
+      {manages && <Offer property={property} data={data} onChange={onChange} />}
       {manages && (
         <form style={{ ...card, display: 'grid', gap: 10 }} onSubmit={(e) => { e.preventDefault(); if (Number(more) > 0) run(() => addCoins(property.id, Number(more)), `Added ${more} coins to the main store.`, () => setMore('')) }}>
           <div><h3 style={h}>Add coins</h3><div style={{ color: ds.gray, fontSize: 14 }}>When you buy more.</div></div>

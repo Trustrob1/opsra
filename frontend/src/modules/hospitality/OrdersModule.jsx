@@ -252,19 +252,19 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
           <div style={{ display: 'grid', gridTemplateColumns: narrow ? `34px minmax(0,1fr) ${open ? '44px ' : ''}auto` : `34px minmax(0,1fr) 90px 100px ${open ? '44px ' : ''}100px`, gap: 10, alignItems: 'center', fontSize: 14, color: ds.dark }}>
             <span style={{ color: ds.gray }}>{l.quantity} ×</span>
             <span style={{ minWidth: 0 }}><strong>{l.name}</strong>
-              {l.note && noteId !== l.id && <span style={{ display: 'block', color: '#7A5300', fontSize: 13, fontWeight: 700 }}>{l.note}</span>}
+              {l.note && noteId !== l.id && !l.note.startsWith('Free coin offer') && <span style={{ display: 'block', color: '#7A5300', fontSize: 13, fontWeight: 700 }}>{l.note}</span>}
               {open && l.status === 'new' && l.outlet !== 'games' && <span style={{ display: 'block', color: ds.gray, fontSize: 12.5 }}>to {l.made_at}</span>}
-              {l.comp && <span style={{ display: 'block', color: '#136B3A', fontSize: 12.5, fontWeight: 700 }}>Complimentary · worth {money(l.price_kobo * l.quantity)}</span>}
+              {l.comp && <span style={{ display: 'block', color: '#136B3A', fontSize: 12.5, fontWeight: 700 }}>{l.note?.startsWith('Free coin offer') ? 'Free coin offer' : 'Complimentary'} · worth {money(l.price_kobo * l.quantity)}</span>}
               {open && !l.comp && comp.waiting.includes(l.id) && <span style={{ display: 'block', color: '#7A5300', fontSize: 12.5, fontWeight: 700 }}>Complimentary: waiting for a manager</span>}
               {narrow && <span style={{ display: 'block' }}><Dot k={l.status} /></span>}</span>
             {!narrow && <><span style={{ color: ds.gray, fontSize: 13 }}>{l.outlet === 'games' ? 'Games' : l.outlet === 'bar' ? 'Bar' : 'Kitchen'}</span><span><Dot k={l.status} /></span></>}
-            {open && (unsent || cancellable
+            {open && ((unsent || cancellable) && !l.note?.startsWith('Free coin offer')
               ? <button type="button" aria-label={`${unsent ? 'Remove' : 'Cancel'} ${l.name}`} title={unsent ? 'Remove' : 'Cancel item'} disabled={busy} style={{ ...btnG, ...withIcon, width: 44, height: 44, padding: 0, color: '#B42318' }}
                 onClick={() => (unsent ? act(() => voidOrderLine(l.id)) : setCorrecting({ mode: 'correct', lineId: l.id }))}><Trash2 size={17} aria-hidden="true" /></button>
               : <span />)}
             <span style={{ textAlign: 'right' }}>{money(l.amount_kobo)}</span>
           </div>
-          {open && l.status === 'new' && (
+          {open && l.status === 'new' && !l.note?.startsWith('Free coin offer') && (
             <div style={{ display: 'flex', gap: 6, marginTop: 6, paddingLeft: 44 }}>
               <button type="button" aria-label={`One less ${l.name}`} style={{ ...btnG, minHeight: 34, width: 38 }} disabled={busy || l.quantity <= 1} onClick={() => act(() => setOrderLineQty(l.id, l.quantity - 1))}>−</button>
               <button type="button" aria-label={`One more ${l.name}`} style={{ ...btnG, minHeight: 34, width: 38 }} disabled={busy} onClick={() => act(() => setOrderLineQty(l.id, l.quantity + 1))}>+</button>
@@ -296,6 +296,7 @@ export function OrderScreen({ orderId, property, onBack, inPanel, onMode, onChan
 
   const notes = (
     <>
+      {order.free_coins_owed > 0 && <div role="status" style={{ background: '#FFF4DF', color: '#7A4E00', borderRadius: 10, padding: '8px 10px', marginTop: 10, fontSize: 14, fontWeight: 700 }}>{order.free_coins_owed} free game {order.free_coins_owed === 1 ? 'coin is' : 'coins are'} owed to this guest.</div>}
       {order.status === 'paid' && <div style={{ color: ds.tealDark, marginTop: 10, fontSize: 14 }}>Paid{order.method ? ` by ${String(order.method).replace('_', ' ')}` : ''}{order.receipt_number ? ` · Receipt ${order.receipt_number}` : ''}</div>}
       {order.status === 'paid' && order.receipt_id && <div style={{ marginTop: 4 }}><AutoPrintSwitch /></div>}
       {order.status === 'charged' && <div style={{ color: ds.tealDark, marginTop: 10, fontSize: 14 }}>Charged to the guest's room bill.</div>}

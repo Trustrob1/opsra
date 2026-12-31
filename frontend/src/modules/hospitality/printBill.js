@@ -17,9 +17,10 @@ const where = (o) => (o.table_name ? `Table ${o.table_name}` : o.outlet === 'bar
 
 export function printBill(order) {
   const live = (order.lines || []).filter((l) => l.status !== 'void')
-  const rows = live.map((l) => `<tr><td>${escHtml(l.quantity)} × ${escHtml(l.name)}${l.comp ? '<div class="m">Complimentary</div>' : ''}${l.note ? `<div class="m">${escHtml(l.note)}</div>` : ''}</td><td class="r">${money(l.amount_kobo)}</td></tr>`).join('')
+  const rows = live.map((l) => `<tr><td>${escHtml(l.quantity)} × ${escHtml(l.name)}${l.comp ? `<div class="m">${l.note?.startsWith('Free coin offer') ? 'Free coin offer' : 'Complimentary'}</div>` : ''}${l.note && !l.note.startsWith('Free coin offer') ? `<div class="m">${escHtml(l.note)}</div>` : ''}</td><td class="r">${money(l.amount_kobo)}</td></tr>`).join('')
   const off = order.discount_kobo > 0 ? `<tr><td>Discount</td><td class="r">-${money(order.discount_kobo)}</td></tr>` : ''
   const charges = off + (order.charges || []).map((c) => `<tr><td>${escHtml(c.name)} ${escHtml(c.percent)}%${c.inclusive ? ' (included)' : ''}</td><td class="r">${money(c.amount_kobo)}</td></tr>`).join('')
+  const owed = order.free_coins_owed > 0 ? `<div class="c"><b>${escHtml(order.free_coins_owed)} free game coin${order.free_coins_owed > 1 ? 's' : ''} owed to you</b></div>` : ''   // COINS-2
   const paid = order.status === 'paid' ? `<div class="c m">Paid${order.method ? ` by ${escHtml(String(order.method).replace('_', ' '))}` : ''}${order.receipt_number ? ` · Receipt ${escHtml(order.receipt_number)}` : ''}</div>`
     : order.status === 'charged' ? '<div class="c m">Charged to room</div>' : ''
   // PROCESSED-BY-1: a paid bill names who took the money; before that, who printed it
@@ -31,7 +32,7 @@ export function printBill(order) {
 <div class="c m">${order.status === 'paid' && order.settled_at ? 'Paid ' : ''}${escHtml(new Date((order.status === 'paid' && order.settled_at) || order.opened_at || Date.now()).toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }))}</div><hr>
 <table>${rows}</table><hr>
 <table><tr><td>Subtotal</td><td class="r">${money(order.subtotal_kobo)}</td></tr>${charges}<tr class="t"><td>Total</td><td class="r">${money(order.total_kobo)}</td></tr></table>
-<hr>${paid}${by}<div class="c m">Thank you</div></body></html>`)
+<hr>${owed}${paid}${by}<div class="c m">Thank you</div></body></html>`)
 }
 
 /** The slip for the kitchen or bar: what has been sent and is still being worked on. No prices. */

@@ -102,6 +102,27 @@ def _new_lines(db, org_id: str, order: dict, wanted: list, live: list) -> list:
     return out
 
 
+def _return_free_coins(live: list, keep: dict, off: list) -> None:
+    """COINS-2: taking bought coins off an order takes the free coin off too. keep and off are changed in place."""
+    from app.services import coin_service as coins
+    for f in [ln for ln in live if coins.is_offer(ln) and ln["status"] != "new"]:
+        mid, kept = str(f.get("menu_item_id")), keep[str(f["id"])]
+        if not kept:
+            continue
+        paid = sum(keep[str(x["id"])] for x in live if str(x.get("menu_item_id")) == mid and not x.get("comp"))
+        over = kept - coins.free_due(paid, coins.offer_from_note(f.get("note")))
+        if over <= 0:
+            continue
+        returned = next((o["returned"] for o in off if str(o["line"].get("menu_item_id")) == mid), True)
+        keep[str(f["id"])] = kept - over
+        mine = next((o for o in off if str(o["line"]["id"]) == str(f["id"])), None)
+        if mine:
+            mine["removed"] += over
+            mine["left"] -= over
+        else:
+            off.append({"line": f, "removed": over, "left": kept - over, "returned": returned})
+
+
 def plan(db, org_id: str, order: dict, body: dict) -> dict:
     status = order.get("status")
     if status not in ("open", "paid", "charged"):
@@ -132,6 +153,7 @@ def plan(db, org_id: str, order: dict, body: dict) -> dict:
                 raise rs._bad(f"Say what happened to {ln['name']}: returned to stock, or wasted.", "returned")
             keep[str(ln["id"])] = qty
             off.append({"line": ln, "removed": have - qty, "left": qty, "returned": c["returned"]})
+    _return_free_coins(live, keep, off)
     if extra and status == "open":
         raise rs._bad("This order is still open. Add items on the order itself.", "add")
     added = _new_lines(db, org_id, order, extra, live)

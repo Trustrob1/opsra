@@ -383,7 +383,11 @@ def _shape(row: dict, lines: list, names: dict, units: dict, avail: dict) -> dic
 
 def _mark_coin(view: dict, lines: list, coins: dict) -> None:
     hit = next((str(l["product_id"]) for l in lines if str(l["product_id"]) in coins), None)
-    view["coin"] = {"product_id": hit, "batch": coins[hit]} if hit else None
+    if not hit:
+        view["coin"] = None
+        return
+    batch, every, free = coins[hit]
+    view["coin"] = {"product_id": hit, "batch": batch, **({"free_every": every, "free_count": free} if every else {})}
 
 
 def _context(db, org_id: str, property_id: str, menu_ids: list, point: Optional[dict] = None, shop: Optional[set] = None,
@@ -394,7 +398,9 @@ def _context(db, org_id: str, property_id: str, menu_ids: list, point: Optional[
     if shop is not None:             # QUICK-1: the caller wants to know which stock items are shop goods
         shop.update(k for k, v in all_items.items() if hs.meta(v)["kind"] == "shop")
     if coins is not None:            # COINS-1: stock items that are game coins, with how many a desk holds
-        coins.update({k: int(v["custom_fields"]["token_batch"]) for k, v in all_items.items() if (v.get("custom_fields") or {}).get("token_batch")})
+        from app.services import coin_service
+        coins.update({k: (int(v["custom_fields"]["token_batch"]), *coin_service.offer_of(v))
+                      for k, v in all_items.items() if (v.get("custom_fields") or {}).get("token_batch")})
     units = {k: hs.meta(v)["unit"] for k, v in all_items.items()}
     s = hosp.get_settings(db, org_id, property_id)
 

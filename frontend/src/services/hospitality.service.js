@@ -371,6 +371,8 @@ export const getCoins            = (id) => api.get(`${P(id)}/coins`).then(d)
 export const setupCoins          = (id, body) => api.post(`${P(id)}/coins/setup`, body).then(d)
 export const addCoins            = (id, quantity) => api.post(`${P(id)}/coins/add`, { quantity }).then(d)
 export const removeCoins         = (id, body) => api.post(`${P(id)}/coins/remove`, body).then(d)
+export const setCoinOffer        = (id, body) => api.post(`${P(id)}/coins/offer`, body).then(d)            // COINS-2
+export const giveOwedCoin        = (id, orderId) => api.post(`${P(id)}/coins/free-given`, { order_id: orderId }).then(d)
 export const getStoreStock       = (id) => api.get(`${P(id)}/store-stock`).then(d)
 const storeChanged        = (r) => { if (typeof window !== 'undefined') window.dispatchEvent(new Event('opsra:store-changed')); return r }
 export const askStore            = (id, body) => api.post(`${P(id)}/store-requests`, body).then(d).then(storeChanged)
