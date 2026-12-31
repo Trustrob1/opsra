@@ -11,9 +11,10 @@ import { validateDetails, validateCode } from './chatSignupLogic'
 import { ds } from '../utils/ds'
 import useAuthStore from '../store/authStore'
 import WebsiteBar from '../shared/WebsiteBar'
+import DemoForm from '../shared/DemoForm'
 import { INK, TEXT, GREY, LINE, TINT, RADIUS, CARD_RADIUS, inkButton } from '../shared/publicTheme'
 import './HotelSignupPage.css'
-import { salesWaLink, recallPartner, forgetPartner } from '../utils/salesContact'
+import { salesWaLink, recallPartner, forgetPartner, SALES_TEL, SALES_DISPLAY } from '../utils/salesContact'
 import PlanByRooms from './PlanByRooms'
 
 const C = { red: '#B3261E' }
@@ -21,6 +22,10 @@ const label = { display: 'block', fontSize: 13, fontWeight: 700, color: TEXT, ma
 const input = { width: '100%', boxSizing: 'border-box', border: '1px solid #D9DCE3', borderRadius: RADIUS, padding: '12px', fontSize: 16, color: TEXT, background: '#fff', fontFamily: ds.fontDm }
 const note = { fontSize: 12.5, color: GREY, margin: '6px 0 0' }
 const primary = (off) => ({ ...inkButton, marginTop: 18, background: off ? GREY : INK, cursor: off ? 'default' : 'pointer' })
+
+const Icon = ({ children }) => (
+  <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
+)
 
 export default function HotelSignupPage() {
   const uid = useId()
@@ -54,6 +59,7 @@ export default function HotelSignupPage() {
     else if (fromLink) getPartnerOffer(fromLink).then(setOffer).catch(() => { forgetPartner(); setTyped('') })
   }, [urlCode, fromLink, lookUp])
   const wantsHelp = help.choice === 'consultant'
+  const [demo, setDemo] = useState(false)             // Book a demo swaps the form out, keeping what was typed
   const signedIn = useAuthStore((s) => s.user)        // HOTEL-SIGNUP-1a: someone else's session on this device
 
   // Sign in must open the sign-in page, not whichever account is already open here.
@@ -117,7 +123,6 @@ export default function HotelSignupPage() {
         </div>
         <nav className="hs-nav">
           <a href="/hospitality" target="_blank" rel="noopener">Visit website</a>
-          <a href={waLink} target="_blank" rel="noopener noreferrer">Help on WhatsApp</a>
         </nav>
       </header>
 
@@ -128,11 +133,29 @@ export default function HotelSignupPage() {
           {partnerCard}
         </section>
         <div className="hs-card">
+        {demo && <DemoForm code={offer ? offer.code : ''} onBack={() => setDemo(false)} style={{ padding: 0 }} />}
+        <div style={{ display: demo ? 'none' : 'block' }}>
         <h1 style={{ fontSize: 24, lineHeight: 1.15, letterSpacing: '-0.5px', margin: '0 0 6px', color: TEXT }}>Set up your hotel</h1>
         {info?.open && <p style={{ color: GREY, fontSize: 14, margin: 0 }}>{wantsHelp
           ? `Nothing to pay Opsra today. Your ${info.trial_days}-day free trial starts when setup is done, or 30 days after approval at the latest.`
           : `Set-up is free. Your ${info.trial_days}-day free trial starts when Opsra approves your hotel.`}</p>}
 
+        {(stage === 'details' || stage === 'sending') && (
+          <section aria-label="Talk to us first" style={{ marginTop: 14 }}>
+            <div style={{ fontSize: 13, color: GREY, marginBottom: 6 }}>Prefer to talk to someone first? {SALES_DISPLAY}</div>
+            <div className="hs-talk">
+              <a href={waLink} target="_blank" rel="noopener noreferrer">
+                <Icon><path d="M21 11.5a8.5 8.5 0 0 1-12.6 7.4L3 21l2.1-5.4A8.5 8.5 0 1 1 21 11.5z" /></Icon>WhatsApp
+              </a>
+              <a href={`tel:${SALES_TEL}`}>
+                <Icon><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z" /></Icon>Call us
+              </a>
+              <button type="button" onClick={() => { setDemo(true); window.scrollTo(0, 0) }}>
+                <Icon><rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4" /></Icon>Book a demo
+              </button>
+            </div>
+          </section>
+        )}
         {partnerCard && <div className="hs-partner-phone">{partnerCard}</div>}
         {info === null && <p style={{ color: GREY, fontSize: 14 }}>Loading…</p>}
         {info && !info.open && stage !== 'done' && (
@@ -201,7 +224,7 @@ export default function HotelSignupPage() {
                 <span>Share my name, number and area with a consultant.</span>
               </label>
             </>}
-            <PlanByRooms plans={info.plans || []} value={form.plan} onChange={(plan) => { setForm((f) => ({ ...f, plan })); setError('') }} />
+            <PlanByRooms plans={info.plans || []} annualMonths={info.annual_months || 0} value={form.plan} onChange={(plan) => { setForm((f) => ({ ...f, plan })); setError('') }} />
             <input type="text" tabIndex={-1} autoComplete="off" aria-hidden="true" value={form.website} onChange={set('website')} style={{ position: 'absolute', left: '-9999px', height: 0, width: 0, opacity: 0 }} />
             <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13.5, color: TEXT, marginTop: 12 }}>
               <input type="checkbox" checked={form.accept_terms} onChange={set('accept_terms')} style={{ marginTop: 3, accentColor: INK }} />
@@ -248,6 +271,7 @@ export default function HotelSignupPage() {
             <a href="/" onClick={goToSignIn} style={{ ...primary(false), display: 'block', textAlign: 'center', textDecoration: 'none', boxSizing: 'border-box', lineHeight: '20px' }}>Sign in</a>
           </div>
         )}
+        </div>
         <div style={{ borderTop: `1px solid ${LINE}`, margin: '20px -28px -26px' }} className="hs-foot"><WebsiteBar /></div>
         </div>
       </div>

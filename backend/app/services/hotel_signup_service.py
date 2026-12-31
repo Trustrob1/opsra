@@ -91,7 +91,17 @@ def plans(db: Any) -> list:
 
 def info(db: Any) -> dict:
     s = get_settings(db)
-    return {"open": s["is_open"], "trial_days": s["trial_days"], "plans": plans(db)}
+    return {"open": s["is_open"], "trial_days": s["trial_days"], "plans": plans(db), "annual_months": _annual_months(db)}
+
+
+def _annual_months(db: Any) -> int:
+    """Months paid for a year, as billing charges it (10 = 2 months free). 0 hides the yearly price."""
+    try:
+        from app.services import account_entitlement_service as acc
+        return int(acc.plan_config(db)["billing"].get("annual_months") or 0)
+    except Exception as exc:
+        logger.warning("hotel_signup: yearly price unavailable: %s", exc)
+        return 0
 
 
 # -- step 1 ------------------------------------------------------------------------------------------------------------

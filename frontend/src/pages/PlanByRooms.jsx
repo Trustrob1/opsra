@@ -33,16 +33,33 @@ function limits(plan) {
   return [rooms && `Up to ${rooms} rooms`, reps && `${reps} staff logins`].filter(Boolean).join(' · ')
 }
 
-export default function PlanByRooms({ plans, value, onChange }) {
+export default function PlanByRooms({ plans, value, onChange, annualMonths = 0 }) {
+  const [yearly, setYearly] = useState(false)    // only changes what is shown: monthly or yearly is chosen when paying
   const [over, setOver] = useState(false)          // "Over 80": a plan we agree with the hotel
   const [all, setAll] = useState(false)
   const plan = plans.find((p) => p.key === value) || plans[0]
   const picked = over ? 3 : SIZES.findIndex(([, key]) => key === value)
+  const free = annualMonths > 0 && annualMonths < 12 ? 12 - annualMonths : 0
+  const byYear = yearly && annualMonths > 0
+  const price = (p) => naira(p.monthly_ngn * (byYear ? annualMonths : 1))
+  const per = byYear ? 'year' : 'month'
 
   return (
-    <fieldset style={{ border: 0, padding: 0, margin: '14px 0 0', minInlineSize: 0 }}>
-      <legend style={{ fontSize: 13, fontWeight: 700, color: TEXT, padding: 0, marginBottom: 6 }}>How many rooms do you have?</legend>
-      <div style={{ display: 'flex', border: '1px solid #D9DCE3', borderRadius: CARD_RADIUS, padding: 4, gap: 4 }}>
+    <fieldset style={{ border: 0, padding: 0, margin: '22px 0 0', minInlineSize: 0 }}>
+      <legend style={{ fontSize: 18, fontWeight: 700, letterSpacing: '-0.3px', color: TEXT, padding: 0 }}>Pricing plan</legend>
+      <p style={{ fontSize: 13, color: GREY, margin: '4px 0 12px', lineHeight: 1.5 }}>
+        Pay monthly or yearly{free > 0 && <>; <strong style={{ color: TEXT }}>yearly gives you {free} month{free > 1 ? 's' : ''} free</strong></>}. You choose when you pay.
+      </p>
+      {annualMonths > 0 && (
+        <div role="group" aria-label="Show prices" style={{ display: 'flex', border: '1px solid #D9DCE3', borderRadius: CARD_RADIUS, padding: 4, gap: 4, marginBottom: 12 }}>
+          {[[false, 'Monthly'], [true, free > 0 ? `Yearly · ${free} month${free > 1 ? 's' : ''} free` : 'Yearly']].map(([v, text]) => (
+            <button key={text} type="button" aria-pressed={yearly === v} onClick={() => setYearly(v)}
+              style={{ flex: 1, minHeight: 40, border: 0, borderRadius: RADIUS, fontFamily: ds.fontDm, fontSize: 13.5, fontWeight: 700, cursor: 'pointer', background: yearly === v ? INK : 'transparent', color: yearly === v ? '#fff' : GREY }}>{text}</button>
+          ))}
+        </div>
+      )}
+      <div style={{ fontSize: 13, fontWeight: 700, color: TEXT, marginBottom: 6 }} id="rooms-q">How many rooms do you have?</div>
+      <div role="group" aria-labelledby="rooms-q" style={{ display: 'flex', border: '1px solid #D9DCE3', borderRadius: CARD_RADIUS, padding: 4, gap: 4 }}>
         {SIZES.map(([text, key], i) => (
           <button key={text} type="button" aria-pressed={picked === i} onClick={() => { setOver(i === 3); onChange(key) }}
             style={{ flex: 1, minHeight: 40, border: 0, borderRadius: RADIUS, fontFamily: ds.fontDm, fontSize: 14, fontWeight: 700, cursor: 'pointer', background: picked === i ? INK : 'transparent', color: picked === i ? '#fff' : GREY }}>{text}</button>
@@ -55,8 +72,8 @@ export default function PlanByRooms({ plans, value, onChange }) {
             <strong style={{ fontSize: 15 }}>{over ? 'Custom' : plan.label}</strong>
             <span>
               {over && <span style={{ color: GREY, fontSize: 12 }}>From </span>}
-              <strong style={{ fontSize: 20 }}>{over ? '₦250,000' : plan.monthly_ngn > 0 && naira(plan.monthly_ngn)}</strong>
-              <span style={{ color: GREY, fontSize: 12 }}> / month</span>
+              <strong style={{ fontSize: 20 }}>{over ? '₦250,000' : plan.monthly_ngn > 0 && price(plan)}</strong>
+              <span style={{ color: GREY, fontSize: 12 }}> / {over ? 'month' : per}</span>
             </span>
           </div>
           {!over && <div style={{ color: GREY, fontSize: 12.5 }}>{limits(plan)}</div>}
@@ -80,7 +97,7 @@ export default function PlanByRooms({ plans, value, onChange }) {
         <label key={p.key} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', border: `1.5px solid ${value === p.key ? INK : LINE}`, background: '#fff', borderRadius: CARD_RADIUS, padding: '12px', marginBottom: 8, cursor: 'pointer', color: TEXT }}>
           <input type="radio" name="plan" value={p.key} checked={value === p.key} onChange={() => { setOver(false); onChange(p.key) }} style={{ marginTop: 3, accentColor: INK }} />
           <span style={{ flex: 1, fontSize: 14 }}>
-            <span style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}><strong>{p.label}</strong>{p.monthly_ngn > 0 && <span>{naira(p.monthly_ngn)}/month</span>}</span>
+            <span style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}><strong>{p.label}</strong>{p.monthly_ngn > 0 && <span>{price(p)}/{per}</span>}</span>
             <span style={{ display: 'block', fontSize: 12.5, color: GREY }}>{limits(p)}</span>
             <span style={{ display: 'block', fontSize: 13, marginTop: 10 }}>{ticks(HAS[p.key] || [])}</span>
           </span>

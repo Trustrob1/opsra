@@ -9,6 +9,7 @@ import { ds } from '../utils/ds'
 import { INK, TEXT, GREY, LINE, TINT, GREEN, RADIUS, CARD_RADIUS, inkButton } from '../shared/publicTheme'
 import { rememberPartner, salesWaLink, SALES_TEL, SALES_DISPLAY } from '../utils/salesContact'
 import WebsiteBar from '../shared/WebsiteBar'
+import DemoForm from '../shared/DemoForm'
 
 const page = { minHeight: '100vh', background: '#F4F5F7', fontFamily: ds.fontDm, color: TEXT, display: 'flex', justifyContent: 'center' }
 const col = { maxWidth: 480, width: '100%', background: '#fff', display: 'flex', flexDirection: 'column', minHeight: '100vh' }
@@ -17,8 +18,6 @@ const logo = { fontSize: 18, fontWeight: 800, letterSpacing: '-0.3px', color: 'i
 const Icon = ({ size = 22, width = 1.8, children }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{children}</svg>
 )
-const fieldLabel = { display: 'block', fontSize: 13, fontWeight: 600, marginBottom: 5 }
-const field = { width: '100%', boxSizing: 'border-box', border: `1.5px solid ${LINE}`, borderRadius: RADIUS, padding: 12, fontSize: 16, color: TEXT, background: '#fff', fontFamily: ds.fontDm, minHeight: 48 }
 const contact = { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 7, color: TEXT, textDecoration: 'none', fontSize: 13, fontWeight: 600 }
 const tile = { width: 52, height: 52, borderRadius: CARD_RADIUS, background: TINT, display: 'flex', alignItems: 'center', justifyContent: 'center' }
 
@@ -52,41 +51,6 @@ function Choice({ value, pick, setPick, title, text, tag }) {
         <span style={{ display: 'block', fontSize: 13.5, color: GREY, marginTop: 3, lineHeight: 1.4 }}>{text}</span>
       </span>
     </label>
-  )
-}
-
-/** Book a demo: nothing is stored; the details open in WhatsApp for the visitor to send. */
-function DemoForm({ code }) {
-  const [f, setF] = useState({ name: '', hotel: '', phone: '', day: '', time: 'Morning' })
-  const [error, setError] = useState('')
-  const set = (k) => (e) => { setF((v) => ({ ...v, [k]: e.target.value })); setError('') }
-  const send = (e) => {
-    e.preventDefault()
-    if (f.name.trim().length < 2 || f.hotel.trim().length < 2) return setError('Enter your name and your hotel or shortlet name.')
-    const day = f.day ? new Date(`${f.day}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) : 'Any day'
-    const lines = ["Hi, I'd like a demo of Opsra.", `Name: ${f.name.trim()}`, `Property: ${f.hotel.trim()}`, f.phone.trim() && `WhatsApp: ${f.phone.trim()}`, `Best day: ${day}`, `Best time: ${f.time}`].filter(Boolean)
-    window.open(salesWaLink(lines.join('\n')), '_blank', 'noopener,noreferrer')
-  }
-  const row = (id, text, props) => (
-    <div><label htmlFor={id} style={fieldLabel}>{text}</label><input id={id} style={field} {...props} /></div>
-  )
-  return (
-    <form onSubmit={send} noValidate style={{ padding: '22px 24px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-      <a href="#" style={{ color: GREY, fontSize: 14, textDecoration: 'none' }}>← Back</a>
-      <h1 style={{ margin: 0, fontSize: 24, lineHeight: 1.15 }}>Book a demo</h1>
-      <p style={{ margin: 0, fontSize: 14, color: GREY }}>A 15-minute walkthrough. No obligation.</p>
-      {row('d-name', 'Your name', { value: f.name, onChange: set('name'), maxLength: 80, autoComplete: 'name' })}
-      {row('d-hotel', 'Hotel or shortlet name', { value: f.hotel, onChange: set('hotel'), maxLength: 80, autoComplete: 'organization' })}
-      {row('d-phone', 'Your WhatsApp number', { value: f.phone, onChange: set('phone'), maxLength: 20, type: 'tel', inputMode: 'tel', autoComplete: 'tel', placeholder: '0803 123 4567' })}
-      {row('d-day', 'Best day', { value: f.day, onChange: set('day'), type: 'date', min: new Date().toLocaleDateString('en-CA') })}
-      <div>
-        <label htmlFor="d-time" style={fieldLabel}>Best time</label>
-        <select id="d-time" style={field} value={f.time} onChange={set('time')}><option>Morning</option><option>Afternoon</option><option>Evening</option></select>
-      </div>
-      {error && <p role="alert" style={{ margin: 0, color: '#B3261E', fontSize: 13.5 }}>{error}</p>}
-      <button type="submit" style={inkButton}>Send on WhatsApp</button>
-      <p style={{ margin: 0, fontSize: 13, color: GREY, textAlign: 'center', lineHeight: 1.5 }}>This opens WhatsApp to {SALES_DISPLAY} with your details{code ? ` and partner code ${code}` : ''} ready to send.</p>
-    </form>
   )
 }
 

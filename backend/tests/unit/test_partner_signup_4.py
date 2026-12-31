@@ -17,3 +17,7 @@ def test_the_consultant_details_are_still_checked_without_a_code():
     for change in ({"area": ""}, {"setup_mode": ""}, {"share_consent": False}):
         with pytest.raises(svc.SignupError):
             svc._partner_fields(_db(), {**ASK, **change})
+
+
+def test_the_form_is_told_how_many_months_a_year_costs():
+    assert svc.info(_db())["annual_months"] == 10
