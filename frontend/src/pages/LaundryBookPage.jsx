@@ -311,7 +311,7 @@ export default function LaundryBookPage({ slug }) {
     <Shell title={page.name}>
       <header className="wash-head"><Brand name={page.name} /><Contact business={page} title="Questions?" /></header>
       <main className="wash-main">
-        <Banner offer={offer} rush={page.speeds.length > 1} />
+        <Banner offer={offer} rush={page.speeds.length > 1} atHome={page.services.some((s) => s.at_customer)} />
         <Steps at={0} />
         <nav className="wash-tabs" aria-label="Categories">
           {[...page.categories].sort((x, y) => (y === 'General clothing') - (x === 'General clothing')).map((c) => (

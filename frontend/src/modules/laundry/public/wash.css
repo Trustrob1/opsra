@@ -29,10 +29,13 @@
 .wash-slide.sun { background: radial-gradient(circle at 76% 52%, #ffe08a 0 18%, #ffc42e 62%); }
 .wash-slide.teal { background: radial-gradient(circle at 76% 52%, #8fe8dc 0 18%, #17c3b0 62%); }
 .wash-slide.plum { background: radial-gradient(circle at 76% 52%, #5b41b8 0 18%, #2a1a66 62%); color: #fff; }
+.wash-slide.sky { background: radial-gradient(circle at 76% 52%, #d3eefa 0 18%, #9bd9f5 62%); }
 .wash-slide img { position: absolute; right: 4px; bottom: 0; width: auto; }
 .wash-slide img.man { right: 0; height: 100%; }
 .wash-slide img.woman { height: 188px; }
 .wash-slide img.rider { bottom: 6px; height: 184px; }
+.wash-slide img.home { right: -14px; bottom: 4px; height: 176px; }
+.wash-slide.sky b { max-width: 40%; }
 .wash-slide b { position: relative; max-width: 52%; font-size: 19px; line-height: 1.2; font-weight: 800; letter-spacing: -0.02em; }
 .wash-slide span { position: relative; background: #fff; color: var(--ink); font-size: 11.5px; font-weight: 800; border-radius: 999px; padding: 4px 10px; }
 .wash-dots { position: absolute; left: 13px; bottom: 2px; display: flex; color: #141414; }
@@ -40,7 +43,8 @@
 .wash-dots button { display: block; border: 0; background: none; color: inherit; padding: 9px 3px; cursor: pointer; }
 .wash-dots i { display: block; width: 7px; height: 7px; border-radius: 9px; background: currentColor; opacity: 0.35; }
 .wash-dots button[aria-current="true"] i { width: 18px; opacity: 1; }
-@media (max-width: 374px) { .wash-slide b { font-size: 17px; } .wash-slide img.man { height: 184px; } .wash-slide img.woman { height: 170px; } .wash-slide img.rider { height: 156px; } }
+@media (max-width: 374px) { .wash-slide b { font-size: 17px; } .wash-slide img.man { height: 184px; } .wash-slide img.woman { height: 170px; } .wash-slide img.rider { height: 156px; } .wash-slide img.home { height: 150px; } }
+@media (max-width: 340px) { .wash-slide img.home { height: 128px; } }
 .wash-steps { list-style: none; margin: 0; padding: 0; display: flex; gap: 8px; }
 .wash-steps li { flex: 1; border-top: 5px solid #ddd8ef; border-radius: 4px; padding-top: 6px; font-size: 12px; font-weight: 600; color: var(--mute); white-space: nowrap; }
 .wash-steps li[aria-current="step"] { border-color: var(--teal); color: var(--teal); font-weight: 800; }

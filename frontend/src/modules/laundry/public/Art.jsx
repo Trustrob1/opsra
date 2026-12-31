@@ -1,10 +1,11 @@
 /**
- * LAUNDRY-6: the pictures on the booking page. The banner is three photo slides; the item drawings stand in until item photos are added.
+ * LAUNDRY-6: the pictures on the booking page. The banner is up to four photo slides; the item drawings stand in until item photos are added.
  */
 import { useEffect, useRef, useState } from 'react'
 import man from '../../../assets/laundry-slide-man.webp'
 import woman from '../../../assets/laundry-slide-woman.webp'
 import rider from '../../../assets/laundry-slide-rider.webp'
+import home from '../../../assets/laundry-slide-home.webp'
 
 const DRAWINGS = {
   shirt: (
@@ -69,12 +70,14 @@ export function ItemArt({ name, category }) {
   return <svg aria-hidden="true" viewBox="0 0 100 100" width="52" height="52">{DRAWINGS[kind]}</svg>
 }
 
-export function Banner({ offer, rush }) {
+export function Banner({ offer, rush, atHome }) {
   const slides = [
     { tone: 'sun', tag: offer, words: 'Order your laundry pickup right here', pic: man, fit: 'man', alt: 'A smiling laundry worker holding folded clothes' },
     { tone: 'teal', tag: 'Wash, iron and fold', words: 'Fresh clothes without the stress', pic: woman, fit: 'woman', alt: 'A smiling laundry worker carrying a basket of clothes' },
     // only offered when the laundry has a faster option switched on
     ...(rush ? [{ tone: 'plum', tag: 'Urgent service', words: 'Need it fast? We can rush it', pic: rider, fit: 'rider', alt: 'A delivery rider on a motorbike with a delivery box' }] : []),
+    // only offered when something is cleaned at the customer's place
+    ...(atHome ? [{ tone: 'sky', tag: 'Home and furniture', words: 'Dirty sofa? We come to you', pic: home, fit: 'home', alt: 'A cleaner washing a sofa with a cleaning machine, a rolled rug beside it' }] : []),
   ]
   const count = slides.length
   const track = useRef(null)
