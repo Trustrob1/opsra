@@ -135,10 +135,10 @@ export default function LaundryBookPage({ slug }) {
     const c = { qty: 1, ironing: true, starch: 'none', note: '', ...cart[service.id] }
     const unit = unitPrice(service, c)
     const offered = (v) => v !== null && v !== undefined
-    const extra = (v, sign) => (Number(v) ? `${sign} ${naira(v)} each` : 'Free')
+    const extra = (v, sign) => (Number(v) ? `${sign} ${naira(v)} each` : '')
     const opt = (label, sub, on, patch) => (
       <button type="button" className="wash-choice" aria-pressed={on} onClick={() => choose(service.id, { qty: cart[service.id]?.qty || 1, ...patch })}>
-        <b>{label}</b><small>{sub}</small>
+        <b>{label}</b>{sub && <small>{sub}</small>}
       </button>)
     return (
       <Shell title={page.name}>
@@ -153,7 +153,7 @@ export default function LaundryBookPage({ slug }) {
           {(offered(service.light_starch) || offered(service.heavy_starch)) && (
             <section className="wash-card"><h2 className="wash-title"><Icon name="spray" />Starch</h2>
               <div className="wash-choices">
-                {opt('None', 'Free', c.starch === 'none', { starch: 'none' })}
+                {opt('None', '', c.starch === 'none', { starch: 'none' })}
                 {offered(service.light_starch) && opt('Light', extra(service.light_starch, '+'), c.starch === 'light', { starch: 'light' })}
                 {offered(service.heavy_starch) && opt('Heavy', extra(service.heavy_starch, '+'), c.starch === 'heavy', { starch: 'heavy' })}
               </div></section>)}
