@@ -82,7 +82,7 @@ export default function LaundryPrices() {
                 </div>))}
               <button type="button" style={{ ...ghost, marginTop: 10 }} onClick={() => add(category)}><Plus size={15} />Add item</button>
             </section>))}
-          <div style={{ position: 'sticky', bottom: isMobile ? 'calc(72px + env(safe-area-inset-bottom))' : 0, background: '#fff', border: `1px solid ${LINE}`, padding: 12, display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div style={{ position: 'sticky', bottom: isMobile ? 'calc(72px + env(safe-area-inset-bottom))' : 0, background: '#fff', border: `1px solid ${LINE}`, borderRadius: 20, boxShadow: '0 -6px 22px rgba(13, 30, 50, 0.08)', padding: 12, display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
             <button type="button" style={{ ...primary, opacity: busy || !changed ? 0.5 : 1 }} disabled={busy || !changed} onClick={save}>{busy ? 'Saving…' : 'Save prices'}</button>
             <span style={{ fontSize: 13, color: msg && !msg.ok ? '#7A1F1F' : MUTED }}>{msg && !msg.ok ? msg.text : (changed ? 'You have changes to save.' : 'All changes saved.')}</span>
           </div>
