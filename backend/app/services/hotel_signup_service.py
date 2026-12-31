@@ -174,13 +174,13 @@ def start(db: Any, payload: dict, ip: str, now: Optional[datetime] = None) -> di
 
 
 def _partner_fields(db: Any, payload: dict) -> dict:
-    """PARTNER-SIGNUP-1: the partner code and, for a partner's hotel, how it wants to be set up. {} without a code."""
-    if not str(payload.get("partner_code") or "").strip():
-        return {}
-    partner = partners.find(db, payload.get("partner_code"))
-    if not partner:
-        raise SignupError("That partner code isn't valid. Check it, or remove it to continue.")
-    out = {"partner_id": partner["id"], "setup_choice": "self"}
+    """PARTNER-SIGNUP-1/4: the partner code, if any, and how the hotel wants to be set up. Anyone may ask for a consultant."""
+    out = {}
+    if str(payload.get("partner_code") or "").strip():
+        partner = partners.find(db, payload.get("partner_code"))
+        if not partner:
+            raise SignupError("That partner code isn't valid. Check it, or remove it to continue.")
+        out = {"partner_id": partner["id"], "setup_choice": "self"}
     if payload.get("setup_choice") == "consultant":
         mode, area = str(payload.get("setup_mode") or ""), str(payload.get("area") or "").strip()
         if len(area) < 2:

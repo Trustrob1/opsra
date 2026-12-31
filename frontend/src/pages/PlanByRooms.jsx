@@ -40,32 +40,34 @@ export default function PlanByRooms({ plans, value, onChange }) {
   const picked = over ? 3 : SIZES.findIndex(([, key]) => key === value)
 
   return (
-    <fieldset style={{ border: 0, padding: 0, margin: '22px 0 0', minInlineSize: 0 }}>
-      <legend style={{ fontSize: 22, fontWeight: 700, lineHeight: 1.15, letterSpacing: '-0.4px', color: TEXT, padding: 0, marginBottom: 14 }}>How many rooms do you have?</legend>
-      <div style={{ display: 'flex', background: TINT, borderRadius: RADIUS, padding: 4 }}>
+    <fieldset style={{ border: 0, padding: 0, margin: '14px 0 0', minInlineSize: 0 }}>
+      <legend style={{ fontSize: 13, fontWeight: 700, color: TEXT, padding: 0, marginBottom: 6 }}>How many rooms do you have?</legend>
+      <div style={{ display: 'flex', border: '1px solid #D9DCE3', borderRadius: CARD_RADIUS, padding: 4, gap: 4 }}>
         {SIZES.map(([text, key], i) => (
           <button key={text} type="button" aria-pressed={picked === i} onClick={() => { setOver(i === 3); onChange(key) }}
-            style={{ flex: 1, minHeight: 40, border: 0, borderRadius: RADIUS, fontFamily: ds.fontDm, fontSize: 14, fontWeight: 700, cursor: 'pointer', background: picked === i ? '#fff' : 'transparent', color: picked === i ? TEXT : GREY, boxShadow: picked === i ? '0 2px 8px rgba(20,30,60,.12)' : 'none' }}>{text}</button>
+            style={{ flex: 1, minHeight: 40, border: 0, borderRadius: RADIUS, fontFamily: ds.fontDm, fontSize: 14, fontWeight: 700, cursor: 'pointer', background: picked === i ? INK : 'transparent', color: picked === i ? '#fff' : GREY }}>{text}</button>
         ))}
       </div>
 
       {plan && (
-        <div aria-live="polite" style={{ border: `1px solid ${LINE}`, boxShadow: '0 14px 36px rgba(20,30,60,.10)', borderRadius: CARD_RADIUS, padding: 22, marginTop: 16, color: TEXT }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-            <span style={{ fontSize: 18, fontWeight: 700 }}>{over ? 'Custom' : plan.label}</span>
-            <span style={{ fontSize: 12, fontWeight: 700, background: TINT, borderRadius: RADIUS, padding: '5px 10px', whiteSpace: 'nowrap' }}>Fits you</span>
+        <div aria-live="polite" style={{ border: '1px solid #D9DCE3', borderRadius: CARD_RADIUS, padding: '14px 16px', marginTop: 13, color: TEXT }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: 8 }}>
+            <strong style={{ fontSize: 15 }}>{over ? 'Custom' : plan.label}</strong>
+            <span>
+              {over && <span style={{ color: GREY, fontSize: 12 }}>From </span>}
+              <strong style={{ fontSize: 20 }}>{over ? '₦250,000' : plan.monthly_ngn > 0 && naira(plan.monthly_ngn)}</strong>
+              <span style={{ color: GREY, fontSize: 12 }}> / month</span>
+            </span>
           </div>
-          <div style={{ marginTop: 10 }}>
-            {over && <span style={{ color: GREY, fontSize: 14 }}>From </span>}
-            <span style={{ fontSize: 38, fontWeight: 800, letterSpacing: '-1.2px' }}>{over ? '₦250,000' : plan.monthly_ngn > 0 && naira(plan.monthly_ngn)}</span>
-            <span style={{ color: GREY, fontSize: 14 }}> / month</span>
-          </div>
-          {!over && <div style={{ color: GREY, fontSize: 13.5 }}>{limits(plan)}</div>}
-          <div style={{ height: 1, background: LINE, margin: '18px 0' }} />
+          {!over && <div style={{ color: GREY, fontSize: 12.5 }}>{limits(plan)}</div>}
           {over ? <>
-            <p style={{ fontSize: 14.5, lineHeight: 1.5, margin: '0 0 6px' }}>Over 80 rooms or several properties: we agree the plan with you. Talk to us before you sign up.</p>
+            <p style={{ fontSize: 13.5, lineHeight: 1.5, margin: '8px 0 0' }}>Over 80 rooms or several properties: we agree the plan with you. Talk to us before you sign up.</p>
             <a href={salesWaLink('Hi, I have over 80 rooms and would like to talk about a plan.')} target="_blank" rel="noopener noreferrer" style={{ ...link, textDecoration: 'underline' }}>Talk to us on WhatsApp</a>
-          </> : <div style={{ fontSize: 14.5 }}>{ticks(HAS[plan.key] || [])}</div>}
+          </> : (
+            <ul style={{ listStyle: 'none', margin: '10px 0 0', padding: 0, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '6px 14px', fontSize: 12.5 }}>
+              {(HAS[plan.key] || []).map((h) => <li key={h} style={{ display: 'flex', gap: 8, alignItems: 'center' }}><Tick /><span>{h}</span></li>)}
+            </ul>
+          )}
         </div>
       )}
 

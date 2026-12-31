@@ -1,5 +1,6 @@
 /**
  * frontend/src/pages/HotelSignupPage.jsx - HOTEL-SIGNUP-1. Public page /start/hotel.
+ * PARTNER-SIGNUP-4: photo page with the form on it; anyone can ask for a consultant, with or without a partner code.
  * Step 1 details and plan -> emailed 6-digit code. Step 2 code + a password -> the hotel exists, waiting for Opsra approval;
  * the owner signs in on the normal page and does the set-up.
  */
@@ -11,14 +12,13 @@ import { ds } from '../utils/ds'
 import useAuthStore from '../store/authStore'
 import WebsiteBar from '../shared/WebsiteBar'
 import { INK, TEXT, GREY, LINE, TINT, RADIUS, CARD_RADIUS, inkButton } from '../shared/publicTheme'
+import './HotelSignupPage.css'
 import { salesWaLink, recallPartner, forgetPartner } from '../utils/salesContact'
 import PlanByRooms from './PlanByRooms'
 
 const C = { red: '#B3261E' }
-const wrap = { minHeight: '100vh', background: '#F4F5F7', display: 'flex', justifyContent: 'center', fontFamily: ds.fontDm }
-const card = { background: '#fff', padding: '20px 24px 24px', width: '100%', maxWidth: 480, boxSizing: 'border-box' }
-const label = { display: 'block', fontSize: 13, fontWeight: 600, color: TEXT, margin: '14px 0 5px' }
-const input = { width: '100%', boxSizing: 'border-box', border: `1.5px solid ${LINE}`, borderRadius: RADIUS, padding: '12px', fontSize: 16, color: TEXT, background: '#fff', fontFamily: ds.fontDm }
+const label = { display: 'block', fontSize: 13, fontWeight: 700, color: TEXT, margin: '14px 0 6px' }
+const input = { width: '100%', boxSizing: 'border-box', border: '1px solid #D9DCE3', borderRadius: RADIUS, padding: '12px', fontSize: 16, color: TEXT, background: '#fff', fontFamily: ds.fontDm }
 const note = { fontSize: 12.5, color: GREY, margin: '6px 0 0' }
 const primary = (off) => ({ ...inkButton, marginTop: 18, background: off ? GREY : INK, cursor: off ? 'default' : 'pointer' })
 
@@ -53,7 +53,7 @@ export default function HotelSignupPage() {
     // A remembered code that no longer works is dropped without troubling the visitor.
     else if (fromLink) getPartnerOffer(fromLink).then(setOffer).catch(() => { forgetPartner(); setTyped('') })
   }, [urlCode, fromLink, lookUp])
-  const wantsHelp = !!offer && help.choice === 'consultant'
+  const wantsHelp = help.choice === 'consultant'
   const signedIn = useAuthStore((s) => s.user)        // HOTEL-SIGNUP-1a: someone else's session on this device
 
   // Sign in must open the sign-in page, not whichever account is already open here.
@@ -71,7 +71,7 @@ export default function HotelSignupPage() {
     setStage('sending'); setError('')
     try {
       const res = await startHotelSignup({ ...form, business_name: form.business_name.trim(), full_name: form.full_name.trim(), email: form.email.trim(), phone: form.phone.trim(),
-        partner_code: offer ? offer.code : typed.trim(), setup_choice: offer ? help.choice : '',
+        partner_code: offer ? offer.code : typed.trim(), setup_choice: help.choice,
         ...(wantsHelp ? { setup_mode: help.mode, area: help.area.trim(), share_consent: help.share } : {}) })
       setRequestId(res.request_id); setHint(res.email_hint || ''); setStage('code')
     } catch (err) {
@@ -94,20 +94,46 @@ export default function HotelSignupPage() {
   }
 
   const waLink = salesWaLink("Hi, I'd like to set up my hotel on Opsra.")
+  const partnerCard = offer && (
+    <div className="hs-partner">
+      <div>
+        <div className="hs-eyebrow">FROM YOUR PARTNER</div>
+        <div style={{ fontSize: 15, fontWeight: 700 }}>{offer.name} · {offer.code}</div>
+      </div>
+      {offer.discount_pct > 0 && <div className="hs-badge">{offer.discount_pct}% off first payment</div>}
+    </div>
+  )
   return (
-    <main style={wrap}>
-      <div style={card}>
+    <main className="hs-page" style={{ fontFamily: ds.fontDm }}>
+      <div className="hs-photo" aria-hidden="true" />
+      <header className="hs-top">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <a href={fromLink ? `/go/${encodeURIComponent(fromLink)}` : '/hospitality'} aria-label="Back" style={{ display: 'flex', color: GREY }}>
+          <a href={fromLink ? `/go/${encodeURIComponent(fromLink)}` : '/hospitality'} aria-label="Back" style={{ display: 'flex', color: '#fff', padding: 6, marginLeft: -6 }}>
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>
           </a>
-          <a href="/hospitality" target="_blank" rel="noopener" style={{ fontSize: 18, fontWeight: 800, letterSpacing: '-0.3px', color: TEXT, textDecoration: 'none' }}>
-            Opsra <span style={{ fontWeight: 500, opacity: 0.75 }}>Hospitality</span>
+          <a href="/hospitality" target="_blank" rel="noopener" style={{ fontSize: 19, fontWeight: 800, letterSpacing: '-0.3px', color: '#fff', textDecoration: 'none' }}>
+            Opsra <span style={{ fontWeight: 500 }}>Hospitality</span>
           </a>
         </div>
-        <h1 style={{ fontSize: 28, lineHeight: 1.1, letterSpacing: '-0.6px', margin: '18px 0 8px', color: TEXT }}>Set up your hotel</h1>
-        {info?.open && <p style={{ color: GREY, fontSize: 14, margin: 0 }}>Set-up is free. Your {info.trial_days}-day free trial starts {wantsHelp ? 'when your consultant finishes setup, or 30 days after approval at the latest' : 'when Opsra approves your hotel'}.</p>}
+        <nav className="hs-nav">
+          <a href="/hospitality" target="_blank" rel="noopener">Visit website</a>
+          <a href={waLink} target="_blank" rel="noopener noreferrer">Help on WhatsApp</a>
+        </nav>
+      </header>
 
+      <div className="hs-body">
+        <section className="hs-hero">
+          <p className="hs-headline">Run your hotel from booking to checkout.</p>
+          <p className="hs-sub">Bookings, rooms, food and drinks, stock and payments in one place.</p>
+          {partnerCard}
+        </section>
+        <div className="hs-card">
+        <h1 style={{ fontSize: 24, lineHeight: 1.15, letterSpacing: '-0.5px', margin: '0 0 6px', color: TEXT }}>Set up your hotel</h1>
+        {info?.open && <p style={{ color: GREY, fontSize: 14, margin: 0 }}>{wantsHelp
+          ? `Nothing to pay Opsra today. Your ${info.trial_days}-day free trial starts when setup is done, or 30 days after approval at the latest.`
+          : `Set-up is free. Your ${info.trial_days}-day free trial starts when Opsra approves your hotel.`}</p>}
+
+        {partnerCard && <div className="hs-partner-phone">{partnerCard}</div>}
         {info === null && <p style={{ color: GREY, fontSize: 14 }}>Loading…</p>}
         {info && !info.open && stage !== 'done' && (
           <div role="status" style={{ background: TINT, borderRadius: CARD_RADIUS, padding: 14, color: TEXT, fontSize: 14, marginTop: 12 }}>
@@ -118,30 +144,44 @@ export default function HotelSignupPage() {
 
         {info?.open && (stage === 'details' || stage === 'sending') && (
           <form onSubmit={submitDetails} noValidate>
-            {offer && (
-              <dl style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '6px 14px', background: TINT, borderRadius: CARD_RADIUS, padding: 14, margin: '14px 0 0', fontSize: 13.5, color: TEXT }}>
-                <dt style={{ color: GREY }}>Partner code</dt><dd style={{ margin: 0 }}><strong>{offer.code}</strong> · {offer.name}</dd>
-                {offer.discount_pct > 0 && <><dt style={{ color: GREY }}>Discount</dt><dd style={{ margin: 0 }}>{offer.discount_pct}% off first payment</dd></>}
-                <dt style={{ color: GREY }}>Setup</dt>
-                <dd style={{ margin: 0 }}>{wantsHelp ? 'With a consultant' : 'On your own'} ·{' '}
-                  <button type="button" onClick={() => setHelp((h) => ({ ...h, choice: h.choice === 'consultant' ? 'self' : 'consultant' }))} style={{ background: 'none', border: 0, padding: 0, color: TEXT, textDecoration: 'underline', cursor: 'pointer', font: 'inherit' }}>Change</button></dd>
-              </dl>
-            )}
-            <label style={label} htmlFor={`${uid}-b`}>Hotel or shortlet name</label>
-            <input id={`${uid}-b`} style={input} value={form.business_name} maxLength={80} onChange={set('business_name')} autoComplete="organization" />
-            <label style={label} htmlFor={`${uid}-n`}>Your name</label>
-            <input id={`${uid}-n`} style={input} value={form.full_name} maxLength={80} onChange={set('full_name')} autoComplete="name" />
-            <label style={label} htmlFor={`${uid}-e`}>Email</label>
-            <input id={`${uid}-e`} style={input} type="email" value={form.email} maxLength={255} onChange={set('email')} autoComplete="email" />
-            <label style={label} htmlFor={`${uid}-p`}>Your WhatsApp number</label>
-            <input id={`${uid}-p`} style={input} type="tel" inputMode="tel" value={form.phone} maxLength={20} onChange={set('phone')} autoComplete="tel" placeholder="0803 123 4567" />
+            <fieldset className="hs-choose">
+              <legend style={{ fontSize: 13, fontWeight: 700, color: TEXT, padding: 0, marginBottom: 6 }}>Who will set up your hotel?</legend>
+              <div style={{ display: 'flex', gap: 8 }}>
+                {[['self', 'I’ll do it myself', 'Free'], ['consultant', 'Use a consultant', 'Paid. You agree the price.']].map(([value, title, sub]) => (
+                  <label key={value} className={help.choice === value ? 'hs-option on' : 'hs-option'}>
+                    <input type="radio" name="setup_choice" value={value} checked={help.choice === value} onChange={setH('choice')} />
+                    <span><strong>{title}</strong><small>{sub}</small></span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
+            <div className="hs-row">
+              <div>
+              <label style={label} htmlFor={`${uid}-b`}>Hotel or shortlet name</label>
+              <input id={`${uid}-b`} style={input} value={form.business_name} maxLength={80} onChange={set('business_name')} autoComplete="organization" />
+              </div>
+              <div>
+              <label style={label} htmlFor={`${uid}-n`}>Your name</label>
+              <input id={`${uid}-n`} style={input} value={form.full_name} maxLength={80} onChange={set('full_name')} autoComplete="name" />
+              </div>
+            </div>
+            <div className="hs-row">
+              <div>
+              <label style={label} htmlFor={`${uid}-e`}>Email</label>
+              <input id={`${uid}-e`} style={input} type="email" value={form.email} maxLength={255} onChange={set('email')} autoComplete="email" />
+              </div>
+              <div>
+              <label style={label} htmlFor={`${uid}-p`}>Your WhatsApp number</label>
+              <input id={`${uid}-p`} style={input} type="tel" inputMode="tel" value={form.phone} maxLength={20} onChange={set('phone')} autoComplete="tel" placeholder="0803 123 4567" />
+              </div>
+            </div>
             {!urlCode && !offer && !showCode && (
               <button type="button" onClick={() => setShowCode(true)} style={{ background: 'none', border: 0, padding: 0, marginTop: 10, color: TEXT, textDecoration: 'underline', cursor: 'pointer', font: 'inherit', fontSize: 13.5 }}>Have a partner code?</button>
             )}
             {!offer && (showCode || urlCode) && <>
               <label style={label} htmlFor={`${uid}-pc`}>Partner code (optional)</label>
               <input id={`${uid}-pc`} style={{ ...input, textTransform: 'uppercase' }} value={typed} maxLength={20} autoComplete="off" onChange={(e) => { setTyped(e.target.value); setCodeNote(''); setError('') }} onBlur={() => applyCode(typed)} />
-              <p role="status" style={{ ...note, color: codeNote ? C.red : ds.gray }}>{codeNote || "A valid code shows the partner's name and discount above."}</p>
+              <p role="status" style={{ ...note, color: codeNote ? C.red : ds.gray }}>{codeNote || "A valid code shows the partner's name and discount."}</p>
             </>}
             {wantsHelp && <>
               <label style={label} htmlFor={`${uid}-a`}>Town or area of the property</label>
@@ -208,7 +248,8 @@ export default function HotelSignupPage() {
             <a href="/" onClick={goToSignIn} style={{ ...primary(false), display: 'block', textAlign: 'center', textDecoration: 'none', boxSizing: 'border-box', lineHeight: '20px' }}>Sign in</a>
           </div>
         )}
-        <div style={{ borderTop: `1px solid ${LINE}`, margin: '20px -24px -24px' }}><WebsiteBar /></div>
+        <div style={{ borderTop: `1px solid ${LINE}`, margin: '20px -28px -26px' }} className="hs-foot"><WebsiteBar /></div>
+        </div>
       </div>
     </main>
   )
