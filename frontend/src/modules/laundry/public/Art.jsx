@@ -1,11 +1,24 @@
 /**
- * LAUNDRY-6: the pictures on the booking page. The banner is up to four photo slides; the item drawings stand in until item photos are added.
+ * LAUNDRY-6: the pictures on the booking page. The banner is up to four photo slides; items with no photo show a drawing.
  */
 import { useEffect, useRef, useState } from 'react'
 import man from '../../../assets/laundry-slide-man.webp'
 import woman from '../../../assets/laundry-slide-woman.webp'
 import rider from '../../../assets/laundry-slide-rider.webp'
 import home from '../../../assets/laundry-slide-home.webp'
+import agbadaPhoto from '../../../assets/laundry-item-agbada.webp'
+import boxerPhoto from '../../../assets/laundry-item-boxer.webp'
+import colouredPhoto from '../../../assets/laundry-item-coloured.webp'
+import gownLargePhoto from '../../../assets/laundry-item-gown-large.webp'
+import headTiePhoto from '../../../assets/laundry-item-head-tie.webp'
+import jeansPhoto from '../../../assets/laundry-item-jeans.webp'
+import shortNikaPhoto from '../../../assets/laundry-item-short-nika.webp'
+import skirtLargePhoto from '../../../assets/laundry-item-skirt-large.webp'
+import skirtSmallPhoto from '../../../assets/laundry-item-skirt-small.webp'
+import socksPhoto from '../../../assets/laundry-item-socks.webp'
+import suitPhoto from '../../../assets/laundry-item-suit.webp'
+import trouserPhoto from '../../../assets/laundry-item-trouser.webp'
+import tshirtPhoto from '../../../assets/laundry-item-tshirt.webp'
 
 const DRAWINGS = {
   shirt: (
@@ -65,7 +78,26 @@ const BY_NAME = [[/t-?shirt|singlet|armless|polo/i, 'tshirt'], [/suit|shirt|blou
   [/curtain/i, 'curtain'], [/sofa|chair|couch|furniture/i, 'sofa']]
 const BY_CATEGORY = { 'Bedding & linen': 'bed', 'Native wear': 'native', 'General clothing': 'shirt', Accessories: 'bag', 'Heavy duty cleaning': 'sofa' }
 
+// item photos, by the item's exact name; an item without one (or renamed by the owner) keeps its drawing
+const PHOTOS = {
+  'agbada': agbadaPhoto,
+  'boxer': boxerPhoto,
+  'coloured (up & down)': colouredPhoto,
+  'gown (large)': gownLargePhoto,
+  'head tie': headTiePhoto,
+  'jeans trouser': jeansPhoto,
+  'short nika': shortNikaPhoto,
+  'skirt (large)': skirtLargePhoto,
+  'skirt (small)': skirtSmallPhoto,
+  'socks (pair)': socksPhoto,
+  'suit (complete)': suitPhoto,
+  'trouser': trouserPhoto,
+  't-shirt': tshirtPhoto,
+}
+
 export function ItemArt({ name, category }) {
+  const photo = PHOTOS[name.trim().toLowerCase()]
+  if (photo) return <img src={photo} alt="" width="60" height="60" loading="lazy" />
   const kind = BY_NAME.find(([re]) => re.test(name))?.[1] || BY_CATEGORY[category] || 'folded'
   return <svg aria-hidden="true" viewBox="0 0 100 100" width="52" height="52">{DRAWINGS[kind]}</svg>
 }
