@@ -1,0 +1,72 @@
+-- LAUNDRY-11: who an item is for, so the booking page can show Men and Women. Run before deploying.
+alter table public.laundry_services add column if not exists for_who text check (for_who in ('men', 'women'));
+
+update public.laundry_services set for_who = 'men'
+ where org_id = '1914344a-9f1b-4959-8ffa-9f81361c3afe' and name in (
+  'Suit (complete)',
+  'Agbada',
+  'Agbada (white, 3pcs)',
+  'Coloured (up & down)',
+  'White (up & down)',
+  'Native top',
+  'Jalamia',
+  'Boxer',
+  'Jeans trouser',
+  'Shirt, coloured (men)',
+  'Shirt, white (men)',
+  'Polo, coloured (men)',
+  'Polo, white (men)',
+  'Jean jacket (men)',
+  'Suit jacket / Blazer (men)',
+  'Suit, 3pcs (men)');
+
+update public.laundry_services set for_who = 'women'
+ where org_id = '1914344a-9f1b-4959-8ffa-9f81361c3afe' and name in (
+  'Gown (small)',
+  'Gown (large)',
+  'Skirt (small)',
+  'Skirt (large)',
+  'Head tie',
+  'Shirt, coloured (women)',
+  'Shirt, white (women)',
+  'Polo, coloured (women)',
+  'Polo, white (women)',
+  'Blouse',
+  'Blouse & trouser (English)',
+  'Blouse & short',
+  'Gown, plain with stones',
+  'Gown, lace with stones',
+  'Long dinner gown, plain',
+  'Long dinner gown with stones',
+  'Kimono',
+  'Jumpsuit (long)',
+  'Jumpsuit (short)',
+  'Leggings',
+  'Night gown',
+  'Night wear with short',
+  'Night wear with trouser',
+  'Palazzo (long)',
+  'Palazzo (short)',
+  'Pants / undies (women)',
+  'Jogger set, long (women)',
+  'Jogger set, short (women)',
+  'Suit, 2pcs with trouser (women)',
+  'Suit, 2pcs with short (women)',
+  'Suit, 3pcs (women)',
+  'Jeans trouser (women)',
+  'Jean gown',
+  'Suit jacket / Blazer (women)',
+  'Jean jacket (women)',
+  'Dress',
+  'Bra',
+  'Blouse & skirt (Ankara / plain)',
+  'Blouse & skirt, lace with stones',
+  'Blouse & skirt, lace',
+  'Blouse & skirt, lace with inner',
+  'Blouse top (lace)',
+  'Blouse top (Ankara)',
+  'Bubu gown, lace',
+  'Bubu gown with stones');
+
+select coalesce(for_who, 'everyone') as for_who, count(*) from public.laundry_services
+ where org_id = '1914344a-9f1b-4959-8ffa-9f81361c3afe' group by 1 order by 1;

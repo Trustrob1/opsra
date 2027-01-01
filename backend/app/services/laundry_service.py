@@ -189,6 +189,7 @@ def save_services(db, org_id: str, items: list) -> list:
             "no_iron_less": _money(it.get("no_iron_less"), "no_iron_less", f"the no-ironing amount for {name}"),
             "light_starch": _money(it.get("light_starch"), "light_starch", f"light starch for {name}"),
             "heavy_starch": _money(it.get("heavy_starch"), "heavy_starch", f"heavy starch for {name}"),
+            "for_who": it.get("for_who") if it.get("for_who") in ("men", "women") else None,
             "at_customer": bool(it.get("at_customer")), "is_active": it.get("is_active") is not False, "sort": i,
         }))
         row = clean[-1][1]

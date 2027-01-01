@@ -66,7 +66,7 @@ def page(db, slug: str) -> dict:
     if not out["live"]:
         return out
     org_id = settings["org_id"]
-    fields = ("id", "category", "name", "price", "no_iron_less", "light_starch", "heavy_starch", "at_customer")
+    fields = ("id", "category", "name", "price", "no_iron_less", "light_starch", "heavy_starch", "at_customer", "for_who")
     services = [{k: s.get(k) for k in fields} for s in base.list_services(db, org_id) if s.get("is_active")]
     first = today()
     out.update({

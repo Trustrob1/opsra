@@ -37,6 +37,8 @@ export default function LaundryBookPage({ slug }) {
   })
   const [key, setKey] = useState(saved.key || newKey)
   const [cat, setCat] = useState('')
+  const [find, setFind] = useState('')            // LAUNDRY-11: search across every category
+  const [who, setWho] = useState('')              // '', 'men' or 'women'
   const [view, setView] = useState({ step: 'items' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -309,13 +311,21 @@ export default function LaundryBookPage({ slug }) {
   const offer = page.offers?.first_percent > 0 ? `${page.offers.first_percent}% off first order`
     : bulk ? `${bulk.percent}% off from ${naira(bulk.min)}`
       : page.offers?.reward ? `${page.offers.reward.percent}% off every ${page.offers.reward.every}${['th', 'th', 'nd', 'rd'][page.offers.reward.every] || 'th'} order` : ''
+  const words = find.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const found = page.services.filter((s) => (words.length ? words.every((w) => s.name.toLowerCase().includes(w)) : s.category === cat))
+  // the Men and Women buttons show only where there is something of each to choose between
+  const split = ['men', 'women'].every((g) => found.some((s) => s.for_who === g))
+  const shown = split && who ? found.filter((s) => !s.for_who || s.for_who === who) : found
   return (
     <Shell title={page.name}>
       <header className="wash-head"><Brand name={page.name} /><Contact business={page} title="Questions?" /></header>
       <main className="wash-main">
         <Banner offer={offer} rush={page.speeds.length > 1} atHome={page.services.some((s) => s.at_customer)} />
         <Steps at={0} />
-        <nav className="wash-tabs" aria-label="Categories">
+        <div className="wash-search">
+          <input type="search" aria-label="Search items" value={find} maxLength={40} placeholder="Search, e.g. shirt or duvet" onChange={(e) => setFind(e.target.value)} />
+        </div>
+        {!words.length && <nav className="wash-tabs" aria-label="Categories">
           {[...page.categories].sort((x, y) => (y === 'General clothing') - (x === 'General clothing')).map((c) => {
             const added = page.services.reduce((n, s) => n + (s.category === c ? cart[s.id]?.qty || 0 : 0), 0)
             return (
@@ -324,9 +334,14 @@ export default function LaundryBookPage({ slug }) {
                 {added > 0 && <span className="wash-count" aria-label={`${added} added`}>{added}</span>}
               </button>)
           })}
-        </nav>
-        <h1 className="wash-prompt">{est.pieces ? 'Your items' : 'Tap Add to start your order'}</h1>
-        {page.services.filter((s) => s.category === cat).map((s) => {
+        </nav>}
+        <h1 className="wash-prompt">{words.length ? 'Search results' : est.pieces ? 'Your items' : 'Tap Add to start your order'}</h1>
+        {split && (
+          <div className="wash-who" role="group" aria-label="Show items for">
+            {[['', 'All'], ['men', 'Men'], ['women', 'Women']].map(([g, text]) => <button type="button" key={text} aria-pressed={who === g} onClick={() => setWho(g)}>{text}</button>)}
+          </div>)}
+        {!shown.length && <div className="wash-note">Nothing found. Try another word.</div>}
+        {shown.map((s) => {
           const c = cart[s.id] || { qty: 0, ironing: true, starch: 'none' }
           const unit = unitPrice(s, c)
           return (

@@ -7,7 +7,7 @@ import { asText, card, ghost, h1, h2, iconBtn, input, label, LINE, MUTED, note, 
 
 const AMOUNTS = [['price', 'Price (₦)', 'On inspection'], ['no_iron_less', 'Less without ironing', 'No choice'],
   ['light_starch', 'Light starch', 'Not offered'], ['heavy_starch', 'Heavy starch', 'Not offered']]
-const toRow = (s, key) => ({ key, id: s.id, category: s.category, name: s.name, price: asText(s.price), no_iron_less: asText(s.no_iron_less), light_starch: asText(s.light_starch), heavy_starch: asText(s.heavy_starch), at_customer: !!s.at_customer, is_active: s.is_active !== false })
+const toRow = (s, key) => ({ key, id: s.id, category: s.category, name: s.name, price: asText(s.price), no_iron_less: asText(s.no_iron_less), light_starch: asText(s.light_starch), heavy_starch: asText(s.heavy_starch), for_who: s.for_who || '', at_customer: !!s.at_customer, is_active: s.is_active !== false })
 
 export default function LaundryPrices() {
   const isMobile = useIsMobile()
@@ -46,7 +46,7 @@ export default function LaundryPrices() {
     setBusy(false)
   }
 
-  const cols = isMobile ? 'repeat(2, minmax(0, 1fr))' : 'minmax(170px, 2fr) repeat(4, minmax(0, 1fr)) 64px 40px'
+  const cols = isMobile ? 'repeat(2, minmax(0, 1fr))' : 'minmax(170px, 2fr) repeat(4, minmax(0, 1fr)) minmax(100px, 1fr) 64px 40px'
   return (
     <div style={page(isMobile)}>
       <h1 style={h1}>Services and prices</h1>
@@ -61,7 +61,7 @@ export default function LaundryPrices() {
                 <div style={{ display: 'grid', gridTemplateColumns: cols, gap: 8, marginBottom: 4 }}>
                   <span style={label}>Item</span>
                   {AMOUNTS.map(([f, text]) => <span key={f} style={label}>{text}</span>)}
-                  <span style={label}>Show</span><span />
+                  <span style={label}>For</span><span style={label}>Show</span><span />
                 </div>)}
               {rows.filter((r) => r.category === category).map((r) => (
                 <div key={r.key} style={{ display: 'grid', gridTemplateColumns: cols, gap: 8, alignItems: 'end', padding: isMobile ? '12px 0' : '4px 0', borderTop: isMobile ? `1px solid ${LINE}` : 'none' }}>
@@ -74,6 +74,14 @@ export default function LaundryPrices() {
                       {isMobile && <span style={label}>{text}</span>}
                       <input aria-label={`${text} for ${r.name || 'new item'}`} style={input} type="number" min="0" inputMode="decimal" value={r[f]} placeholder={empty} onChange={(e) => set(r.key, { [f]: e.target.value })} />
                     </label>))}
+                  <label>
+                    {isMobile && <span style={label}>For</span>}
+                    <select aria-label={`Who ${r.name || 'new item'} is for`} style={input} value={r.for_who} onChange={(e) => set(r.key, { for_who: e.target.value })}>
+                      <option value="">Everyone</option>
+                      <option value="men">Men</option>
+                      <option value="women">Women</option>
+                    </select>
+                  </label>
                   <label style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 40, fontSize: 13 }}>
                     <input type="checkbox" aria-label={`Show ${r.name || 'new item'} to customers`} checked={r.is_active} onChange={(e) => set(r.key, { is_active: e.target.checked })} style={{ width: 20, height: 20 }} />
                     {isMobile && 'Show to customers'}

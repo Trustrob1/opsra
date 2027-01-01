@@ -61,6 +61,7 @@ class ServiceIn(_Strict):
     no_iron_less: Optional[Any] = None
     light_starch: Optional[Any] = None
     heavy_starch: Optional[Any] = None
+    for_who: Optional[str] = Field(None, max_length=10)     # men, women; empty is everyone
     at_customer: bool = False
     is_active: bool = True
 
