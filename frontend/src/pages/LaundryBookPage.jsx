@@ -23,6 +23,7 @@ const PAY = {
   order: 'Payment is due when you order. We will contact you with how to pay.',
   delivery: 'Pay when your clean clothes are delivered.',
 }
+const PER_PAGE = 10           // LAUNDRY-13: items shown at a time
 const SPEED_ICON = { regular: 'clock', urgent: 'bolt', emergency: 'siren' }
 
 export default function LaundryBookPage({ slug }) {
@@ -39,6 +40,8 @@ export default function LaundryBookPage({ slug }) {
   const [cat, setCat] = useState('')
   const [find, setFind] = useState('')            // LAUNDRY-11: search across every category
   const [who, setWho] = useState('')              // '', 'men' or 'women'
+  const [turned, setTurned] = useState({ list: '', n: 0 })   // LAUNDRY-13: which page of which list
+  const listTop = useRef(null)
   const [view, setView] = useState({ step: 'items' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -316,6 +319,11 @@ export default function LaundryBookPage({ slug }) {
   // the Men and Women buttons show only where there is something of each to choose between
   const split = ['men', 'women'].every((g) => found.some((s) => s.for_who === g))
   const shown = split && who ? found.filter((s) => !s.for_who || s.for_who === who) : found
+  // a new category, search or filter starts again at the first page
+  const list = `${cat}|${words.join(' ')}|${split ? who : ''}`
+  const pages = Math.max(1, Math.ceil(shown.length / PER_PAGE))
+  const at = turned.list === list ? Math.min(turned.n, pages - 1) : 0
+  const turn = (n) => { setTurned({ list, n }); listTop.current?.scrollIntoView({ block: 'start' }) }
   return (
     <Shell title={page.name}>
       <header className="wash-head"><Brand name={page.name} /><Contact business={page} title="Questions?" /></header>
@@ -335,13 +343,13 @@ export default function LaundryBookPage({ slug }) {
               </button>)
           })}
         </nav>}
-        <h1 className="wash-prompt">{words.length ? 'Search results' : est.pieces ? 'Your items' : 'Tap Add to start your order'}</h1>
+        <h1 className="wash-prompt" ref={listTop}>{words.length ? 'Search results' : est.pieces ? 'Your items' : 'Tap Add to start your order'}</h1>
         {split && (
           <div className="wash-who" role="group" aria-label="Show items for">
             {[['', 'All'], ['men', 'Men'], ['women', 'Women']].map(([g, text]) => <button type="button" key={text} aria-pressed={who === g} onClick={() => setWho(g)}>{text}</button>)}
           </div>)}
         {!shown.length && <div className="wash-note">Nothing found. Try another word.</div>}
-        {shown.map((s) => {
+        {shown.slice(at * PER_PAGE, (at + 1) * PER_PAGE).map((s) => {
           const c = cart[s.id] || { qty: 0, ironing: true, starch: 'none' }
           const unit = unitPrice(s, c)
           return (
@@ -362,6 +370,12 @@ export default function LaundryBookPage({ slug }) {
                 <button type="button" className="wash-add" aria-label={`Add ${s.name}`} onClick={() => choose(s.id, { qty: 1 })}><Icon name="plus" size={16} />Add</button>)}
             </div>)
         })}
+        {pages > 1 && (
+          <nav className="wash-pages" aria-label="Item pages">
+            <button type="button" className="wash-small" disabled={at === 0} onClick={() => turn(at - 1)}><Icon name="back" size={16} />Back</button>
+            <span aria-live="polite">Page {at + 1} of {pages}</span>
+            <button type="button" className="wash-small" disabled={at === pages - 1} onClick={() => turn(at + 1)}>Next<Icon name="arrow" size={16} /></button>
+          </nav>)}
       </main>
       <footer className="wash-foot">
         <div className="wash-sum">
