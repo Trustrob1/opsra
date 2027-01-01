@@ -11,6 +11,8 @@ its owner, operations manager or admin.
   PUT  /laundry/page       switch the booking page on or off
   GET  /laundry/orders     the board (view=open or done)                                       LAUNDRY-3
   GET  /laundry/orders/{id}           one order, with its items and customer link
+  GET  /laundry/customer?phone=       a returning customer's details and last items               LAUNDRY-8
+  POST /laundry/orders                an order taken by phone or WhatsApp
   PUT  /laundry/orders/{id}/items     confirm the count, price 'quote' items, add items
   PUT  /laundry/orders/{id}/status    move it one step, undo a step, or cancel
   PUT  /laundry/orders/{id}/payment   mark paid, or undo
@@ -40,6 +42,7 @@ from app.services import inventory_service as stock
 from app.services import laundry_admin_service as board
 from app.services import laundry_discount_service as discounts
 from app.services import laundry_message_service as messages
+from app.services import laundry_order_service as ordering
 from app.services import laundry_report_service as reports
 from app.services import laundry_service as svc
 
@@ -197,11 +200,53 @@ def get_order(order_id: UUID, db=Depends(get_supabase), org=Depends(get_current_
     return _order(db, org, str(order_id))
 
 
+class NewItemIn(_Strict):
+    service_id: str = Field(..., max_length=60)
+    qty: int = Field(..., ge=1, le=200)
+    ironing: bool = True
+    starch: str = Field("none", max_length=10)
+
+
+class NewOrderIn(_Strict):
+    client_key: str = Field(..., max_length=64)
+    source: str = Field(..., max_length=10)
+    name: str = Field(..., max_length=120)
+    phone: str = Field(..., max_length=40)
+    address: str = Field(..., max_length=300)
+    area: Optional[str] = Field(None, max_length=80)
+    speed: str = Field("regular", max_length=20)
+    pickup_date: str = Field(..., max_length=10)
+    pickup_slot: Optional[str] = Field(None, max_length=40)
+    items: List[NewItemIn] = Field(default_factory=list, max_length=100)
+
+
+@router.get("/laundry/customer")
+def get_customer(phone: str = Query(..., max_length=40), db=Depends(get_supabase), org=Depends(get_current_org)):
+    return _run(db, org, lambda: ordering.lookup(db, org["org_id"], phone))
+
+
+@router.post("/laundry/orders")
+def post_order(body: NewOrderIn, background: BackgroundTasks, db=Depends(get_supabase), org=Depends(get_current_org)):
+    def create():
+        made = ordering.create_by_staff(db, org["org_id"], body.model_dump(), org.get("id"))
+        if made["new"]:
+            background.add_task(messages.send, db, org["org_id"], made["id"], "received")
+        return board.detail(db, org["org_id"], made["id"], str(settings.FRONTEND_URL))
+    return _run(db, org, create)
+
+
 @router.put("/laundry/orders/{order_id}/items")
-def put_items(order_id: UUID, body: ItemsIn, db=Depends(get_supabase), org=Depends(get_current_org)):
+def put_items(order_id: UUID, body: ItemsIn, background: BackgroundTasks, db=Depends(get_supabase),
+              org=Depends(get_current_org)):
     changes = [x.model_dump(exclude_unset=True) for x in body.lines]
     added = [x.model_dump() for x in body.added]
-    return _order(db, org, str(order_id), lambda: board.save_items(db, org["org_id"], str(order_id), changes, added))
+
+    def change():
+        board.save_items(db, org["org_id"], str(order_id), changes, added)
+        # counted after "Picked up": the total can go out now (send() goes only once, and only at that step)
+        if board.is_picked_up(db, org["org_id"], str(order_id)):
+            background.add_task(messages.send, db, org["org_id"], str(order_id), "picked_up")
+    return _order(db, org, str(order_id), change)
 
 
 @router.put("/laundry/orders/{order_id}/status")

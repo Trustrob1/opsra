@@ -67,6 +67,7 @@ export default function LaundryOrder({ id, onBack }) {
       <p style={sub}>
         <span style={speedPill(o.speed)}>{o.speed[0].toUpperCase() + o.speed.slice(1)}</span>{' '}
         <span style={pill}>{STATUS[o.status]}</span>{' '}
+        {o.source !== 'online' && <><span style={pill}>{o.source === 'whatsapp' ? 'WhatsApp order' : 'Phone order'}</span>{' '}</>}
         <span style={{ ...pill, ...(o.payment_status === 'paid' ? {} : { background: '#F1F1F1', color: '#444' }) }}>{o.payment_status === 'paid' ? `Paid · ${o.payment_method}` : 'Not paid'}</span>
       </p>
       {msg && <div role="status" style={note(msg.ok)}>{msg.text}</div>}
@@ -133,7 +134,7 @@ export default function LaundryOrder({ id, onBack }) {
           {Number(o.speed_fee) > 0 && row('Service speed fee', naira(o.speed_fee))}
           {Number(o.visit_fee) > 0 && row('Visit fee', naira(o.visit_fee))}
           {Number(o.delivery_fee) > 0 && o.delivery_fee_to === 'laundry' && row('Pickup and delivery', naira(o.delivery_fee))}
-          {row('Total', `${naira(o.total)}${o.has_quote ? ' + quote' : ''}`, true)}
+          {row('Total', o.lines.length ? `${naira(o.total)}${o.has_quote ? ' + quote' : ''}` : 'Not counted yet', true)}
           {Number(o.delivery_fee) > 0 && o.delivery_fee_to === 'rider' && <div style={{ fontSize: 13, color: MUTED }}>Delivery fee {naira(o.delivery_fee)} is paid to the rider and is not part of your total.</div>}
         </div>
       </section>
@@ -162,7 +163,7 @@ export default function LaundryOrder({ id, onBack }) {
               <p style={{ ...sub, margin: '0 0 10px' }}>{naira(o.amount_paid)} received by {o.payment_method}.</p>
               <button type="button" style={ghost} disabled={busy} onClick={() => window.confirm('Undo this payment?') && run(() => setLaundryPayment(o.id, false, null), 'Payment undone.')}><Undo2 size={15} />Undo payment</button>
             </>
-          ) : o.has_quote ? <p style={{ ...sub, margin: 0 }}>Give every item a price first.</p> : (
+          ) : o.has_quote ? <p style={{ ...sub, margin: 0 }}>{o.lines.length ? 'Give every item a price first.' : 'Count the items first.'}</p> : (
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'end' }}>
               <label style={{ minWidth: 180 }}><span style={label}>How did they pay?</span>
                 <select style={input} value={method} onChange={(e) => setMethod(e.target.value)}>

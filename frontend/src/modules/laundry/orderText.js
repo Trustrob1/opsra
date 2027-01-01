@@ -35,7 +35,7 @@ export const whatsappText = (o) => {
     ? { new: `We have your booking ${no}. We will visit on ${visit}.`, washing: `We have started cleaning, order ${no}.`, delivered: `Your cleaning is done, order ${no}. Thank you.` }[o.status]
     : {
       new: `We have your order ${no}. We will pick up on ${pickup}.`,
-      picked_up: `We have picked up and counted your items, order ${no} (${o.pieces} pieces).`,
+      picked_up: o.pieces ? `We have picked up and counted your items, order ${no} (${o.pieces} pieces).` : `We have picked up your items, order ${no}.`,
       washing: `Your order ${no} is being washed.`,
       ready: `Your order ${no} is ready.`,
       out: `Your order ${no} is on the way to you.`,

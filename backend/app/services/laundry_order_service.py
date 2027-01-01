@@ -145,16 +145,19 @@ def _slot(v: Any, slots: list, field: str, what: str) -> Optional[str]:
     return v
 
 
-def price_order(settings: dict, services: list, areas: list, data: dict, rules: Optional[list] = None) -> dict:
-    """Check the choices and work out the money. Writes nothing."""
-    lines = _lines({s["id"]: s for s in services if s.get("is_active")}, data.get("items") or [])
+def price_order(settings: dict, services: list, areas: list, data: dict, rules: Optional[list] = None,
+                allow_empty: bool = False) -> dict:
+    """Check the choices and work out the money. Writes nothing. allow_empty is a staff "pickup only" order:
+    no items until the clothes are counted."""
+    items = data.get("items") or []
+    lines = [] if allow_empty and not items else _lines({s["id"]: s for s in services if s.get("is_active")}, items)
     take = [x for x in lines if not x["at_customer"]]
     visit = [x for x in lines if x["at_customer"]]
     order: dict = {"speed": "regular", "area_name": None, "pickup_date": None, "pickup_slot": None, "visit_date": None,
                    "visit_slot": None, "ready_by": None, "speed_fee": 0, "visit_fee": 0, "delivery_fee": 0,
                    "delivery_fee_to": settings.get("delivery_fee_to") or "rider", "pay_when": settings.get("pay_when") or "count"}
     order["items_total"] = round(sum(x["line_total"] or 0 for x in lines), 2)
-    if take:
+    if take or not lines:
         speed = next((s for s in settings.get("speeds") or [] if s.get("key") == (data.get("speed") or "regular") and s.get("on")), None)
         if not speed:
             raise LaundryError("CHANGED", "That service speed is no longer offered. Reload the page and choose again.", 409, "speed")
@@ -177,7 +180,7 @@ def price_order(settings: dict, services: list, areas: list, data: dict, rules: 
         order["visit_fee"] = float(settings.get("visit_fee") or 0)
     order["discount_rules"] = rules or []
     order.update(discounts.money(order))
-    order["has_quote"] = any(x["line_total"] is None for x in lines)
+    order["has_quote"] = not lines or any(x["line_total"] is None for x in lines)
     return {"order": order, "lines": lines}
 
 
@@ -215,8 +218,17 @@ def place(db, slug: str, data: dict, on_new=None) -> dict:
     who = _customer(data)
     rules = discounts.rules_for(db, org_id, settings, who["customer_phone"], data.get("promo_code"))
     priced = price_order(settings, base.list_services(db, org_id), base.list_areas(db, org_id), data, rules)
+    saved = _insert(db, org_id, key, who, priced)
+    if not saved.pop("already", False) and on_new:
+        on_new(org_id, saved["id"])
+    return {"token": saved["public_token"], "number": saved["number"]}
+
+
+def _insert(db, org_id: str, key: str, who: dict, priced: dict, by_user: Optional[str] = None,
+            extra: Optional[dict] = None) -> dict:
+    """Save the order, its lines and the first history line. {"already": True} when this key was saved before."""
     row = {"org_id": org_id, "client_key": key, "public_token": secrets.token_urlsafe(32), "status": "new",
-           "payment_status": "unpaid", "amount_paid": 0, **who, **priced["order"]}
+           "payment_status": "unpaid", "amount_paid": 0, **who, **priced["order"], **(extra or {})}
     saved = None
     for _try in range(5):                                    # two orders at once can ask for the same number
         last = _rows(db.table("laundry_orders").select("number").eq("org_id", org_id).order("number", desc=True).limit(1).execute())
@@ -227,22 +239,88 @@ def place(db, slug: str, data: dict, on_new=None) -> dict:
         except Exception as exc:
             done = _find_key(db, org_id, key)
             if done:
-                return {"token": done["public_token"], "number": done["number"]}
+                return {**done, "already": True}
             logger.warning("laundry order insert failed: %s", exc)
     if not saved:
         raise LaundryError("TRY_AGAIN", "We could not save your order. Please try again.", 503)
     try:
-        db.table("laundry_order_lines").insert([{"org_id": org_id, "order_id": saved["id"], **x} for x in priced["lines"]]).execute()
+        if priced["lines"]:
+            db.table("laundry_order_lines").insert([{"org_id": org_id, "order_id": saved["id"], **x} for x in priced["lines"]]).execute()
     except Exception:
         db.table("laundry_orders").delete().eq("org_id", org_id).eq("id", saved["id"]).execute()   # no order without its items
         raise
     try:
-        db.table("laundry_order_events").insert({"org_id": org_id, "order_id": saved["id"], "status": "new"}).execute()
+        db.table("laundry_order_events").insert({"org_id": org_id, "order_id": saved["id"], "status": "new", "by_user": by_user}).execute()
     except Exception as exc:  # S14 - the history line never loses an order
         logger.warning("laundry order event failed: %s", exc)
-    if on_new:
-        on_new(org_id, saved["id"])
-    return {"token": saved["public_token"], "number": saved["number"]}
+    return saved
+
+
+# ---------------------------------------------------------------- an order taken by staff (phone or WhatsApp)
+SOURCES = ("phone", "whatsapp")
+
+
+def lookup(db, org_id: str, phone: Any) -> dict:
+    """A returning customer's details and last items, by phone number. Only this business's orders."""
+    from app.services.webchat_service import normalise_phone
+    number = normalise_phone(phone)
+    if not number:
+        return {"found": False}
+    rows = _rows(db.table("laundry_orders").select("*").eq("org_id", org_id).eq("customer_phone", number)
+                 .neq("status", "cancelled").order("number", desc=True).limit(20).execute())
+    if not rows:
+        return {"found": False}
+    active = {s["id"]: s for s in base.list_services(db, org_id) if s.get("is_active")}
+    items, last = [], None
+    for order in rows:                       # a "pickup only" order not yet counted has no items: look further back
+        lines = _rows(db.table("laundry_order_lines").select("*").eq("org_id", org_id).eq("order_id", order["id"]).execute())
+        if not lines:
+            continue
+        last = order
+        for x in sorted(lines, key=lambda x: x.get("sort") or 0):
+            s = active.get(x.get("service_id"))
+            if not s:
+                continue
+            starch = x.get("starch") or "none"
+            if starch != "none" and s.get(f"{starch}_starch") is None:
+                starch = "none"
+            items.append({"service_id": s["id"], "name": s["name"], "qty": x["qty"], "starch": starch,
+                          "ironing": x.get("ironing") is not False or s.get("no_iron_less") is None})
+        break
+    newest = rows[0]
+    return {"found": True, "name": newest.get("customer_name"), "address": newest.get("address"),
+            "area": newest.get("area_name"), "items": items,
+            "last_total": (last or {}).get("total"), "last_pieces": sum(x["qty"] for x in items)}
+
+
+def create_by_staff(db, org_id: str, data: dict, user_id: Optional[str]) -> dict:
+    """Same prices and discounts as the booking page. With no items it is a "pickup only" order. Works while the
+    booking page is switched off. Returns {"id", "new"}."""
+    source = data.get("source")
+    if source not in SOURCES:
+        raise _bad("Choose Phone or WhatsApp.", "source")
+    key = str(data.get("client_key") or "")
+    if not re.fullmatch(r"[A-Za-z0-9-]{16,64}", key):
+        raise _bad("Reload the page and try again.", "client_key")
+
+    def existing():
+        return _rows(db.table("laundry_orders").select("id").eq("org_id", org_id).eq("client_key", key).limit(1).execute())
+    done = existing()
+    if done:
+        return {"id": done[0]["id"], "new": False}
+    who = _customer(data)
+    settings = base.ensure_setup(db, org_id)
+    if not data.get("pickup_slot"):
+        settings = {**settings, "pickup_slots": []}      # on a call, a time of day is optional
+    if not data.get("visit_slot"):
+        settings = {**settings, "visit_slots": []}
+    rules = discounts.rules_for(db, org_id, settings, who["customer_phone"], None)
+    priced = price_order(settings, base.list_services(db, org_id), base.list_areas(db, org_id),
+                         {**data, "visit_date": data.get("pickup_date")}, rules, allow_empty=True)
+    saved = _insert(db, org_id, key, who, priced, by_user=user_id, extra={"source": source, "created_by": user_id})
+    if saved.pop("already", False):
+        return {"id": existing()[0]["id"], "new": False}
+    return {"id": saved["id"], "new": True}
 
 
 # ---------------------------------------------------------------- the customer's order page

@@ -42,7 +42,9 @@ export default function LaundryOrderPage({ token }) {
   const title = o.status === 'cancelled' ? 'This order was cancelled.'
     : o.status === 'new' ? (visitOnly ? `Order placed. We visit ${dayName(o.visit_date)}.` : `Order placed. We pick up ${dayName(o.pickup_date)}.`)
       : o.status === 'delivered' ? (visitOnly ? 'Your cleaning is done.' : 'Delivered. Thank you.') : `${steps[done][1]}.`
-  const total = `${naira(o.total)}${o.has_quote ? ' + quote' : ''}`
+  // a phone order saved for pickup only has no items until they are counted
+  const counted = lines.length > 0
+  const total = counted ? `${naira(o.total)}${o.has_quote ? ' + quote' : ''}` : 'After we count'
   const row = (label, value, small) => <div className="wash-row"><div><span>{label}</span>{small && <small>{small}</small>}</div><span>{value}</span></div>
 
   const off = Number(o.discount || 0) + Number(o.staff_discount || 0)
@@ -92,6 +94,7 @@ export default function LaundryOrderPage({ token }) {
           </>)}
         <section className="wash-card">
           {lines.map((l, i) => <div key={i}>{row(`${l.qty} × ${l.name}`, l.line_total === null ? 'Quote' : naira(l.line_total), [choiceText(l), l.note].filter(Boolean).join(' · '))}</div>)}
+          {!counted && <div className="wash-note"><span>We will count your items at pickup. The total shows here after that.</span></div>}
           <div className="wash-rule" />
           {Number(o.discount) > 0 && <div className="wash-off">{row('Discount', `− ${naira(o.discount)}`, o.discount_label)}</div>}
           {Number(o.staff_discount) > 0 && <div className="wash-off">{row('Discount from the laundry', `− ${naira(o.staff_discount)}`)}</div>}
@@ -106,6 +109,6 @@ export default function LaundryOrderPage({ token }) {
         {failed && <div className="wash-error" role="alert">{failed}</div>}
         <Contact business={data} title="Need help?" />
       </main>
-      <footer className="wash-foot"><button type="button" className="wash-button wide" onClick={orderAgain}><Icon name="repeat" size={20} />Order these again</button></footer>
+      {counted && <footer className="wash-foot"><button type="button" className="wash-button wide" onClick={orderAgain}><Icon name="repeat" size={20} />Order these again</button></footer>}
     </Shell>)
 }

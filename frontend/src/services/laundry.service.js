@@ -17,6 +17,8 @@ export const saveLaundryFees = (body) => api.put('/api/v1/laundry/fees', body).t
 export const getLaundryPage = () => api.get('/api/v1/laundry/page').then(d)
 export const setLaundryLive = (is_live) => api.put('/api/v1/laundry/page', { is_live }).then(d)
 export const getLaundryOrders = (view) => api.get('/api/v1/laundry/orders', { params: { view } }).then(d)
+export const findLaundryCustomer = (phone) => api.get('/api/v1/laundry/customer', { params: { phone } }).then(d)
+export const createLaundryOrder = (body) => api.post('/api/v1/laundry/orders', body).then(d)
 export const getLaundryOrder = (id) => api.get(`/api/v1/laundry/orders/${id}`).then(d)
 export const saveLaundryItems = (id, body) => api.put(`/api/v1/laundry/orders/${id}/items`, body).then(d)
 export const setLaundryStatus = (id, status) => api.put(`/api/v1/laundry/orders/${id}/status`, { status }).then(d)

@@ -38,6 +38,10 @@ def _lines(db, org_id: str, order_id: str) -> list:
     return sorted(rows, key=lambda x: x.get("sort") or 0)
 
 
+def is_picked_up(db, org_id: str, order_id: str) -> bool:
+    return _get(db, org_id, order_id)["status"] == "picked_up"
+
+
 def _flow(order: dict) -> tuple:
     return FLOW if order.get("pickup_date") else VISIT_FLOW
 
@@ -45,7 +49,8 @@ def _flow(order: dict) -> tuple:
 def _summary(order: dict, pieces: int) -> dict:
     keys = ("id", "number", "status", "customer_name", "area_name", "speed", "pickup_date", "pickup_slot", "visit_date",
             "visit_slot", "ready_by", "total", "has_quote", "payment_status", "created_at")
-    return {**{k: order.get(k) for k in keys}, "pieces": pieces, "visit_only": not order.get("pickup_date")}
+    return {**{k: order.get(k) for k in keys}, "pieces": pieces, "visit_only": not order.get("pickup_date"),
+            "source": order.get("source") or "online"}
 
 
 def board(db, org_id: str, view: str = "open") -> dict:
@@ -193,6 +198,8 @@ def set_status(db, org_id: str, order_id: str, to: str, user_id: Optional[str]) 
         if to not in flow or flow.index(to) not in allowed:
             raise LaundryError("CHANGED", "This order has moved on. Refresh and try again.", 409, "status")
         back = flow.index(to) < flow.index(now)
+        if not back and to != "picked_up" and not _lines(db, org_id, order_id):
+            raise _bad("Count the items and save them first.", "status")
     done = _rows(db.table("laundry_orders").update({"status": to, "updated_at": _now()})
                  .eq("org_id", org_id).eq("id", order_id).eq("status", now).execute())
     if not done:
@@ -211,6 +218,8 @@ def set_payment(db, org_id: str, order_id: str, paid: bool, method: Any) -> None
     if paid:
         if order["status"] == "cancelled":
             raise _bad("This order was cancelled.", "paid")
+        if not _lines(db, org_id, order_id):
+            raise _bad("Count the items and save them first.", "paid")
         if order.get("has_quote"):
             raise _bad("Give every item a price before marking the order paid.", "paid")
         if method not in METHODS:
