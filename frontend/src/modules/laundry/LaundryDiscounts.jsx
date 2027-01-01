@@ -7,6 +7,7 @@ import { asText, card, ghost, h1, h2, iconBtn, input, label, MUTED, note, page, 
 
 const toForm = (d) => ({
   ...d, first_order_percent: asText(d.first_order_percent || ''), bulk_min: asText(d.bulk_min || ''), bulk_percent: asText(d.bulk_percent || ''),
+  reward_every: asText(d.reward_every), reward_percent: asText(d.reward_percent), reward_cap: asText(d.reward_cap),
   promos: d.promos.map((p) => ({ ...p, value: asText(p.value), ends_on: p.ends_on || '' })),
 })
 
@@ -42,7 +43,7 @@ export default function LaundryDiscounts() {
   return (
     <div style={page(isMobile)}>
       <h1 style={h1}>Discounts</h1>
-      <p style={sub}>Only one of promo code, first order or bulk applies to an order: the one that saves the customer most.</p>
+      <p style={sub}>Only one of promo code, first order, bulk or reward applies to an order: the one that saves the customer most.</p>
       {msg && <div role="status" style={note(msg.ok)}>{msg.text}</div>}
 
       <section style={card}>
@@ -71,6 +72,12 @@ export default function LaundryDiscounts() {
         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}><h2 style={h2}>Bulk discount</h2>{onOff('bulk_on', 'Bulk discount')}</div>
         <p style={{ ...sub, margin: '0 0 10px' }}>When the items add up to a set amount or more.</p>
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>{amount('bulk_min', 'Items total from (₦)')}{amount('bulk_percent', 'Percent off')}</div>
+      </section>
+
+      <section style={card}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}><h2 style={h2}>Booking page reward</h2>{onOff('reward_on', 'Booking page reward')}</div>
+        <p style={{ ...sub, margin: '0 0 10px' }}>Money off every so many orders placed on your booking page. Only delivered and paid orders count. Phone and WhatsApp orders do not.</p>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>{amount('reward_every', 'Reward every (orders)')}{amount('reward_percent', 'Percent off')}{amount('reward_cap', 'Most to take off (₦, 0 = no limit)')}</div>
       </section>
 
       <div style={{ background: SOFT, borderRadius: 20, padding: 18, fontSize: 14, lineHeight: 1.6, marginBottom: 16 }}>

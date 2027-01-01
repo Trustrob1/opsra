@@ -92,6 +92,10 @@ export default function LaundryOrderPage({ token }) {
                 </div>))}
             </section>
           </>)}
+        {data.reward && (
+          <div className="wash-note"><Icon name="tag" size={22} /><span>{data.reward.more === 0
+            ? `Your next order on this page gets ${data.reward.percent}% off`
+            : `${data.reward.more} more ${data.reward.more === 1 ? 'order' : 'orders'}, then your next one is ${data.reward.percent}% off`}{data.reward.cap > 0 ? ` (up to ${naira(data.reward.cap)}).` : '.'}</span></div>)}
         <section className="wash-card">
           {lines.map((l, i) => <div key={i}>{row(`${l.qty} × ${l.name}`, l.line_total === null ? 'Quote' : naira(l.line_total), [choiceText(l), l.note].filter(Boolean).join(' · '))}</div>)}
           {!counted && <div className="wash-note"><span>We will count your items at pickup. The total shows here after that.</span></div>}

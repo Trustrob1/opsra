@@ -1,7 +1,7 @@
 """
 app/services/laundry_discount_service.py
 ----------------------------------------
-LAUNDRY-4 - discounts. Only one of promo code, first order or bulk applies to an order: the one that saves the
+LAUNDRY-4 - discounts. Only one of promo code, first order, bulk or the every-Nth-order reward applies to an order: the one that saves the
 customer most. A staff discount is added on top. Discounts come off the items only, never off the speed, visit or
 delivery fees. An order keeps what it qualified for, so the amount is worked out again after the items are counted.
 """
@@ -48,6 +48,8 @@ def best(rules: list, items_total: float) -> tuple[float, Optional[dict]]:
         if r.get("source") == "bulk" and float(items_total) < float(r.get("min") or 0):
             continue
         off = amount_of(r.get("kind"), r.get("value"), items_total)
+        if r.get("cap"):
+            off = min(off, float(r["cap"]))
         if off > top:
             top, chosen = off, r
     return top, chosen
@@ -88,12 +90,37 @@ def find_promo(db, org_id: str, code: Any) -> dict:
 
 def _label(source: str, kind: str, value: float, code: str = "") -> str:
     off = f"{value:g}% off items" if kind == "percent" else f"₦{value:,.0f} off items"
-    name = {"promo": f"Code {code}", "first": "First order", "bulk": "Bulk discount"}[source]
+    name = {"promo": f"Code {code}", "first": "First order", "bulk": "Bulk discount", "reward": "Reward"}[source]
     return f"{name}, {off}"
 
 
-def rules_for(db, org_id: str, settings: dict, phone: str, promo_code: Any) -> list:
+def reward_state(db, org_id: str, settings: dict, phone: str) -> Optional[dict]:
+    """LAUNDRY-9: every Nth booking-page order is discounted. None when switched off. Each reward needs N-1 delivered
+    and paid booking-page orders. An order still open that holds the reward reserves it; a delivered one uses it up
+    only if the reward was the discount actually applied."""
+    every, percent = int(settings.get("reward_every") or 0), float(settings.get("reward_percent") or 0)
+    if not settings.get("reward_on") or every < 2 or percent <= 0:
+        return None
+    rows = _rows(db.table("laundry_orders").select("source, status, payment_status, discount_rules, discount_label")
+                 .eq("org_id", org_id).eq("customer_phone", phone).neq("status", "cancelled").limit(1000).execute())
+    plain, used = 0, 0
+    for o in rows:
+        holds = any(r.get("source") == "reward" for r in o.get("discount_rules") or [])
+        applied = str(o.get("discount_label") or "").startswith("Reward")
+        if holds and (applied or o.get("status") != "delivered"):
+            used += 1
+        elif (o.get("source") or "online") == "online" and o.get("status") == "delivered" and o.get("payment_status") == "paid":
+            plain += 1
+    return {"every": every, "percent": percent, "cap": float(settings.get("reward_cap") or 0),
+            "more": max(every - 1 - (plain - used * (every - 1)), 0)}      # completed orders still needed
+
+
+def rules_for(db, org_id: str, settings: dict, phone: str, promo_code: Any, online: bool = False) -> list:
     out = []
+    reward = reward_state(db, org_id, settings, phone) if online else None
+    if reward and reward["more"] == 0:
+        out.append({"source": "reward", "kind": "percent", "value": reward["percent"], "cap": reward["cap"],
+                    "label": _label("reward", "percent", reward["percent"])})
     if _code(promo_code):
         p = find_promo(db, org_id, promo_code)
         out.append({"source": "promo", **p, "label": _label("promo", p["kind"], p["value"], p["code"])})
@@ -117,7 +144,10 @@ def public_offers(db, org_id: str, settings: dict) -> dict:
     return {"has_promo": any(_usable(p) for p in _promos(db, org_id)),
             "first_percent": first if settings.get("first_order_on") else 0,
             "bulk": {"percent": bulk, "min": float(settings.get("bulk_min") or 0)}
-                    if settings.get("bulk_on") and bulk > 0 else None}
+                    if settings.get("bulk_on") and bulk > 0 else None,
+            "reward": {"every": int(settings.get("reward_every") or 0), "percent": float(settings.get("reward_percent") or 0),
+                       "cap": float(settings.get("reward_cap") or 0)}
+                      if settings.get("reward_on") else None}
 
 
 # ---------------------------------------------------------------- the owner's discount screen
@@ -132,7 +162,10 @@ def get(db, org_id: str) -> dict:
                         "is_active": bool(p.get("is_active")), "used": used.get(p["code"], 0)} for p in _promos(db, org_id)],
             "first_order_on": bool(s.get("first_order_on")), "first_order_percent": float(s.get("first_order_percent") or 0),
             "bulk_on": bool(s.get("bulk_on")), "bulk_min": float(s.get("bulk_min") or 0),
-            "bulk_percent": float(s.get("bulk_percent") or 0)}
+            "bulk_percent": float(s.get("bulk_percent") or 0),
+            "reward_on": bool(s.get("reward_on")), "reward_every": int(s.get("reward_every") or 5),
+            "reward_percent": float(s.get("reward_percent") or 15),
+            "reward_cap": float(s["reward_cap"] if s.get("reward_cap") is not None else 3000)}
 
 
 def save(db, org_id: str, data: dict) -> dict:
@@ -170,8 +203,17 @@ def save(db, org_id: str, data: dict) -> dict:
         raise _bad("Enter the first order percentage, or switch it off.", "first_order_percent")
     if data.get("bulk_on") and (bulk <= 0 or bulk_min <= 0):
         raise _bad("Enter the bulk amount and percentage, or switch it off.", "bulk_percent")
+    reward = {}
+    if data.get("reward_on") is not None:          # a screen loaded before this feature leaves the reward alone
+        every = _money(data.get("reward_every"), "reward_every", "the number of orders") or 0
+        percent = _percent(data.get("reward_percent"), "reward_percent", "The reward")
+        cap = _money(data.get("reward_cap"), "reward_cap", "the most to take off") or 0
+        if data["reward_on"] and (every != int(every) or not 2 <= every <= 20 or percent <= 0):
+            raise _bad("For the reward, choose every 2nd to 20th order and a percentage above 0.", "reward_every")
+        reward = {"reward_on": bool(data["reward_on"]), "reward_every": int(every), "reward_percent": percent,
+                  "reward_cap": cap}
     db.table("laundry_settings").update({
-        "first_order_on": bool(data.get("first_order_on")), "first_order_percent": first,
+        **reward, "first_order_on": bool(data.get("first_order_on")), "first_order_percent": first,
         "bulk_on": bool(data.get("bulk_on")), "bulk_min": bulk_min, "bulk_percent": bulk, "updated_at": _now(),
     }).eq("org_id", org_id).execute()
     db.table("laundry_promos").delete().eq("org_id", org_id).execute()

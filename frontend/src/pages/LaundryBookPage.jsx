@@ -295,6 +295,7 @@ export default function LaundryBookPage({ slug }) {
             {needPickup && row('Pickup', [dayName(form.pickup_date), form.pickup_slot].filter(Boolean).join(', '), form.address)}
             {needVisit && row('Furniture visit', [dayName(form.visit_date), form.visit_slot].filter(Boolean).join(', '), needPickup ? null : form.address)}
           </section>
+          {page.offers?.reward && <div className="wash-note"><Icon name="tag" size={22} /><span>Order here: every {page.offers.reward.every}{['th', 'th', 'nd', 'rd'][page.offers.reward.every] || 'th'} order gets {page.offers.reward.percent}% off your items{page.offers.reward.cap > 0 ? `, up to ${naira(page.offers.reward.cap)}` : ''}.</span></div>}
           {page.offers?.first_percent > 0 && <div className="wash-note"><Icon name="tag" size={22} /><span>First order with us? You get {page.offers.first_percent}% off your items, unless another discount saves you more. It shows after you place the order.</span></div>}
           <div className="wash-note"><Icon name="wallet" size={22} /><span>{PAY[page.pay_when]}</span></div>
           {error && <div className="wash-error" role="alert">{error}</div>}
@@ -306,7 +307,8 @@ export default function LaundryBookPage({ slug }) {
   // ------------------------------------------------------------ choose items
   const bulk = page.offers?.bulk
   const offer = page.offers?.first_percent > 0 ? `${page.offers.first_percent}% off first order`
-    : bulk ? `${bulk.percent}% off from ${naira(bulk.min)}` : ''
+    : bulk ? `${bulk.percent}% off from ${naira(bulk.min)}`
+      : page.offers?.reward ? `${page.offers.reward.percent}% off every ${page.offers.reward.every}${['th', 'th', 'nd', 'rd'][page.offers.reward.every] || 'th'} order` : ''
   return (
     <Shell title={page.name}>
       <header className="wash-head"><Brand name={page.name} /><Contact business={page} title="Questions?" /></header>

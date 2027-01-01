@@ -281,6 +281,10 @@ class DiscountsIn(_Strict):
     bulk_on: bool = False
     bulk_min: Optional[Any] = None
     bulk_percent: Optional[Any] = None
+    reward_on: Optional[bool] = None
+    reward_every: Optional[Any] = None
+    reward_percent: Optional[Any] = None
+    reward_cap: Optional[Any] = None
 
 
 class PaymentsIn(_Strict):

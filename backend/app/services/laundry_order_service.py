@@ -216,7 +216,7 @@ def place(db, slug: str, data: dict, on_new=None) -> dict:
     if done:
         return {"token": done["public_token"], "number": done["number"]}
     who = _customer(data)
-    rules = discounts.rules_for(db, org_id, settings, who["customer_phone"], data.get("promo_code"))
+    rules = discounts.rules_for(db, org_id, settings, who["customer_phone"], data.get("promo_code"), online=True)
     priced = price_order(settings, base.list_services(db, org_id), base.list_areas(db, org_id), data, rules)
     saved = _insert(db, org_id, key, who, priced)
     if not saved.pop("already", False) and on_new:
@@ -344,7 +344,10 @@ def track(db, token: str) -> dict:
     events = _rows(db.table("laundry_order_events").select("status, created_at").eq("order_id", order["id"]).execute())
     bank = {k: settings[0].get(f"bank_{k}") for k in ("name", "account_name", "account_number")}
     owed = order.get("payment_status") != "paid" and order.get("status") != "cancelled"
-    return {**_contacts(settings[0], biz), "slug": settings[0]["slug"],
+    # reward progress shows only once a booking-page order is delivered, so typing someone's number reveals nothing
+    reward = discounts.reward_state(db, order["org_id"], settings[0], order.get("customer_phone")) \
+        if order.get("status") == "delivered" and (order.get("source") or "online") == "online" else None
+    return {**_contacts(settings[0], biz), "slug": settings[0]["slug"], "reward": reward,
             "bank": {"bank": bank["name"], "account_name": bank["account_name"], "account_number": bank["account_number"]}
                     if owed and bank["account_number"] else None,
             "order": {k: order.get(k) for k in ORDER_FIELDS},
