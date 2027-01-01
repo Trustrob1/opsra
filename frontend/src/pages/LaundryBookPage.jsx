@@ -314,10 +314,14 @@ export default function LaundryBookPage({ slug }) {
         <Banner offer={offer} rush={page.speeds.length > 1} atHome={page.services.some((s) => s.at_customer)} />
         <Steps at={0} />
         <nav className="wash-tabs" aria-label="Categories">
-          {[...page.categories].sort((x, y) => (y === 'General clothing') - (x === 'General clothing')).map((c) => (
-            <button type="button" key={c} className="wash-tab" aria-pressed={c === cat} onClick={() => setCat(c)}>
-              <Icon name={CATEGORY[c]?.[0] || 'shirt'} size={16} />{CATEGORY[c]?.[1] || c}
-            </button>))}
+          {[...page.categories].sort((x, y) => (y === 'General clothing') - (x === 'General clothing')).map((c) => {
+            const added = page.services.reduce((n, s) => n + (s.category === c ? cart[s.id]?.qty || 0 : 0), 0)
+            return (
+              <button type="button" key={c} className="wash-tab" aria-pressed={c === cat} onClick={() => setCat(c)}>
+                <Icon name={CATEGORY[c]?.[0] || 'shirt'} size={20} />{CATEGORY[c]?.[1] || c}
+                {added > 0 && <span className="wash-count" aria-label={`${added} added`}>{added}</span>}
+              </button>)
+          })}
         </nav>
         <h1 className="wash-prompt">{est.pieces ? 'Your items' : 'Tap Add to start your order'}</h1>
         {page.services.filter((s) => s.category === cat).map((s) => {

@@ -48,10 +48,12 @@
 .wash-steps { list-style: none; margin: 0; padding: 0; display: flex; gap: 8px; }
 .wash-steps li { flex: 1; border-top: 5px solid #ddd8ef; border-radius: 4px; padding-top: 6px; font-size: 12px; font-weight: 600; color: var(--mute); white-space: nowrap; }
 .wash-steps li[aria-current="step"] { border-color: var(--teal); color: var(--teal); font-weight: 800; }
-.wash-tabs { display: flex; gap: 8px; overflow-x: auto; flex: none; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; }
-.wash-tabs::-webkit-scrollbar { display: none; }
-.wash-tab { flex: none; height: 40px; padding: 0 15px; border-radius: 999px; border: 1px solid var(--line); background: #fff; color: var(--ink); display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 700; white-space: nowrap; }
+/* every category shows at once, three to a row */
+.wash-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; flex: none; }
+.wash-tab { position: relative; min-height: 62px; padding: 8px 4px; border-radius: 16px; border: 1px solid var(--line); background: #fff; color: var(--ink); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; font-size: 12.5px; font-weight: 700; line-height: 1.2; text-align: center; }
 .wash-tab[aria-pressed="true"] { background: var(--teal); border-color: var(--teal); color: #fff; }
+.wash-count { position: absolute; top: 5px; right: 5px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--teal); color: #fff; font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center; }
+.wash-tab[aria-pressed="true"] .wash-count { background: #fff; color: var(--teal); }
 .wash h1.wash-prompt { font-size: 18px; letter-spacing: -0.01em; }
 .wash-item { background: #fff; border: 2px solid transparent; outline: 1px solid var(--line); outline-offset: -1px; border-radius: 20px; padding: 7px 9px 7px 7px; display: flex; align-items: center; gap: 12px; box-shadow: 0 6px 18px rgba(40, 30, 90, .06); }
 .wash-item.on { border-color: var(--teal); outline: 0; background: #f6f3fe; }
