@@ -17,6 +17,14 @@ import skirtLargePhoto from '../../../assets/laundry-item-skirt-large.webp'
 import skirtSmallPhoto from '../../../assets/laundry-item-skirt-small.webp'
 import socksPhoto from '../../../assets/laundry-item-socks.webp'
 import suitPhoto from '../../../assets/laundry-item-suit.webp'
+import gownSmallPhoto from '../../../assets/laundry-item-gown-small.webp'
+import singletPhoto from '../../../assets/laundry-item-singlet.webp'
+import bedsheetPhoto from '../../../assets/laundry-item-bedsheet.webp'
+import pillowcasePhoto from '../../../assets/laundry-item-pillowcase.webp'
+import whitePhoto from '../../../assets/laundry-item-white.webp'
+import duvetLargePhoto from '../../../assets/laundry-item-duvet-large.webp'
+import duvetSmallPhoto from '../../../assets/laundry-item-duvet-small.webp'
+import blanketPhoto from '../../../assets/laundry-item-blanket.webp'
 import trouserPhoto from '../../../assets/laundry-item-trouser.webp'
 import tshirtPhoto from '../../../assets/laundry-item-tshirt.webp'
 
@@ -80,6 +88,15 @@ const BY_CATEGORY = { 'Bedding & linen': 'bed', 'Native wear': 'native', 'Genera
 
 // item photos, by the item's exact name; an item without one (or renamed by the owner) keeps its drawing
 const PHOTOS = {
+  'gown (small)': gownSmallPhoto,
+  'singlet': singletPhoto,
+  'bedsheet (medium)': bedsheetPhoto,
+  'bedsheet (large)': bedsheetPhoto,
+  'pillowcase': pillowcasePhoto,
+  'white (up & down)': whitePhoto,
+  'duvet (large)': duvetLargePhoto,
+  'duvet (small)': duvetSmallPhoto,
+  'blanket': blanketPhoto,
   'agbada': agbadaPhoto,
   'boxer': boxerPhoto,
   'coloured (up & down)': colouredPhoto,
@@ -97,7 +114,7 @@ const PHOTOS = {
 
 export function ItemArt({ name, category }) {
   const photo = PHOTOS[name.trim().toLowerCase()]
-  if (photo) return <img src={photo} alt="" width="60" height="60" loading="lazy" />
+  if (photo) return <img src={photo} alt="" width="60" height="60" loading="lazy" style={{ borderRadius: 12 }} />
   const kind = BY_NAME.find(([re]) => re.test(name))?.[1] || BY_CATEGORY[category] || 'folded'
   return <svg aria-hidden="true" viewBox="0 0 100 100" width="52" height="52">{DRAWINGS[kind]}</svg>
 }
