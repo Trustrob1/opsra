@@ -21,6 +21,7 @@ export default function LaundryNewOrder({ onBack, onSaved }) {
   const [found, setKnown] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [find, setFind] = useState('')      // LAUNDRY-12: type to add an item
 
   useEffect(() => { getLaundrySetup().then(setSetup).catch((e) => setError(laundryError(e))) }, [])
   const set = (patch) => setF((x) => ({ ...x, ...patch }))
@@ -50,6 +51,16 @@ export default function LaundryNewOrder({ onBack, onSaved }) {
   const chosen = items.filter((a) => a.service_id)
   const subtotal = chosen.reduce((n, a) => n + Number((service(a.service_id) && unitPrice(service(a.service_id), a)) || 0) * (parseInt(a.qty, 10) || 1), 0)
   const repeat = () => setItems(known.items.map((x) => ({ service_id: x.service_id, qty: String(x.qty), ironing: x.ironing, starch: x.starch })))
+
+  const words = find.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const matches = words.length ? services.filter((s) => words.every((w) => s.name.toLowerCase().includes(w))) : []
+  // tapping a result adds one; tapping it again adds another
+  const pick = (id) => {
+    setItems((a) => (a.some((x) => x.service_id === id)
+      ? a.map((x) => (x.service_id === id ? { ...x, qty: String((parseInt(x.qty, 10) || 0) + 1) } : x))
+      : [...a.filter((x) => x.service_id), { ...blank, service_id: id }]))
+    setFind('')
+  }
 
   const save = async (e) => {
     e.preventDefault()
@@ -93,6 +104,16 @@ export default function LaundryNewOrder({ onBack, onSaved }) {
           <section style={card}>
             <h2 style={h2}>Items</h2>
             <p style={{ ...sub, margin: '0 0 10px' }}>Leave this empty for pickup only, and count the clothes after collection.</p>
+            <input type="search" aria-label="Search items" style={input} value={find} maxLength={40} placeholder="Search to add, e.g. shirt or duvet"
+              onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault() }} />
+            {words.length > 0 && (
+              <div style={{ margin: '8px 0 12px', maxHeight: 280, overflowY: 'auto' }}>
+                {!matches.length && <p style={{ color: MUTED, fontSize: 13, margin: 0 }}>Nothing found. Try another word.</p>}
+                {matches.map((s) => (
+                  <button type="button" key={s.id} style={{ ...ghost, width: '100%', justifyContent: 'space-between', marginBottom: 6, minHeight: 44, textAlign: 'left' }} onClick={() => pick(s.id)}>
+                    <span>{s.name}</span><span style={{ whiteSpace: 'nowrap' }}>{s.price === null ? 'Quote' : naira(s.price)}</span>
+                  </button>))}
+              </div>)}
             {items.map((a, i) => {
               const s = service(a.service_id)
               return (
