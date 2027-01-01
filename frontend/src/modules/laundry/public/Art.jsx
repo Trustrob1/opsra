@@ -2,7 +2,7 @@
  * LAUNDRY-6: the pictures on the booking page. The banner is up to four photo slides; items with no photo show a drawing.
  */
 import { useEffect, useRef, useState } from 'react'
-import man from '../../../assets/laundry-slide-man.webp'
+import butler from '../../../assets/laundry-slide-butler.webp'
 import woman from '../../../assets/laundry-slide-woman.webp'
 import rider from '../../../assets/laundry-slide-rider.webp'
 import home from '../../../assets/laundry-slide-home.webp'
@@ -121,7 +121,7 @@ export function ItemArt({ name, category }) {
 
 export function Banner({ offer, rush, atHome }) {
   const slides = [
-    { tone: 'sun', tag: offer, words: 'Order your laundry pickup right here', pic: man, fit: 'man', alt: 'A smiling laundry worker holding folded clothes' },
+    { tone: 'royal', tag: offer || 'Fair prices', words: 'Fresh clothes, at your door.', pic: butler, fit: 'butler', alt: 'A gloved hand holding a silver tray of folded shirts' },
     { tone: 'teal', tag: 'Wash, iron and fold', words: 'Fresh clothes without the stress', pic: woman, fit: 'woman', alt: 'A smiling laundry worker carrying a basket of clothes' },
     // only offered when the laundry has a faster option switched on
     ...(rush ? [{ tone: 'plum', tag: 'Urgent service', words: 'Need it fast? We can rush it', pic: rider, fit: 'rider', alt: 'A delivery rider on a motorbike with a delivery box' }] : []),
@@ -148,7 +148,7 @@ export function Banner({ offer, rush, atHome }) {
             <b>{s.words}</b>
           </div>))}
       </div>
-      <div className={`wash-dots ${slides[at]?.tone || 'sun'}`}>
+      <div className={`wash-dots ${slides[at]?.tone || 'royal'}`}>
         {slides.map((s, i) => <button type="button" key={s.fit} aria-label={`Show picture ${i + 1}`} aria-current={i === at} onClick={() => show(i)}><i /></button>)}
       </div>
     </div>)
